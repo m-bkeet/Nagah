@@ -67,7 +67,8 @@ import {
   MonitorUp,
   Hand,
   MessageSquare,
-  ShieldCheck
+  ShieldCheck,
+  QrCode
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee, AttendanceStatus, Exam, ExamResult, ExamQuestion } from '../types';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
@@ -123,6 +124,7 @@ import { EditStudentExamResultModal } from '../components/EditStudentExamResultM
 import { SelectTopStudentsPrintModal, SelectableTopCandidate } from '../components/SelectTopStudentsPrintModal';
 import { PassingRosterAndEvalModal, PassingStudentRow } from '../components/PassingRosterAndEvalModal';
 import { printExecutiveExamReport } from '../utils/examReportPrintHelper';
+import { BarcodeAttendanceScannerModal } from '../components/BarcodeAttendanceScannerModal';
 
 export interface InteractiveSessionsTrainerScope {
   trainer: Trainer;
@@ -284,6 +286,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [studentHistoryRecords, setStudentHistoryRecords] = useState<any[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
   const [isManualCheckinModalOpen, setIsManualCheckinModalOpen] = useState<boolean>(false);
+  const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState<boolean>(false);
 
   // Manual Check-in Form State
   const [manualTraineeId, setManualTraineeId] = useState<string>('');
@@ -4685,6 +4688,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 <span>تسجيل يدوي</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => setIsBarcodeScannerOpen(true)}
+                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] sm:text-xs rounded-xl flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap shadow-xs"
+                title="مسح باركود الكارنيه بالكاميرا أو جهاز الباركود لتسجيل الحضور فوراً"
+              >
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                <span>مسح الباركود</span>
+              </button>
+
               {isTrainerScoped && trainerScope?.onOpenAddStudent && (
                 <button
                   type="button"
@@ -8530,6 +8543,22 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         getAuthHeaders={() => getStaffAuthHeaders(false)}
         onResetLab={handleResetLab}
         onShowToast={showToast}
+      />
+
+      <BarcodeAttendanceScannerModal
+        isOpen={isBarcodeScannerOpen}
+        onClose={() => setIsBarcodeScannerOpen(false)}
+        trainees={currentGroupTrainees.length > 0 ? currentGroupTrainees : trainees}
+        selectedDate={selectedDate}
+        groupId={effectiveGroup?.id}
+        branchId={activeBranchId}
+        courseId={effectiveGroup?.courseId}
+        onCheckedIn={(t, d) => {
+          if (d === selectedDate) {
+            handleStatusChange(t.id, 'present');
+          }
+          refreshCoreData?.();
+        }}
       />
     </div>
   );

@@ -16,7 +16,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalAccessGuard } from './components/PortalAccessGuard';
 import { LocalVaultConsentModal } from './components/LocalVaultConsentModal';
 import { RemoteUpdatePromptBanner } from './components/RemoteUpdatePromptBanner';
-import { GoogleDriveStartupPrompt } from './components/GoogleDriveStartupPrompt';
+import { ModalAutoFitController } from './components/ModalAutoFitController';
 import { attachVaultWindowLifecycle } from './services/localCourseVaultService';
 
 // Resilient Lazy Import Helper with In-Place Retry (avoids reload storms that trigger Rate Exceeded)
@@ -661,7 +661,6 @@ const AppContent: React.FC = () => {
       <AutoLocalBackupWatcher />
       <LocalVaultConsentModal />
       <RemoteUpdatePromptBanner />
-      <GoogleDriveStartupPrompt />
     </div>
   );
 };
@@ -672,6 +671,7 @@ export default function App() {
       <AuthProvider>
         <CenterProvider>
           <AppContent />
+          <ModalAutoFitController />
         </CenterProvider>
       </AuthProvider>
     </ThemeProvider>

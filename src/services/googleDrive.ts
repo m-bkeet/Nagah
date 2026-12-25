@@ -13,8 +13,8 @@ declare global {
 
 const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
 const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
-const STORAGE_TOKEN_KEY = 'nagah_google_drive_token';
-const STORAGE_USER_KEY = 'nagah_google_drive_user';
+const LEGACY_TOKEN_KEY = 'nagah_google_drive_token';
+const LEGACY_USER_KEY = 'nagah_google_drive_user';
 
 export type DetectedDriveGradeKey =
   | 'grade4'
@@ -80,65 +80,79 @@ export function classifyDriveCurriculumFile(fileName: string): {
 export class GoogleDriveService {
   private static cachedAccessToken: string | null = null;
   private static tokenExpiresAt: number = 0;
+  private static cachedUser: { email?: string; name?: string; picture?: string } | null = null;
   private static studentPhotosFolderId: string | null = null;
   private static curriculumFolderId: string | null = null;
+  private static lifecycleAttached = false;
 
-  // Check if user is currently connected to Google Drive
+  private static attachLifecycleCleanup() {
+    if (this.lifecycleAttached || typeof window === 'undefined') return;
+    this.lifecycleAttached = true;
+    // Purge any legacy browser-stored OAuth tokens
+    try {
+      sessionStorage.removeItem(LEGACY_TOKEN_KEY);
+      sessionStorage.removeItem(LEGACY_USER_KEY);
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+      localStorage.removeItem(LEGACY_USER_KEY);
+    } catch {}
+    const clearTokens = () => this.disconnect();
+    window.addEventListener('nagah-before-logout', clearTokens);
+    window.addEventListener('nagah_auth_expired', clearTokens);
+  }
+
+  static isConfigured(): boolean {
+    return true;
+  }
+
+  static isConnected(): boolean {
+    return Boolean(this.getStoredToken());
+  }
+
+  // Strictly in-memory OAuth access token (never persisted to localStorage/sessionStorage)
   static getStoredToken(): string | null {
+    this.attachLifecycleCleanup();
     if (this.cachedAccessToken && (this.tokenExpiresAt === 0 || Date.now() < this.tokenExpiresAt)) {
       return this.cachedAccessToken;
     }
-    try {
-      const item = sessionStorage.getItem(STORAGE_TOKEN_KEY) || localStorage.getItem(STORAGE_TOKEN_KEY);
-      if (!item) return null;
-      const parsed = JSON.parse(item);
-      if (Date.now() > parsed.expiresAt) {
-        sessionStorage.removeItem(STORAGE_TOKEN_KEY);
-        localStorage.removeItem(STORAGE_TOKEN_KEY);
-        this.cachedAccessToken = null;
-        this.tokenExpiresAt = 0;
-        return null;
-      }
-      this.cachedAccessToken = parsed.token;
-      this.tokenExpiresAt = Number(parsed.expiresAt) || 0;
-      return parsed.token;
-    } catch {
-      return null;
+    if (this.cachedAccessToken && this.tokenExpiresAt > 0 && Date.now() >= this.tokenExpiresAt) {
+      this.disconnect();
     }
+    return null;
   }
 
   static getConnectedUser(): { email?: string; name?: string; picture?: string } | null {
-    try {
-      const item = sessionStorage.getItem(STORAGE_USER_KEY) || localStorage.getItem(STORAGE_USER_KEY);
-      if (!item) return null;
-      return JSON.parse(item);
-    } catch {
-      return null;
-    }
+    if (!this.getStoredToken()) return null;
+    return this.cachedUser;
   }
 
   static saveToken(token: string, expiresInSeconds: number = 3600) {
+    this.attachLifecycleCleanup();
     const expiresAt = Date.now() + Math.max(60, expiresInSeconds - 60) * 1000;
     this.cachedAccessToken = token;
     this.tokenExpiresAt = expiresAt;
-    try {
-      sessionStorage.setItem(STORAGE_TOKEN_KEY, JSON.stringify({ token, expiresAt }));
-    } catch {}
+  }
+
+  static setConnectedUser(user: { email?: string; name?: string; picture?: string } | null) {
+    this.cachedUser = user;
   }
 
   static disconnect() {
     this.cachedAccessToken = null;
     this.tokenExpiresAt = 0;
+    this.cachedUser = null;
+    this.studentPhotosFolderId = null;
+    this.curriculumFolderId = null;
     try {
-      sessionStorage.removeItem(STORAGE_TOKEN_KEY);
-      sessionStorage.removeItem(STORAGE_USER_KEY);
-      localStorage.removeItem(STORAGE_TOKEN_KEY);
-      localStorage.removeItem(STORAGE_USER_KEY);
+      sessionStorage.removeItem(LEGACY_TOKEN_KEY);
+      sessionStorage.removeItem(LEGACY_USER_KEY);
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+      localStorage.removeItem(LEGACY_USER_KEY);
     } catch {}
   }
 
   // Request OAuth access token using Google Identity Services (GIS) or Firebase Auth Provider
   static async requestAccessToken(forceInteractive = false): Promise<string> {
+    this.attachLifecycleCleanup();
     const existingToken = !forceInteractive ? this.getStoredToken() : null;
     if (existingToken) {
       return existingToken;
@@ -165,13 +179,11 @@ export class GoogleDriveService {
         if (token) {
           this.saveToken(token, 3600);
           if (result.user) {
-            try {
-              sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify({
-                email: result.user.email || '',
-                name: result.user.displayName || 'مدير النظام',
-                picture: result.user.photoURL || ''
-              }));
-            } catch {}
+            this.setConnectedUser({
+              email: result.user.email || '',
+              name: result.user.displayName || 'مدير النظام',
+              picture: result.user.photoURL || ''
+            });
           }
           return token;
         }
@@ -200,11 +212,11 @@ export class GoogleDriveService {
                   });
                   if (uRes.ok) {
                     const uData = await uRes.json();
-                    sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify({
+                    this.setConnectedUser({
                       email: uData.email,
                       name: uData.name,
                       picture: uData.picture
-                    }));
+                    });
                   }
                 } catch (e) {
                   console.warn('Could not fetch user profile:', e);

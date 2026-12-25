@@ -696,6 +696,36 @@
   }
 
   /* =========================================================================
+     UNIVERSAL AUTO-FIT & ZOOMABLE MODAL SYSTEM (All Portals, All Screens)
+     ========================================================================= */
+  .nagah-autofit-backdrop {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: auto !important;
+    padding-top: max(18px, 4.5dvh) !important;
+    padding-bottom: max(18px, 4.5dvh) !important;
+    padding-left: max(10px, 2.5vw) !important;
+    padding-right: max(10px, 2.5vw) !important;
+    overscroll-behavior: contain;
+  }
+
+  .nagah-autofit-dialog {
+    margin: auto !important;
+    flex-shrink: 0 !important;
+    transform-origin: center center;
+    transition: zoom 0.14s ease-out;
+  }
+
+  .nagah-autofit-dialog.nagah-autofit-compact {
+    max-height: none !important;
+  }
+
+  .nagah-autofit-dialog.nagah-autofit-compact-body {
+    max-height: calc((100dvh - max(40px, 9.5dvh)) / var(--nagah-modal-zoom, 1)) !important;
+  }
+
+  /* =========================================================================
      RESPONSIVE MEDIA QUERIES FOR ALL NAGAH PORTALS
      (Admin, Trainer, Trainee, Student Lab & Public)
      Phone / Tablet & Small Laptop / 19-inch Monitors / Wide Desktop
@@ -714,11 +744,11 @@
       padding-left: 0.625rem !important;
       padding-right: 0.625rem !important;
     }
-    .modal-dialog-box,
-    .modal-window,
-    [role="dialog"] > div:not([class*="fixed"]) {
-      max-width: calc(100vw - 1rem) !important;
-      max-height: calc(100dvh - 1rem) !important;
+    .modal-dialog-box:not(.nagah-autofit-dialog),
+    .modal-window:not(.nagah-autofit-dialog),
+    [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
+      max-width: calc(100vw - 1.5rem) !important;
+      max-height: calc(100dvh - 3rem) !important;
       overflow-y: auto;
     }
     .mobile-table-wrapper table {
@@ -735,10 +765,10 @@
       padding-left: 1rem;
       padding-right: 1rem;
     }
-    .modal-dialog-box,
-    .modal-window,
-    [role="dialog"] > div:not([class*="fixed"]) {
-      max-height: calc(100dvh - 1.5rem) !important;
+    .modal-dialog-box:not(.nagah-autofit-dialog),
+    .modal-window:not(.nagah-autofit-dialog),
+    [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
+      max-height: calc(100dvh - 3.5rem) !important;
       overflow-y: auto;
     }
   }
@@ -759,10 +789,10 @@
     html {
       font-size: 14.25px;
     }
-    .modal-dialog-box,
-    .modal-window,
-    [role="dialog"] > div:not([class*="fixed"]) {
-      max-height: calc(100dvh - 1.25rem) !important;
+    .modal-dialog-box:not(.nagah-autofit-dialog),
+    .modal-window:not(.nagah-autofit-dialog),
+    [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
+      max-height: calc(100dvh - 3.5rem) !important;
       overflow-y: auto;
     }
   }

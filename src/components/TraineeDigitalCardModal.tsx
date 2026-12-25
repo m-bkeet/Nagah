@@ -609,19 +609,18 @@ export const TraineeDigitalCardModal: React.FC<TraineeDigitalCardModalProps> = (
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 custom-scrollbar">
           {/* THE LUXURY ID CARNET (Capturable Node) */}
           <div
             ref={cardRef}
-            className={`relative overflow-hidden rounded-3xl border-2 transition-all shadow-2xl p-4 sm:p-6 ${
+            className={`relative overflow-hidden rounded-3xl border-2 transition-all shadow-2xl p-3.5 sm:p-4 ${
               isDark
                 ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-slate-100 border-amber-500/80 shadow-amber-500/20'
                 : 'bg-gradient-to-br from-white via-amber-50/25 to-slate-50 text-slate-900 border-amber-500 shadow-xl shadow-amber-950/10'
             }`}
-            style={{ minHeight: '460px' }}
           >
             {/* Lanyard Punch Slot Visual */}
-            <div className="w-14 h-1.5 mx-auto -mt-1 mb-3 rounded-full bg-slate-300 dark:bg-slate-700/80 border border-slate-400/20" />
+            <div className="w-14 h-1.5 mx-auto -mt-1 mb-2 rounded-full bg-slate-300 dark:bg-slate-700/80 border border-slate-400/20" />
 
             {/* Guilloche / Luxury Background Decorative Glows */}
             <div className="absolute -top-16 -left-16 w-56 h-56 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />

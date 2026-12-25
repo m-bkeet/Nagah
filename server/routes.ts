@@ -1244,6 +1244,9 @@ apiRouter.get('/settings', (req: AuthenticatedRequest, res: Response) => {
       delete rawSettings.vercelApiToken;
       delete rawSettings.serviceAccountJson;
     }
+    if (!req.user) {
+      delete rawSettings.driveMasterOwnerEmail;
+    }
     res.json(rawSettings);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -10236,11 +10239,19 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
 
     const group = db.getData().groups.find(g => g.id === match.groupId);
     const course = db.getData().courses.find(c => c.id === match.courseId);
+    const branch = db.getData().branches?.find((b: any) => b.id === match.branchId);
+    const rawSettings = (db.getData().settings || {}) as any;
     const detectedGrade =
       (match as any).grade ||
       (match as any).schoolGrade ||
       (match as any).stage ||
       (group as any)?.grade ||
+      '';
+    const rawEnrollmentDate =
+      (match as any).registrationDate ||
+      (match as any).enrollmentDate ||
+      (match as any).subscriptionStartDate ||
+      (match.createdAt ? String(match.createdAt).split('T')[0] : '') ||
       '';
 
     res.json({
@@ -10258,7 +10269,15 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
         groupGrade: (group as any)?.grade || '',
         courseId: match.courseId,
         courseName: course?.name || '',
+        branchName: branch?.name || 'الفرع الرئيسي',
+        enrollmentDate: rawEnrollmentDate,
         currentPoints: match.currentPoints || match.points || 0
+      },
+      centerBranding: {
+        centerName: rawSettings.centerName || 'مركز النجاح للتدريب والاستشارات',
+        logoUrl: (!rawSettings.logoUrl || /\/logo\.svg(\?.*)?$/i.test(String(rawSettings.logoUrl))) ? '/logo.png' : rawSettings.logoUrl,
+        managerName: rawSettings.managerName || 'د. محمد رمضان بخيت',
+        primaryPhone: rawSettings.primaryPhone || '01001500686'
       }
     });
   } catch (err: any) {
@@ -12036,11 +12055,22 @@ apiRouter.get('/certificates', async (req: Request, res: Response) => {
   }
 });
 
-// Public verification endpoint for QR & serial code inspection (returns certificate + safe branding details)
+// Public verification endpoint for QR & serial code inspection (returns certificate or trainer attestation + safe branding details)
 apiRouter.get('/certificates/verify/:serialOrId', async (req: Request, res: Response) => {
   try {
     const key = decodeURIComponent(String(req.params.serialOrId || '')).trim().toLowerCase();
     const data = db.getData();
+    const settings: any = data.settings || {};
+    const centerBranding = {
+      centerName: settings.centerName || 'مركز النجاح للتدريب والاستشارات',
+      centerNameEn: settings.centerNameEn || 'Nagah Training & Consulting Center',
+      logoUrl: settings.logoUrl || '/icon-512.png',
+      managerName: settings.managerName || 'د. محمد رمضان بخيت',
+      signatureImageUrl: settings.signatureImageUrl || '',
+      trainerSignatureUrl: settings.trainerSignatureUrl || '',
+      sealImageUrl: settings.sealImageUrl || ''
+    };
+
     const certs = data.certificates || [];
     const found = certs.find((c: any) =>
       String(c.id || '').trim().toLowerCase() === key ||
@@ -12048,14 +12078,28 @@ apiRouter.get('/certificates/verify/:serialOrId', async (req: Request, res: Resp
       String(c.certificateNumber || '').trim().toLowerCase() === key ||
       String(c.qrPayload || '').trim().toLowerCase() === key
     );
+
     if (!found) {
-      return res.status(404).json({ success: false, error: 'لم يتم العثور على الشهادة برقم التسلسل المطلوب' });
+      const attestations = (data as any).trainerAttestations || [];
+      const foundAttestation = attestations.find((a: any) =>
+        String(a.id || '').trim().toLowerCase() === key ||
+        String(a.attestationNumber || '').trim().toLowerCase() === key
+      );
+      if (foundAttestation) {
+        return res.json({
+          success: true,
+          recordType: 'attestation',
+          attestation: foundAttestation,
+          centerBranding
+        });
+      }
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على الشهادة أو الإفادة برقم التسلسل المطلوب' });
     }
+
     const foundCert: any = found;
     const matchedTrainee: any = (data.trainees || []).find((t: any) => t.id === foundCert.traineeId || t.code === foundCert.traineeCode);
     const matchedCourse: any = (data.courses || []).find((c: any) => c.id === foundCert.courseId || c.name === foundCert.courseName);
     const matchedGroup: any = ((data as any).groups || []).find((g: any) => g.id === (foundCert.groupId || matchedTrainee?.groupId));
-    const settings: any = data.settings || {};
     const availableTemplates = (data.certificateTemplates || []).map((t: any) => ({
       id: t.id,
       name: t.name,
@@ -12068,6 +12112,7 @@ apiRouter.get('/certificates/verify/:serialOrId', async (req: Request, res: Resp
     }));
     return res.json({
       success: true,
+      recordType: 'certificate',
       certificate: {
         ...foundCert,
         traineeCode: foundCert.traineeCode || matchedTrainee?.code || '',
@@ -12077,18 +12122,13 @@ apiRouter.get('/certificates/verify/:serialOrId', async (req: Request, res: Resp
         groupName: foundCert.groupName || matchedGroup?.name || matchedTrainee?.groupName || ''
       },
       centerBranding: {
-        centerName: settings.centerName || 'مركز النجاح للتدريب والاستشارات',
-        centerNameEn: settings.centerNameEn || 'Nagah Training & Consulting Center',
-        logoUrl: settings.logoUrl || '/icon-512.png',
-        managerName: foundCert.managerName || settings.managerName || 'د. محمد رمضان بخيت',
-        signatureImageUrl: settings.signatureImageUrl || '',
-        trainerSignatureUrl: settings.trainerSignatureUrl || '',
-        sealImageUrl: settings.sealImageUrl || ''
+        ...centerBranding,
+        managerName: foundCert.managerName || centerBranding.managerName
       },
       availableTemplates
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message || 'فشل التحقق من الشهادة' });
+    return res.status(500).json({ success: false, error: err.message || 'فشل التحقق من المستند' });
   }
 });
 

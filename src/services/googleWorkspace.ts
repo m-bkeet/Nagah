@@ -12,6 +12,20 @@ let cachedAccessToken: string | null = null;
 let currentUser: WorkspaceUser | null = null;
 let authListeners: ((user: WorkspaceUser | null, token: string | null) => void)[] = [];
 
+if (typeof window !== 'undefined') {
+  try {
+    sessionStorage.removeItem('nagah_workspace_token');
+    sessionStorage.removeItem('nagah_workspace_user');
+    localStorage.removeItem('nagah_workspace_token');
+    localStorage.removeItem('nagah_workspace_user');
+  } catch {}
+  window.addEventListener('nagah-before-logout', () => {
+    cachedAccessToken = null;
+    currentUser = null;
+    authListeners.forEach(l => l(null, null));
+  });
+}
+
 export const initWorkspaceAuth = (
   onAuthSuccess?: (user: WorkspaceUser, token: string) => void,
   onAuthFailure?: () => void
@@ -25,22 +39,7 @@ export const initWorkspaceAuth = (
   };
   authListeners.push(listener);
 
-  // Check existing in-memory or session session
-  let storedToken: string | null = cachedAccessToken;
-  let storedUser: string | null = null;
-  try {
-    storedToken = storedToken || sessionStorage.getItem('nagah_workspace_token') || localStorage.getItem('nagah_workspace_token');
-    storedUser = sessionStorage.getItem('nagah_workspace_user') || localStorage.getItem('nagah_workspace_user');
-  } catch {}
-  if (storedToken && storedUser) {
-    try {
-      cachedAccessToken = storedToken;
-      currentUser = JSON.parse(storedUser);
-      if (onAuthSuccess && currentUser) onAuthSuccess(currentUser, cachedAccessToken);
-    } catch {
-      if (onAuthFailure) onAuthFailure();
-    }
-  } else if (currentUser && cachedAccessToken) {
+  if (currentUser && cachedAccessToken) {
     if (onAuthSuccess) onAuthSuccess(currentUser, cachedAccessToken);
   } else {
     if (onAuthFailure) onAuthFailure();
@@ -108,11 +107,7 @@ export const googleSignIn = async (): Promise<{ user: WorkspaceUser; accessToken
 
     const accessToken = tokenResponse.access_token;
     cachedAccessToken = accessToken;
-    try {
-      sessionStorage.setItem('nagah_workspace_token', accessToken);
-    } catch {}
 
-    // Fetch user profile info
     let profileUser: WorkspaceUser = {
       uid: 'google-workspace-user',
       email: '',
@@ -135,9 +130,6 @@ export const googleSignIn = async (): Promise<{ user: WorkspaceUser; accessToken
     } catch {}
 
     currentUser = profileUser;
-    try {
-      sessionStorage.setItem('nagah_workspace_user', JSON.stringify(profileUser));
-    } catch {}
     authListeners.forEach(l => l(currentUser, accessToken));
 
     return { user: profileUser, accessToken };
@@ -150,11 +142,7 @@ export const googleSignIn = async (): Promise<{ user: WorkspaceUser; accessToken
 };
 
 export const getWorkspaceAccessToken = async (): Promise<string | null> => {
-  try {
-    return cachedAccessToken || sessionStorage.getItem('nagah_workspace_token') || localStorage.getItem('nagah_workspace_token');
-  } catch {
-    return cachedAccessToken;
-  }
+  return cachedAccessToken;
 };
 
 export const workspaceLogout = async () => {

@@ -1,4 +1,5 @@
 import { cloudDb } from './cloudDatabase';
+import { offlineSyncQueue } from './offlineSyncQueue';
 import {
   User,
   Branch,
@@ -162,6 +163,18 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
       if (errMsg === 'حدث خطأ في الاتصال بالخادم') {
         errMsg = `خطأ ${response.status}: ${response.statusText}`;
       }
+
+      // If Rate Exceeded / 429 / Resource Exhausted, queue locally and return optimistic success
+      const isRateLimit = response.status === 429 || /rate exceeded|resource exhausted|quota/i.test(errMsg);
+      if (isRateLimit && options.method && options.method !== 'GET') {
+        try {
+          const parsedBody = options.body ? JSON.parse(String(options.body)) : {};
+          offlineSyncQueue.enqueue(endpoint, options.method, parsedBody);
+          console.warn('[API] Rate limit reached. Operation enqueued for gradual background sync:', endpoint);
+          return { success: true, queuedOffline: true, message: 'تم حفظ العملية محلياً وتتم جدولتها للمزامنة التدريجية.' } as any;
+        } catch {}
+      }
+
       throw new Error(errMsg);
     }
 

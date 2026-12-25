@@ -75,6 +75,7 @@ export const SettingsView: React.FC = () => {
   const { user } = useAuth();
   const { themeConfig, currentThemeId, setThemeId, toggleDarkMode } = useTheme();
   
+  const isOwnerSuperAdmin = String(user?.role || '').toLowerCase() === 'super_admin';
   // Manager-only permission validation
   const isManager = Boolean(
     user?.role === 'super_admin' ||
@@ -366,6 +367,10 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleUploadTermArchiveToDrive = async (arch: any) => {
+    if (!isOwnerSuperAdmin) {
+      showToast('الرفع إلى Google Drive المركزي متاح لحساب المالك الرئيسي فقط — يمكنك تنزيل الأرشيف محلياً بصيغة JSON.', 'info');
+      return;
+    }
     setUploadingArchiveId(arch.id);
     try {
       const res = await GoogleDriveService.uploadTermArchive(arch, archivePassword.trim() || undefined);
@@ -497,14 +502,13 @@ export const SettingsView: React.FC = () => {
 
   const checkGoogleAuth = async () => {
     const token = GoogleDriveService.getStoredToken();
-    const user = GoogleDriveService.getConnectedUser();
+    const gUser = GoogleDriveService.getConnectedUser();
     if (token) {
       setIsGoogleConnected(true);
-      setGoogleUser(user || { name: 'محمد رمضان بخيت', email: 'm_bkeet@yahoo.com' });
+      if (gUser) setGoogleUser(gUser);
       fetchDriveBackups(token);
     } else {
-      // Default to ready user profile context
-      setGoogleUser({ name: 'محمد رمضان بخيت', email: 'm_bkeet@yahoo.com' });
+      setIsGoogleConnected(false);
     }
   };
 
@@ -521,18 +525,35 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleConnectGoogle = async () => {
+    if (!isOwnerSuperAdmin) {
+      showToast('ربط Google Drive المركزي متاح لحساب المالك الرئيسي (Super Admin) فقط حتى لا تُخزَّن ملفات المركز على حسابات الموظفين.', 'info');
+      return;
+    }
     try {
       setIsSyncingDrive(true);
-      const token = await GoogleDriveService.requestAccessToken();
+      const token = await GoogleDriveService.requestAccessToken(true);
       setIsGoogleConnected(true);
-      const user = GoogleDriveService.getConnectedUser();
-      setGoogleUser(user || { name: 'محمد رمضان بخيت', email: 'm_bkeet@yahoo.com' });
-      showToast('تم الاتصال بحساب Google Drive بنجاح! ☁️', 'success');
+      const gUser = GoogleDriveService.getConnectedUser();
+      if (gUser) setGoogleUser(gUser);
+
+      const folderId = await GoogleDriveService.getOrCreateCurriculumFolder(token).catch(() => '');
+      const nextSettings: SystemSettings = {
+        ...settings,
+        driveMasterLinked: true,
+        driveMasterOwnerEmail: gUser?.email || settings.driveMasterOwnerEmail || '',
+        driveMasterOwnerName: gUser?.name || user?.name || 'المالك الرئيسي',
+        driveMasterLinkedAt: new Date().toISOString(),
+        driveMasterFolderId: folderId || settings.driveMasterFolderId || ''
+      };
+      setSettings(nextSettings);
+      await api.updateSettings(nextSettings).catch(() => {});
+      refreshAll();
+      showToast('تم ربط حساب Google Drive المركزي للمالك بنجاح! ☁️', 'success');
       fetchDriveBackups(token);
     } catch (err: any) {
       const msg = err.message || '';
       if (msg.includes('invalid_client') || msg.includes('Client was not found') || msg.includes('401')) {
-        showToast('معرف عميل Google OAuth غير مفعل في المشروع الحالي. ننصح بالاعتماد على الحفظ التلقائي على القرص المحلي (D أو E) أو تنزيل ملف JSON.', 'error');
+        showToast('معرف عميل Google OAuth غير مفعل في المشروع الحالي. ننصح بالاعتماد على الحفظ التلقائي على القرص المحلي أو تنزيل ملف JSON.', 'error');
       } else {
         showToast(msg || 'فشل الاتصال بـ Google Drive', 'error');
       }
@@ -541,19 +562,37 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleDisconnectGoogle = () => {
+  const handleDisconnectGoogle = async () => {
     GoogleDriveService.disconnect();
     setIsGoogleConnected(false);
+    setGoogleUser(null);
     setDriveBackups([]);
-    showToast('تم إلغاء ربط حساب Google Drive', 'info');
+    if (isOwnerSuperAdmin) {
+      const nextSettings: SystemSettings = {
+        ...settings,
+        driveMasterLinked: false,
+        driveMasterOwnerEmail: '',
+        driveMasterOwnerName: '',
+        driveMasterLinkedAt: '',
+        driveMasterFolderId: ''
+      };
+      setSettings(nextSettings);
+      await api.updateSettings(nextSettings).catch(() => {});
+      refreshAll();
+    }
+    showToast('تم إلغاء ربط حساب Google Drive المركزي', 'info');
   };
 
   const handleBackupToGoogleDrive = async () => {
+    if (!isOwnerSuperAdmin) {
+      showToast('رفع النسخ السحابية إلى Google Drive متاح لحساب المالك الرئيسي فقط — استخدم الحفظ المحلي على الجهاز.', 'info');
+      return;
+    }
     setIsSyncingDrive(true);
     try {
       const backupData = await api.getBackupData();
       const res = await GoogleDriveService.uploadBackup(backupData);
-      showToast(`تم رفع النسخة السحابية (${res.fileName}) إلى Google Drive بنجاح! ☁️🚀`, 'success');
+      showToast(`تم رفع النسخة السحابية (${res.fileName}) إلى Google Drive المالك بنجاح! ☁️🚀`, 'success');
       fetchDriveBackups();
     } catch (err: any) {
       showToast(err.message || 'فشل رفع النسخة إلى Google Drive', 'error');
@@ -563,13 +602,15 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleRestoreFromGoogleDrive = async (fileId: string, fileName: string) => {
-    // window.confirm removed
-
+    if (!isOwnerSuperAdmin) {
+      showToast('الاستعادة من Google Drive متاحة لحساب المالك الرئيسي فقط.', 'info');
+      return;
+    }
     setIsSyncingDrive(true);
     try {
       const data = await GoogleDriveService.downloadBackup(fileId);
       await api.restoreBackupData(data);
-      showToast('تم استعادة قاعدة البيانات بالكامل من Google Drive بنجاح! 🔄', 'success');
+      showToast(`تم استعادة قاعدة البيانات بالكامل من (${fileName}) بنجاح! 🔄`, 'success');
       refreshAll();
     } catch (err: any) {
       showToast(err.message || 'فشل استعادة البيانات من Google Drive', 'error');
@@ -1240,6 +1281,95 @@ export const SettingsView: React.FC = () => {
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* SECTION 5: Central Owner-Only Google Drive Storage */}
+            <div className="mt-6 bg-slate-50/70 dark:bg-slate-800/40 border border-indigo-200 dark:border-indigo-500/30 rounded-2xl p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/60 dark:border-slate-700/60">
+                <div className="flex items-center gap-2 text-slate-900 dark:text-white font-black text-sm">
+                  <Cloud className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>التخزين السحابي المركزي على Google Drive (حساب المالك فقط)</span>
+                </div>
+                <span className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                  settings.driveMasterLinked
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                    : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}>
+                  {settings.driveMasterLinked
+                    ? `مرتبط بحساب المالك (${settings.driveMasterOwnerEmail || settings.driveMasterOwnerName || 'حساب المالك'})`
+                    : 'غير مربوط بعد — يديره المالك الرئيسي فقط'}
+                </span>
+              </div>
+
+              {isOwnerSuperAdmin ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    يربط هذا القسم <strong>حساب Google Drive الخاص بالمالك الرئيسي فقط</strong> لحفظ النسخ الكاملة وأرشيف الفصول بدون طلب ربط أو إزعاج من حسابات الموظفين أو المدربين.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isSyncingDrive}
+                      onClick={handleConnectGoogle}
+                      className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-black text-xs rounded-xl shadow-sm transition-all cursor-pointer"
+                    >
+                      <Link className="w-3.5 h-3.5" />
+                      <span>{isGoogleConnected ? 'جلسة المالك نشطة ✓ (تحديث الربط)' : settings.driveMasterLinked ? 'تفعيل جلسة المالك لهذا المتصفح ☁️' : 'ربط حساب المالك بـ Google Drive ☁️'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSyncingDrive}
+                      onClick={handleBackupToGoogleDrive}
+                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-xs rounded-xl shadow-sm transition-all cursor-pointer"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      <span>{isSyncingDrive ? 'جارٍ الرفع...' : 'رفع نسخة احتياطية الآن'}</span>
+                    </button>
+
+                    {(settings.driveMasterLinked || isGoogleConnected) && (
+                      <button
+                        type="button"
+                        onClick={handleDisconnectGoogle}
+                        className="flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                      >
+                        <Unlink className="w-3.5 h-3.5" />
+                        <span>إلغاء الربط</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {isGoogleConnected && driveBackups.length > 0 && (
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-1.5">
+                      <div className="text-[11px] font-black text-slate-700 dark:text-slate-300">
+                        آخر النسخ على Drive المالك ({driveBackups.length}):
+                      </div>
+                      <div className="max-h-36 overflow-y-auto space-y-1">
+                        {driveBackups.slice(0, 5).map((bf) => (
+                          <div key={bf.id} className="flex items-center justify-between gap-2 text-[11px] p-1.5 rounded-lg bg-slate-50 dark:bg-slate-950">
+                            <span className="truncate font-mono text-slate-800 dark:text-slate-200">{bf.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreFromGoogleDrive(bf.id, bf.name)}
+                              className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] shrink-0 cursor-pointer"
+                            >
+                              استعادة
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {isLoadingDriveList && (
+                    <p className="text-[11px] text-slate-500">جارٍ التحقق من النسخ المحفوظة على Google Drive...</p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  حساب Google Drive السحابي مُخصص لصاحب المنصة فقط حتى لا يتم التخزين على حسابات الموظفين. بيانات حصصك وعملك اليومي تُحفظ تلقائياً على جهاز المركز (Local Disk &amp; Vault) ويمكنك تنزيل نسخة JSON أو Excel في أي وقت.
+                </p>
+              )}
             </div>
 
             {/* Quick Note */}

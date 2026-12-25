@@ -57,6 +57,7 @@ import { TrainerGroupsManager } from '../components/trainer/TrainerGroupsManager
 import { TrainerAddGroupModal } from '../components/trainer/TrainerAddGroupModal';
 import { TrainerStudentProfileModal, formatEgyptWhatsAppNumber } from '../components/trainer/TrainerStudentProfileModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
+import { LocalQrCode } from '../components/LocalQrCode';
 import { isTrainerSessionActive, setTrainerLabSessionState } from '../utils/labSecurity';
 import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
 import { InteractiveSessionsView } from './InteractiveSessionsView';
@@ -2340,7 +2341,20 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                               <div style={{ textAlign: 'center' }}>
                                 <p style={{ color: '#64748b', margin: '0 0 10px' }}>رمز التحقق (QR):</p>
                                 <div style={{ border: '1px solid #cbd5e1', padding: '5px', borderRadius: '8px' }}>
-                                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=VOUCHER-${idx}`} alt="QR" style={{ width: '80px', height: '80px' }} />
+                                  <LocalQrCode
+                                    value={JSON.stringify({
+                                      type: 'trainer_settlement_voucher',
+                                      voucher: s.id || `VOUCHER-${idx + 1}`,
+                                      trainer: trainer.name,
+                                      trainerCode: trainer.code || trainer.id,
+                                      amount: s.amount,
+                                      date: s.date || new Date().toISOString().split('T')[0],
+                                      notes: s.notes || 'أتعاب تدريب'
+                                    })}
+                                    size={120}
+                                    alt="QR"
+                                    className="w-20 h-20 bg-white"
+                                  />
                                 </div>
                               </div>
                             </div>

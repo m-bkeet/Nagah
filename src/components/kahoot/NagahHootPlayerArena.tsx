@@ -715,6 +715,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   return (
     <div
       dir="rtl"
+      data-no-autofit="true"
       className={`${
         standalone ? 'relative h-[100dvh] w-full' : 'fixed inset-0 z-[160] h-[100dvh]'
       } bg-slate-950 text-white flex flex-col overflow-hidden`}

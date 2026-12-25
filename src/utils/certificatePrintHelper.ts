@@ -11,6 +11,7 @@ import {
   translateGradeToEnglish,
   transliterateArabicToEnglish
 } from './certificateHelpers';
+import { generateQrSvgDataUri } from './qrHelper';
 
 const hasArabicChars = (s: unknown): boolean => /[\u0600-\u06FF]/.test(String(s || ''));
 
@@ -865,7 +866,7 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
     (typeof window !== 'undefined'
       ? `${window.location.origin}/?verify=${encodeURIComponent(serial)}${cert.traineeCode ? `&code=${encodeURIComponent(cert.traineeCode)}` : ''}`
       : `https://nagah-center.com/verify?id=${encodeURIComponent(serial)}`);
-  const qrImgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(verifyHref)}`;
+  const qrImgSrc = generateQrSvgDataUri(verifyHref);
   const stars = Math.min(5, Math.max(3, Number(cert.starsCount) || 5));
   const pointsLabel = cert.pointsEarned
     ? isEn

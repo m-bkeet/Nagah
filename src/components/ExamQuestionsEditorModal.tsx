@@ -72,6 +72,8 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
   // Curriculum Fast-Load State
   const [selectedCurriculumId, setSelectedCurriculumId] = useState<string>('ict-primary-6-ar');
   const [selectedSec2Scope, setSelectedSec2Scope] = useState<string>('quick-10');
+  const [questionLang, setQuestionLang] = useState<'ar' | 'en' | 'bilingual'>('ar');
+  const [questionSource, setQuestionSource] = useState<'curriculum' | 'ai' | 'ministry' | 'manual'>('curriculum');
   const scrollBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -370,11 +372,35 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
             </button>
           </div>
 
-          {/* Ministry Curriculum Quick Import */}
+          {/* Ministry Curriculum Quick Import & Language/Source Selectors */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 shrink-0">
-              استيراد من مناهج الوزارة:
-            </span>
+            <div className="flex items-center gap-1 bg-white dark:bg-slate-900 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
+              <span className="text-[10px] font-black text-slate-700 dark:text-slate-300">لغة الأسئلة:</span>
+              <select
+                value={questionLang}
+                onChange={e => setQuestionLang(e.target.value as any)}
+                className="bg-transparent text-xs font-bold text-indigo-600 dark:text-indigo-400 focus:outline-none cursor-pointer"
+              >
+                <option value="ar">عربي 🇪🇬</option>
+                <option value="en">English 🇬🇧</option>
+                <option value="bilingual">مزدوج (Bilingual)</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1 bg-white dark:bg-slate-900 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
+              <span className="text-[10px] font-black text-slate-700 dark:text-slate-300">المصدر:</span>
+              <select
+                value={questionSource}
+                onChange={e => setQuestionSource(e.target.value as any)}
+                className="bg-transparent text-xs font-bold text-emerald-600 dark:text-emerald-400 focus:outline-none cursor-pointer"
+              >
+                <option value="curriculum">بنك المنهج الرسمي</option>
+                <option value="ministry">امتحانات الوزارة</option>
+                <option value="ai">توليد ذكي (AI)</option>
+                <option value="manual">إدخال يدوي</option>
+              </select>
+            </div>
+
             <select
               value={selectedCurriculumId}
               onChange={e => setSelectedCurriculumId(e.target.value)}
@@ -390,28 +416,23 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
               <select
                 value={selectedSec2Scope}
                 onChange={e => setSelectedSec2Scope(e.target.value)}
-                className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-300 dark:border-indigo-700 text-indigo-900 dark:text-indigo-200 rounded-xl text-xs font-bold focus:outline-none max-w-[230px]"
+                className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-300 dark:border-indigo-700 text-indigo-900 dark:text-indigo-200 rounded-xl text-xs font-bold focus:outline-none max-w-[180px]"
               >
-                <option value="quick-10">مراجعة سريعة متوازنة (10 أسئلة - 4 أنواع)</option>
-                <option value="unit-1">الوحدة 1 كاملة (10 أسئلة سريعة)</option>
-                <option value="unit-2">الوحدة 2 كاملة (10 أسئلة سريعة)</option>
-                <option value="unit-3">الوحدة 3 كاملة (10 أسئلة سريعة)</option>
-                <option value="unit-4">الوحدة 4 كاملة (10 أسئلة سريعة)</option>
-                {SEC2_LESSONS_META.map(l => (
-                  <option key={l.lessonId} value={l.lessonId}>
-                    {l.code}: {l.titleEn.replace(/^Lesson \d-\d:\s*/, '')} (8 أسئلة)
-                  </option>
-                ))}
-                <option value="all">كل دروس المنهج (112 سؤال كامل)</option>
+                <option value="quick-10">مراجعة سريعة (10 أسئلة)</option>
+                <option value="unit-1">الوحدة 1</option>
+                <option value="unit-2">الوحدة 2</option>
+                <option value="unit-3">الوحدة 3</option>
+                <option value="unit-4">الوحدة 4</option>
+                <option value="all">كل وحدات المنهج</option>
               </select>
             )}
             <button
               onClick={handleImportCurriculumQuestions}
-              className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0"
-              title="إضافة أسئلة هذا المنهج/الدرس إلى الاختبار الحالي"
+              className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 text-white rounded-xl text-xs font-black shadow-sm transition-all cursor-pointer shrink-0 flex items-center gap-1"
+              title="استيراد الأسئلة للاختبار الحالي"
             >
-              <Sparkles className="w-3.5 h-3.5 inline mr-1" />
-              <span>استيراد</span>
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>استيراد 📥</span>
             </button>
           </div>
         </div>

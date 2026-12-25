@@ -22,6 +22,7 @@ import { numberToArabicWords } from '../utils/numberToArabicWords';
 import { resolveDisplayNextDueDate } from '../utils/paymentUtils';
 import { OfficialSealBadge } from '../components/OfficialSealBadge';
 import { CertificateA4Sheet } from '../components/CertificateA4Sheet';
+import { LocalQrCode } from '../components/LocalQrCode';
 import { captureA4CertificateToCanvas, A4_LANDSCAPE_PX } from '../utils/captureUtils';
 import {
   printCertificateHtmlAsA4,
@@ -164,72 +165,83 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({ 
               setRecordType('not_found');
             }
           }
-        } else if (verifyId) {
+        } else if (verifyId || verifyAttestation) {
+          const targetKey = String(verifyId || verifyAttestation || '').trim();
           let verifiedCert: any = null;
+          let verifiedAttestation: any = null;
           let branding: any = null;
           let templatesList: any[] = [];
           try {
             const verifyRes = await request<{
               success: boolean;
+              recordType?: 'certificate' | 'attestation';
               certificate?: any;
+              attestation?: any;
               centerBranding?: any;
               availableTemplates?: any[];
-            }>(`/certificates/verify/${encodeURIComponent(verifyId)}`);
-            if (verifyRes?.success && verifyRes.certificate) {
-              verifiedCert = verifyRes.certificate;
+            }>(`/certificates/verify/${encodeURIComponent(targetKey)}`);
+            if (verifyRes?.success) {
               branding = verifyRes.centerBranding || null;
-              templatesList = Array.isArray(verifyRes.availableTemplates) ? verifyRes.availableTemplates : [];
+              if (verifyRes.recordType === 'attestation' && verifyRes.attestation) {
+                verifiedAttestation = verifyRes.attestation;
+              } else if (verifyRes.certificate) {
+                verifiedCert = verifyRes.certificate;
+                templatesList = Array.isArray(verifyRes.availableTemplates) ? verifyRes.availableTemplates : [];
+              }
             }
           } catch {}
 
-          if (!verifiedCert) {
-            const certs = await api.getCertificates().catch(() => []);
-            const key = String(verifyId).trim().toLowerCase();
-            verifiedCert = (certs || []).find(
-              (c: any) =>
-                String(c.id || '').trim().toLowerCase() === key ||
-                String(c.serialNumber || '').trim().toLowerCase() === key ||
-                String(c.certificateNumber || '').trim().toLowerCase() === key ||
-                String(c.code || '').trim().toLowerCase() === key
-            );
-          }
-
-          if (!verifiedCert) {
-            try {
-              const cached = localStorage.getItem('nagah_certificates') || localStorage.getItem('certificates');
-              if (cached) {
-                const parsed = JSON.parse(cached);
-                const key = String(verifyId).trim().toLowerCase();
-                verifiedCert = parsed.find(
-                  (c: any) =>
-                    String(c.id || '').trim().toLowerCase() === key ||
-                    String(c.serialNumber || '').trim().toLowerCase() === key ||
-                    String(c.certificateNumber || '').trim().toLowerCase() === key ||
-                    String(c.code || '').trim().toLowerCase() === key
-                );
-              }
-            } catch {}
-          }
-
-          if (verifiedCert) {
-            const initTheme = mapTemplateThemeToLightThemeId(verifiedCert.templateTheme || 'royal_gold');
-            const initLang: 'ar' | 'en' = verifiedCert.language === 'en' ? 'en' : 'ar';
-            setRecordType('certificate');
-            setRecordData(verifiedCert);
+          if (verifiedAttestation) {
+            setRecordType('attestation');
+            setRecordData(verifiedAttestation);
             setCenterBranding(branding);
-            setAvailableTemplates(templatesList);
-            setOriginalTheme(initTheme);
-            setSelectedTheme(initTheme);
-            setOriginalLang(initLang);
-            setCertLang(initLang);
-            setCustomAccentColor('');
           } else {
-            setErrorMsg('عذراً، لم يتم العثور على الشهادة أو المستند برقم التحقق المطلوب.');
-            setRecordType('not_found');
+            if (!verifiedCert && verifyId) {
+              const certs = await api.getCertificates().catch(() => []);
+              const key = targetKey.toLowerCase();
+              verifiedCert = (certs || []).find(
+                (c: any) =>
+                  String(c.id || '').trim().toLowerCase() === key ||
+                  String(c.serialNumber || '').trim().toLowerCase() === key ||
+                  String(c.certificateNumber || '').trim().toLowerCase() === key ||
+                  String(c.code || '').trim().toLowerCase() === key
+              );
+            }
+
+            if (!verifiedCert && verifyId) {
+              try {
+                const cached = localStorage.getItem('nagah_certificates') || localStorage.getItem('certificates');
+                if (cached) {
+                  const parsed = JSON.parse(cached);
+                  const key = targetKey.toLowerCase();
+                  verifiedCert = parsed.find(
+                    (c: any) =>
+                      String(c.id || '').trim().toLowerCase() === key ||
+                      String(c.serialNumber || '').trim().toLowerCase() === key ||
+                      String(c.certificateNumber || '').trim().toLowerCase() === key ||
+                      String(c.code || '').trim().toLowerCase() === key
+                  );
+                }
+              } catch {}
+            }
+
+            if (verifiedCert) {
+              const initTheme = mapTemplateThemeToLightThemeId(verifiedCert.templateTheme || 'royal_gold');
+              const initLang: 'ar' | 'en' = verifiedCert.language === 'en' ? 'en' : 'ar';
+              setRecordType('certificate');
+              setRecordData(verifiedCert);
+              setCenterBranding(branding);
+              setAvailableTemplates(templatesList);
+              setOriginalTheme(initTheme);
+              setSelectedTheme(initTheme);
+              setOriginalLang(initLang);
+              setCertLang(initLang);
+              setCustomAccentColor('');
+            } else {
+              setErrorMsg('عذراً، لم يتم العثور على الشهادة أو الإفادة برقم التحقق المطلوب.');
+              setRecordType('not_found');
+            }
           }
-        } else if (verifyAttestation) {
-          setRecordType('attestation');
-          setRecordData({ attestationNumber: verifyAttestation });
         } else {
           setErrorMsg('لم يتم توفير رقم تحقق أو سند صالح في الرابط.');
           setRecordType('not_found');
@@ -646,8 +658,9 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({ 
                 </div>
                 <div className="flex flex-col items-center shrink-0">
                   <div className="w-16 h-16 bg-white p-1 rounded-lg border border-slate-300 shadow-xs flex items-center justify-center">
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(verifyUrl)}`}
+                    <LocalQrCode
+                      value={verifyUrl}
+                      size={120}
                       alt="QR Verification"
                       className="w-full h-full object-contain"
                     />
@@ -997,6 +1010,74 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({ 
                     </div>
                   );
                 })()}
+              </div>
+            </div>
+          ) : recordType === 'attestation' && recordData ? (
+            <div className="space-y-4 text-slate-900">
+              <div className="flex items-start justify-between border-b-2 border-amber-200 pb-4">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={centerBranding?.logoUrl || '/icon-512.png'}
+                    alt="شعار المركز"
+                    className="w-12 h-12 rounded-2xl object-contain bg-white border border-amber-300 p-1 shadow-xs"
+                  />
+                  <div>
+                    <h2 className="text-base font-black text-slate-900">
+                      {centerBranding?.centerName || 'مركز النجاح للتدريب والاستشارات'}
+                    </h2>
+                    <p className="text-[11px] text-amber-700 font-bold">إفادة رسمية معتمدة لتنفيذ برنامج تدريبي / محاضرة</p>
+                  </div>
+                </div>
+                <div className="text-left font-mono text-xs">
+                  <span className="text-[10px] text-slate-500 block">رقم القيد</span>
+                  <span className="font-black text-amber-700 select-all">{recordData.attestationNumber || recordData.id}</span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                <div>
+                  <span className="text-[10px] text-slate-500 font-bold block">عنوان الإفادة / البرنامج:</span>
+                  <span className="font-black text-slate-900 text-sm">{recordData.title || 'إفادة تنفيذ تدريب'}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <span className="text-[10px] text-slate-500 font-bold block">اسم المدرب المعتمد:</span>
+                    <span className="font-black text-indigo-700 text-sm">{recordData.trainerName || 'مدرب معتمد'}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-500 font-bold block">كود المدرب:</span>
+                    <span className="font-mono font-bold text-slate-800">{recordData.trainerCode || '—'}</span>
+                  </div>
+                  {recordData.courseName && (
+                    <div>
+                      <span className="text-[10px] text-slate-500 font-bold block">الدورة التدريبية:</span>
+                      <span className="font-bold text-slate-800">{recordData.courseName}</span>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-[10px] text-slate-500 font-bold block">تاريخ التنفيذ والساعات:</span>
+                    <span className="font-bold text-slate-800 font-mono">
+                      {recordData.executionDate || '—'} ({recordData.hoursCount || 0} ساعة)
+                    </span>
+                  </div>
+                </div>
+                {recordData.branchName && (
+                  <div className="pt-1 border-t border-slate-200 text-[11px] text-slate-600">
+                    الفرع المعتمد للتنفيذ: <strong className="text-slate-900">{recordData.branchName}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-dashed border-slate-300">
+                <div className="text-right space-y-1">
+                  <p className="text-xs font-black text-emerald-700">تم التحقق من صحة الإفادة وتوثيقها بالنظام ✅</p>
+                  <p className="text-[11px] text-slate-500">
+                    اعتماد: {centerBranding?.managerName || 'د. محمد رمضان بخيت'}
+                  </p>
+                </div>
+                <div className="w-16 h-16 bg-white p-1 rounded-xl border border-slate-300 shadow-xs">
+                  <LocalQrCode value={verifyUrl} size={120} alt="Attestation QR" className="w-full h-full object-contain" />
+                </div>
               </div>
             </div>
           ) : (

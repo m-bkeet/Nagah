@@ -989,6 +989,11 @@ export interface SystemSettings {
   adminPasscode?: string;
   trainerPasscode?: string;
   rolePermissions?: RolePermissionConfig[];
+  driveMasterLinked?: boolean;
+  driveMasterOwnerEmail?: string;
+  driveMasterOwnerName?: string;
+  driveMasterLinkedAt?: string;
+  driveMasterFolderId?: string;
 }
 
 export interface CenterSettings {
@@ -1028,6 +1033,11 @@ export interface CenterSettings {
   customGuideItems?: Array<{ id: string; title: string; code?: string; detail: string }>;
   pointRules?: PointRule[];
   rolePermissions?: RolePermissionConfig[];
+  driveMasterLinked?: boolean;
+  driveMasterOwnerEmail?: string;
+  driveMasterOwnerName?: string;
+  driveMasterLinkedAt?: string;
+  driveMasterFolderId?: string;
 }
 
 export interface PromotionRuleMapping {

@@ -90,14 +90,28 @@ export function getPublicTrainerPortalUrl(trainerId?: string): string {
     : `${base}/?view=trainer_portal`;
 }
 
-export function getPublicStudentPortalUrl(_studentCode?: string): string {
+export function getPublicStudentPortalUrl(studentCode?: string): string {
   const base = getPublicBaseUrl();
-  return `${base}/?view=student_portal`;
+  const clean = String(studentCode || '').trim();
+  return clean
+    ? `${base}/?view=student_portal&code=${encodeURIComponent(clean)}`
+    : `${base}/?view=student_portal`;
 }
 
-export function getPublicParentPortalUrl(_studentCode?: string): string {
+export function getPublicParentPortalUrl(studentCode?: string): string {
   const base = getPublicBaseUrl();
-  return `${base}/?view=parent_portal`;
+  const clean = String(studentCode || '').trim();
+  return clean
+    ? `${base}/?view=parent_portal&code=${encodeURIComponent(clean)}`
+    : `${base}/?view=parent_portal`;
+}
+
+export function getPublicSmartCardUrl(studentCode?: string): string {
+  const base = getPublicBaseUrl();
+  const clean = String(studentCode || '').trim();
+  return clean
+    ? `${base}/?view=smart_card&code=${encodeURIComponent(clean)}`
+    : `${base}/?view=smart_card`;
 }
 
 

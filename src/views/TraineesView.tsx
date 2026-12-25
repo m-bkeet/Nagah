@@ -100,7 +100,8 @@ import {
   ChevronsRight,
   Lock,
   KeyRound,
-  HardDrive
+  HardDrive,
+  QrCode
  } from 'lucide-react';
 import { Trainee, Course, Group, Trainer, Branch, PaymentMethod } from '../types';
 import { StudentPhotoCropperModal } from '../components/StudentPhotoCropperModal';
@@ -115,6 +116,7 @@ import { GoogleFormsImportModal } from '../components/GoogleFormsImportModal';
 import { GoogleDriveService } from '../services/googleDrive';
 import { resolveTraineePhotoUrl } from '../utils/googleDriveHelper';
 import { collectBrowserCachedTraineePhotos } from '../utils/centerLogo';
+import { BarcodeAttendanceScannerModal } from '../components/BarcodeAttendanceScannerModal';
 
 const getTraineePhoto = (t: any): string => {
   if (!t) return '';
@@ -390,6 +392,7 @@ export const TraineesView: React.FC = () => {
   const [scannerTraineeId, setScannerTraineeId] = useState<string | undefined>(undefined);
   const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
   const [selectedDigitalCardTrainee, setSelectedDigitalCardTrainee] = useState<Trainee | null>(null);
+  const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
   const [isFlashDriveModalOpen, setIsFlashDriveModalOpen] = useState(false);
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [codeRegenNotice, setCodeRegenNotice] = useState<string | null>(null);
@@ -2134,6 +2137,16 @@ export const TraineesView: React.FC = () => {
             </button>
 
 
+
+            {/* QR Attendance Scanner Quick Button (Mobile & Desktop) */}
+            <button
+              onClick={() => setIsBarcodeScannerOpen(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-sm border border-indigo-400/50 transition-all active:scale-95 cursor-pointer"
+              title="مسح باركود الكارنيه لتسجيل الحضور أو فتح البطاقة"
+            >
+              <QrCode className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">مسح حضور QR</span>
+            </button>
 
             {/* Primary Action Button: Add Trainee */}
             <button
@@ -6553,6 +6566,23 @@ export const TraineesView: React.FC = () => {
         courseName={courses.find((c: any) => c.id === activeTrainee?.courseId)?.title || courses.find((c: any) => c.id === activeTrainee?.courseId)?.name || ''}
         groupName={groups.find((g: any) => g.id === activeTrainee?.groupId)?.name || ''}
         onShowToast={showToast}
+      />
+
+      {/* Smart QR / Barcode Attendance Scanner */}
+      <BarcodeAttendanceScannerModal
+        isOpen={isBarcodeScannerOpen}
+        onClose={() => setIsBarcodeScannerOpen(false)}
+        trainees={trainees}
+        groupId={selectedGroup !== 'all' ? selectedGroup : undefined}
+        branchId={selectedBranch !== 'all' ? selectedBranch : undefined}
+        courseId={selectedCourse !== 'all' ? selectedCourse : undefined}
+        onCheckedIn={() => {
+          loadData();
+        }}
+        onOpenCard={(scannedTrainee) => {
+          setIsBarcodeScannerOpen(false);
+          setSelectedDigitalCardTrainee(scannedTrainee);
+        }}
       />
 
     </div>

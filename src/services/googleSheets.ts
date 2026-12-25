@@ -32,53 +32,51 @@ export interface SpreadsheetExportResult {
 }
 
 export class GoogleSheetsService {
-  // Check if token is available (ignores any legacy mock tokens)
+  private static memToken: string | null = null;
+  private static memExpiresAt: number = 0;
+  private static memUser: { email?: string; name?: string; picture?: string } | null = null;
+
+  static isConfigured(): boolean {
+    return true;
+  }
+
   static getStoredToken(): string | null {
     const token = GoogleDriveService.getStoredToken();
     if (token && !token.startsWith('mock_')) return token;
 
-    const item = localStorage.getItem(SHEETS_TOKEN_KEY);
-    if (!item) return null;
-    try {
-      const parsed = JSON.parse(item);
-      if (!parsed?.token || String(parsed.token).startsWith('mock_')) {
-        localStorage.removeItem(SHEETS_TOKEN_KEY);
-        return null;
-      }
-      if (Date.now() > parsed.expiresAt) {
-        localStorage.removeItem(SHEETS_TOKEN_KEY);
-        return null;
-      }
-      return parsed.token;
-    } catch {
-      return null;
+    if (this.memToken && !this.memToken.startsWith('mock_') && (this.memExpiresAt === 0 || Date.now() < this.memExpiresAt)) {
+      return this.memToken;
     }
+    this.memToken = null;
+    this.memExpiresAt = 0;
+    return null;
   }
 
   static saveToken(token: string, expiresInSeconds: number = 3600) {
     if (!token || token.startsWith('mock_')) return;
-    const expiresAt = Date.now() + (expiresInSeconds - 60) * 1000;
-    localStorage.setItem(SHEETS_TOKEN_KEY, JSON.stringify({ token, expiresAt }));
+    this.memToken = token;
+    this.memExpiresAt = Date.now() + Math.max(60, expiresInSeconds - 60) * 1000;
+    try {
+      localStorage.removeItem(SHEETS_TOKEN_KEY);
+      localStorage.removeItem(SHEETS_USER_KEY);
+    } catch {}
     GoogleDriveService.saveToken(token, expiresInSeconds);
   }
 
   static getConnectedUser(): { email?: string; name?: string; picture?: string } | null {
     const token = this.getStoredToken();
     if (!token) return null;
-    const user = GoogleDriveService.getConnectedUser();
-    if (user) return user;
-    const item = localStorage.getItem(SHEETS_USER_KEY);
-    if (!item) return null;
-    try {
-      return JSON.parse(item);
-    } catch {
-      return null;
-    }
+    return GoogleDriveService.getConnectedUser() || this.memUser;
   }
 
   static disconnect() {
-    localStorage.removeItem(SHEETS_TOKEN_KEY);
-    localStorage.removeItem(SHEETS_USER_KEY);
+    this.memToken = null;
+    this.memExpiresAt = 0;
+    this.memUser = null;
+    try {
+      localStorage.removeItem(SHEETS_TOKEN_KEY);
+      localStorage.removeItem(SHEETS_USER_KEY);
+    } catch {}
     GoogleDriveService.disconnect();
   }
 

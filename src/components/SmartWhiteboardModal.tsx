@@ -1137,7 +1137,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className={`fixed inset-0 z-[9998] flex flex-col dir-rtl select-none ${isFullscreen ? 'p-0' : 'p-2 sm:p-4'}`}>
+    <div data-no-autofit="true" className={`fixed inset-0 z-[9998] flex flex-col dir-rtl select-none ${isFullscreen ? 'p-0' : 'p-2 sm:p-4'}`}>
       {/* Container Card */}
       <div className="w-full h-full bg-slate-950/98 rounded-2xl sm:rounded-3xl border border-slate-800 shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl">
         

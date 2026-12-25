@@ -211,8 +211,24 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   const initialSession = getInitialStudentSession();
 
-  // Login State - always start clean unless manually entered
-  const [studentCodeInput, setStudentCodeInput] = useState('');
+  const { urlPrefillCode, isQrCheckinIntent } = useMemo(() => {
+    if (typeof window === 'undefined') return { urlPrefillCode: '', isQrCheckinIntent: false };
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const rawCode = sp.get('code') || sp.get('studentCode') || '';
+      const clean = rawCode.trim();
+      const action = (sp.get('action') || '').trim().toLowerCase();
+      return {
+        urlPrefillCode: clean,
+        isQrCheckinIntent: action === 'checkin' && Boolean(clean)
+      };
+    } catch {
+      return { urlPrefillCode: '', isQrCheckinIntent: false };
+    }
+  }, []);
+
+  // Login State - always start clean unless manually entered or pre-filled from QR code (auth still required)
+  const [studentCodeInput, setStudentCodeInput] = useState(() => (initialSession?.student ? '' : urlPrefillCode));
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => !!initialSession?.student);
@@ -2172,6 +2188,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 أدخل كود الطالب وكلمة المرور (أو رقم الهاتف لأول مرة)
               </p>
             </div>
+
+            {urlPrefillCode && (
+              <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-black">
+                    {isQrCheckinIntent
+                      ? `تمت قراءة كود البطاقة الذكية (${urlPrefillCode}) بنجاح`
+                      : `تم تعبئة كود الطالب (${urlPrefillCode}) من رابط الكارنيه`}
+                  </p>
+                  <p className="text-[11px] opacity-90 mt-0.5">
+                    أدخل رقم الهاتف المسجل أو كلمة المرور الخاصة بك للدخول الآمن إلى بوابة الطالب.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {loginError && (
               <div className="space-y-2">

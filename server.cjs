@@ -27,7 +27,6 @@ var import_http = __toESM(require("http"), 1);
 var import_path12 = __toESM(require("path"), 1);
 var import_os9 = __toESM(require("os"), 1);
 var import_fs12 = __toESM(require("fs"), 1);
-var import_vite = require("vite");
 var import_genai2 = require("@google/genai");
 var import_pg = __toESM(require("pg"), 1);
 
@@ -152,8 +151,8 @@ var ContextFilterEngine = class {
   /**
    * Filters trainers available for the current branch, course, and group selections.
    */
-  static getCompatibleTrainers(selection, allTrainers = []) {
-    return allTrainers.filter((trainer) => {
+  static getCompatibleTrainers(selection, allTrainers2 = []) {
+    return allTrainers2.filter((trainer) => {
       if (selection.branchId && trainer.branchIds && trainer.branchIds.length > 0) {
         if (!trainer.branchIds.includes(selection.branchId) && !trainer.branchIds.includes("all")) return false;
       }
@@ -411,15 +410,20 @@ var DAILY_FREE_READS = 5e4;
 var DAILY_FREE_WRITES = 4e4;
 var DAILY_FREE_DELETES = 2e4;
 var DOMAIN_QUOTA_CONFIG = {
-  grades: { labelAr: "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u062F\u0631\u062C\u0627\u062A", dailyWriteLimit: 5500, protected: true, priority: 1 },
-  points: { labelAr: "\u0627\u0644\u0646\u062C\u0648\u0645 \u0648\u0627\u0644\u0646\u0642\u0627\u0637", dailyWriteLimit: 4500, protected: true, priority: 1 },
-  attendance: { labelAr: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u062D\u0636\u0648\u0631", dailyWriteLimit: 3e3, protected: true, priority: 1 },
-  payments: { labelAr: "\u0627\u0644\u0645\u0627\u0644\u064A\u0627\u062A \u0648\u0627\u0644\u0645\u062F\u0641\u0648\u0639\u0627\u062A", dailyWriteLimit: 1500, protected: true, priority: 1 },
-  certificates: { labelAr: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", dailyWriteLimit: 1500, protected: true, priority: 1 },
-  trainees: { labelAr: "\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628", dailyWriteLimit: 1500, protected: true, priority: 1 },
-  wall: { labelAr: "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A", dailyWriteLimit: 1e3, protected: false, priority: 2 },
-  media: { labelAr: "\u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062A", dailyWriteLimit: 500, protected: false, priority: 2 },
-  system: { labelAr: "\u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", dailyWriteLimit: 500, protected: false, priority: 2 }
+  // Tier 1 (35% = 14,000): Student registration, profiles, counts & issued certificates
+  trainees: { labelAr: "\u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628", dailyWriteLimit: 10500, protected: true, priority: 1 },
+  certificates: { labelAr: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A \u0627\u0644\u0635\u0627\u062F\u0631\u0629", dailyWriteLimit: 3500, protected: true, priority: 1 },
+  // Tier 2 (25% = 10,000): Center finances & receipts (compact JSON only, zero images/PDFs)
+  payments: { labelAr: "\u0627\u0644\u0645\u0627\u0644\u064A\u0627\u062A \u0648\u0633\u0646\u062F\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632", dailyWriteLimit: 1e4, protected: true, priority: 2 },
+  // Tier 3 (25% = 10,000): Student points (1-unit tpts) & homework completion status only
+  points: { labelAr: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 (tpts)", dailyWriteLimit: 7500, protected: true, priority: 3 },
+  homework_status: { labelAr: "\u062D\u0627\u0644\u0629 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A \u0641\u0642\u0637", dailyWriteLimit: 2500, protected: true, priority: 3 },
+  // Tier 4 (15% = 6,000): Capped secondary domains & admin attendance override (Lab = 0% cloud LAN)
+  grades: { labelAr: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u062F\u0631\u062C\u0627\u062A", dailyWriteLimit: 3e3, protected: false, priority: 4 },
+  wall: { labelAr: "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A", dailyWriteLimit: 1200, protected: false, priority: 4 },
+  system: { labelAr: "\u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", dailyWriteLimit: 800, protected: false, priority: 4 },
+  media: { labelAr: "\u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062A (<1.5MB)", dailyWriteLimit: 600, protected: false, priority: 4 },
+  attendance: { labelAr: "\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A (\u0627\u0644\u0645\u0639\u0645\u0644 LAN)", dailyWriteLimit: 400, protected: false, priority: 4 }
 };
 var STUDENT_DAILY_LIMITS = {
   wall_post: 3,
@@ -437,15 +441,44 @@ var ROLE_QUOTA_SHARES = {
   admin: { labelAr: "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0648\u0627\u0644\u0645\u0646\u0635\u0629", sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
   trainers: { labelAr: "\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (\u062D\u0633\u0628 \u0639\u062F\u062F \u0627\u0644\u0637\u0644\u0627\u0628)", sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
   students: { labelAr: "\u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0623\u0648\u0644\u064A\u0627\u0621 \u0627\u0644\u0623\u0645\u0648\u0631", sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
-  emergency: { labelAr: "\u0627\u062D\u062A\u064A\u0627\u0637\u064A \u0627\u0644\u0637\u0648\u0627\u0631\u0626 \u0648\u0627\u0644\u0645\u0639\u0645\u0644", sharePct: 5, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
+  lab: { labelAr: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u062C\u0644\u0633\u0627\u062A (\u0645\u062D\u0644\u064A LAN \u0641\u0642\u0637)", sharePct: 0, dailyWriteLimit: 0, canBorrow: false },
+  emergency: { labelAr: "\u0627\u062D\u062A\u064A\u0627\u0637\u064A \u0627\u0644\u0637\u0648\u0627\u0631\u0626", sharePct: 5, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
 };
 var rolePoolWritesToday = {
   admin: 0,
   trainers: 0,
   students: 0,
+  lab: 0,
   emergency: 0
 };
 var trainerWritesToday = {};
+var groupWritesToday = {};
+var studentWritesToday = {};
+function recordRoleQuotaWrite(pool, units = 1, actorId) {
+  checkDateRollover();
+  const safeUnits = Math.max(1, Math.round(units));
+  rolePoolWritesToday[pool] = (rolePoolWritesToday[pool] || 0) + safeUnits;
+  if (pool === "trainers" && actorId) {
+    const key = String(actorId).trim();
+    if (key) trainerWritesToday[key] = (trainerWritesToday[key] || 0) + safeUnits;
+  }
+  persistQuotaStateToDisk(false);
+}
+function recordEntityQuotaWrite(opts) {
+  checkDateRollover();
+  const safeUnits = Math.max(1, Math.round(opts.units || 1));
+  if (opts.groupId) {
+    const gKey = String(opts.groupId).trim();
+    if (gKey) groupWritesToday[gKey] = (groupWritesToday[gKey] || 0) + safeUnits;
+  }
+  if (Array.isArray(opts.studentIds) && opts.studentIds.length > 0) {
+    for (const sid of opts.studentIds) {
+      const sKey = String(sid || "").trim();
+      if (sKey) studentWritesToday[sKey] = (studentWritesToday[sKey] || 0) + 1;
+    }
+  }
+  persistQuotaStateToDisk(false);
+}
 function computeDynamicTrainerQuotas(trainers = [], groups = [], trainees = []) {
   const trainerPoolBudget = ROLE_QUOTA_SHARES.trainers.dailyWriteLimit;
   const studentCounts = /* @__PURE__ */ new Map();
@@ -480,6 +513,53 @@ function computeDynamicTrainerQuotas(trainers = [], groups = [], trainees = []) 
       remainingWrites: Math.max(0, allocatedWrites - usedWrites)
     };
   }).sort((a, b) => b.activeStudents - a.activeStudents);
+}
+function computeDynamicGroupQuotas(groups = [], trainees = []) {
+  checkDateRollover();
+  const groupPoolBudget = ROLE_QUOTA_SHARES.trainers.dailyWriteLimit;
+  const studentCounts = /* @__PURE__ */ new Map();
+  (Array.isArray(trainees) ? trainees : []).forEach((t) => {
+    if (!t || t.status === "archived" || !t.groupId) return;
+    const gid = String(t.groupId);
+    studentCounts.set(gid, (studentCounts.get(gid) || 0) + 1);
+  });
+  const list = Array.isArray(groups) ? groups : [];
+  const totalWeighted = list.reduce((sum, g) => sum + Math.max(3, studentCounts.get(String(g.id)) || 0), 0) || 1;
+  return list.map((g) => {
+    const id = String(g.id || "");
+    const activeStudents = studentCounts.get(id) || 0;
+    const weight = Math.max(3, activeStudents);
+    const allocatedWrites = Math.max(80, Math.round(weight / totalWeighted * groupPoolBudget));
+    const usedWrites = groupWritesToday[id] || 0;
+    return {
+      groupId: id,
+      groupName: String(g.name || "\u0645\u062C\u0645\u0648\u0639\u0629"),
+      activeStudents,
+      sharePct: Number((weight / totalWeighted * 100).toFixed(1)),
+      allocatedWrites,
+      usedWrites,
+      remainingWrites: Math.max(0, allocatedWrites - usedWrites)
+    };
+  }).sort((a, b) => b.usedWrites - a.usedWrites || b.activeStudents - a.activeStudents);
+}
+function computeDynamicStudentQuotaSummary(trainees = []) {
+  checkDateRollover();
+  const activeCount = Math.max(1, Array.isArray(trainees) ? trainees.filter((t) => t && t.status !== "archived").length : 0);
+  const studentPoolBudget = ROLE_QUOTA_SHARES.students.dailyWriteLimit;
+  const perStudentDailyWrites = Math.max(5, Math.min(80, Math.floor(studentPoolBudget / activeCount)));
+  const totalStudentWritesToday = Object.values(studentWritesToday).reduce((s, v) => s + (Number(v) || 0), 0);
+  const topActiveStudents = Object.entries(studentWritesToday).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([studentId, usedWrites]) => ({
+    studentId,
+    usedWrites,
+    dailyLimit: perStudentDailyWrites
+  }));
+  return {
+    activeStudentsCount: activeCount,
+    studentPoolBudget,
+    perStudentDailyWrites,
+    totalStudentWritesToday,
+    topActiveStudents
+  };
 }
 function getRolePoolQuotaMetrics() {
   checkDateRollover();
@@ -545,15 +625,16 @@ var isServerlessRuntime = Boolean(
 var QUOTA_STATE_FILE = isServerlessRuntime ? import_path.default.join(import_os.default.tmpdir(), "nagah_data", "quota_partitions.json") : import_path.default.join(process.cwd(), "data", "quota_partitions.json");
 function createEmptyDomainCounters() {
   return {
-    points: 0,
-    attendance: 0,
-    payments: 0,
-    certificates: 0,
-    grades: 0,
     trainees: 0,
+    certificates: 0,
+    payments: 0,
+    points: 0,
+    homework_status: 0,
+    grades: 0,
     wall: 0,
     media: 0,
-    system: 0
+    system: 0,
+    attendance: 0
   };
 }
 var readsCountToday = 0;
@@ -573,6 +654,18 @@ function loadQuotaStateFromDisk() {
         writesCountToday = Number(parsed.writesCountToday) || 0;
         deletesCountToday = Number(parsed.deletesCountToday) || 0;
         domainWritesToday = { ...createEmptyDomainCounters(), ...parsed.domainWritesToday || {} };
+        if (parsed.rolePoolWritesToday && typeof parsed.rolePoolWritesToday === "object") {
+          rolePoolWritesToday = { ...rolePoolWritesToday, ...parsed.rolePoolWritesToday, lab: 0 };
+        }
+        if (parsed.trainerWritesToday && typeof parsed.trainerWritesToday === "object") {
+          trainerWritesToday = parsed.trainerWritesToday;
+        }
+        if (parsed.groupWritesToday && typeof parsed.groupWritesToday === "object") {
+          groupWritesToday = parsed.groupWritesToday;
+        }
+        if (parsed.studentWritesToday && typeof parsed.studentWritesToday === "object") {
+          studentWritesToday = parsed.studentWritesToday;
+        }
         if (parsed.studentDailyActions && typeof parsed.studentDailyActions === "object") {
           studentDailyActions = parsed.studentDailyActions;
         }
@@ -602,6 +695,10 @@ function persistQuotaStateToDisk(force = false) {
         deletesCountToday,
         domainWritesToday,
         domainWritesThisHour,
+        rolePoolWritesToday,
+        trainerWritesToday,
+        groupWritesToday,
+        studentWritesToday,
         studentDailyActions
       }),
       "utf-8"
@@ -612,9 +709,10 @@ function persistQuotaStateToDisk(force = false) {
 loadQuotaStateFromDisk();
 function inferDomainFromDocId(docId) {
   const id = String(docId || "").toLowerCase();
-  if (id.includes("point") || id.startsWith("pt_")) return "points";
+  if (id.includes("point") || id.startsWith("pt_") || id.startsWith("tpts_")) return "points";
+  if (id.includes("homework")) return "homework_status";
   if (id.includes("attendance") || id === "devices" || id.includes("lab_")) return "attendance";
-  if (id.includes("payment")) return "payments";
+  if (id.includes("payment") || id.includes("expense") || id.includes("settlement") || id.includes("withdrawal") || id.includes("financialarchive")) return "payments";
   if (id.includes("certificate") || id.includes("cert")) return "certificates";
   if (id.includes("grade") || id.includes("exam")) return "grades";
   if (id.includes("trainee") || id.includes("profile")) return "trainees";
@@ -625,10 +723,11 @@ function inferDomainFromDocId(docId) {
 function inferDomainFromCollection(collectionName) {
   const c = String(collectionName || "").toLowerCase();
   if (c.includes("point") || c.includes("badge")) return "points";
+  if (c.includes("homework")) return "homework_status";
   if (c.includes("attendance")) return "attendance";
-  if (c.includes("payment") || c.includes("expense") || c.includes("settlement")) return "payments";
+  if (c.includes("payment") || c.includes("expense") || c.includes("settlement") || c.includes("withdrawal") || c.includes("financialarchive")) return "payments";
   if (c.includes("certificate") || c.includes("attestation")) return "certificates";
-  if (c.includes("grade") || c.includes("exam") || c.includes("homework")) return "grades";
+  if (c.includes("grade") || c.includes("exam")) return "grades";
   if (c.includes("trainee") || c.includes("trainer") || c.includes("user")) return "trainees";
   if (c.includes("wall") || c.includes("post") || c.includes("comment") || c.includes("message")) return "wall";
   if (c.includes("media") || c.includes("screenshot")) return "media";
@@ -638,8 +737,9 @@ function canWriteDomain(domain, estimatedUnits = 1) {
   checkDateRollover();
   const cfg = DOMAIN_QUOTA_CONFIG[domain] || DOMAIN_QUOTA_CONFIG.system;
   const used = domainWritesToday[domain] || 0;
-  if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - 500) {
-    return { allowed: false, reason: "daily_hard_cap_reached" };
+  const safetyBuffer = cfg.priority === 1 ? 150 : cfg.priority === 2 ? 400 : cfg.priority === 3 ? 800 : 2e3;
+  if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - safetyBuffer) {
+    return { allowed: false, reason: `daily_tier${cfg.priority}_safety_reserve_reached` };
   }
   const hourlyCap = DOMAIN_HOURLY_PACING_LIMIT[domain];
   if (!cfg.protected && hourlyCap) {
@@ -653,7 +753,7 @@ function canWriteDomain(domain, estimatedUnits = 1) {
   }
   if (cfg.protected) {
     const totalRemainingGlobal = Math.max(0, DAILY_FREE_WRITES - writesCountToday);
-    if (totalRemainingGlobal > 500) {
+    if (totalRemainingGlobal > safetyBuffer) {
       return { allowed: true, borrowed: true };
     }
   }
@@ -746,6 +846,10 @@ function checkDateRollover() {
     deletesCountToday = 0;
     domainWritesToday = createEmptyDomainCounters();
     domainWritesThisHour = {};
+    rolePoolWritesToday = { admin: 0, trainers: 0, students: 0, lab: 0, emergency: 0 };
+    trainerWritesToday = {};
+    groupWritesToday = {};
+    studentWritesToday = {};
     studentDailyActions = {};
     persistQuotaStateToDisk(true);
     if (isQuotaExceeded || isReadQuotaExceeded || isWriteQuotaExceeded) {
@@ -878,14 +982,19 @@ var TRANSIENT_COLLECTIONS = /* @__PURE__ */ new Set([
 ]);
 var AUTO_CLOUD_SYNC_COLLECTIONS = /* @__PURE__ */ new Set([
   "trainees",
-  "pointTransactions",
-  "payments"
+  "certificates",
+  "payments",
+  "expenses",
+  "trainerSettlements",
+  "ownerWithdrawals",
+  "pointTransactions"
 ]);
 var DELTA_DOC_TRAINEE_POINTS = "trainee_points_delta";
 var DELTA_DOC_POINTS_BATCH = "points_batch_delta";
 var DELTA_DOC_POINTS_TX = "pt_live_delta";
 var DELTA_DOC_TRAINEES = "trainees_live_delta";
 var DELTA_DOC_PAYMENTS = "payments_live_delta";
+var DELTA_DOC_HOMEWORK_STATUS = "homework_status_live_delta";
 var DELTA_DOC_ATTENDANCE = "attendance_live_delta";
 var DELTA_DOC_GRADES = "grades_live_delta";
 var DELTA_DOC_WALL = "wall_live_delta";
@@ -896,6 +1005,7 @@ var cachedTraineePointsDelta = null;
 var cachedPtDelta = null;
 var cachedTraineesDelta = null;
 var cachedPaymentsDelta = null;
+var cachedHomeworkStatusDelta = null;
 var cachedAttendanceDelta = null;
 var cachedGradesDelta = null;
 var cachedWallDelta = null;
@@ -1753,6 +1863,47 @@ async function syncPaymentDeltaToFirestore(payment, deletedPaymentId) {
     return false;
   }
 }
+async function syncHomeworkStatusDeltaToFirestore(entry) {
+  if (isFirestoreWriteBlocked() || !entry || !entry.id || !entry.traineeId) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_HOMEWORK_STATUS);
+    let baseList = [];
+    if (remoteRes.status === "ok" && Array.isArray(remoteRes.data)) {
+      baseList = [...remoteRes.data];
+    } else if (remoteRes.status === "not_found") {
+      baseList = Array.isArray(cachedHomeworkStatusDelta) ? [...cachedHomeworkStatusDelta] : [];
+    } else if (Array.isArray(cachedHomeworkStatusDelta)) {
+      baseList = [...cachedHomeworkStatusDelta];
+    } else {
+      baseList = [];
+    }
+    const compactItem = {
+      id: String(entry.id),
+      traineeId: String(entry.traineeId),
+      assignmentId: entry.assignmentId ? String(entry.assignmentId) : void 0,
+      taskTitle: entry.taskTitle ? String(entry.taskTitle).slice(0, 80) : void 0,
+      submitted: entry.submitted !== false,
+      status: String(entry.status || "graded"),
+      grade: typeof entry.grade === "number" ? entry.grade : void 0,
+      maxGrade: typeof entry.maxGrade === "number" ? entry.maxGrade : void 0,
+      submittedAt: entry.submittedAt || (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const idx = baseList.findIndex((x) => x && x.id === compactItem.id);
+    if (idx >= 0) {
+      baseList[idx] = { ...baseList[idx], ...compactItem };
+    } else {
+      baseList.unshift(compactItem);
+    }
+    if (baseList.length > 180) {
+      baseList = baseList.slice(0, 180);
+    }
+    cachedHomeworkStatusDelta = baseList;
+    return await writeDeltaDoc(DELTA_DOC_HOMEWORK_STATUS, cachedHomeworkStatusDelta, "sync_deltas");
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
 async function syncTraineesBaseSnapshotToFirestore(allTrainees) {
   if (isFirestoreWriteBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
   try {
@@ -1953,12 +2104,13 @@ async function loadLiveDeltasFromFirestore(changedDocs) {
   }
   const shouldLoad = (docId) => !changedDocs || changedDocs.has(docId);
   const changedDirectPointDocIds = changedDocs ? Array.from(changedDocs).filter((k) => k.startsWith(DIRECT_POINTS_PREFIX)).slice(0, 60) : [];
-  const [tp, tpBatch, pt, tr, pay, att, grd, wall, certs, profs, notifs, directPointDocs] = await Promise.all([
+  const [tp, tpBatch, pt, tr, pay, hwStatus, att, grd, wall, certs, profs, notifs, directPointDocs] = await Promise.all([
     shouldLoad(DELTA_DOC_TRAINEE_POINTS) ? readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_POINTS_BATCH) ? readDeltaDoc(DELTA_DOC_POINTS_BATCH).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_POINTS_TX) ? readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_TRAINEES) ? readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_PAYMENTS) ? readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_HOMEWORK_STATUS) ? readDeltaDoc(DELTA_DOC_HOMEWORK_STATUS).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_ATTENDANCE) ? readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_GRADES) ? readDeltaDoc(DELTA_DOC_GRADES).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_WALL) ? readWallDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
@@ -2025,6 +2177,7 @@ async function loadLiveDeltasFromFirestore(changedDocs) {
   if (mergedTp) cachedTraineePointsDelta = mergedTp;
   if (Array.isArray(mergedPt)) cachedPtDelta = mergedPt;
   if (Array.isArray(tr)) cachedTraineesDelta = tr;
+  if (Array.isArray(hwStatus)) cachedHomeworkStatusDelta = hwStatus;
   if (pay && typeof pay === "object") {
     cachedPaymentsDelta = {
       items: Array.isArray(pay.items) ? pay.items : [],
@@ -2050,6 +2203,7 @@ async function loadLiveDeltasFromFirestore(changedDocs) {
     ptDelta: Array.isArray(mergedPt) ? mergedPt : null,
     traineesDelta: Array.isArray(tr) ? tr : null,
     paymentsDelta: shouldLoad(DELTA_DOC_PAYMENTS) ? cachedPaymentsDelta : null,
+    homeworkStatusDelta: shouldLoad(DELTA_DOC_HOMEWORK_STATUS) ? cachedHomeworkStatusDelta : null,
     attendanceDelta: shouldLoad(DELTA_DOC_ATTENDANCE) ? cachedAttendanceDelta : null,
     gradesDelta: shouldLoad(DELTA_DOC_GRADES) ? cachedGradesDelta : null,
     wallDelta: wall,
@@ -2108,6 +2262,23 @@ function sanitizeForFirestore(collectionName, items) {
       }
       if (typeof sanitized.parentPhotoUrl === "string" && sanitized.parentPhotoUrl.startsWith("data:")) {
         delete sanitized.parentPhotoUrl;
+      }
+      return sanitized;
+    });
+  }
+  if (["payments", "expenses", "trainerSettlements", "ownerWithdrawals", "secretFinancialArchives"].includes(collectionName)) {
+    return items.map((fin) => {
+      if (!fin || typeof fin !== "object") return fin;
+      const sanitized = { ...fin };
+      delete sanitized.receiptImage;
+      delete sanitized.imageBase64;
+      delete sanitized.pdfBase64;
+      delete sanitized.fileData;
+      if (typeof sanitized.attachmentUrl === "string" && sanitized.attachmentUrl.startsWith("data:")) {
+        delete sanitized.attachmentUrl;
+      }
+      if (typeof sanitized.receiptUrl === "string" && sanitized.receiptUrl.startsWith("data:")) {
+        delete sanitized.receiptUrl;
       }
       return sanitized;
     });
@@ -2754,6 +2925,27 @@ function getFirestoreQuotaMetrics() {
       autoBorrowingActive: cfg.protected
     };
   });
+  const tierDefs = [
+    { tier: 1, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 1: \u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", policyAr: "35% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (14,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u062A\u062A\u0645\u062F\u062F \u0623\u0648\u0644\u0627\u064B \u0639\u0646\u062F \u0627\u0644\u062D\u0627\u062C\u0629" },
+    { tier: 2, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 2: \u0645\u0627\u0644\u064A\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0633\u0646\u062F\u0627\u062A\u0647 (JSON \u0641\u0642\u0637)", policyAr: "25% \u0645\u062D\u0645\u064A\u0629 (10,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u0627\u0644\u0625\u064A\u0635\u0627\u0644 \u064A\u064F\u0637\u0628\u0639 \u0645\u0646 \u0627\u0644\u0642\u0627\u0644\u0628 \u0628\u062F\u0648\u0646 \u0635\u0648\u0631" },
+    { tier: 3, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 3: \u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u062D\u0627\u0644\u0629 \u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A", policyAr: "25% \u0645\u062D\u0645\u064A\u0629 (10,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u062D\u0627\u0644\u0629 \u0627\u0644\u0625\u062A\u0645\u0627\u0645 \u0641\u0642\u0637 \u0628\u062F\u0648\u0646 \u0645\u0631\u0641\u0642\u0627\u062A" },
+    { tier: 4, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 4: \u0627\u0644\u062A\u0642\u064A\u064A\u0645\u0627\u062A \u0648\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A", policyAr: "15% \u0645\u0642\u064A\u062F\u0629 (6,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u0627\u0644\u0645\u0639\u0645\u0644 \u064A\u0639\u0645\u0644 LAN 0% \u0633\u062D\u0627\u0628\u0629" }
+  ];
+  const priorityTiers = tierDefs.map((td) => {
+    const tierParts = partitions.filter((p) => p.priority === td.tier);
+    const allocatedWrites = tierParts.reduce((s, p) => s + p.dailyWriteLimit, 0);
+    const usedWrites = tierParts.reduce((s, p) => s + p.usedWrites, 0);
+    return {
+      tier: td.tier,
+      labelAr: td.labelAr,
+      policyAr: td.policyAr,
+      sharePct: Math.round(allocatedWrites / DAILY_FREE_WRITES * 100),
+      allocatedWrites,
+      usedWrites,
+      remainingWrites: Math.max(0, allocatedWrites - usedWrites),
+      domains: tierParts.map((p) => p.domain)
+    };
+  });
   const resetAtCairo = getNextCairoResetTimeLabel();
   return {
     date: currentTrackingDate,
@@ -2778,13 +2970,14 @@ function getFirestoreQuotaMetrics() {
       writes: Number((writesCountToday / DAILY_FREE_WRITES * 100).toFixed(2))
     },
     partitions,
+    priorityTiers,
     circuitBreaker: {
       active: isBackoff,
       remainingSeconds: backoffRemaining,
       lastNotice: quotaExceededNoticeTime ? new Date(quotaExceededNoticeTime).toISOString() : null,
       lastError: lastQuotaErrorMessage
     },
-    health: isBackoff ? "quota_exhausted_backoff" : readsCountToday > 45e3 || writesCountToday > 18e3 ? "warning_near_limit" : "optimal"
+    health: isBackoff ? "quota_exhausted_backoff" : readsCountToday > 45e3 || writesCountToday > 36e3 ? "warning_near_limit" : "optimal"
   };
 }
 var missingMediaNegCache = /* @__PURE__ */ new Map();
@@ -3014,14 +3207,18 @@ async function loadMediaFromFirestore(filename) {
   }
 }
 var LAB_CLOUD_DOC_ID = "devices";
-var LAB_CLOUD_READ_CACHE_MS = 2500;
-var LAB_CLOUD_PREWRITE_REFRESH_MS = 1500;
+var LAB_CLOUD_READ_CACHE_MS = 3500;
+var LAB_CLOUD_PREWRITE_REFRESH_MS = 2500;
 var LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1e3;
 var LAB_RECENT_PULSE_TTL_MS = 180 * 1e3;
 var LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1e3;
+var LAB_INBOX_TTL_MS = 2 * 60 * 60 * 1e3;
+var LAB_GLOBAL_NONURGENT_WRITE_MS = 12 * 1e3;
 var cachedLabCloudState = null;
 var lastLabCloudReadAt = 0;
 var lastLabCloudWriteAt = 0;
+var lastLabCloudNonUrgentWriteAt = 0;
+var lastLabCloudWrittenHash = "";
 var lastLabCloudWriteByKey = {};
 function shouldSyncLabToCloud() {
   return IS_SERVERLESS_STORAGE;
@@ -3042,6 +3239,12 @@ function createEmptyLabCloudState() {
     activeCeremony: null,
     labExamProgress: {},
     recentPulseStudents: [],
+    raisedHands: [],
+    raisedHandsUpdatedAt: 0,
+    labMessages: [],
+    labMessagesUpdatedAt: 0,
+    pushedFile: null,
+    activeUrl: null,
     leftStudents: {},
     lastResetAt: 0,
     updatedAt: 0
@@ -3211,6 +3414,10 @@ function normalizeLabCloudPayload(raw) {
     const devices = sanitizeLabDevicesList(raw.devices || [], lastResetAt, leftStudents);
     const pulses = Array.isArray(raw.recentPulseStudents) ? raw.recentPulseStudents.filter((p) => p && p.studentCode && Number(p.lastSeenAt || 0) >= now - LAB_RECENT_PULSE_TTL_MS).slice(0, 60) : [];
     const assignments = Array.isArray(raw.assignments) ? raw.assignments.filter((a) => a && (!a.expiresAt || Number(a.expiresAt) > now)).slice(0, 20) : [];
+    const raisedHands = Array.isArray(raw.raisedHands) ? raw.raisedHands.filter((h) => h && h.studentCode && Number(h.raisedAt || 0) >= now - LAB_INBOX_TTL_MS).slice(0, 35) : [];
+    const labMessages = Array.isArray(raw.labMessages) ? raw.labMessages.filter((m) => m && m.id && m.studentCode && Number(m.createdAt || 0) >= now - LAB_INBOX_TTL_MS).slice(-40) : [];
+    const pushedFile = raw.pushedFile && typeof raw.pushedFile === "object" && raw.pushedFile.fileName && Number(raw.pushedFile.timestamp || 0) >= now - LAB_INBOX_TTL_MS ? raw.pushedFile : null;
+    const activeUrl = raw.activeUrl && typeof raw.activeUrl === "object" && raw.activeUrl.url && Number(raw.activeUrl.timestamp || 0) >= now - LAB_INBOX_TTL_MS ? raw.activeUrl : null;
     return {
       __nagahLabCloud: 1,
       devices,
@@ -3226,6 +3433,12 @@ function normalizeLabCloudPayload(raw) {
       activeCeremony: raw.activeCeremony || null,
       labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === "object" ? raw.labExamProgress : {},
       recentPulseStudents: pulses,
+      raisedHands,
+      raisedHandsUpdatedAt: Number(raw.raisedHandsUpdatedAt || 0),
+      labMessages,
+      labMessagesUpdatedAt: Number(raw.labMessagesUpdatedAt || 0),
+      pushedFile,
+      activeUrl,
       leftStudents,
       lastResetAt,
       updatedAt: Number(raw.updatedAt || 0)
@@ -3258,8 +3471,14 @@ async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ_CACHE_
     return cachedLabCloudState;
   }
 }
+function shouldSyncLabPresenceToCloud() {
+  return false;
+}
 async function patchLabCloudState(mutator, opts) {
   if (!IS_SERVERLESS_STORAGE) return false;
+  if (opts?.throttleKey?.startsWith("hb:") || !opts?.forceWrite) {
+    return false;
+  }
   if (isFirestoreWriteBlocked()) return false;
   const now = Date.now();
   const minInterval = opts?.forceWrite ? 0 : Math.max(0, Number(opts?.minWriteIntervalMs || 0));
@@ -3285,6 +3504,12 @@ async function patchLabCloudState(mutator, opts) {
     activeCeremony: current.activeCeremony ? { ...current.activeCeremony } : null,
     labExamProgress: current.labExamProgress && typeof current.labExamProgress === "object" ? JSON.parse(JSON.stringify(current.labExamProgress)) : {},
     recentPulseStudents: Array.isArray(current.recentPulseStudents) ? current.recentPulseStudents.map((p) => ({ ...p })) : [],
+    raisedHands: Array.isArray(current.raisedHands) ? current.raisedHands.map((h) => ({ ...h })) : [],
+    raisedHandsUpdatedAt: Number(current.raisedHandsUpdatedAt || 0),
+    labMessages: Array.isArray(current.labMessages) ? current.labMessages.map((m) => ({ ...m })) : [],
+    labMessagesUpdatedAt: Number(current.labMessagesUpdatedAt || 0),
+    pushedFile: current.pushedFile ? { ...current.pushedFile } : null,
+    activeUrl: current.activeUrl ? { ...current.activeUrl } : null,
     leftStudents: current.leftStudents && typeof current.leftStudents === "object" ? { ...current.leftStudents } : {},
     lastResetAt: Number(current.lastResetAt || 0),
     updatedAt: Number(current.updatedAt || 0)
@@ -3312,6 +3537,40 @@ async function patchLabCloudState(mutator, opts) {
   draft.nagahHootUpdatedAt = draft.nagahHoot ? Number(draft.nagahHoot.updatedAt || pruneNow) : Number(draft.nagahHootUpdatedAt || 0);
   draft.assignments = Array.isArray(draft.assignments) ? draft.assignments.filter((a) => a && (!a.expiresAt || Number(a.expiresAt) > pruneNow)).slice(0, 20) : [];
   draft.recentPulseStudents = draft.recentPulseStudents.filter((p) => p && p.studentCode && Number(p.lastSeenAt || 0) >= pruneNow - LAB_RECENT_PULSE_TTL_MS).slice(0, 60);
+  draft.raisedHands = Array.isArray(draft.raisedHands) ? draft.raisedHands.filter((h) => h && h.studentCode && Number(h.raisedAt || 0) >= pruneNow - LAB_INBOX_TTL_MS).slice(0, 35) : [];
+  draft.labMessages = Array.isArray(draft.labMessages) ? draft.labMessages.filter((m) => m && m.id && m.studentCode && Number(m.createdAt || 0) >= pruneNow - LAB_INBOX_TTL_MS).slice(-40).map((m) => ({
+    id: String(m.id),
+    fromRole: m.fromRole === "trainer" ? "trainer" : "student",
+    studentCode: String(m.studentCode).trim().toUpperCase(),
+    studentName: String(m.studentName || m.studentCode).slice(0, 60),
+    text: String(m.text || "").slice(0, 400),
+    createdAt: Number(m.createdAt || pruneNow),
+    branchId: m.branchId || "global",
+    acked: Boolean(m.acked)
+  })) : [];
+  if (draft.pushedFile && typeof draft.pushedFile === "object") {
+    const pf = {
+      id: String(draft.pushedFile.id || `file-${pruneNow}`),
+      fileName: String(draft.pushedFile.fileName || "").slice(0, 180),
+      fileUrl: draft.pushedFile.fileUrl ? String(draft.pushedFile.fileUrl).slice(0, 1e3) : void 0,
+      fileType: draft.pushedFile.fileType ? String(draft.pushedFile.fileType).slice(0, 100) : void 0,
+      courseName: draft.pushedFile.courseName ? String(draft.pushedFile.courseName).slice(0, 100) : void 0,
+      openImmediately: draft.pushedFile.openImmediately !== false,
+      timestamp: Number(draft.pushedFile.timestamp || pruneNow)
+    };
+    if (typeof draft.pushedFile.fileBase64 === "string" && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= 12e4) {
+      pf.fileBase64 = draft.pushedFile.fileBase64;
+    }
+    draft.pushedFile = pf.fileName && pruneNow - pf.timestamp <= LAB_INBOX_TTL_MS ? pf : null;
+  } else {
+    draft.pushedFile = null;
+  }
+  if (draft.activeUrl && typeof draft.activeUrl === "object" && draft.activeUrl.url) {
+    const ts = Number(draft.activeUrl.timestamp || pruneNow);
+    draft.activeUrl = pruneNow - ts <= LAB_INBOX_TTL_MS ? { url: String(draft.activeUrl.url).slice(0, 1e3), title: draft.activeUrl.title ? String(draft.activeUrl.title).slice(0, 120) : void 0, timestamp: ts } : null;
+  } else {
+    draft.activeUrl = null;
+  }
   const cleanProgress = {};
   for (const [examId, mapObj] of Object.entries(draft.labExamProgress || {})) {
     if (!mapObj || typeof mapObj !== "object") continue;
@@ -3326,6 +3585,13 @@ async function patchLabCloudState(mutator, opts) {
   }
   draft.updatedAt = pruneNow;
   draft.__nagahLabCloud = 1;
+  const semanticHash = hashPayload({ ...draft, updatedAt: 0 });
+  if (!opts?.forceWrite && semanticHash === lastLabCloudWrittenHash) {
+    cachedLabCloudState = draft;
+    lastLabCloudReadAt = pruneNow;
+    lastLabCloudWriteByKey[throttleKey] = pruneNow;
+    return true;
+  }
   let ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, "devices", false);
   if (!ok && opts?.forceWrite && !isFirestoreWriteBlocked()) {
     ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, "devices", false);
@@ -3334,6 +3600,8 @@ async function patchLabCloudState(mutator, opts) {
     cachedLabCloudState = draft;
     lastLabCloudReadAt = pruneNow;
     lastLabCloudWriteAt = pruneNow;
+    if (!opts?.forceWrite) lastLabCloudNonUrgentWriteAt = pruneNow;
+    lastLabCloudWrittenHash = semanticHash;
     lastLabCloudWriteByKey[throttleKey] = pruneNow;
   }
   return ok;
@@ -3693,7 +3961,7 @@ function computePaymentTrainerAllocation(payment, ctx) {
 var isServerless2 = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
-var ACTUAL_DATA_DIR = isServerless2 ? import_path3.default.join(import_os3.default.tmpdir(), "nagah_data") : import_path3.default.join(process.cwd(), "data");
+var ACTUAL_DATA_DIR = process.env.NAGAH_LOCAL_DATA_DIR ? import_path3.default.resolve(process.env.NAGAH_LOCAL_DATA_DIR) : isServerless2 ? import_path3.default.join(import_os3.default.tmpdir(), "nagah_data") : import_path3.default.join(process.cwd(), "data");
 var BACKUPS_DIR = import_path3.default.join(ACTUAL_DATA_DIR, "backups");
 var DB_FILE = import_path3.default.join(ACTUAL_DATA_DIR, "database.json");
 var BACKUP_FILE = import_path3.default.join(ACTUAL_DATA_DIR, "database.backup.json");
@@ -8479,25 +8747,25 @@ var DatabaseManager = class {
           const merged = { ...current };
           for (const [key, val] of Object.entries(remoteData)) {
             if (Array.isArray(val)) {
-              if (key === "payments") {
+              if (["payments", "expenses", "trainerSettlements", "ownerWithdrawals", "secretFinancialArchives"].includes(key)) {
                 const remoteList = Array.isArray(val) ? val : [];
-                const localList = Array.isArray(merged.payments) ? merged.payments : [];
-                const localMap = new Map(localList.map((p) => [p.id, p]));
-                const combinedPayments = [...localList];
-                for (const remP of remoteList) {
-                  if (remP && remP.id && !localMap.has(remP.id)) {
-                    combinedPayments.push(remP);
-                  } else if (remP && remP.id && localMap.has(remP.id)) {
-                    const locP = localMap.get(remP.id);
-                    const remTime = new Date(remP.updatedAt || remP.createdAt || 0).getTime();
-                    const locTime = new Date(locP.updatedAt || locP.createdAt || 0).getTime();
-                    if (remTime > locTime) {
-                      const idx = combinedPayments.findIndex((p) => p.id === remP.id);
-                      if (idx >= 0) combinedPayments[idx] = remP;
-                    }
+                const localList = Array.isArray(merged[key]) ? merged[key] : [];
+                const byId = /* @__PURE__ */ new Map();
+                const getFinTs = (item) => new Date(item?.updatedAt || item?.lastModifiedAt || item?.createdAt || item?.date || 0).getTime() || 0;
+                for (const locItem of localList) {
+                  if (locItem && locItem.id) {
+                    byId.set(String(locItem.id), locItem);
                   }
                 }
-                merged.payments = combinedPayments;
+                for (const remItem of remoteList) {
+                  if (!remItem || !remItem.id) continue;
+                  const id = String(remItem.id);
+                  const existing = byId.get(id);
+                  if (!existing || getFinTs(remItem) > getFinTs(existing)) {
+                    byId.set(id, remItem);
+                  }
+                }
+                merged[key] = Array.from(byId.values());
               } else if (key === "trainees") {
                 const remoteList = Array.isArray(val) ? val : [];
                 const localList = Array.isArray(merged[key]) ? merged[key] : [];
@@ -9291,6 +9559,93 @@ var DatabaseManager = class {
     this.recalculateTraineeRankings();
     this.recalculateTrainerFinances();
   }
+  getScopedGroupBundle(groupId, sinceMs = 0) {
+    const gid = String(groupId || "").trim();
+    const safeData = this.data || {};
+    const group = (safeData.groups || []).find((g) => String(g?.id) === gid) || null;
+    const course = group?.courseId ? (safeData.courses || []).find((c) => String(c?.id) === String(group.courseId)) || null : null;
+    const trainer = group?.trainerId ? (safeData.trainers || []).find((t) => String(t?.id) === String(group.trainerId)) || null : null;
+    const filterSince = (items) => {
+      if (!sinceMs || sinceMs <= 0) return items;
+      return items.filter((item) => {
+        const ts = new Date(
+          item?.updatedAt || item?.lastModifiedAt || item?.createdAt || item?.date || 0
+        ).getTime();
+        return !ts || ts >= sinceMs;
+      });
+    };
+    const groupTrainees = (safeData.trainees || []).filter(
+      (t) => t && String(t.groupId || "") === gid && t.status !== "archived"
+    );
+    const traineeIds = new Set(groupTrainees.map((t) => String(t.id)));
+    const attendance = filterSince(
+      (safeData.attendance || []).filter(
+        (a) => a && (String(a.groupId || "") === gid || traineeIds.has(String(a.traineeId || "")))
+      )
+    );
+    const sessionGrades = filterSince(
+      (safeData.sessionGrades || []).filter(
+        (g) => g && (String(g.groupId || "") === gid || traineeIds.has(String(g.traineeId || "")))
+      )
+    );
+    const pointTransactions = filterSince(
+      (safeData.pointTransactions || []).filter(
+        (p) => p && traineeIds.has(String(p.traineeId || ""))
+      )
+    );
+    const payments = filterSince(
+      (safeData.payments || []).filter(
+        (p) => p && traineeIds.has(String(p.traineeId || ""))
+      )
+    );
+    const certificates = filterSince(
+      (safeData.certificates || []).filter(
+        (c) => c && traineeIds.has(String(c.traineeId || ""))
+      )
+    );
+    const exams = (safeData.exams || []).filter(
+      (e) => e && (String(e.groupId || "") === gid || group?.courseId && String(e.courseId || "") === String(group.courseId))
+    );
+    return {
+      groupId: gid,
+      fetchedAt: Date.now(),
+      version: Math.max(this.lastRemoteSyncMetaTime || 0, this.getGroupSyncVersions()[gid] || Date.now()),
+      group,
+      course,
+      trainer,
+      trainees: filterSince(groupTrainees),
+      attendance,
+      sessionGrades,
+      pointTransactions,
+      payments,
+      certificates,
+      exams
+    };
+  }
+  getGroupSyncVersions() {
+    const safeData = this.data || {};
+    const versions = {};
+    const touch = (gid, tsRaw) => {
+      if (!gid) return;
+      const ts = new Date(tsRaw || 0).getTime() || 0;
+      if (ts > (versions[gid] || 0)) {
+        versions[gid] = ts;
+      }
+    };
+    for (const g of safeData.groups || []) {
+      if (g?.id) touch(String(g.id), g.updatedAt || g.createdAt || Date.now());
+    }
+    for (const t of safeData.trainees || []) {
+      if (t?.groupId) touch(String(t.groupId), t.updatedAt || t.createdAt);
+    }
+    for (const a of safeData.attendance || []) {
+      if (a?.groupId) touch(String(a.groupId), a.updatedAt || a.createdAt || a.date);
+    }
+    for (const s of safeData.sessionGrades || []) {
+      if (s?.groupId) touch(String(s.groupId), s.updatedAt || s.createdAt || s.date);
+    }
+    return versions;
+  }
 };
 function cascadeTraineeCodeInMemory(data, traineeId, oldCode, newCode) {
   if (!data || !newCode) return { updatedCount: 0, updatedExamResults: [] };
@@ -9912,10 +10267,44 @@ var ADMIN_FINANCE_ROLES = ["super_admin", "admin", "branch_manager", "accountant
 function isStaffUser(req) {
   return Boolean(req.user && STAFF_ROLES.includes(req.user.role));
 }
+var substituteAssignmentsLookup = null;
+function registerSubstituteLookup(fn) {
+  substituteAssignmentsLookup = fn;
+}
+function isSubstituteAssignmentCurrentlyActive(a, todayStr) {
+  if (!a || a.status !== "active") return false;
+  const today = todayStr || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  if (a.startDate && today < a.startDate) return false;
+  if (a.expiresAt && today > a.expiresAt) return false;
+  if (a.endDate && today > a.endDate) {
+    return a.allowReopenLater !== false;
+  }
+  return true;
+}
+function getActiveSubstituteAssignmentsForTrainer(trainerId) {
+  if (!trainerId || !substituteAssignmentsLookup) return [];
+  const all = substituteAssignmentsLookup() || [];
+  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  return all.filter(
+    (a) => a && a.substituteTrainerId === trainerId && isSubstituteAssignmentCurrentlyActive(a, today)
+  );
+}
+function getActiveSubstituteGroupIdsForTrainer(trainerId) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const a of getActiveSubstituteAssignmentsForTrainer(trainerId)) {
+    if (Array.isArray(a.groupIds)) {
+      for (const gid of a.groupIds) {
+        if (gid) ids.add(String(gid));
+      }
+    }
+  }
+  return ids;
+}
 function isGroupOwnedByTrainer(trainerId, group, courses) {
   if (!trainerId || !group) return false;
   if (group.trainerId === trainerId) return true;
   if (Array.isArray(group.trainerIds) && group.trainerIds.includes(trainerId)) return true;
+  if (group.id && getActiveSubstituteGroupIdsForTrainer(trainerId).has(String(group.id))) return true;
   if (Array.isArray(courses)) {
     const course = courses.find((c) => c.id === group.courseId);
     if (course && course.trainerId === trainerId) return true;
@@ -9925,9 +10314,11 @@ function isGroupOwnedByTrainer(trainerId, group, courses) {
 function isTraineeOwnedByTrainer(trainerId, trainee, groups) {
   if (!trainerId || !trainee) return false;
   if (trainee.trainerId === trainerId) return true;
+  const subGroupIds = getActiveSubstituteGroupIdsForTrainer(trainerId);
   const trainerGroupIds = new Set(
-    (groups || []).filter((g) => g.trainerId === trainerId || Array.isArray(g.trainerIds) && g.trainerIds.includes(trainerId)).map((g) => g.id)
+    (groups || []).filter((g) => g.trainerId === trainerId || Array.isArray(g.trainerIds) && g.trainerIds.includes(trainerId) || g.id && subGroupIds.has(String(g.id))).map((g) => g.id)
   );
+  for (const gid of subGroupIds) trainerGroupIds.add(gid);
   if (trainee.groupId && trainerGroupIds.has(trainee.groupId)) return true;
   if (Array.isArray(trainee.groupIds) && trainee.groupIds.some((gid) => trainerGroupIds.has(gid))) return true;
   if (trainee.trainerId && trainee.trainerId !== trainerId) return false;
@@ -10196,13 +10587,13 @@ domainRouter.get("/registries", requireAuth, (req, res) => {
   });
 });
 domainRouter.post("/context-filter", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
-  const { selection = {}, allCourses = [], allGroups = [], allTrainers = [], allStudents = [] } = req.body;
+  const { selection = {}, allCourses = [], allGroups = [], allTrainers: allTrainers2 = [], allStudents = [] } = req.body;
   const compatibleTracks = ContextFilterEngine.getCompatibleTracks(selection, INITIAL_TRACKS);
   const compatibleFields = ContextFilterEngine.getCompatibleFields(selection, INITIAL_FIELDS);
   const compatibleLevels = ContextFilterEngine.getCompatibleLevels(selection, INITIAL_LEVELS);
   const compatibleCourses = ContextFilterEngine.getCompatibleCourses(selection, allCourses);
   const compatibleGroups = ContextFilterEngine.getCompatibleGroups(selection, allGroups);
-  const compatibleTrainers = ContextFilterEngine.getCompatibleTrainers(selection, allTrainers);
+  const compatibleTrainers = ContextFilterEngine.getCompatibleTrainers(selection, allTrainers2);
   const compatibleStudents = ContextFilterEngine.getCompatibleStudents(selection, allStudents);
   res.json({
     success: true,
@@ -10499,6 +10890,7 @@ var currentScreenState = {
 };
 var latestScreenFrame = "";
 var currentPushedFile = null;
+var pushedFilesHistory = [];
 var currentActiveUrl = null;
 var labBrowseControl = {
   mode: "student",
@@ -10511,9 +10903,233 @@ var labBrowseControl = {
 var labRaisedHands = /* @__PURE__ */ new Map();
 var labEphemeralMessages = [];
 var labStudentScreens = /* @__PURE__ */ new Map();
+var labPendingScreenRequests = /* @__PURE__ */ new Map();
 function broadcastRaisedHandsToTrainers() {
+  const cutoff = Date.now() - 30 * 60 * 1e3;
+  for (const [k, v] of labRaisedHands.entries()) {
+    if (v.raisedAt < cutoff) labRaisedHands.delete(k);
+  }
   const list = Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt);
   broadcastLabEvent("lab:raised_hands", list, "trainer");
+}
+function getLabRaisedHands() {
+  const cutoff = Date.now() - 30 * 60 * 1e3;
+  for (const [k, v] of labRaisedHands.entries()) {
+    if (v.raisedAt < cutoff) labRaisedHands.delete(k);
+  }
+  return Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt);
+}
+function getLabStudentScreens() {
+  const cutoff = Date.now() - 10 * 60 * 1e3;
+  for (const [k, v] of labStudentScreens.entries()) {
+    if (v.updatedAt < cutoff) labStudentScreens.delete(k);
+  }
+  return Array.from(labStudentScreens.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+function setStudentScreenFrameHttp(studentCode, studentName, frame, isLive = true, branchId = "global") {
+  const code = String(studentCode || "").trim().toUpperCase();
+  if (!code || typeof frame !== "string" || !frame.startsWith("data:image/") || frame.length > 25e5) {
+    return null;
+  }
+  const preview = {
+    studentCode: code,
+    studentName: String(studentName || code).trim().slice(0, 60),
+    frame,
+    isLive: Boolean(isLive),
+    updatedAt: Date.now(),
+    branchId: branchId || "global"
+  };
+  labStudentScreens.set(code, preview);
+  labPendingScreenRequests.delete(code);
+  broadcastLabEvent("lab:student_screen_frame", preview, "trainer");
+  return preview;
+}
+function stopStudentScreenHttp(studentCode) {
+  const code = String(studentCode || "").trim().toUpperCase();
+  if (!code) return false;
+  const existed = labStudentScreens.delete(code);
+  if (existed) {
+    broadcastLabEvent("lab:student_screen_stop", { studentCode: code }, "trainer");
+  }
+  return existed;
+}
+function requestStudentScreenHttp(studentCode, trainerName = "\u0627\u0644\u0645\u062F\u0631\u0628") {
+  const code = String(studentCode || "").trim().toUpperCase();
+  if (!code) return;
+  const cleanTrainer = String(trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628").trim().slice(0, 60);
+  labPendingScreenRequests.set(code, { trainerName: cleanTrainer, requestedAt: Date.now() });
+  sendToStudentByCode(code, "lab:request_screen_share", {
+    trainerName: cleanTrainer,
+    ts: Date.now()
+  });
+}
+function getPendingScreenRequest(studentCode) {
+  const code = String(studentCode || "").trim().toUpperCase();
+  if (!code) return null;
+  const req = labPendingScreenRequests.get(code);
+  if (!req) return null;
+  if (Date.now() - req.requestedAt > 3 * 60 * 1e3) {
+    labPendingScreenRequests.delete(code);
+    return null;
+  }
+  return req;
+}
+function clearPendingScreenRequest(studentCode) {
+  const code = String(studentCode || "").trim().toUpperCase();
+  if (code) labPendingScreenRequests.delete(code);
+}
+function getLabEphemeralMessages(studentCode) {
+  if (!studentCode) return labEphemeralMessages.slice(-40);
+  const codeUpper = String(studentCode).trim().toUpperCase();
+  return labEphemeralMessages.filter((m) => m.studentCode.toUpperCase() === codeUpper).slice(-30);
+}
+function isStudentHandRaised(studentCode) {
+  const codeUpper = String(studentCode || "").trim().toUpperCase();
+  return Boolean(codeUpper && labRaisedHands.has(codeUpper));
+}
+function setStudentHandRaisedHttp(studentCode, studentName, raised, reason = "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644", branchId = "global") {
+  const code = String(studentCode || "").trim().toUpperCase();
+  if (!code) return getLabRaisedHands();
+  const name = String(studentName || code).trim().slice(0, 60);
+  if (raised) {
+    labRaisedHands.set(code, {
+      studentCode: code,
+      studentName: name,
+      reason: String(reason || "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644").trim().slice(0, 120),
+      raisedAt: Date.now(),
+      branchId: branchId || "global"
+    });
+  } else {
+    labRaisedHands.delete(code);
+  }
+  broadcastRaisedHandsToTrainers();
+  sendToStudentByCode(code, "lab:hand_status", { raised });
+  return getLabRaisedHands();
+}
+function addLabHelpMessageHttp(studentCode, studentName, text, screenshot, branchId = "global") {
+  const code = String(studentCode || "").trim().toUpperCase();
+  const cleanText = String(text || "").trim().slice(0, 500);
+  const cleanShot = typeof screenshot === "string" && screenshot.startsWith("data:image/") && screenshot.length < 25e5 ? screenshot : void 0;
+  if (!code || !cleanText && !cleanShot) return null;
+  const name = String(studentName || code).trim().slice(0, 60);
+  const entry = {
+    id: `lm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    fromRole: "student",
+    studentCode: code,
+    studentName: name,
+    text: cleanText || "\u{1F4F8} \u0644\u0642\u0637\u0629 \u0634\u0627\u0634\u0629 \u0644\u0644\u0645\u0633\u0627\u0639\u062F\u0629",
+    screenshot: cleanShot,
+    createdAt: Date.now(),
+    branchId: branchId || "global",
+    acked: false
+  };
+  labEphemeralMessages.push(entry);
+  if (labEphemeralMessages.length > 60) {
+    labEphemeralMessages.splice(0, labEphemeralMessages.length - 60);
+  }
+  if (cleanShot) {
+    labStudentScreens.set(code, {
+      studentCode: code,
+      studentName: name,
+      frame: cleanShot,
+      isLive: false,
+      updatedAt: Date.now(),
+      branchId: branchId || "global"
+    });
+    broadcastLabEvent("lab:student_screen_frame", labStudentScreens.get(code), "trainer");
+  }
+  broadcastLabEvent("lab:student_message", entry, "trainer");
+  sendToStudentByCode(code, "lab:message_sent", entry);
+  return entry;
+}
+function ackStudentHandHttp(studentCode, studentName, reply, branchId = "global") {
+  const code = String(studentCode || "").trim().toUpperCase();
+  if (!code) return { raisedHands: getLabRaisedHands() };
+  labRaisedHands.delete(code);
+  const replyText = String(reply || "").trim().slice(0, 300);
+  let replyEntry;
+  if (replyText) {
+    replyEntry = {
+      id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fromRole: "trainer",
+      studentCode: code,
+      studentName: String(studentName || code).slice(0, 60),
+      text: replyText,
+      createdAt: Date.now(),
+      branchId: branchId || "global",
+      acked: true
+    };
+    labEphemeralMessages.push(replyEntry);
+    if (labEphemeralMessages.length > 60) labEphemeralMessages.shift();
+    sendToStudentByCode(code, "lab:trainer_reply", replyEntry);
+    broadcastLabEvent("lab:student_message", replyEntry, "trainer");
+  }
+  sendToStudentByCode(code, "lab:hand_status", { raised: false, acked: true, reply: replyText || "\u062A\u0645 \u0627\u0644\u0627\u0633\u062A\u0644\u0627\u0645 \u{1F44D}" });
+  broadcastRaisedHandsToTrainers();
+  return { raisedHands: getLabRaisedHands(), replyEntry };
+}
+function replyToStudentHttp(studentCode, studentName, text, branchId = "global") {
+  const code = String(studentCode || "").trim().toUpperCase();
+  const cleanText = String(text || "").trim().slice(0, 400);
+  if (!code || !cleanText) return null;
+  const replyEntry = {
+    id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    fromRole: "trainer",
+    studentCode: code,
+    studentName: String(studentName || code).slice(0, 60),
+    text: cleanText,
+    createdAt: Date.now(),
+    branchId: branchId || "global",
+    acked: true
+  };
+  labEphemeralMessages.push(replyEntry);
+  if (labEphemeralMessages.length > 60) labEphemeralMessages.shift();
+  sendToStudentByCode(code, "lab:trainer_reply", replyEntry);
+  broadcastLabEvent("lab:student_message", replyEntry, "trainer");
+  return replyEntry;
+}
+function clearLabInboxHttp() {
+  labRaisedHands.clear();
+  labEphemeralMessages.length = 0;
+  labStudentScreens.clear();
+  labPendingScreenRequests.clear();
+  broadcastRaisedHandsToTrainers();
+  broadcastLabEvent("lab:inbox_cleared", {}, "trainer");
+}
+function syncLabInboxFromCloud(cloudHands, cloudMessages) {
+  if (Array.isArray(cloudHands)) {
+    labRaisedHands.clear();
+    for (const h of cloudHands) {
+      const code = String(h?.studentCode || "").trim().toUpperCase();
+      if (!code) continue;
+      labRaisedHands.set(code, {
+        studentCode: code,
+        studentName: String(h.studentName || code).slice(0, 60),
+        reason: String(h.reason || "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629").slice(0, 120),
+        raisedAt: Number(h.raisedAt || Date.now()),
+        branchId: h.branchId || "global"
+      });
+    }
+  }
+  if (Array.isArray(cloudMessages)) {
+    const byId = /* @__PURE__ */ new Map();
+    for (const m of cloudMessages) {
+      if (!m?.id || !m?.studentCode) continue;
+      byId.set(String(m.id), {
+        id: String(m.id),
+        fromRole: m.fromRole === "trainer" ? "trainer" : "student",
+        studentCode: String(m.studentCode).trim().toUpperCase(),
+        studentName: String(m.studentName || m.studentCode).slice(0, 60),
+        text: String(m.text || "").slice(0, 400),
+        createdAt: Number(m.createdAt || Date.now()),
+        branchId: m.branchId || "global",
+        acked: Boolean(m.acked)
+      });
+    }
+    const merged = Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt).slice(-60);
+    labEphemeralMessages.length = 0;
+    labEphemeralMessages.push(...merged);
+  }
 }
 function sendToStudentByCode(studentCode, event, data) {
   const target = String(studentCode || "").trim().toUpperCase();
@@ -10557,15 +11173,21 @@ var nagahHootRoom = {
   autoAdvance: false,
   defaultTimeLimit: 15,
   currentQuestionIndex: 0,
+  questionEpoch: 0,
   timerSeconds: 15,
   questionStartedAt: 0,
   questions: [],
+  originalQuestions: [],
+  questionStats: {},
+  masteryRoundCount: 0,
   players: {},
   answeredThisQuestion: {},
   answerBreakdown: [0, 0, 0, 0],
   cupStandings: [],
   activeGroupCupRank: null,
   matchRecorded: false,
+  endedEarly: false,
+  questionsPlayed: 0,
   highlightedWordIndices: [],
   answerKeyColor: "#fde047",
   laserPos: null,
@@ -10574,6 +11196,166 @@ var nagahHootRoom = {
 };
 var nhTimerInterval = null;
 var nhPhaseTimeout = null;
+var nhAllAnsweredTimeout = null;
+var nhBotTimeouts = [];
+var prevPlayerAnswerSnapshots = /* @__PURE__ */ new Map();
+var currQuestionOutcomeMap = /* @__PURE__ */ new Map();
+var currQuestionSlotMap = /* @__PURE__ */ new Map();
+function recomputeAnswerBreakdown(r) {
+  const next = [0, 0, 0, 0];
+  currQuestionSlotMap.forEach((slot) => {
+    const safeSlot = Math.max(0, Math.min(3, Number(slot) || 0));
+    next[safeSlot] = (next[safeSlot] || 0) + 1;
+  });
+  r.answerBreakdown = next;
+}
+function getAvgResponseMs(p) {
+  const cnt = Number(p.timedAnswersCount || 0);
+  if (cnt <= 0) return Number.MAX_SAFE_INTEGER;
+  return Math.round(Number(p.totalResponseMs || 0) / cnt);
+}
+function sortNagahHootPlayers(list) {
+  return [...list].sort((a, b) => {
+    if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+    if ((b.correctCount || 0) !== (a.correctCount || 0)) return (b.correctCount || 0) - (a.correctCount || 0);
+    const bMax = Math.max(b.maxStreak || 0, b.streak || 0);
+    const aMax = Math.max(a.maxStreak || 0, a.streak || 0);
+    if (bMax !== aMax) return bMax - aMax;
+    const aAvg = getAvgResponseMs(a);
+    const bAvg = getAvgResponseMs(b);
+    if (aAvg !== bAvg) return aAvg - bAvg;
+    return String(a.nickname || "").localeCompare(String(b.nickname || ""), "ar");
+  });
+}
+function snapshotRanksBeforeAdvance(r) {
+  const ordered = sortNagahHootPlayers(Object.values(r.players));
+  ordered.forEach((p, idx) => {
+    p.prevRank = idx + 1;
+  });
+}
+function updateRankDeltas(r) {
+  const ordered = sortNagahHootPlayers(Object.values(r.players));
+  ordered.forEach((p, idx) => {
+    const currRank = idx + 1;
+    if (typeof p.prevRank === "number" && p.prevRank > 0) {
+      p.rankDelta = p.prevRank - currRank;
+    } else {
+      p.rankDelta = 0;
+    }
+  });
+}
+function computeSpecialAwards(players, questionsPlayed) {
+  if (!players.length) return [];
+  const totalQ = Math.max(1, questionsPlayed || 1);
+  const awards = [];
+  const streakLeader = [...players].filter((p) => (p.maxStreak || p.streak || 0) >= 2).sort((a, b) => Math.max(b.maxStreak || 0, b.streak || 0) - Math.max(a.maxStreak || 0, a.streak || 0) || b.score - a.score)[0];
+  if (streakLeader) {
+    const st = Math.max(streakLeader.maxStreak || 0, streakLeader.streak || 0);
+    awards.push({
+      key: "streak",
+      title: "\u0623\u0637\u0648\u0644 \u0633\u0644\u0633\u0644\u0629 \u0645\u062A\u062A\u0627\u0644\u064A\u0629",
+      emoji: "\u{1F525}",
+      playerId: streakLeader.id,
+      nickname: streakLeader.nickname,
+      avatar: streakLeader.avatar,
+      detail: `${st} \u0625\u062C\u0627\u0628\u0627\u062A \u0635\u062D\u064A\u062D\u0629 \u0645\u062A\u062A\u0627\u0644\u064A\u0629`
+    });
+  }
+  const speedLeader = [...players].filter((p) => (p.correctCount || 0) >= 1 && (p.timedAnswersCount || 0) >= 1).sort((a, b) => getAvgResponseMs(a) - getAvgResponseMs(b) || b.correctCount - a.correctCount)[0];
+  if (speedLeader) {
+    const sec = (getAvgResponseMs(speedLeader) / 1e3).toFixed(1);
+    awards.push({
+      key: "speed",
+      title: "\u0623\u0633\u0631\u0639 \u0625\u062C\u0627\u0628\u0629 \u0630\u0643\u064A\u0629",
+      emoji: "\u26A1",
+      playerId: speedLeader.id,
+      nickname: speedLeader.nickname,
+      avatar: speedLeader.avatar,
+      detail: `\u0645\u062A\u0648\u0633\u0637 ${sec} \u062B\u0627\u0646\u064A\u0629 \u0644\u0644\u0633\u0624\u0627\u0644`
+    });
+  }
+  const accuracyLeader = [...players].filter((p) => (p.correctCount || 0) >= 1 && (p.answeredCount || 0) >= 1).sort((a, b) => {
+    const aPct = Math.min(1, (a.correctCount || 0) / Math.max(1, a.answeredCount || totalQ));
+    const bPct = Math.min(1, (b.correctCount || 0) / Math.max(1, b.answeredCount || totalQ));
+    return bPct - aPct || (b.correctCount || 0) - (a.correctCount || 0) || b.score - a.score;
+  })[0];
+  if (accuracyLeader) {
+    const pct = Math.min(100, Math.round((accuracyLeader.correctCount || 0) / Math.max(1, accuracyLeader.answeredCount || totalQ) * 100));
+    awards.push({
+      key: "accuracy",
+      title: "\u0642\u0646\u0627\u0635 \u0627\u0644\u062F\u0642\u0629",
+      emoji: "\u{1F3AF}",
+      playerId: accuracyLeader.id,
+      nickname: accuracyLeader.nickname,
+      avatar: accuracyLeader.avatar,
+      detail: `\u062F\u0642\u0629 ${pct}% (${accuracyLeader.correctCount}/${Math.max(1, accuracyLeader.answeredCount || totalQ)})`
+    });
+  }
+  const climber = [...players].filter((p) => (p.rankDelta || 0) >= 1).sort((a, b) => (b.rankDelta || 0) - (a.rankDelta || 0) || b.score - a.score)[0];
+  if (climber) {
+    awards.push({
+      key: "climber",
+      title: "\u0627\u0644\u0623\u0643\u062B\u0631 \u0635\u0639\u0648\u062F\u0627\u064B",
+      emoji: "\u{1F680}",
+      playerId: climber.id,
+      nickname: climber.nickname,
+      avatar: climber.avatar,
+      detail: `\u062A\u0642\u062F\u0645 +${climber.rankDelta} \u0645\u0631\u0627\u0643\u0632`
+    });
+  }
+  return awards;
+}
+function getEffectiveQuestionsPlayed(r) {
+  const statsCount = Object.values(r.questionStats || {}).filter((s) => s && s.attempts > 0).length;
+  const maxAnswered = Object.values(r.players || {}).reduce((mx, p) => Math.max(mx, p.answeredCount || 0), 0);
+  if (r.endedEarly) {
+    return Math.max(1, Math.min(r.questions.length || 1, Math.max(statsCount, maxAnswered, r.questionsPlayed || 0)));
+  }
+  return Math.max(1, r.questions.length || statsCount || maxAnswered || 1);
+}
+function getLatencyMapByStudentCode() {
+  const map = /* @__PURE__ */ new Map();
+  clients.forEach((c) => {
+    if (c.role !== "student" || c.ws.readyState !== import_ws.WebSocket.OPEN) return;
+    const code = String(c.studentCode || "").trim().toUpperCase();
+    if (code && typeof c.latencyMs === "number" && Number.isFinite(c.latencyMs)) {
+      map.set(code, c.latencyMs);
+    }
+  });
+  return map;
+}
+function snapshotCurrentQuestionStats(r) {
+  const q = r.questions[r.currentQuestionIndex];
+  if (!q) return;
+  if (!r.questionStats || typeof r.questionStats !== "object") {
+    r.questionStats = {};
+  }
+  const attempts = currQuestionOutcomeMap.size;
+  let correct = 0;
+  currQuestionOutcomeMap.forEach((ok) => {
+    if (ok) correct++;
+  });
+  const wrong = Math.max(0, attempts - correct);
+  const accuracyPct = attempts > 0 ? Math.round(correct / attempts * 100) : 100;
+  const correctOptionText = q.type === "fill_blank" || q.type === "short_answer" ? Array.isArray(q.acceptedAnswers) && q.acceptedAnswers[0] || q.options?.[q.correctIndex] || "" : q.options?.[q.correctIndex] || "";
+  r.questionStats[q.id] = {
+    questionId: q.id,
+    questionIndex: r.currentQuestionIndex,
+    questionText: String(q.question || ""),
+    correctOptionText: String(correctOptionText || ""),
+    attempts,
+    correct,
+    wrong,
+    accuracyPct
+  };
+}
+function touchNagahHootUpdatedAt() {
+  nagahHootRoom.updatedAt = Math.max(Date.now(), (nagahHootRoom.updatedAt || 0) + 1);
+}
+function bumpQuestionEpoch() {
+  nagahHootRoom.questionEpoch = (nagahHootRoom.questionEpoch || 0) + 1;
+  return nagahHootRoom.questionEpoch;
+}
 function clearNagahHootTimers() {
   if (nhTimerInterval) {
     clearInterval(nhTimerInterval);
@@ -10582,6 +11364,14 @@ function clearNagahHootTimers() {
   if (nhPhaseTimeout) {
     clearTimeout(nhPhaseTimeout);
     nhPhaseTimeout = null;
+  }
+  if (nhAllAnsweredTimeout) {
+    clearTimeout(nhAllAnsweredTimeout);
+    nhAllAnsweredTimeout = null;
+  }
+  if (nhBotTimeouts.length > 0) {
+    nhBotTimeouts.forEach((t) => clearTimeout(t));
+    nhBotTimeouts = [];
   }
 }
 function getCatalogForCup() {
@@ -10618,6 +11408,7 @@ function sanitizeNagahHootState(role) {
       optionsEn: hideTranslation ? void 0 : currentQ.optionsEn,
       timeLimit: currentQ.timeLimit,
       pointsType: currentQ.pointsType,
+      useSpeed: currentQ.useSpeed,
       emojiOrTheme: currentQ.emojiOrTheme,
       correctIndex: role === "trainer" || isRevealedOrBeyond ? currentQ.correctIndex : void 0,
       acceptedAnswers: role === "trainer" || isRevealedOrBeyond ? currentQ.acceptedAnswers : void 0,
@@ -10631,7 +11422,24 @@ function sanitizeNagahHootState(role) {
       explanationEn: role === "trainer" || isRevealedOrBeyond || !hideExplanation ? currentQ.explanationEn : void 0
     };
   }
-  const playersArray = Object.values(r.players).sort((a, b) => b.score - a.score);
+  const latencyMap = getLatencyMapByStudentCode();
+  const effectivePlayed = getEffectiveQuestionsPlayed(r);
+  const playersArray = sortNagahHootPlayers(Object.values(r.players)).map((p, idx) => {
+    const lookupCode = String(p.traineeCode || p.id || "").trim().toUpperCase();
+    const liveLatency = lookupCode ? latencyMap.get(lookupCode) : void 0;
+    const avgResponseMs = (p.timedAnswersCount || 0) > 0 ? getAvgResponseMs(p) : void 0;
+    const denom = Math.max(1, r.stage === "podium" ? effectivePlayed : p.answeredCount || effectivePlayed);
+    const accuracyPct = p.answeredCount > 0 ? Math.min(100, Math.round((p.correctCount || 0) / denom * 100)) : 0;
+    return {
+      ...p,
+      rank: idx + 1,
+      avgResponseMs,
+      accuracyPct,
+      maxStreak: Math.max(p.maxStreak || 0, p.streak || 0),
+      latencyMs: p.isBot ? 4 : liveLatency,
+      wsOnline: p.isBot ? true : lookupCode ? latencyMap.has(lookupCode) : false
+    };
+  });
   const teamMap = /* @__PURE__ */ new Map();
   playersArray.forEach((p) => {
     const teamName = (p.groupName || r.groupName || "\u0641\u0631\u064A\u0642 \u0627\u0644\u0646\u062C\u0627\u062D").trim();
@@ -10642,6 +11450,9 @@ function sanitizeNagahHootState(role) {
     teamMap.set(teamName, prev);
   });
   const teamStandings = Array.from(teamMap.values()).sort((a, b) => b.totalScore - a.totalScore);
+  const missedQuestions = Object.values(r.questionStats || {}).filter((qs) => qs.attempts > 0 && qs.wrong > 0).sort((a, b) => a.accuracyPct - b.accuracyPct || b.wrong - a.wrong);
+  const easiestQuestion = Object.values(r.questionStats || {}).filter((qs) => qs.attempts > 0 && qs.accuracyPct >= 50).sort((a, b) => b.accuracyPct - a.accuracyPct || b.attempts - a.attempts)[0] || null;
+  const currentMaxDurationSec = r.stage === "read_question" ? Math.max(3, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.readQuestion) || 15) : r.stage === "read_options" ? Math.max(3, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.readOptions) || 15) : r.stage === "question" ? Math.max(5, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.answer) || Number(currentQ?.timeLimit) || r.defaultTimeLimit || 15) : 0;
   return {
     isActive: r.isActive,
     roomId: r.roomId,
@@ -10663,14 +11474,23 @@ function sanitizeNagahHootState(role) {
     autoAdvance: r.autoAdvance,
     defaultTimeLimit: r.defaultTimeLimit,
     currentQuestionIndex: r.currentQuestionIndex,
+    questionEpoch: r.questionEpoch || 0,
     totalQuestions: r.questions.length,
+    questionsPlayed: r.stage === "podium" ? effectivePlayed : Math.min(r.questions.length, r.currentQuestionIndex + 1),
+    endedEarly: Boolean(r.endedEarly),
     timerSeconds: r.timerSeconds,
+    currentMaxDurationSec,
     currentQuestion: safeQuestion,
     players: playersArray,
     teamStandings,
     responsesCount: Object.keys(r.answeredThisQuestion).length,
     answeredPlayerIds: Object.keys(r.answeredThisQuestion),
     answerBreakdown: role === "trainer" || isRevealedOrBeyond ? r.answerBreakdown : [0, 0, 0, 0],
+    questionStats: role === "trainer" || r.stage === "podium" ? r.questionStats || {} : void 0,
+    missedQuestions: role === "trainer" || r.stage === "podium" ? missedQuestions : void 0,
+    easiestQuestion: role === "trainer" || r.stage === "podium" ? easiestQuestion : void 0,
+    specialAwards: r.stage === "podium" ? computeSpecialAwards(playersArray, effectivePlayed) : void 0,
+    masteryRoundCount: r.masteryRoundCount || 0,
     cupStandings: r.stage === "podium" ? r.cupStandings : void 0,
     activeGroupCupRank: r.stage === "podium" ? r.activeGroupCupRank : void 0,
     highlightedWordIndices: r.highlightedWordIndices || [],
@@ -10694,16 +11514,17 @@ function finalizeMatchCupStandingsIfNeeded() {
   const r = nagahHootRoom;
   if (!r.matchRecorded) {
     r.matchRecorded = true;
-    const playersList = Object.values(r.players);
+    const playersList = sortNagahHootPlayers(Object.values(r.players));
     const totalTeamPoints = playersList.reduce((acc, p) => acc + (Number(p.score) || 0), 0);
-    const totalQ = Math.max(1, r.questions.length);
+    const totalQ = getEffectiveQuestionsPlayed(r);
+    r.questionsPlayed = totalQ;
     const avgScorePct = playersList.length > 0 ? Math.min(
       100,
       Math.round(
-        playersList.reduce((acc, p) => acc + (p.correctCount || 0) / totalQ * 100, 0) / playersList.length
+        playersList.reduce((acc, p) => acc + Math.min(p.correctCount || 0, totalQ) / totalQ * 100, 0) / playersList.length
       )
     ) : 0;
-    const topPlayer = [...playersList].sort((a, b) => b.score - a.score)[0];
+    const topPlayer = playersList[0];
     const awards = claimMatchStarAwardsOnce(
       r.roomId || `match-${Date.now()}`,
       playersList.map((p) => ({
@@ -10720,39 +11541,68 @@ function finalizeMatchCupStandingsIfNeeded() {
         p.starsEarned = awards[p.id].starsEarned;
       }
     });
-    recordNagahHootMatch({
-      title: r.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
-      groupId: r.groupId || "general",
-      groupName: r.groupName || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0646\u0634\u0637\u0629",
-      courseId: r.courseId,
-      courseName: r.courseName || r.subject,
-      grade: r.grade,
-      track: r.track,
-      questionsCount: r.questions.length,
-      playersCount: playersList.length,
-      totalTeamPoints,
-      avgScorePct,
-      topPlayerName: topPlayer?.realName || topPlayer?.nickname,
-      topPlayerScore: topPlayer?.score || 0
-    });
+    if (playersList.some((p) => (p.answeredCount || 0) > 0 || (p.score || 0) > 0)) {
+      recordNagahHootMatch({
+        title: r.endedEarly ? `${r.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A"} (\u0625\u0646\u0647\u0627\u0621 \u0645\u0628\u0643\u0631)` : r.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+        groupId: r.groupId || "general",
+        groupName: r.groupName || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0646\u0634\u0637\u0629",
+        courseId: r.courseId,
+        courseName: r.courseName || r.subject,
+        grade: r.grade,
+        track: r.track,
+        questionsCount: totalQ,
+        playersCount: playersList.length,
+        totalTeamPoints,
+        avgScorePct,
+        topPlayerName: topPlayer?.realName || topPlayer?.nickname,
+        topPlayerScore: topPlayer?.score || 0
+      });
+    }
   }
   const { groups, courses } = getCatalogForCup();
   const standings = computeCenterGroupCupStandings(groups, courses);
   r.cupStandings = standings;
   r.activeGroupCupRank = standings.find((s) => s.groupId === r.groupId || r.groupName && s.groupName === r.groupName) || standings[0] || null;
 }
+function finishMatchToPodiumServer(endedEarly) {
+  clearNagahHootTimers();
+  const r = nagahHootRoom;
+  if (!r.isActive) return false;
+  if (r.stage === "question" || Object.keys(r.answeredThisQuestion || {}).length > 0) {
+    snapshotCurrentQuestionStats(r);
+  }
+  updateRankDeltas(r);
+  bumpQuestionEpoch();
+  r.endedEarly = endedEarly;
+  r.questionsPlayed = getEffectiveQuestionsPlayed(r);
+  r.stage = "podium";
+  r.timerSeconds = 0;
+  r.laserPos = null;
+  finalizeMatchCupStandingsIfNeeded();
+  r.stageStartedAt = Date.now();
+  touchNagahHootUpdatedAt();
+  broadcastNagahHootState();
+  return true;
+}
 function triggerRevealAnswerServer() {
   clearNagahHootTimers();
   if (!nagahHootRoom.isActive || nagahHootRoom.stage !== "question") return;
+  snapshotCurrentQuestionStats(nagahHootRoom);
+  updateRankDeltas(nagahHootRoom);
+  const epoch = bumpQuestionEpoch();
+  const activeRoomId = nagahHootRoom.roomId;
   nagahHootRoom.stage = "reveal_answer";
   nagahHootRoom.timerSeconds = 0;
   nagahHootRoom.stageStartedAt = Date.now();
-  nagahHootRoom.updatedAt = Date.now();
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
   if (nagahHootRoom.autoAdvance) {
+    const revealMs = Math.max(3e3, Math.min(15e3, (Number(nagahHootRoom.phaseDurations?.reveal) || 5) * 1e3));
     nhPhaseTimeout = setTimeout(() => {
-      advanceFromRevealOrLeaderboard();
-    }, 3800);
+      if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.questionEpoch === epoch && nagahHootRoom.stage === "reveal_answer") {
+        advanceFromRevealOrLeaderboard();
+      }
+    }, revealMs);
   }
 }
 function openAnswerPhaseServer(qIndex) {
@@ -10760,37 +11610,50 @@ function openAnswerPhaseServer(qIndex) {
   const r = nagahHootRoom;
   const q = r.questions[qIndex];
   if (!q) return;
+  const epoch = bumpQuestionEpoch();
   const limit = Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15;
   const nowTs = Date.now();
   r.currentQuestionIndex = qIndex;
   r.stage = "question";
   r.timerSeconds = limit;
+  r.activeStageDurationSec = void 0;
   r.questionStartedAt = nowTs;
   r.stageStartedAt = nowTs;
-  r.updatedAt = nowTs;
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
   const bots = Object.values(r.players).filter((p) => p.isBot);
   bots.forEach((bot) => {
     const delayMs = Math.floor(900 + Math.random() * Math.max(1200, (limit - 2) * 1e3));
-    setTimeout(() => {
-      if (!r.isActive || r.stage !== "question" || r.currentQuestionIndex !== qIndex) return;
+    const bt = setTimeout(() => {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "question" || r.currentQuestionIndex !== qIndex) return;
       const optCount = Math.max(2, q.options.length);
       const chosen = Math.random() < 0.72 ? q.correctIndex : Math.floor(Math.random() * optCount);
-      applyPlayerAnswerServer(bot.id, { optionIndex: chosen });
+      applyPlayerAnswerServer(bot.id, {
+        optionIndex: chosen,
+        questionIndex: qIndex,
+        questionId: q.id,
+        questionEpoch: epoch
+      });
     }, delayMs);
+    nhBotTimeouts.push(bt);
   });
   if (r.gameMode !== "trainer_paced") {
     nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.stage !== "question") {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "question") {
         clearNagahHootTimers();
         return;
       }
       r.timerSeconds = Math.max(0, r.timerSeconds - 1);
-      r.updatedAt = Date.now();
+      touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         triggerRevealAnswerServer();
       } else {
-        broadcastLabEvent("nagahhoot:tick", { timerSeconds: r.timerSeconds });
+        broadcastLabEvent("nagahhoot:tick", {
+          timerSeconds: r.timerSeconds,
+          stage: r.stage,
+          questionIndex: r.currentQuestionIndex,
+          questionEpoch: epoch
+        });
       }
     }, 1e3);
   }
@@ -10800,26 +11663,33 @@ function startReadOptionsPhaseServer(qIndex) {
   const r = nagahHootRoom;
   const q = r.questions[qIndex];
   if (!q) return;
+  const epoch = bumpQuestionEpoch();
   const readOptsSec = Math.max(3, Number(r.phaseDurations?.readOptions) || 15);
   const nowTs = Date.now();
   r.currentQuestionIndex = qIndex;
   r.stage = "read_options";
   r.timerSeconds = readOptsSec;
+  r.activeStageDurationSec = void 0;
   r.stageStartedAt = nowTs;
-  r.updatedAt = nowTs;
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
   if (r.gameMode !== "trainer_paced") {
     nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.stage !== "read_options") {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "read_options") {
         clearNagahHootTimers();
         return;
       }
       r.timerSeconds = Math.max(0, r.timerSeconds - 1);
-      r.updatedAt = Date.now();
+      touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         openAnswerPhaseServer(qIndex);
       } else {
-        broadcastLabEvent("nagahhoot:tick", { timerSeconds: r.timerSeconds });
+        broadcastLabEvent("nagahhoot:tick", {
+          timerSeconds: r.timerSeconds,
+          stage: r.stage,
+          questionIndex: r.currentQuestionIndex,
+          questionEpoch: epoch
+        });
       }
     }, 1e3);
   }
@@ -10829,46 +11699,55 @@ function startQuestionServer(qIndex) {
   const r = nagahHootRoom;
   const q = r.questions[qIndex];
   if (!q) {
-    r.stage = "podium";
-    finalizeMatchCupStandingsIfNeeded();
-    r.stageStartedAt = Date.now();
-    r.updatedAt = Date.now();
-    broadcastNagahHootState();
+    finishMatchToPodiumServer(false);
     return;
   }
+  snapshotRanksBeforeAdvance(r);
   r.currentQuestionIndex = qIndex;
   r.answeredThisQuestion = {};
   r.answerBreakdown = [0, 0, 0, 0];
+  prevPlayerAnswerSnapshots.clear();
+  currQuestionOutcomeMap.clear();
+  currQuestionSlotMap.clear();
   r.highlightedWordIndices = [];
   r.laserPos = null;
   Object.values(r.players).forEach((p) => {
     p.lastAnswerIndex = void 0;
     p.lastEarnedPoints = void 0;
     p.lastAnswerCorrect = void 0;
+    p.lastAnswerPartial = void 0;
+    p.lastResponseMs = void 0;
   });
   if (!r.phasedModeEnabled) {
     openAnswerPhaseServer(qIndex);
     return;
   }
+  const epoch = bumpQuestionEpoch();
   const readQSec = Math.max(3, Number(r.phaseDurations?.readQuestion) || 15);
   const nowTs = Date.now();
   r.stage = "read_question";
   r.timerSeconds = readQSec;
+  r.activeStageDurationSec = void 0;
   r.stageStartedAt = nowTs;
-  r.updatedAt = nowTs;
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
   if (r.gameMode !== "trainer_paced") {
     nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.stage !== "read_question") {
+      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "read_question") {
         clearNagahHootTimers();
         return;
       }
       r.timerSeconds = Math.max(0, r.timerSeconds - 1);
-      r.updatedAt = Date.now();
+      touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         startReadOptionsPhaseServer(qIndex);
       } else {
-        broadcastLabEvent("nagahhoot:tick", { timerSeconds: r.timerSeconds });
+        broadcastLabEvent("nagahhoot:tick", {
+          timerSeconds: r.timerSeconds,
+          stage: r.stage,
+          questionIndex: r.currentQuestionIndex,
+          questionEpoch: epoch
+        });
       }
     }, 1e3);
   }
@@ -10877,6 +11756,10 @@ function advanceFromRevealOrLeaderboard() {
   clearNagahHootTimers();
   const r = nagahHootRoom;
   if (!r.isActive) return;
+  if (r.stage === "get_ready") {
+    startQuestionServer(r.currentQuestionIndex || 0);
+    return;
+  }
   if (r.stage === "read_question") {
     startReadOptionsPhaseServer(r.currentQuestionIndex);
     return;
@@ -10891,31 +11774,27 @@ function advanceFromRevealOrLeaderboard() {
   }
   if (r.stage === "reveal_answer") {
     if (r.currentQuestionIndex >= r.questions.length - 1) {
-      r.stage = "podium";
-      finalizeMatchCupStandingsIfNeeded();
-      r.stageStartedAt = Date.now();
-      r.updatedAt = Date.now();
-      broadcastNagahHootState();
+      finishMatchToPodiumServer(false);
     } else {
+      const epoch = bumpQuestionEpoch();
+      const activeRoomId = r.roomId;
       r.stage = "leaderboard";
       r.stageStartedAt = Date.now();
-      r.updatedAt = Date.now();
+      touchNagahHootUpdatedAt();
       broadcastNagahHootState();
       if (r.autoAdvance) {
         nhPhaseTimeout = setTimeout(() => {
-          advanceFromRevealOrLeaderboard();
-        }, 3200);
+          if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.questionEpoch === epoch && nagahHootRoom.stage === "leaderboard") {
+            advanceFromRevealOrLeaderboard();
+          }
+        }, 3800);
       }
     }
   } else if (r.stage === "leaderboard") {
     if (r.currentQuestionIndex < r.questions.length - 1) {
       startQuestionServer(r.currentQuestionIndex + 1);
     } else {
-      r.stage = "podium";
-      finalizeMatchCupStandingsIfNeeded();
-      r.stageStartedAt = Date.now();
-      r.updatedAt = Date.now();
-      broadcastNagahHootState();
+      finishMatchToPodiumServer(false);
     }
   }
 }
@@ -10924,25 +11803,53 @@ function applyPlayerAnswerServer(playerKey, payload) {
   if (!r.isActive || r.stage !== "question") return false;
   const player = r.players[playerKey];
   if (!player) return false;
-  if (r.answeredThisQuestion[playerKey] !== void 0) return false;
   const q = r.questions[r.currentQuestionIndex];
   if (!q) return false;
+  if (typeof payload.questionIndex === "number" && Number.isFinite(payload.questionIndex) && payload.questionIndex !== r.currentQuestionIndex) {
+    return false;
+  }
+  if (payload.questionId && q.id && String(payload.questionId) !== String(q.id)) {
+    return false;
+  }
+  if (typeof payload.questionEpoch === "number" && Number.isFinite(payload.questionEpoch) && payload.questionEpoch !== (r.questionEpoch || 0)) {
+    return false;
+  }
+  const existingSnap = prevPlayerAnswerSnapshots.get(playerKey);
+  if (existingSnap) {
+    player.score = existingSnap.score;
+    player.streak = existingSnap.streak;
+    player.correctCount = existingSnap.correctCount;
+    player.answeredCount = existingSnap.answeredCount;
+    player.maxStreak = existingSnap.maxStreak;
+    player.totalResponseMs = existingSnap.totalResponseMs;
+    player.timedAnswersCount = existingSnap.timedAnswersCount;
+  }
+  const baseScore = player.score;
+  const baseStreak = player.streak;
+  const baseCorrect = player.correctCount;
+  const baseAnswered = player.answeredCount;
+  const baseMaxStreak = player.maxStreak || 0;
+  const baseTotalResponseMs = player.totalResponseMs || 0;
+  const baseTimedAnswersCount = player.timedAnswersCount || 0;
   let isCorrect = false;
+  let isPartial = false;
   let scoreRatio = 0;
   let recordedIndex = 0;
+  let breakdownSlot = 0;
   if (q.type === "fill_blank" || q.type === "short_answer") {
     const accepted = Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length > 0 ? q.acceptedAnswers : [q.options?.[q.correctIndex] || ""].filter(Boolean);
     const graded = gradeFlexibleShortAnswer(String(payload.textAnswer || ""), accepted);
     isCorrect = graded.isCorrect;
     scoreRatio = graded.scoreRatio;
     recordedIndex = isCorrect ? 0 : 1;
-    r.answerBreakdown[recordedIndex] = (r.answerBreakdown[recordedIndex] || 0) + 1;
+    breakdownSlot = recordedIndex;
   } else if (q.type === "matching" && Array.isArray(q.pairs) && q.pairs.length > 0) {
     const graded = gradeMatchingPairs(payload.pairs || {}, q.pairs, true);
     scoreRatio = graded.scoreRatio;
-    isCorrect = graded.scoreRatio >= 0.5;
+    isCorrect = graded.isComplete && graded.scoreRatio >= 0.999;
+    isPartial = !isCorrect && scoreRatio > 0;
     recordedIndex = isCorrect ? 0 : 1;
-    r.answerBreakdown[recordedIndex] = (r.answerBreakdown[recordedIndex] || 0) + 1;
+    breakdownSlot = recordedIndex;
   } else if (q.type === "ordering" && Array.isArray(q.orderItems) && q.orderItems.length > 0) {
     const submitted = Array.isArray(payload.order) ? payload.order : [];
     const total = q.orderItems.length;
@@ -10953,19 +11860,37 @@ function applyPlayerAnswerServer(playerKey, payload) {
       }
     }
     scoreRatio = total > 0 ? exactPos / total : 0;
-    isCorrect = exactPos === total;
+    isCorrect = exactPos === total && total > 0;
+    isPartial = !isCorrect && scoreRatio >= 0.5;
     recordedIndex = isCorrect ? 0 : 1;
-    r.answerBreakdown[recordedIndex] = (r.answerBreakdown[recordedIndex] || 0) + 1;
+    breakdownSlot = recordedIndex;
   } else {
-    const cleanIdx = Math.max(0, Math.min(Number(payload.optionIndex) || 0, Math.max(1, q.options.length) - 1));
-    recordedIndex = cleanIdx;
-    r.answerBreakdown[cleanIdx % 4] = (r.answerBreakdown[cleanIdx % 4] || 0) + 1;
-    isCorrect = cleanIdx === Number(q.correctIndex);
+    const parsedIdx = Number(payload.optionIndex);
+    if (!Number.isInteger(parsedIdx) || parsedIdx < 0 || parsedIdx >= Math.max(1, q.options.length)) {
+      return false;
+    }
+    recordedIndex = parsedIdx;
+    breakdownSlot = parsedIdx % 4;
+    isCorrect = parsedIdx === Number(q.correctIndex);
     scoreRatio = isCorrect ? 1 : 0;
   }
+  prevPlayerAnswerSnapshots.set(playerKey, {
+    score: baseScore,
+    streak: baseStreak,
+    correctCount: baseCorrect,
+    answeredCount: baseAnswered,
+    maxStreak: baseMaxStreak,
+    totalResponseMs: baseTotalResponseMs,
+    timedAnswersCount: baseTimedAnswersCount,
+    breakdownSlot
+  });
+  currQuestionSlotMap.set(playerKey, breakdownSlot);
+  recomputeAnswerBreakdown(r);
   r.answeredThisQuestion[playerKey] = recordedIndex;
-  const limit = Math.max(5, Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15);
-  const elapsedSec = Math.min(limit, Math.max(0, (Date.now() - r.questionStartedAt) / 1e3));
+  const limit = Math.max(5, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.answer) || Number(q.timeLimit) || r.defaultTimeLimit || 15);
+  const rawElapsedMs = Math.max(0, Date.now() - (r.questionStartedAt || Date.now()));
+  const elapsedMsClamped = Math.min(limit * 1e3, rawElapsedMs);
+  const elapsedSec = elapsedMsClamped / 1e3;
   const speedRatio = Math.max(0, 1 - elapsedSec / limit);
   const mult = q.pointsType === "double" ? 2 : q.pointsType === "no_points" ? 0 : 1;
   let earned = 0;
@@ -10973,11 +11898,16 @@ function applyPlayerAnswerServer(playerKey, payload) {
     if (isCorrect) {
       player.streak += 1;
       player.correctCount += 1;
+      player.maxStreak = Math.max(player.maxStreak || 0, player.streak);
     } else {
       player.streak = 0;
     }
     const streakBonus = Math.min(400, Math.max(0, player.streak - 1) * 100);
-    if (r.gameMode === "accuracy") {
+    if (q.useSpeed === false) {
+      earned = Math.round(1e3 * scoreRatio * mult);
+    } else if (q.useSpeed === true) {
+      earned = Math.round((600 + 400 * speedRatio + streakBonus) * scoreRatio * mult);
+    } else if (r.gameMode === "accuracy") {
       earned = Math.round(1e3 * scoreRatio * mult);
     } else if (r.gameMode === "balanced" || r.gameMode === "teams" || r.gameMode === "trainer_paced") {
       earned = Math.round((800 + 200 * speedRatio) * scoreRatio * mult);
@@ -10994,19 +11924,44 @@ function applyPlayerAnswerServer(playerKey, payload) {
   player.lastAnswerIndex = recordedIndex;
   player.lastEarnedPoints = earned;
   player.lastAnswerCorrect = isCorrect;
-  r.updatedAt = Date.now();
+  player.lastAnswerPartial = isPartial;
+  player.lastResponseMs = Math.round(elapsedMsClamped);
+  if (isCorrect) {
+    player.totalResponseMs = (player.totalResponseMs || 0) + Math.round(elapsedMsClamped);
+    player.timedAnswersCount = (player.timedAnswersCount || 0) + 1;
+  }
+  currQuestionOutcomeMap.set(playerKey, Boolean(isCorrect));
+  touchNagahHootUpdatedAt();
+  const ackTarget = String(player.traineeCode || player.id || playerKey).trim().toUpperCase();
+  sendToStudentByCode(ackTarget, "nagahhoot:answer_ack", {
+    accepted: true,
+    playerId: player.id,
+    recordedIndex,
+    questionIndex: r.currentQuestionIndex,
+    questionId: q.id,
+    questionEpoch: r.questionEpoch || 0,
+    receivedAt: Date.now()
+  });
   const totalPlayers = Object.keys(r.players).length;
   const answeredCount = Object.keys(r.answeredThisQuestion).length;
+  broadcastNagahHootState();
   if (totalPlayers > 0 && answeredCount >= totalPlayers && r.gameMode !== "trainer_paced") {
-    triggerRevealAnswerServer();
-  } else {
-    broadcastNagahHootState();
+    if (nhAllAnsweredTimeout) clearTimeout(nhAllAnsweredTimeout);
+    const activeQIdx = r.currentQuestionIndex;
+    const activeRoomId = r.roomId;
+    const activeEpoch = r.questionEpoch || 0;
+    nhAllAnsweredTimeout = setTimeout(() => {
+      if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.stage === "question" && nagahHootRoom.currentQuestionIndex === activeQIdx && (nagahHootRoom.questionEpoch || 0) === activeEpoch) {
+        triggerRevealAnswerServer();
+      }
+    }, 2200);
   }
   return true;
 }
 function syncNagahHootClockIfNeeded(nowMs = Date.now()) {
   const r = nagahHootRoom;
   if (!r.isActive || r.gameMode === "trainer_paced") return false;
+  if (nhTimerInterval || nhPhaseTimeout) return false;
   let mutated = false;
   let guard = 0;
   while (guard++ < 12) {
@@ -11046,7 +12001,7 @@ function syncNagahHootClockIfNeeded(nowMs = Date.now()) {
       break;
     }
     if (r.stage === "read_question") {
-      const durSec = Math.max(3, Number(r.phaseDurations?.readQuestion) || 15);
+      const durSec = Math.max(3, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.readQuestion) || 15);
       const durMs = durSec * 1e3;
       if (elapsedMs >= durMs) {
         const readOptsSec = Math.max(3, Number(r.phaseDurations?.readOptions) || 15);
@@ -11062,7 +12017,7 @@ function syncNagahHootClockIfNeeded(nowMs = Date.now()) {
       break;
     }
     if (r.stage === "read_options") {
-      const durSec = Math.max(3, Number(r.phaseDurations?.readOptions) || 15);
+      const durSec = Math.max(3, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.readOptions) || 15);
       const durMs = durSec * 1e3;
       if (elapsedMs >= durMs) {
         const q = r.questions[r.currentQuestionIndex];
@@ -11081,9 +12036,10 @@ function syncNagahHootClockIfNeeded(nowMs = Date.now()) {
     }
     if (r.stage === "question") {
       const q = r.questions[r.currentQuestionIndex];
-      const durSec = Math.max(5, Number(r.phaseDurations?.answer) || Number(q?.timeLimit) || r.defaultTimeLimit || 15);
+      const durSec = Math.max(3, Number(r.activeStageDurationSec) || Number(r.phaseDurations?.answer) || Number(q?.timeLimit) || r.defaultTimeLimit || 15);
       const durMs = durSec * 1e3;
       if (elapsedMs >= durMs) {
+        snapshotCurrentQuestionStats(r);
         r.stage = "reveal_answer";
         r.timerSeconds = 0;
         r.stageStartedAt = startMs + durMs;
@@ -11124,6 +12080,8 @@ function syncNagahHootClockIfNeeded(nowMs = Date.now()) {
           r.currentQuestionIndex = nextIdx;
           r.answeredThisQuestion = {};
           r.answerBreakdown = [0, 0, 0, 0];
+          prevPlayerAnswerSnapshots.clear();
+          currQuestionOutcomeMap.clear();
           r.highlightedWordIndices = [];
           r.laserPos = null;
           Object.values(r.players).forEach((p) => {
@@ -11180,10 +12138,14 @@ function exportNagahHootSnapshot() {
     autoAdvance: r.autoAdvance,
     defaultTimeLimit: r.defaultTimeLimit,
     currentQuestionIndex: r.currentQuestionIndex,
+    questionEpoch: r.questionEpoch || 0,
     timerSeconds: r.timerSeconds,
+    activeStageDurationSec: r.activeStageDurationSec,
     questionStartedAt: r.questionStartedAt,
     stageStartedAt: r.stageStartedAt,
     questions: (r.questions || []).slice(0, 60),
+    questionStats: r.questionStats || {},
+    masteryRoundCount: r.masteryRoundCount || 0,
     players: r.players || {},
     answeredThisQuestion: r.answeredThisQuestion || {},
     answerBreakdown: Array.isArray(r.answerBreakdown) ? r.answerBreakdown : [0, 0, 0, 0],
@@ -11191,6 +12153,8 @@ function exportNagahHootSnapshot() {
     answerKeyColor: r.answerKeyColor || "#fde047",
     laserPos: r.laserPos || null,
     matchRecorded: Boolean(r.matchRecorded),
+    endedEarly: Boolean(r.endedEarly),
+    questionsPlayed: r.questionsPlayed || 0,
     updatedAt: r.updatedAt || Date.now()
   };
 }
@@ -11199,8 +12163,12 @@ function importNagahHootSnapshot(snap) {
   const remoteUpdated = Number(snap.updatedAt || 0);
   const localUpdated = Number(nagahHootRoom.updatedAt || 0);
   if (remoteUpdated < localUpdated) return false;
+  if (remoteUpdated === localUpdated && snap.roomId === nagahHootRoom.roomId && snap.stage === nagahHootRoom.stage && Number(snap.currentQuestionIndex || 0) === Number(nagahHootRoom.currentQuestionIndex || 0)) {
+    return false;
+  }
   if (!snap.isActive) {
     if (nagahHootRoom.isActive || remoteUpdated > localUpdated) {
+      const wasActive = nagahHootRoom.isActive;
       clearNagahHootTimers();
       nagahHootRoom.isActive = false;
       nagahHootRoom.stage = "lobby";
@@ -11209,7 +12177,10 @@ function importNagahHootSnapshot(snap) {
       nagahHootRoom.answeredThisQuestion = {};
       nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
       nagahHootRoom.stageStartedAt = 0;
-      nagahHootRoom.updatedAt = remoteUpdated;
+      nagahHootRoom.updatedAt = remoteUpdated || Date.now();
+      if (wasActive) {
+        broadcastNagahHootState();
+      }
       return true;
     }
     return false;
@@ -11247,10 +12218,14 @@ function importNagahHootSnapshot(snap) {
     autoAdvance: Boolean(snap.autoAdvance),
     defaultTimeLimit: Number(snap.defaultTimeLimit) || 20,
     currentQuestionIndex: Number(snap.currentQuestionIndex) || 0,
+    questionEpoch: sameRoom ? Math.max(Number(nagahHootRoom.questionEpoch || 0), Number(snap.questionEpoch || 0)) : Number(snap.questionEpoch || 0),
     timerSeconds: Number(snap.timerSeconds) || 0,
+    activeStageDurationSec: snap.activeStageDurationSec ? Number(snap.activeStageDurationSec) : void 0,
     questionStartedAt: Number(snap.questionStartedAt) || 0,
     stageStartedAt: Number(snap.stageStartedAt) || Number(snap.questionStartedAt) || remoteUpdated,
     questions: Array.isArray(snap.questions) ? snap.questions : [],
+    questionStats: snap.questionStats && typeof snap.questionStats === "object" ? snap.questionStats : {},
+    masteryRoundCount: Number(snap.masteryRoundCount) || 0,
     players: mergedPlayers,
     answeredThisQuestion: sameRoom && Number(snap.currentQuestionIndex || 0) === nagahHootRoom.currentQuestionIndex ? { ...nagahHootRoom.answeredThisQuestion || {}, ...snap.answeredThisQuestion || {} } : snap.answeredThisQuestion || {},
     answerBreakdown: Array.isArray(snap.answerBreakdown) ? snap.answerBreakdown : [0, 0, 0, 0],
@@ -11258,6 +12233,8 @@ function importNagahHootSnapshot(snap) {
     answerKeyColor: snap.answerKeyColor || "#fde047",
     laserPos: snap.laserPos || null,
     matchRecorded: Boolean(snap.matchRecorded),
+    endedEarly: Boolean(snap.endedEarly),
+    questionsPlayed: Number(snap.questionsPlayed || 0),
     updatedAt: remoteUpdated
   };
   return true;
@@ -11271,39 +12248,103 @@ function getNagahHootStateForRole(role) {
 function handleNagahHootPlayerJoin(d, fallbackMeta) {
   if (!nagahHootRoom.isActive || !d) return null;
   const rawCode = String(d.traineeCode || fallbackMeta?.studentCode || "").trim().toUpperCase();
-  const rawId = String(d.traineeId || d.playerId || rawCode || `player-${fallbackMeta?.connectedAt || Date.now()}`).trim();
-  const playerKey = rawCode || rawId;
+  const rawTraineeId = String(d.traineeId || "").trim();
+  const rawPlayerId = String(d.playerId || "").trim();
+  let playerKey = "";
+  let existing;
+  for (const [k, p] of Object.entries(nagahHootRoom.players)) {
+    const kUpper = k.toUpperCase();
+    const pCode = String(p.traineeCode || "").trim().toUpperCase();
+    if (rawCode && (kUpper === rawCode || pCode === rawCode) || rawTraineeId && (k === rawTraineeId || p.traineeId === rawTraineeId) || rawPlayerId && k === rawPlayerId) {
+      playerKey = k;
+      existing = p;
+      break;
+    }
+  }
+  if (!playerKey) {
+    playerKey = rawCode || rawTraineeId || rawPlayerId || `player-${fallbackMeta?.connectedAt || Date.now()}`;
+  }
   if (!playerKey) return null;
-  const existing = nagahHootRoom.players[playerKey];
+  const isBrandNew = !existing;
   nagahHootRoom.players[playerKey] = {
     id: playerKey,
-    nickname: String(d.nickname || d.realName || fallbackMeta?.studentName || "\u0628\u0637\u0644 \u0627\u0644\u0646\u062C\u0627\u062D").trim().slice(0, 36),
+    nickname: String(d.nickname || d.realName || existing?.nickname || fallbackMeta?.studentName || "\u0628\u0637\u0644 \u0627\u0644\u0646\u062C\u0627\u062D").trim().slice(0, 36),
     avatar: String(d.avatar || existing?.avatar || "\u{1F680}").slice(0, 10),
     hat: d.hat !== void 0 ? String(d.hat || "").slice(0, 10) : existing?.hat || "",
     useRealPhoto: d.useRealPhoto !== void 0 ? Boolean(d.useRealPhoto) : Boolean(existing?.useRealPhoto),
     realName: d.realName ? String(d.realName).slice(0, 60) : existing?.realName,
-    realPhotoUrl: d.realPhotoUrl ? String(d.realPhotoUrl) : existing?.realPhotoUrl,
-    traineeId: d.traineeId ? String(d.traineeId) : existing?.traineeId,
+    realPhotoUrl: d.realPhotoUrl && /^(https?:\/\/|\/|data:image\/)/i.test(String(d.realPhotoUrl)) ? String(d.realPhotoUrl) : existing?.realPhotoUrl,
+    traineeId: rawTraineeId || existing?.traineeId,
     traineeCode: rawCode || existing?.traineeCode,
     groupId: d.groupId ? String(d.groupId) : existing?.groupId,
     groupName: d.groupName ? String(d.groupName) : existing?.groupName,
     score: existing ? existing.score : 0,
     streak: existing ? existing.streak : 0,
+    maxStreak: existing ? existing.maxStreak || 0 : 0,
     correctCount: existing ? existing.correctCount : 0,
     answeredCount: existing ? existing.answeredCount : 0,
+    totalResponseMs: existing ? existing.totalResponseMs || 0 : 0,
+    timedAnswersCount: existing ? existing.timedAnswersCount || 0 : 0,
+    prevRank: existing?.prevRank,
+    rankDelta: existing?.rankDelta,
     lastAnswerIndex: existing?.lastAnswerIndex,
     lastEarnedPoints: existing?.lastEarnedPoints,
     lastAnswerCorrect: existing?.lastAnswerCorrect,
+    lastAnswerPartial: existing?.lastAnswerPartial,
+    lastResponseMs: existing?.lastResponseMs,
+    starsEarned: existing?.starsEarned,
     isBot: false
   };
-  nagahHootRoom.updatedAt = Date.now();
+  if (isBrandNew && nagahHootRoom.stage === "question" && nhAllAnsweredTimeout) {
+    clearTimeout(nhAllAnsweredTimeout);
+    nhAllAnsweredTimeout = null;
+  }
+  touchNagahHootUpdatedAt();
   broadcastNagahHootState();
   return { playerKey, state: sanitizeNagahHootState("student") };
 }
 function handleNagahHootPlayerAnswer(playerKeyRaw, payload) {
+  const r = nagahHootRoom;
+  if (!r.isActive || r.stage !== "question") return false;
   const cleanKey = String(playerKeyRaw || "").trim();
-  if (!cleanKey) return false;
-  const resolvedKey = nagahHootRoom.players[cleanKey] ? cleanKey : nagahHootRoom.players[cleanKey.toUpperCase()] ? cleanKey.toUpperCase() : cleanKey.toUpperCase();
+  const upperKey = cleanKey.toUpperCase();
+  const upperCode = String(payload.traineeCode || "").trim().toUpperCase();
+  const traineeId = String(payload.traineeId || "").trim();
+  let resolvedKey = "";
+  if (cleanKey && r.players[cleanKey]) resolvedKey = cleanKey;
+  else if (upperKey && r.players[upperKey]) resolvedKey = upperKey;
+  else if (upperCode && r.players[upperCode]) resolvedKey = upperCode;
+  else {
+    for (const [k, p] of Object.entries(r.players)) {
+      const kUp = k.toUpperCase();
+      const pCode = String(p.traineeCode || "").trim().toUpperCase();
+      if (upperCode && (kUp === upperCode || pCode === upperCode) || upperKey && pCode === upperKey || traineeId && (k === traineeId || p.traineeId === traineeId)) {
+        resolvedKey = k;
+        break;
+      }
+    }
+  }
+  if (!resolvedKey && (upperCode || cleanKey)) {
+    const newKey = upperCode || cleanKey;
+    r.players[newKey] = {
+      id: newKey,
+      nickname: String(payload.nickname || upperCode || "\u0628\u0637\u0644 \u0627\u0644\u0646\u062C\u0627\u062D").trim().slice(0, 36),
+      avatar: String(payload.avatar || "\u{1F680}").slice(0, 10),
+      hat: String(payload.hat || "").slice(0, 10),
+      traineeId: traineeId || void 0,
+      traineeCode: upperCode || void 0,
+      score: 0,
+      streak: 0,
+      maxStreak: 0,
+      correctCount: 0,
+      answeredCount: 0,
+      totalResponseMs: 0,
+      timedAnswersCount: 0,
+      isBot: false
+    };
+    resolvedKey = newKey;
+  }
+  if (!resolvedKey) return false;
   return applyPlayerAnswerServer(resolvedKey, payload);
 }
 function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
@@ -11325,6 +12366,7 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       orderItems: Array.isArray(q.orderItems) ? q.orderItems.map(String).filter(Boolean) : void 0,
       timeLimit: Number(q.timeLimit) || Number(d.defaultTimeLimit) || 20,
       pointsType: q.pointsType || "normal",
+      useSpeed: typeof q.useSpeed === "boolean" ? q.useSpeed : void 0,
       explanation: String(q.explanation || ""),
       explanationAr: q.explanationAr,
       explanationEn: q.explanationEn,
@@ -11417,11 +12459,14 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       } : nagahHootRoom.phaseDurations || { readQuestion: 15, readOptions: 15, answer: 15, reveal: 15 },
       maxStarsPerMatch: nagahHootRoom.maxStarsPerMatch || DEFAULT_MAX_STARS_PER_MATCH,
       autoAdvance: Boolean(d.autoAdvance),
-      defaultTimeLimit: Number(d.defaultTimeLimit) || 20,
+      defaultTimeLimit: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 20,
       currentQuestionIndex: 0,
-      timerSeconds: Number(d.defaultTimeLimit) || 20,
+      timerSeconds: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 20,
       questionStartedAt: 0,
       questions: incomingQuestions,
+      originalQuestions: incomingQuestions.map((q) => ({ ...q })),
+      questionStats: {},
+      masteryRoundCount: 0,
       players: preservedPlayers,
       answeredThisQuestion: {},
       answerBreakdown: [0, 0, 0, 0],
@@ -11431,9 +12476,14 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       answerKeyColor: nagahHootRoom.answerKeyColor || "#fde047",
       laserPos: null,
       matchRecorded: false,
+      endedEarly: false,
+      questionsPlayed: 0,
       stageStartedAt: Date.now(),
       updatedAt: Date.now()
     };
+    prevPlayerAnswerSnapshots.clear();
+    currQuestionOutcomeMap.clear();
+    currQuestionSlotMap.clear();
     broadcastNagahHootState();
     return true;
   }
@@ -11520,24 +12570,95 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
   if (event === "nagahhoot:start") {
     if (!nagahHootRoom.isActive || nagahHootRoom.questions.length === 0) return false;
     clearNagahHootTimers();
+    prevPlayerAnswerSnapshots.clear();
+    currQuestionOutcomeMap.clear();
+    currQuestionSlotMap.clear();
     Object.values(nagahHootRoom.players).forEach((p) => {
       p.score = 0;
       p.streak = 0;
+      p.maxStreak = 0;
       p.correctCount = 0;
       p.answeredCount = 0;
+      p.totalResponseMs = 0;
+      p.timedAnswersCount = 0;
+      p.prevRank = void 0;
+      p.rankDelta = 0;
       p.lastAnswerIndex = void 0;
       p.lastEarnedPoints = void 0;
       p.lastAnswerCorrect = void 0;
+      p.lastAnswerPartial = void 0;
+      p.lastResponseMs = void 0;
+      p.starsEarned = void 0;
     });
+    const epoch = bumpQuestionEpoch();
+    const activeRoomId = nagahHootRoom.roomId;
+    nagahHootRoom.questionStats = {};
+    nagahHootRoom.masteryRoundCount = 0;
     nagahHootRoom.matchRecorded = false;
+    nagahHootRoom.endedEarly = false;
+    nagahHootRoom.questionsPlayed = 0;
     nagahHootRoom.currentQuestionIndex = 0;
     nagahHootRoom.stage = "get_ready";
     nagahHootRoom.stageStartedAt = Date.now();
-    nagahHootRoom.updatedAt = Date.now();
+    touchNagahHootUpdatedAt();
     broadcastNagahHootState();
     nhPhaseTimeout = setTimeout(() => {
-      startQuestionServer(0);
+      if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.questionEpoch === epoch && nagahHootRoom.stage === "get_ready") {
+        startQuestionServer(0);
+      }
     }, 2e3);
+    return true;
+  }
+  if (event === "nagahhoot:start_mastery_guard") {
+    if (!nagahHootRoom.isActive) return false;
+    const statsList = Object.values(nagahHootRoom.questionStats || {}).filter(
+      (qs) => qs.attempts > 0 && qs.wrong > 0
+    );
+    if (statsList.length === 0) return false;
+    const missedIds = new Set(statsList.map((s) => s.questionId));
+    const sourcePool = Array.isArray(nagahHootRoom.questions) && nagahHootRoom.questions.length > 0 ? nagahHootRoom.questions : nagahHootRoom.originalQuestions || [];
+    const missedQs = sourcePool.filter((q) => missedIds.has(q.id)).map((q) => ({ ...q, pointsType: "double" }));
+    if (missedQs.length === 0) return false;
+    clearNagahHootTimers();
+    prevPlayerAnswerSnapshots.clear();
+    currQuestionOutcomeMap.clear();
+    currQuestionSlotMap.clear();
+    Object.values(nagahHootRoom.players).forEach((p) => {
+      p.lastAnswerIndex = void 0;
+      p.lastEarnedPoints = void 0;
+      p.lastAnswerCorrect = void 0;
+      p.lastAnswerPartial = void 0;
+      p.lastResponseMs = void 0;
+    });
+    const epoch = bumpQuestionEpoch();
+    const activeRoomId = nagahHootRoom.roomId;
+    nagahHootRoom.questions = missedQs;
+    nagahHootRoom.questionStats = {};
+    nagahHootRoom.masteryRoundCount = (nagahHootRoom.masteryRoundCount || 0) + 1;
+    nagahHootRoom.gameMode = "mastery";
+    nagahHootRoom.matchRecorded = false;
+    nagahHootRoom.endedEarly = false;
+    nagahHootRoom.questionsPlayed = 0;
+    nagahHootRoom.currentQuestionIndex = 0;
+    nagahHootRoom.stage = "get_ready";
+    nagahHootRoom.stageStartedAt = Date.now();
+    touchNagahHootUpdatedAt();
+    broadcastNagahHootState();
+    nhPhaseTimeout = setTimeout(() => {
+      if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.questionEpoch === epoch && nagahHootRoom.stage === "get_ready") {
+        startQuestionServer(0);
+      }
+    }, 2e3);
+    return true;
+  }
+  if (event === "nagahhoot:finish_early") {
+    return finishMatchToPodiumServer(true);
+  }
+  if (event === "nagahhoot:update_pin" && data?.pin) {
+    if (!nagahHootRoom.isActive) return false;
+    nagahHootRoom.pin = String(data.pin).trim().slice(0, 16);
+    touchNagahHootUpdatedAt();
+    broadcastNagahHootState();
     return true;
   }
   if (event === "nagahhoot:reveal") {
@@ -11546,6 +12667,61 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
   }
   if (event === "nagahhoot:next") {
     advanceFromRevealOrLeaderboard();
+    return true;
+  }
+  if (event === "nagahhoot:prev") {
+    if (!nagahHootRoom.isActive || nagahHootRoom.questions.length === 0) return false;
+    clearNagahHootTimers();
+    if (nagahHootRoom.stage === "leaderboard") {
+      nagahHootRoom.stage = "reveal_answer";
+      nagahHootRoom.timerSeconds = 0;
+      nagahHootRoom.stageStartedAt = Date.now();
+      nagahHootRoom.updatedAt = Date.now();
+      broadcastNagahHootState();
+      return true;
+    }
+    if (nagahHootRoom.stage === "podium") {
+      const lastIdx = Math.max(0, nagahHootRoom.questions.length - 1);
+      nagahHootRoom.currentQuestionIndex = lastIdx;
+      nagahHootRoom.stage = "reveal_answer";
+      nagahHootRoom.timerSeconds = 0;
+      nagahHootRoom.stageStartedAt = Date.now();
+      nagahHootRoom.updatedAt = Date.now();
+      broadcastNagahHootState();
+      return true;
+    }
+    const targetIdx = Math.max(0, nagahHootRoom.currentQuestionIndex - 1);
+    startQuestionServer(targetIdx);
+    return true;
+  }
+  if (event === "nagahhoot:reopen_current") {
+    if (!nagahHootRoom.isActive || nagahHootRoom.questions.length === 0) return false;
+    clearNagahHootTimers();
+    const targetIdx = Math.max(0, Math.min(nagahHootRoom.currentQuestionIndex, nagahHootRoom.questions.length - 1));
+    startQuestionServer(targetIdx);
+    return true;
+  }
+  if (event === "nagahhoot:adjust_timer") {
+    if (!nagahHootRoom.isActive) return false;
+    const isTimedStage = nagahHootRoom.stage === "question" || nagahHootRoom.stage === "read_question" || nagahHootRoom.stage === "read_options";
+    if (!isTimedStage) return false;
+    const delta = Number(data?.deltaSeconds);
+    const explicit = Number(data?.setSeconds);
+    const nextSec = Number.isFinite(explicit) && explicit > 0 ? Math.max(3, Math.min(180, Math.round(explicit))) : Math.max(3, Math.min(180, nagahHootRoom.timerSeconds + (Number.isFinite(delta) ? Math.round(delta) : 10)));
+    nagahHootRoom.timerSeconds = nextSec;
+    nagahHootRoom.activeStageDurationSec = nextSec;
+    if (nagahHootRoom.stage === "question") {
+      nagahHootRoom.questionStartedAt = Date.now();
+    }
+    nagahHootRoom.stageStartedAt = Date.now();
+    nagahHootRoom.updatedAt = Date.now();
+    broadcastLabEvent("nagahhoot:tick", {
+      timerSeconds: nagahHootRoom.timerSeconds,
+      stage: nagahHootRoom.stage,
+      questionIndex: nagahHootRoom.currentQuestionIndex,
+      questionEpoch: nagahHootRoom.questionEpoch || 0
+    });
+    broadcastNagahHootState();
     return true;
   }
   if (event === "nagahhoot:set_assist_level" && data?.assistLevel) {
@@ -11575,12 +12751,14 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
   }
   if (event === "nagahhoot:set_phase_durations" && data?.phaseDurations) {
     const pd = data.phaseDurations;
+    const nextAnswer = Math.max(5, Math.min(180, Number(pd.answer) || 15));
     nagahHootRoom.phaseDurations = {
       readQuestion: Math.max(3, Math.min(60, Number(pd.readQuestion) || 15)),
       readOptions: Math.max(3, Math.min(60, Number(pd.readOptions) || 15)),
-      answer: Math.max(5, Math.min(120, Number(pd.answer) || 15)),
+      answer: nextAnswer,
       reveal: Math.max(3, Math.min(60, Number(pd.reveal) || 15))
     };
+    nagahHootRoom.defaultTimeLimit = nextAnswer;
     nagahHootRoom.updatedAt = Date.now();
     broadcastNagahHootState();
     return true;
@@ -11643,16 +12821,23 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
   }
   if (event === "nagahhoot:close") {
     clearNagahHootTimers();
+    prevPlayerAnswerSnapshots.clear();
+    currQuestionOutcomeMap.clear();
+    currQuestionSlotMap.clear();
     nagahHootRoom.isActive = false;
     nagahHootRoom.stage = "lobby";
     nagahHootRoom.roomId = "";
     nagahHootRoom.players = {};
     nagahHootRoom.answeredThisQuestion = {};
     nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
+    nagahHootRoom.questionStats = {};
+    nagahHootRoom.masteryRoundCount = 0;
+    nagahHootRoom.endedEarly = false;
+    nagahHootRoom.questionsPlayed = 0;
     nagahHootRoom.laserPos = null;
     nagahHootRoom.highlightedWordIndices = [];
     nagahHootRoom.stageStartedAt = 0;
-    nagahHootRoom.updatedAt = Date.now();
+    nagahHootRoom.updatedAt = Math.max(Date.now(), (nagahHootRoom.updatedAt || 0) + 1);
     broadcastNagahHootState();
     return true;
   }
@@ -11682,7 +12867,10 @@ function getLabConnectedStudents(branchId) {
         studentCode: code,
         studentName: c.studentName || code,
         branchId: clientBranch,
-        connectedAt: c.connectedAt
+        connectedAt: c.connectedAt,
+        latencyMs: c.latencyMs,
+        lastPingAt: c.lastPingAt || c.connectedAt,
+        wsOnline: true
       });
     }
   });
@@ -11727,11 +12915,81 @@ function getLabWsStats(branchId) {
 function getLabScreenState() {
   return currentScreenState;
 }
+var lastLocalScreenFrameAt = 0;
+function getLabLastLocalScreenFrameAt() {
+  return lastLocalScreenFrameAt;
+}
 function getLabLatestScreenFrame() {
   return currentScreenState.isSharing ? latestScreenFrame : "";
 }
 function getLabCurrentPushedFile() {
   return currentPushedFile;
+}
+function getLabPushedFilesHistory() {
+  return pushedFilesHistory.map(({ fileBase64: _b64, ...meta }) => meta);
+}
+function deleteLabPushedFile(fileId, fileNameHint) {
+  const targetEntry = pushedFilesHistory.find((f) => f.id === fileId) || (currentPushedFile && currentPushedFile.id === fileId ? currentPushedFile : null);
+  const targetNameNorm = String(targetEntry?.fileName || fileNameHint || "").trim().toLowerCase();
+  const deletedIds = [];
+  let deleted = targetEntry;
+  for (let i = pushedFilesHistory.length - 1; i >= 0; i--) {
+    const f = pushedFilesHistory[i];
+    const matchesId = f.id === fileId;
+    const matchesName = Boolean(targetNameNorm && String(f.fileName || "").trim().toLowerCase() === targetNameNorm);
+    if (matchesId || matchesName) {
+      if (!deleted) deleted = f;
+      deletedIds.push(f.id);
+      pushedFilesHistory.splice(i, 1);
+    }
+  }
+  if (currentPushedFile && (currentPushedFile.id === fileId || targetNameNorm && String(currentPushedFile.fileName || "").trim().toLowerCase() === targetNameNorm)) {
+    if (!deleted) deleted = currentPushedFile;
+    if (!deletedIds.includes(currentPushedFile.id)) deletedIds.push(currentPushedFile.id);
+    currentPushedFile = pushedFilesHistory[0] || null;
+  }
+  broadcastLabEvent("lab:file_deleted", {
+    id: fileId,
+    deletedIds,
+    fileName: deleted?.fileName || fileNameHint || "",
+    recapId: deleted?.recapId || void 0,
+    remaining: getLabPushedFilesHistory()
+  });
+  return { deleted, deletedIds, remaining: getLabPushedFilesHistory() };
+}
+function clearAllLabPushedFiles() {
+  const deletedFileNames = Array.from(
+    new Set(
+      [...pushedFilesHistory, ...currentPushedFile ? [currentPushedFile] : []].map((f) => String(f?.fileName || "").trim()).filter(Boolean)
+    )
+  );
+  const deletedRecapIds = Array.from(
+    new Set(
+      [...pushedFilesHistory, ...currentPushedFile ? [currentPushedFile] : []].map((f) => String(f?.recapId || "").trim()).filter(Boolean)
+    )
+  );
+  const clearedCount = Math.max(pushedFilesHistory.length, currentPushedFile ? 1 : 0);
+  pushedFilesHistory.length = 0;
+  currentPushedFile = null;
+  broadcastLabEvent("lab:files_cleared", {
+    clearedCount,
+    deletedFileNames,
+    remaining: []
+  });
+  return { clearedCount, deletedFileNames, deletedRecapIds };
+}
+function broadcastSessionEndedCelebration(payload) {
+  broadcastLabEvent(
+    "lab:session_ended_celebration",
+    {
+      trainerName: payload.trainerName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631",
+      roomName: payload.roomName || "\u0627\u0644\u0645\u0639\u0645\u0644",
+      branchId: payload.branchId || "global",
+      message: payload.message || "\u0623\u062D\u0633\u0646\u062A\u0645 \u064A\u0627 \u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0646\u062C\u0627\u062D! \u0627\u0646\u062A\u0647\u062A \u0627\u0644\u062D\u0635\u0629 \u0628\u0646\u062C\u0627\u062D \u0648\u062A\u0641\u0648\u0642 \u{1F31F}\u{1F389}",
+      endedAt: payload.endedAt || Date.now()
+    },
+    "student"
+  );
 }
 function getLabCurrentActiveUrl() {
   return currentActiveUrl;
@@ -11785,11 +13043,31 @@ function broadcastLabQuestion(rawQuestion) {
 }
 function setLabPushedFile(file) {
   currentPushedFile = file;
+  if (file && file.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+    if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
+    const { fileBase64: _b64, ...lightCopy } = file;
+    pushedFilesHistory.unshift(lightCopy);
+    if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
+  }
   broadcastLabEvent("lab:file_push", file);
+}
+function setLabPushedFileSilent(file) {
+  currentPushedFile = file;
+  if (file && file.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+    if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
+    const { fileBase64: _b64, ...lightCopy } = file;
+    pushedFilesHistory.unshift(lightCopy);
+    if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
+  }
 }
 function setLabActiveUrl(link) {
   currentActiveUrl = link;
   broadcastLabEvent("lab:url_open", link);
+}
+function setLabActiveUrlSilent(link) {
+  currentActiveUrl = link;
 }
 function setLabScreenState(state2) {
   currentScreenState = {
@@ -11802,9 +13080,48 @@ function setLabScreenState(state2) {
   }
   broadcastLabEvent("lab:screen_state", currentScreenState);
 }
+function setLabScreenStateSilent(state2) {
+  currentScreenState = {
+    ...currentScreenState,
+    ...state2,
+    updatedAt: state2.updatedAt || Date.now()
+  };
+  if (!currentScreenState.isSharing) {
+    latestScreenFrame = "";
+  }
+}
+function setLabLatestScreenFrameSilent(frameDataUrl) {
+  latestScreenFrame = frameDataUrl || "";
+}
+function getLabBrowseControl() {
+  return labBrowseControl;
+}
+function setLabBrowseControl(next) {
+  labBrowseControl = {
+    mode: next.mode === "trainer" ? "trainer" : "student",
+    currentPage: Math.max(1, Number(next.currentPage) || labBrowseControl.currentPage || 1),
+    totalPages: Math.max(1, Number(next.totalPages) || labBrowseControl.totalPages || 1),
+    scrollRatio: Math.max(0, Math.min(1, Number(next.scrollRatio) || 0)),
+    zoom: Math.max(50, Math.min(250, Number(next.zoom) || labBrowseControl.zoom || 100)),
+    updatedAt: next.updatedAt || Date.now()
+  };
+  broadcastLabEvent("lab:browse_control", labBrowseControl);
+  return labBrowseControl;
+}
+function setLabBrowseControlSilent(next) {
+  labBrowseControl = {
+    mode: next.mode === "trainer" ? "trainer" : "student",
+    currentPage: Math.max(1, Number(next.currentPage) || labBrowseControl.currentPage || 1),
+    totalPages: Math.max(1, Number(next.totalPages) || labBrowseControl.totalPages || 1),
+    scrollRatio: Math.max(0, Math.min(1, Number(next.scrollRatio) || 0)),
+    zoom: Math.max(50, Math.min(250, Number(next.zoom) || labBrowseControl.zoom || 100)),
+    updatedAt: next.updatedAt || Date.now()
+  };
+}
 function relayLabScreenFrame(frameDataUrl) {
   latestScreenFrame = frameDataUrl;
-  const msg = JSON.stringify({ event: "lab:screen_frame", data: { frame: frameDataUrl }, ts: Date.now() });
+  lastLocalScreenFrameAt = Date.now();
+  const msg = JSON.stringify({ event: "lab:screen_frame", data: { frame: frameDataUrl }, ts: lastLocalScreenFrameAt });
   clients.forEach((c) => {
     if (c.role === "student" && c.ws.readyState === import_ws.WebSocket.OPEN) {
       try {
@@ -11876,6 +13193,7 @@ function initLabWebSocket(server) {
         screenState: currentScreenState,
         latestFrame: currentScreenState.isSharing ? latestScreenFrame : "",
         pushedFile: currentPushedFile,
+        pushedFilesList: getLabPushedFilesHistory(),
         activeUrl: currentActiveUrl,
         quickQuestion: safeQuestion,
         externalActivity: snapshot.externalActivity,
@@ -11885,11 +13203,13 @@ function initLabWebSocket(server) {
         browseControl: labBrowseControl,
         stats: getLabWsStats(meta.branchId),
         ...meta.role === "trainer" ? {
-          raisedHands: Array.from(labRaisedHands.values()).sort((a, b) => a.raisedAt - b.raisedAt),
+          raisedHands: getLabRaisedHands(),
           labMessages: labEphemeralMessages.slice(-40),
-          studentScreens: Array.from(labStudentScreens.values())
+          studentScreens: getLabStudentScreens()
         } : {
-          handRaised: meta.studentCode ? labRaisedHands.has(meta.studentCode) : false
+          handRaised: meta.studentCode ? labRaisedHands.has(meta.studentCode) : false,
+          labMessages: meta.studentCode ? getLabEphemeralMessages(meta.studentCode) : [],
+          screenShareRequestedBy: meta.studentCode ? getPendingScreenRequest(meta.studentCode)?.trainerName || null : null
         }
       },
       ts: Date.now()
@@ -11904,7 +13224,26 @@ function initLabWebSocket(server) {
       }
       if (!msg || typeof msg.event !== "string") return;
       if (msg.event === "ping") {
-        safeSend(ws, { event: "pong", ts: Date.now() });
+        meta.isAlive = true;
+        meta.lastPingAt = Date.now();
+        safeSend(ws, {
+          event: "pong",
+          clientTs: typeof msg.clientTs === "number" ? msg.clientTs : void 0,
+          ts: Date.now()
+        });
+        return;
+      }
+      if (msg.event === "client:latency") {
+        const val = Number(msg.data?.latencyMs);
+        if (Number.isFinite(val) && val >= 0 && val <= 9999) {
+          const rounded = Math.round(val);
+          const changedMaterially = meta.latencyMs === void 0 || Math.abs(rounded - meta.latencyMs) >= 8;
+          meta.latencyMs = rounded;
+          meta.lastPingAt = Date.now();
+          if (changedMaterially && meta.role === "student") {
+            broadcastLabStatsByBranch();
+          }
+        }
         return;
       }
       if (msg.event === "student:identify") {
@@ -11950,7 +13289,28 @@ function initLabWebSocket(server) {
           optionIndex: msg.data.optionIndex !== void 0 ? Number(msg.data.optionIndex) : void 0,
           textAnswer: typeof msg.data.textAnswer === "string" ? msg.data.textAnswer : void 0,
           pairs: msg.data.pairs && typeof msg.data.pairs === "object" ? msg.data.pairs : void 0,
-          order: Array.isArray(msg.data.order) ? msg.data.order.map(String) : void 0
+          order: Array.isArray(msg.data.order) ? msg.data.order.map(String) : void 0,
+          questionIndex: msg.data.questionIndex !== void 0 ? Number(msg.data.questionIndex) : void 0,
+          questionId: typeof msg.data.questionId === "string" ? msg.data.questionId : void 0,
+          questionEpoch: msg.data.questionEpoch !== void 0 ? Number(msg.data.questionEpoch) : void 0,
+          traineeCode: msg.data.traineeCode || meta.studentCode,
+          traineeId: msg.data.traineeId,
+          nickname: msg.data.nickname || meta.studentName,
+          avatar: msg.data.avatar,
+          hat: msg.data.hat
+        });
+        return;
+      }
+      if (msg.event === "nagahhoot:react" && msg.data?.emoji) {
+        if (!nagahHootRoom.isActive) return;
+        const allowed = ["\u{1F44F}", "\u{1F389}", "\u{1F525}", "\u{1F3C6}", "\u2B50", "\u{1F4AA}", "\u2764\uFE0F"];
+        const emoji = String(msg.data.emoji).trim();
+        if (!allowed.includes(emoji)) return;
+        const fromName = String(msg.data.nickname || meta.studentName || "\u0628\u0637\u0644 \u0627\u0644\u0646\u062C\u0627\u062D").trim().slice(0, 24);
+        broadcastLabEvent("nagahhoot:reaction", {
+          id: `rx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          emoji,
+          fromName
         });
         return;
       }
@@ -12087,19 +13447,14 @@ function initLabWebSocket(server) {
         return;
       }
       if (msg.event === "trainer:request_student_screen" && msg.data?.studentCode) {
-        const code = String(msg.data.studentCode).trim().toUpperCase();
-        sendToStudentByCode(code, "lab:request_screen_share", {
-          trainerName: String(msg.data.trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628").slice(0, 60),
-          ts: Date.now()
-        });
+        requestStudentScreenHttp(
+          String(msg.data.studentCode),
+          String(msg.data.trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628")
+        );
         return;
       }
       if (msg.event === "trainer:clear_lab_inbox") {
-        labRaisedHands.clear();
-        labEphemeralMessages.length = 0;
-        labStudentScreens.clear();
-        broadcastRaisedHandsToTrainers();
-        broadcastLabEvent("lab:inbox_cleared", {}, "trainer");
+        clearLabInboxHttp();
         return;
       }
       if (msg.event.startsWith("nagahhoot:")) {
@@ -12123,8 +13478,16 @@ function initLabWebSocket(server) {
           }
           relayLabScreenFrame(frame);
         }
+      } else if (msg.event === "trainer:screen_laser") {
+        const rawPos = msg.data?.pos;
+        const pos = rawPos && typeof rawPos.x === "number" && typeof rawPos.y === "number" && Number.isFinite(rawPos.x) && Number.isFinite(rawPos.y) ? {
+          x: Math.max(0, Math.min(100, rawPos.x)),
+          y: Math.max(0, Math.min(100, rawPos.y))
+        } : null;
+        broadcastLabEvent("lab:screen_laser", { pos }, "student");
       } else if (msg.event === "trainer:screen_stop") {
         setLabScreenState({ isSharing: false, sourceType: null, title: "", slideIndex: void 0, totalSlides: void 0 });
+        broadcastLabEvent("lab:screen_laser", { pos: null }, "student");
       } else if (msg.event === "trainer:file_clear") {
         setLabPushedFile(null);
       } else if (msg.event === "trainer:url_clear") {
@@ -12146,14 +13509,6 @@ function initLabWebSocket(server) {
     });
     ws.on("close", () => {
       clients.delete(meta);
-      if (meta.role === "student" && meta.studentCode) {
-        if (labRaisedHands.delete(meta.studentCode)) {
-          broadcastRaisedHandsToTrainers();
-        }
-        if (labStudentScreens.delete(meta.studentCode)) {
-          broadcastLabEvent("lab:student_screen_stop", { studentCode: meta.studentCode }, "trainer");
-        }
-      }
       broadcastLabStatsByBranch();
     });
     ws.on("error", () => {
@@ -12183,6 +13538,476 @@ function initLabWebSocket(server) {
   wss.on("close", () => clearInterval(heartbeat));
   console.log("[LabWS] Zero-quota real-time classroom + NagahHoot hub listening on /ws/lab");
   return wss;
+}
+
+// src/utils/labBatGenerator.ts
+function toUtf8Base64(input) {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(input, "utf8").toString("base64");
+  }
+  const bytes = new TextEncoder().encode(input);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+function sanitizeHttpUrl(raw, fallback) {
+  const s = String(raw || "").trim();
+  if (/^https?:\/\/[a-zA-Z0-9._:/?=&%-]+$/.test(s)) {
+    try {
+      const parsed = new URL(s);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") return s;
+    } catch {
+    }
+  }
+  return fallback;
+}
+function buildPowerShellInstallerScript(kioskUrl, baseUrl) {
+  const cleanKiosk = sanitizeHttpUrl(kioskUrl, "http://localhost:3000/lab");
+  const cleanBase = sanitizeHttpUrl(baseUrl, "http://localhost:3000");
+  const safeKiosk = cleanKiosk.replace(/'/g, "''");
+  const safeBase = cleanBase.replace(/'/g, "''");
+  return [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+    `$kioskUrl = '${safeKiosk}'`,
+    `$baseUrl = '${safeBase}'`,
+    "$labDir = Join-Path $env:LOCALAPPDATA 'NagahLab'",
+    "$iconFile = Join-Path $labDir 'nagah-lab.ico'",
+    "$profileDir = Join-Path $labDir 'Profile'",
+    "$configFile = Join-Path $labDir 'launch.txt'",
+    "$launcherExe = Join-Path $labDir 'NagahLab.exe'",
+    "$launcherCs = Join-Path $labDir 'NagahLab.cs'",
+    "$shortcutBaseName = -join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))",
+    "",
+    "New-Item -ItemType Directory -Force -Path $labDir | Out-Null",
+    "New-Item -ItemType Directory -Force -Path $profileDir | Out-Null",
+    "# Clear only stale HTTP & Service Worker cache (keep logins, cookies & localStorage intact)",
+    "foreach ($sub in @('Default\\Cache','Default\\Code Cache','Default\\GPUCache','Default\\Service Worker\\CacheStorage','Default\\Service Worker\\ScriptCache')) {",
+    "  $cp = Join-Path $profileDir $sub",
+    "  if (Test-Path $cp) { Remove-Item -Recurse -Force $cp -ErrorAction SilentlyContinue }",
+    "}",
+    "",
+    "Write-Host '[1/4] Downloading circular Nagah icon...' -ForegroundColor Cyan",
+    "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
+    "$iconOk = $false",
+    "$iconBases = @($baseUrl)",
+    "if ($baseUrl -notmatch 'ngah\\.vercel\\.app') { $iconBases += 'https://ngah.vercel.app' }",
+    "foreach ($ib in $iconBases) {",
+    "  foreach ($path in @('/api/lab/icon.ico', '/nagah-logo-circle.ico', '/favicon.ico')) {",
+    "    try {",
+    "      Invoke-WebRequest -UseBasicParsing -Uri ($ib + $path) -OutFile $iconFile -TimeoutSec 10",
+    "      if (Test-Path $iconFile) {",
+    "        $b = [IO.File]::ReadAllBytes($iconFile)",
+    "        if ($b.Length -gt 200 -and $b[0] -eq 0 -and $b[1] -eq 0 -and $b[2] -eq 1 -and $b[3] -eq 0) {",
+    "          $iconOk = $true",
+    "          break",
+    "        }",
+    "        Remove-Item -Force $iconFile -ErrorAction SilentlyContinue",
+    "      }",
+    "    } catch {",
+    "      Remove-Item -Force $iconFile -ErrorAction SilentlyContinue",
+    "    }",
+    "  }",
+    "  if ($iconOk) { break }",
+    "}",
+    "if (-not $iconOk) {",
+    "  try {",
+    "    $pngTmp = Join-Path $labDir 'nagah-logo.png'",
+    "    Invoke-WebRequest -UseBasicParsing -Uri ($iconBases[0] + '/icon-192.png') -OutFile $pngTmp -TimeoutSec 10",
+    "    if (Test-Path $pngTmp) {",
+    "      Add-Type -AssemblyName System.Drawing",
+    "      $bmp = [System.Drawing.Bitmap]::FromFile($pngTmp)",
+    "      $resized = New-Object System.Drawing.Bitmap(128, 128)",
+    "      $g = [System.Drawing.Graphics]::FromImage($resized)",
+    "      $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic",
+    "      $g.DrawImage($bmp, 0, 0, 128, 128)",
+    "      $g.Dispose()",
+    "      $bmp.Dispose()",
+    "      $ms = New-Object System.IO.MemoryStream",
+    "      $resized.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)",
+    "      $pngBytes = $ms.ToArray()",
+    "      $ms.Dispose()",
+    "      $resized.Dispose()",
+    "      $fs = [System.IO.File]::OpenWrite($iconFile)",
+    "      $bw = New-Object System.IO.BinaryWriter($fs)",
+    "      $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]1)",
+    "      $bw.Write([Byte]128); $bw.Write([Byte]128); $bw.Write([Byte]0); $bw.Write([Byte]0)",
+    "      $bw.Write([UInt16]1); $bw.Write([UInt16]32)",
+    "      $bw.Write([UInt32]$pngBytes.Length); $bw.Write([UInt32]22)",
+    "      $bw.Write($pngBytes)",
+    "      $bw.Close(); $fs.Close()",
+    "      $iconOk = (Test-Path $iconFile)",
+    "      Remove-Item -Force $pngTmp -ErrorAction SilentlyContinue",
+    "    }",
+    "  } catch {}",
+    "}",
+    "",
+    "$browserCandidates = @(",
+    "  (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\\Edge\\Application\\msedge.exe'),",
+    "  (Join-Path $env:ProgramFiles 'Microsoft\\Edge\\Application\\msedge.exe'),",
+    "  (Join-Path $env:ProgramFiles 'Google\\Chrome\\Application\\chrome.exe'),",
+    "  (Join-Path ${env:ProgramFiles(x86)} 'Google\\Chrome\\Application\\chrome.exe'),",
+    "  (Join-Path $env:LOCALAPPDATA 'Google\\Chrome\\Application\\chrome.exe'),",
+    "  (Join-Path $env:ProgramFiles 'BraveSoftware\\Brave-Browser\\Application\\brave.exe')",
+    ")",
+    "$browserExe = $null",
+    "foreach ($cand in $browserCandidates) {",
+    "  if ($cand -and (Test-Path $cand)) { $browserExe = $cand; break }",
+    "}",
+    "if (-not $browserExe) {",
+    "  Write-Host 'No Edge/Chrome found; creating direct web shortcut.' -ForegroundColor Yellow",
+    "  $ws = New-Object -ComObject WScript.Shell",
+    "  $desk = [Environment]::GetFolderPath('Desktop')",
+    "  $s = $ws.CreateShortcut((Join-Path $desk ($shortcutBaseName + '.url')))",
+    "  $s.TargetPath = $kioskUrl",
+    "  $s.Save()",
+    "  Start-Process $kioskUrl",
+    "  exit 0",
+    "}",
+    "",
+    "$utf8NoBom = New-Object System.Text.UTF8Encoding($false)",
+    "[IO.File]::WriteAllLines($configFile, @($browserExe, $kioskUrl, $profileDir, $iconFile, $launcherExe), $utf8NoBom)",
+    "",
+    "$csCode = @'",
+    "using System;",
+    "using System.IO;",
+    "using System.Text;",
+    "using System.Threading;",
+    "using System.Diagnostics;",
+    "using System.Collections.Generic;",
+    "using System.Runtime.InteropServices;",
+    "",
+    "class NagahLabLauncher {",
+    '  private const string APP_ID = "Nagah.TrainingCenter.LabApp";',
+    "  private const int WM_SETICON = 0x0080;",
+    "  private const uint IMAGE_ICON = 1;",
+    "  private const uint LR_LOADFROMFILE = 0x00000010;",
+    "  private const uint LR_DEFAULTSIZE = 0x00000040;",
+    "",
+    "  private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);",
+    "",
+    '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]',
+    "  private static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);",
+    "",
+    '  [DllImport("shell32.dll")]',
+    "  private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore ppv);",
+    "",
+    '  [DllImport("user32.dll")]',
+    "  private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);",
+    "",
+    '  [DllImport("user32.dll")]',
+    "  private static extern bool IsWindow(IntPtr hWnd);",
+    "",
+    '  [DllImport("user32.dll")]',
+    "  private static extern bool IsWindowVisible(IntPtr hWnd);",
+    "",
+    '  [DllImport("user32.dll")]',
+    "  private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);",
+    "",
+    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)]',
+    "  private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);",
+    "",
+    '  [DllImport("user32.dll")]',
+    "  private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);",
+    "",
+    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)]',
+    "  private static extern IntPtr LoadImage(IntPtr hInst, string lpszName, uint uType, int cxDesired, int cyDesired, uint fuLoad);",
+    "",
+    "  [StructLayout(LayoutKind.Sequential, Pack = 4)]",
+    "  private struct PROPERTYKEY {",
+    "    public Guid fmtid;",
+    "    public uint pid;",
+    "    public PROPERTYKEY(Guid g, uint p) { fmtid = g; pid = p; }",
+    "  }",
+    "",
+    "  [StructLayout(LayoutKind.Explicit)]",
+    "  private struct PROPVARIANT {",
+    "    [FieldOffset(0)] public ushort vt;",
+    "    [FieldOffset(2)] public ushort wReserved1;",
+    "    [FieldOffset(4)] public ushort wReserved2;",
+    "    [FieldOffset(6)] public ushort wReserved3;",
+    "    [FieldOffset(8)] public IntPtr pwszVal;",
+    "    [FieldOffset(16)] public IntPtr padding;",
+    "    public static PROPVARIANT FromString(string s) {",
+    "      PROPVARIANT pv = new PROPVARIANT();",
+    "      pv.vt = 31;",
+    "      pv.pwszVal = Marshal.StringToCoTaskMemUni(s);",
+    "      return pv;",
+    "    }",
+    "    public void Clear() {",
+    "      if (vt == 31 && pwszVal != IntPtr.Zero) {",
+    "        Marshal.FreeCoTaskMem(pwszVal);",
+    "        pwszVal = IntPtr.Zero;",
+    "      }",
+    "      vt = 0;",
+    "    }",
+    "  }",
+    "",
+    '  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+    "  private interface IPropertyStore {",
+    "    int GetCount(out uint cProps);",
+    "    int GetAt(uint iProp, out PROPERTYKEY pkey);",
+    "    int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);",
+    "    int SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);",
+    "    int Commit();",
+    "  }",
+    "",
+    "  private static HashSet<IntPtr> SnapshotBrowserWindows(string procName) {",
+    "    HashSet<IntPtr> result = new HashSet<IntPtr>();",
+    "    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {",
+    "      if (!IsWindowVisible(hWnd)) return true;",
+    "      uint pid = 0;",
+    "      GetWindowThreadProcessId(hWnd, out pid);",
+    "      if (pid == 0) return true;",
+    "      try {",
+    "        Process p = Process.GetProcessById((int)pid);",
+    "        if (string.Equals(p.ProcessName, procName, StringComparison.OrdinalIgnoreCase)) {",
+    "          result.Add(hWnd);",
+    "        }",
+    "      } catch {}",
+    "      return true;",
+    "    }, IntPtr.Zero);",
+    "    return result;",
+    "  }",
+    "",
+    "  private static IntPtr FindLabWindow(string procName, HashSet<IntPtr> existingBefore, int launchedPid) {",
+    "    IntPtr found = IntPtr.Zero;",
+    "    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {",
+    "      if (!IsWindowVisible(hWnd)) return true;",
+    "      uint pid = 0;",
+    "      GetWindowThreadProcessId(hWnd, out pid);",
+    "      if (pid == 0) return true;",
+    "      bool isTargetProc = ((int)pid == launchedPid);",
+    "      if (!isTargetProc) {",
+    "        try {",
+    "          Process p = Process.GetProcessById((int)pid);",
+    "          if (string.Equals(p.ProcessName, procName, StringComparison.OrdinalIgnoreCase)) {",
+    "            isTargetProc = true;",
+    "          }",
+    "        } catch {}",
+    "      }",
+    "      if (!isTargetProc) return true;",
+    "      if (!existingBefore.Contains(hWnd)) {",
+    "        found = hWnd;",
+    "        return false;",
+    "      }",
+    "      StringBuilder sb = new StringBuilder(256);",
+    "      GetWindowText(hWnd, sb, sb.Capacity);",
+    "      string title = sb.ToString();",
+    '      if (title.IndexOf("Nagah", StringComparison.OrdinalIgnoreCase) >= 0 || title.Contains("\\u0645\\u0639\\u0645\\u0644") || title.Contains("\\u0627\\u0644\\u0646\\u062c\\u0627\\u062d")) {',
+    "        found = hWnd;",
+    "        return false;",
+    "      }",
+    "      return true;",
+    "    }, IntPtr.Zero);",
+    "    return found;",
+    "  }",
+    "",
+    "  private static void SetPropString(IPropertyStore store, Guid fmtid, uint pid, string val) {",
+    "    PROPERTYKEY key = new PROPERTYKEY(fmtid, pid);",
+    "    PROPVARIANT pv = PROPVARIANT.FromString(val);",
+    "    try { store.SetValue(ref key, ref pv); } finally { pv.Clear(); }",
+    "  }",
+    "",
+    "  private static void ApplyTaskbarIdentity(IntPtr hwnd, string exePath, string iconPath) {",
+    "    try {",
+    '      Guid iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");',
+    "      IPropertyStore store = null;",
+    "      int hr = SHGetPropertyStoreForWindow(hwnd, ref iid, out store);",
+    "      if (hr == 0 && store != null) {",
+    '        Guid fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");',
+    '        string displayName = "\\u0645\\u0639\\u0645\\u0644 \\u0627\\u0644\\u0646\\u062c\\u0627\\u062d";',
+    "        SetPropString(store, fmtid, 5, APP_ID);",
+    '        SetPropString(store, fmtid, 2, "\\"" + exePath + "\\"");',
+    "        SetPropString(store, fmtid, 4, displayName);",
+    "        if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {",
+    '          SetPropString(store, fmtid, 3, iconPath + ",0");',
+    "        }",
+    "        store.Commit();",
+    "        Marshal.ReleaseComObject(store);",
+    "      }",
+    "    } catch {}",
+    "    try {",
+    "      if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {",
+    "        IntPtr hBig = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 48, 48, LR_LOADFROMFILE);",
+    "        IntPtr hSmall = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 16, 16, LR_LOADFROMFILE);",
+    "        if (hBig == IntPtr.Zero) hBig = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);",
+    "        if (hSmall == IntPtr.Zero) hSmall = hBig;",
+    "        if (hBig != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, new IntPtr(1), hBig);",
+    "        if (hSmall != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, IntPtr.Zero, hSmall);",
+    "      }",
+    "    } catch {}",
+    "  }",
+    "",
+    "  [STAThread]",
+    "  static void Main() {",
+    "    try { SetCurrentProcessExplicitAppUserModelID(APP_ID); } catch {}",
+    '    string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NagahLab");',
+    '    string cfg = Path.Combine(dir, "launch.txt");',
+    "    if (!File.Exists(cfg)) return;",
+    "    string[] lines = File.ReadAllLines(cfg);",
+    "    if (lines.Length < 3) return;",
+    "    string browserExe = lines[0].Trim().TrimStart((char)0xFEFF);",
+    "    string url = lines[1].Trim().TrimStart((char)0xFEFF);",
+    "    string profileDir = lines[2].Trim().TrimStart((char)0xFEFF);",
+    '    string iconFile = lines.Length > 3 ? lines[3].Trim().TrimStart((char)0xFEFF) : Path.Combine(dir, "nagah-lab.ico");',
+    "    string selfExe = lines.Length > 4 ? lines[4].Trim().TrimStart((char)0xFEFF) : Process.GetCurrentProcess().MainModule.FileName;",
+    "    string procName = Path.GetFileNameWithoutExtension(browserExe);",
+    "    HashSet<IntPtr> before = SnapshotBrowserWindows(procName);",
+    '    string args = "--user-data-dir=\\"" + profileDir + "\\" --app=\\"" + url + "\\" --class=\\"NagahLabApp\\" --start-maximized --disk-cache-size=10485760 --no-first-run --no-default-browser-check --disable-features=PasswordManager";',
+    "    ProcessStartInfo psi = new ProcessStartInfo(browserExe, args);",
+    "    psi.UseShellExecute = false;",
+    "    Process launched = Process.Start(psi);",
+    "    int launchedPid = launched != null ? launched.Id : -1;",
+    "    IntPtr hwnd = IntPtr.Zero;",
+    "    for (int i = 0; i < 120; i++) {",
+    "      Thread.Sleep(150);",
+    "      hwnd = FindLabWindow(procName, before, launchedPid);",
+    "      if (hwnd != IntPtr.Zero) break;",
+    "    }",
+    "    if (hwnd != IntPtr.Zero) {",
+    "      ApplyTaskbarIdentity(hwnd, selfExe, iconFile);",
+    "      int ticks = 0;",
+    "      while (IsWindow(hwnd)) {",
+    "        if (ticks < 8 || (ticks % 4 == 0)) {",
+    "          ApplyTaskbarIdentity(hwnd, selfExe, iconFile);",
+    "        }",
+    "        ticks++;",
+    "        Thread.Sleep(1500);",
+    "      }",
+    "    }",
+    "  }",
+    "}",
+    "'@",
+    "[IO.File]::WriteAllText($launcherCs, $csCode, $utf8NoBom)",
+    "",
+    "Write-Host '[2/4] Building standalone NagahLab.exe launcher...' -ForegroundColor Cyan",
+    "$cscCandidates = @(",
+    "  (Join-Path $env:WINDIR 'Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'),",
+    "  (Join-Path $env:WINDIR 'Microsoft.NET\\Framework\\v4.0.30319\\csc.exe')",
+    ")",
+    "$cscExe = $null",
+    "foreach ($c in $cscCandidates) { if (Test-Path $c) { $cscExe = $c; break } }",
+    "$exeBuilt = $false",
+    "if ($cscExe) {",
+    "  if (Test-Path $launcherExe) { Remove-Item -Force $launcherExe -ErrorAction SilentlyContinue }",
+    "  $cscArgs = @('/nologo', '/target:winexe', ('/out:' + $launcherExe))",
+    "  if ($iconOk -and (Test-Path $iconFile)) { $cscArgs += ('/win32icon:' + $iconFile) }",
+    "  $cscArgs += $launcherCs",
+    "  & $cscExe @cscArgs | Out-Null",
+    "  if (-not (Test-Path $launcherExe)) {",
+    "    & $cscExe '/nologo' '/target:winexe' ('/out:' + $launcherExe) $launcherCs | Out-Null",
+    "  }",
+    "  if (Test-Path $launcherExe) { $exeBuilt = $true }",
+    "}",
+    "",
+    "Write-Host '[3/4] Creating Desktop and Start Menu shortcuts...' -ForegroundColor Cyan",
+    "$ws = New-Object -ComObject WScript.Shell",
+    "$targets = New-Object System.Collections.Generic.List[string]",
+    "$primaryDesktop = [Environment]::GetFolderPath('Desktop')",
+    "if ($primaryDesktop -and (Test-Path $primaryDesktop)) { $targets.Add($primaryDesktop) }",
+    "$userDesktop = Join-Path $env:USERPROFILE 'Desktop'",
+    "if ($userDesktop -and (Test-Path $userDesktop) -and ($targets -notcontains $userDesktop)) { $targets.Add($userDesktop) }",
+    "$startPrograms = [Environment]::GetFolderPath('Programs')",
+    "if ($startPrograms -and (Test-Path $startPrograms)) { $targets.Add($startPrograms) }",
+    "",
+    "$lnkName = $shortcutBaseName + '.lnk'",
+    "$oldUrlName = $shortcutBaseName + '.url'",
+    "foreach ($dir in $targets) {",
+    "  try {",
+    "    $oldUrl = Join-Path $dir $oldUrlName",
+    "    if (Test-Path $oldUrl) { Remove-Item -Force $oldUrl -ErrorAction SilentlyContinue }",
+    "    $lnkPath = Join-Path $dir $lnkName",
+    "    $sc = $ws.CreateShortcut($lnkPath)",
+    "    if ($exeBuilt) {",
+    "      $sc.TargetPath = $launcherExe",
+    "      $sc.Arguments = ''",
+    "      $sc.WorkingDirectory = $labDir",
+    "    } else {",
+    "      $sc.TargetPath = $browserExe",
+    `      $sc.Arguments = ('--user-data-dir="' + $profileDir + '" --app="' + $kioskUrl + '" --class="NagahLabApp" --start-maximized --no-first-run --disable-features=PasswordManager')`,
+    "      $sc.WorkingDirectory = $labDir",
+    "    }",
+    "    $sc.Description = 'Nagah Lab - Student Kiosk'",
+    "    if ($iconOk -and (Test-Path $iconFile)) { $sc.IconLocation = ($iconFile + ',0') }",
+    "    $sc.Save()",
+    "    try {",
+    "      if (-not ([System.Management.Automation.PSTypeName]'ShortcutAppId').Type) {",
+    "        Add-Type -TypeDefinition @'",
+    "using System;",
+    "using System.Runtime.InteropServices;",
+    "public static class ShortcutAppId {",
+    "  [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PROPERTYKEY { public Guid fmtid; public uint pid; public PROPERTYKEY(Guid g, uint p){ fmtid=g; pid=p; } }",
+    "  [StructLayout(LayoutKind.Explicit)] struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr pwszVal; [FieldOffset(16)] public IntPtr pad; }",
+    '  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPropertyStore { int GetCount(out uint c); int GetAt(uint i, out PROPERTYKEY k); int GetValue(ref PROPERTYKEY k, out PROPVARIANT v); int SetValue(ref PROPERTYKEY k, ref PROPVARIANT v); int Commit(); }',
+    '  [ComImport, Guid("0000010b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPersistFile { int GetClassID(out Guid c); [PreserveSig] int IsDirty(); int Load([MarshalAs(UnmanagedType.LPWStr)] string f, uint m); int Save([MarshalAs(UnmanagedType.LPWStr)] string f, bool r); int SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string f); int GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f); }',
+    '  [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}',
+    "  public static void SetId(string lnkPath, string appId) {",
+    "    object link = new ShellLink();",
+    "    IPersistFile pf = (IPersistFile)link;",
+    "    pf.Load(lnkPath, 2);",
+    "    IPropertyStore ps = (IPropertyStore)link;",
+    '    PROPERTYKEY pk = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);',
+    "    PROPVARIANT pv = new PROPVARIANT(); pv.vt = 31; pv.pwszVal = Marshal.StringToCoTaskMemUni(appId);",
+    "    try { ps.SetValue(ref pk, ref pv); ps.Commit(); pf.Save(lnkPath, true); } finally { Marshal.FreeCoTaskMem(pv.pwszVal); }",
+    "  }",
+    "}",
+    "'@",
+    "      }",
+    "      [ShortcutAppId]::SetId($lnkPath, 'Nagah.TrainingCenter.LabApp')",
+    "    } catch {}",
+    "    Write-Host ('   [OK] Created shortcut: ' + $lnkPath) -ForegroundColor Green",
+    "  } catch {",
+    "    Write-Host ('   [WARN] Could not write shortcut in: ' + $dir) -ForegroundColor Yellow",
+    "  }",
+    "}",
+    "",
+    "try {",
+    `  Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ShellRef { [DllImport("shell32.dll")] public static extern void SHChangeNotify(int id, int flags, IntPtr i1, IntPtr i2); }'`,
+    "  [ShellRef]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)",
+    "} catch {}",
+    "",
+    "Write-Host '[4/4] Launching Nagah Lab...' -ForegroundColor Cyan",
+    "if ($exeBuilt) {",
+    "  Start-Process -FilePath $launcherExe -WorkingDirectory $labDir",
+    "} else {",
+    `  $bArgs = '--user-data-dir="' + $profileDir + '" --app="' + $kioskUrl + '" --class="NagahLabApp" --start-maximized --no-first-run --disable-features=PasswordManager'`,
+    "  Start-Process -FilePath $browserExe -ArgumentList $bArgs",
+    "}",
+    "Write-Host ''",
+    "Write-Host 'Done! Shortcut created on Desktop and Start Menu.' -ForegroundColor Green",
+    "Write-Host 'You can now right-click the shortcut or taskbar icon -> Pin to taskbar.' -ForegroundColor Green",
+    "Start-Sleep -Seconds 2"
+  ].join("\r\n");
+}
+function buildNagahLabStudentBat(kioskUrl, baseUrl) {
+  const psScript = buildPowerShellInstallerScript(kioskUrl, baseUrl);
+  const b64 = toUtf8Base64(psScript);
+  const chunks = [];
+  for (let i = 0; i < b64.length; i += 100) {
+    chunks.push(b64.slice(i, i + 100));
+  }
+  const lines = [
+    "@echo off",
+    "title Nagah Lab - Student Shortcut Installer",
+    "echo ======================================================",
+    "echo   Nagah Lab - Installing Desktop & Taskbar App...",
+    "echo ======================================================",
+    'set "B64_FILE=%TEMP%\\nagah_lab_setup.b64"',
+    'set "PS1_FILE=%TEMP%\\nagah_lab_setup.ps1"',
+    'if exist "%B64_FILE%" del /f /q "%B64_FILE%" >nul 2>&1',
+    'if exist "%PS1_FILE%" del /f /q "%PS1_FILE%" >nul 2>&1',
+    "(",
+    ...chunks.map((chunk) => `echo ${chunk}`),
+    ') > "%B64_FILE%"',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = (Get-Content -Path $env:B64_FILE) -join ''; $bytes = [Convert]::FromBase64String($raw.Trim()); [IO.File]::WriteAllBytes($env:PS1_FILE, $bytes); & $env:PS1_FILE"`,
+    'del /f /q "%B64_FILE%" >nul 2>&1',
+    'del /f /q "%PS1_FILE%" >nul 2>&1',
+    "exit /b 0"
+  ];
+  return lines.join("\r\n");
 }
 
 // server/portalActivityStore.ts
@@ -12708,9 +14533,9 @@ async function handlePublicTrainerRegister(req, res) {
     if (!name || !phone || !branchId || !specialty) {
       return res.status(400).json({ success: false, error: "\u062C\u0645\u064A\u0639 \u0627\u0644\u062D\u0642\u0648\u0644 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0645\u0637\u0644\u0648\u0628\u0629" });
     }
-    const allTrainers = await TrainerRepo.getAll();
+    const allTrainers2 = await TrainerRepo.getAll();
     const cleanPhone = String(phone).trim();
-    const existing = allTrainers.find((t) => t.phone && t.phone.replace(/\D/g, "").slice(-10) === cleanPhone.replace(/\D/g, "").slice(-10));
+    const existing = allTrainers2.find((t) => t.phone && t.phone.replace(/\D/g, "").slice(-10) === cleanPhone.replace(/\D/g, "").slice(-10));
     if (existing) {
       return res.json({
         success: true,
@@ -13771,7 +15596,7 @@ var MigrationService = class {
     const trainerMap = /* @__PURE__ */ new Map();
     (localDb.trainers || []).forEach((t) => trainerMap.set(t.id, { ...t, _origin: "local_db" }));
     firestoreTrainers.forEach((t) => trainerMap.set(t.id, { ...t, _origin: "firestore" }));
-    const allTrainers = Array.from(trainerMap.values());
+    const allTrainers2 = Array.from(trainerMap.values());
     const branchMap = /* @__PURE__ */ new Map();
     (localDb.branches || []).forEach((b) => branchMap.set(b.id, { ...b, _origin: "local_db" }));
     firestoreBranches.forEach((b) => branchMap.set(b.id, { ...b, _origin: "firestore" }));
@@ -13918,7 +15743,7 @@ var MigrationService = class {
     for (const g of allGroups) {
       const course = allCourses.find((c) => c.id === g.courseId);
       const branch = allBranches.find((b) => b.id === g.branchId);
-      const trainer = allTrainers.find((t) => t.id === g.trainerId);
+      const trainer = allTrainers2.find((t) => t.id === g.trainerId);
       const studentsInGroup = allStudents.filter((s) => s.groupId === g.id || s.groupIds && s.groupIds.includes(g.id));
       const courseNorm = courseNormalizationMap.find((cn) => cn.legacy_course_id === g.courseId);
       const normCourseCode = courseNorm ? courseNorm.proposed_course_code : g.courseName || "CRS";
@@ -14032,7 +15857,7 @@ var MigrationService = class {
       const branch = allBranches.find((b) => b.id === s.branchId);
       const group = allGroups.find((g) => g.id === s.groupId);
       const course = allCourses.find((c) => c.id === s.courseId || group && group.courseId === c.id);
-      const trainer = group ? allTrainers.find((t) => t.id === group.trainerId) : null;
+      const trainer = group ? allTrainers2.find((t) => t.id === group.trainerId) : null;
       let confidence = "HIGH";
       let needsReview = false;
       const reviewIssues = [];
@@ -14090,7 +15915,7 @@ var MigrationService = class {
         phone: b.phone || (isBadr ? "01066264312" : "01001500686"),
         manager_name: b.managerName || (isBadr ? "\u062F. \u0639\u0645\u0627\u062F \u062D\u0627\u0645\u062F \u0627\u0628\u0648 \u0627\u0644\u0646\u064A\u0644" : "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"),
         labs_count: allLabs.filter((l) => l.branchId === b.id).length,
-        trainers_count: allTrainers.filter((t) => t.branchId === b.id).length,
+        trainers_count: allTrainers2.filter((t) => t.branchId === b.id).length,
         groups_count: allGroups.filter((g) => g.branchId === b.id).length,
         confidence: "HIGH",
         needs_review: false
@@ -14141,7 +15966,7 @@ var MigrationService = class {
       allStudents,
       studentsValidList,
       studentsNeedsReview,
-      allTrainers,
+      allTrainers: allTrainers2,
       allBranches,
       branchNormalizationMap,
       allLabs,
@@ -23573,6 +25398,20 @@ function requireTrainerAcademic(req, res, next) {
 }
 function createTrainerPortalRouter(deps) {
   const router = import_express4.default.Router();
+  const getSubstituteList = () => {
+    const settingsObj = db.getData().settings;
+    return Array.isArray(settingsObj?.substituteAssignments) ? settingsObj.substituteAssignments : [];
+  };
+  const saveSubstituteList = async (nextList) => {
+    const data = db.getData();
+    if (!data.settings) data.settings = {};
+    data.settings.substituteAssignments = nextList;
+    await db.saveLocalOnly().catch(() => {
+    });
+    await db.markCollectionsDirty(["settings"], true).catch(() => {
+    });
+  };
+  registerSubstituteLookup(getSubstituteList);
   const {
     portalAuthRateLimiter: portalAuthRateLimiter2,
     stripTrainerSecrets: stripTrainerSecrets2,
@@ -23858,6 +25697,35 @@ function createTrainerPortalRouter(deps) {
       );
       const trainerGroupPayments = validPayments.filter((p) => p.trainerId === trainer.id || p.groupId && trainerGroupIds.has(p.groupId) || trainerTraineeIds.has(p.traineeId)).sort((a, b) => String(b.createdAt || b.date || "").localeCompare(String(a.createdAt || a.date || "")));
       const trainerSettlements = allSettlements.filter((s) => s.trainerId === trainer.id);
+      const todayStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const activeIncomingSubs = getActiveSubstituteAssignmentsForTrainer(trainer.id);
+      const substituteGroupMeta = {};
+      for (const a of activeIncomingSubs) {
+        const isFollowUpGrading = Boolean(a.endDate && todayStr > a.endDate && a.allowReopenLater !== false);
+        for (const gid of a.groupIds || []) {
+          substituteGroupMeta[gid] = {
+            assignmentId: a.id,
+            scope: a.scope,
+            startDate: a.startDate,
+            endDate: a.endDate,
+            sessionTitle: a.sessionTitle || "",
+            notes: a.notes || "",
+            originalTrainerName: a.originalTrainerName || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 / \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0623\u0633\u0627\u0633\u064A",
+            allowReopenLater: a.allowReopenLater !== false,
+            isFollowUpGrading
+          };
+        }
+      }
+      const allSubs = getSubstituteList();
+      const outgoingSubstitutes = allSubs.filter(
+        (a) => a.originalTrainerId === trainer.id || a.substituteTrainerId === trainer.id
+      );
+      const allTrainersCatalog = allTrainers.map((t) => ({
+        id: t.id,
+        name: t.name || t.fullName || "\u0645\u062F\u0631\u0628",
+        specialty: t.specialty || t.specialization || "",
+        phone: t.phone || ""
+      }));
       res.json({
         success: true,
         trainer: { ...safeTrainer, portalRole: "trainer", mustChangePassword: !safeTrainer.hasPassword },
@@ -23879,7 +25747,10 @@ function createTrainerPortalRouter(deps) {
         settings: safeSettings,
         allCoursesCatalog,
         allPrograms,
-        allCenterGroupsCount: allGroups.length
+        allCenterGroupsCount: allGroups.length,
+        substituteGroupMeta,
+        outgoingSubstitutes,
+        allTrainersCatalog
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -24498,7 +26369,7 @@ function createTrainerPortalRouter(deps) {
         }
         const allGroups = await GroupRepo.getAll().catch(() => data.groups || []);
         const allCourses = await CourseRepo.getAll().catch(() => data.courses || []);
-        const allTrainers = await TrainerRepo.getAll().catch(() => data.trainers || []);
+        const allTrainers2 = await TrainerRepo.getAll().catch(() => data.trainers || []);
         if (isCollector) {
           const branchScope = trainer.branchId && trainer.branchId !== "all" ? trainer.branchId : "all";
           if (branchScope !== "all" && trainee.branchId && trainee.branchId !== branchScope) {
@@ -24523,7 +26394,7 @@ function createTrainerPortalRouter(deps) {
         if (actualTrainerId === trainer.id && isCollector) {
           actualTrainerId = group?.trainerId || course?.trainerId || void 0;
         }
-        const actualTrainer = actualTrainerId ? allTrainers.find((x) => x.id === actualTrainerId && x.portalRole !== "collector") : void 0;
+        const actualTrainer = actualTrainerId ? allTrainers2.find((x) => x.id === actualTrainerId && x.portalRole !== "collector") : void 0;
         if (!actualTrainer && isCollector) {
           actualTrainerId = void 0;
         }
@@ -24921,6 +26792,182 @@ function createTrainerPortalRouter(deps) {
           linkView: "messages"
         });
         res.json({ success: true, message: newMsg });
+      } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+  router.get(
+    "/trainer-portal/substitute-assignments",
+    requirePortalOrStaff("trainer"),
+    (req, res) => {
+      try {
+        const list = getSubstituteList();
+        const role = req.user?.role || "";
+        const isStaff = ["super_admin", "admin", "branch_manager", "admin_staff", "accountant", "receptionist"].includes(role);
+        const requestedTrainerId = isStaff ? String(req.query.trainerId || "").trim() : String(req.user?.trainerId || "").trim();
+        const filtered = isStaff && !requestedTrainerId ? list : list.filter(
+          (a) => a.substituteTrainerId === requestedTrainerId || a.originalTrainerId === requestedTrainerId
+        );
+        res.json({ success: true, assignments: filtered });
+      } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+  router.post(
+    "/trainer-portal/substitute-assignments",
+    requirePortalOrStaff("trainer"),
+    async (req, res) => {
+      try {
+        const {
+          substituteTrainerId,
+          originalTrainerId,
+          groupIds,
+          scope,
+          startDate,
+          endDate,
+          sessionTitle,
+          notes,
+          allowReopenLater,
+          expiresAt
+        } = req.body || {};
+        if (!substituteTrainerId || !Array.isArray(groupIds) || groupIds.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: "\u064A\u0631\u062C\u0649 \u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A \u0648\u062A\u062D\u062F\u064A\u062F \u0645\u062C\u0645\u0648\u0639\u0629 \u0648\u0627\u062D\u062F\u0629 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644"
+          });
+        }
+        const role = req.user?.role || "";
+        const isStaff = ["super_admin", "admin", "branch_manager", "admin_staff"].includes(role);
+        const actingTrainerId = req.user?.trainerId || "";
+        const data = db.getData();
+        const allGroups = data.groups || [];
+        const allTrainers2 = data.trainers || [];
+        const cleanGroupIds = Array.from(new Set(groupIds.map((g) => String(g).trim()).filter(Boolean)));
+        if (!isStaff) {
+          const unauthorized = cleanGroupIds.some((gid) => {
+            const grp = allGroups.find((g) => g.id === gid);
+            return !grp || !isGroupOwnedByTrainer(actingTrainerId, grp, data.courses);
+          });
+          if (unauthorized) {
+            return res.status(403).json({
+              success: false,
+              error: "\u064A\u0645\u0643\u0646\u0643 \u0641\u0642\u0637 \u062A\u0643\u0644\u064A\u0641 \u0645\u062F\u0631\u0628 \u0628\u062F\u064A\u0644 \u0644\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0645\u0633\u0646\u062F\u0629 \u0625\u0644\u064A\u0643"
+            });
+          }
+        }
+        const subTrainer = allTrainers2.find((t) => t.id === substituteTrainerId);
+        if (!subTrainer) {
+          return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0628\u062F\u064A\u0644 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+        }
+        const resolvedOriginalId = String(originalTrainerId || (!isStaff ? actingTrainerId : "") || "").trim();
+        const origTrainer = resolvedOriginalId ? allTrainers2.find((t) => t.id === resolvedOriginalId) : null;
+        const todayStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+        const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || "")) ? String(startDate) : todayStr;
+        const safeEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate || "")) ? String(endDate) : safeStart;
+        const safeScope = scope === "full_day" || scope === "date_range" ? scope : "single_session";
+        const newAssignment = {
+          id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          substituteTrainerId: subTrainer.id,
+          substituteTrainerName: subTrainer.name || subTrainer.fullName || "\u0645\u062F\u0631\u0628",
+          originalTrainerId: resolvedOriginalId || void 0,
+          originalTrainerName: origTrainer?.name || origTrainer?.fullName || (isStaff ? "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632" : void 0),
+          groupIds: cleanGroupIds,
+          scope: safeScope,
+          startDate: safeStart,
+          endDate: safeEnd >= safeStart ? safeEnd : safeStart,
+          sessionTitle: String(sessionTitle || "").trim().slice(0, 160),
+          notes: String(notes || "").trim().slice(0, 500),
+          allowGradingAndPoints: true,
+          allowReopenLater: allowReopenLater !== false,
+          status: "active",
+          expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt || "")) ? String(expiresAt) : void 0,
+          createdByName: req.user?.name || origTrainer?.name || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        const current = getSubstituteList();
+        const nextList = [newAssignment, ...current].slice(0, 300);
+        await saveSubstituteList(nextList);
+        try {
+          const groupNames = cleanGroupIds.map((gid) => allGroups.find((g) => g.id === gid)?.name || gid).slice(0, 4).join("\u060C ");
+          if (!data.notifications) data.notifications = [];
+          const notif = {
+            id: `notif_sub_${Date.now()}`,
+            type: "system",
+            title: `\u{1F504} \u062A\u0643\u0644\u064A\u0641 \u0627\u062D\u062A\u064A\u0627\u0637\u064A \u062C\u062F\u064A\u062F: ${newAssignment.substituteTrainerName}`,
+            message: `\u062A\u0645 \u062A\u0643\u0644\u064A\u0641\u0647 \u0628\u062A\u063A\u0637\u064A\u0629 (${groupNames}) \u0645\u0646 ${newAssignment.startDate}${newAssignment.endDate !== newAssignment.startDate ? ` \u0625\u0644\u0649 ${newAssignment.endDate}` : ""}${newAssignment.sessionTitle ? ` \u2014 ${newAssignment.sessionTitle}` : ""}`,
+            linkView: "trainers",
+            createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+            read: false,
+            isRead: false
+          };
+          data.notifications.unshift(notif);
+          syncNotificationDeltaToFirestore({ notification: notif }).catch(() => false);
+          broadcastLabEvent("notif:updated", { notification: notif });
+        } catch {
+        }
+        res.json({ success: true, assignment: newAssignment });
+      } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+  router.patch(
+    "/trainer-portal/substitute-assignments/:id",
+    requirePortalOrStaff("trainer"),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const list = getSubstituteList();
+        const idx = list.findIndex((a) => a.id === id);
+        if (idx === -1) {
+          return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0643\u0644\u064A\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+        }
+        const existing = list[idx];
+        const role = req.user?.role || "";
+        const isStaff = ["super_admin", "admin", "branch_manager", "admin_staff"].includes(role);
+        if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
+          return res.status(403).json({ success: false, error: "\u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062A\u0639\u062F\u064A\u0644 \u0647\u0630\u0627 \u0627\u0644\u062A\u0643\u0644\u064A\u0641" });
+        }
+        const { status, allowReopenLater, endDate, expiresAt, notes, sessionTitle } = req.body || {};
+        const updated = {
+          ...existing,
+          status: status === "revoked" || status === "completed" || status === "active" ? status : existing.status,
+          allowReopenLater: typeof allowReopenLater === "boolean" ? allowReopenLater : existing.allowReopenLater,
+          endDate: /^\d{4}-\d{2}-\d{2}$/.test(String(endDate || "")) ? String(endDate) : existing.endDate,
+          expiresAt: expiresAt === "" ? void 0 : /^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt || "")) ? String(expiresAt) : existing.expiresAt,
+          notes: typeof notes === "string" ? notes.trim().slice(0, 500) : existing.notes,
+          sessionTitle: typeof sessionTitle === "string" ? sessionTitle.trim().slice(0, 160) : existing.sessionTitle
+        };
+        const nextList = [...list];
+        nextList[idx] = updated;
+        await saveSubstituteList(nextList);
+        res.json({ success: true, assignment: updated });
+      } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+  router.delete(
+    "/trainer-portal/substitute-assignments/:id",
+    requirePortalOrStaff("trainer"),
+    async (req, res) => {
+      try {
+        const { id } = req.params;
+        const list = getSubstituteList();
+        const existing = list.find((a) => a.id === id);
+        if (!existing) {
+          return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0643\u0644\u064A\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+        }
+        const role = req.user?.role || "";
+        const isStaff = ["super_admin", "admin", "branch_manager", "admin_staff"].includes(role);
+        if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
+          return res.status(403).json({ success: false, error: "\u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062D\u0630\u0641 \u0647\u0630\u0627 \u0627\u0644\u062A\u0643\u0644\u064A\u0641" });
+        }
+        const nextList = list.filter((a) => a.id !== id);
+        await saveSubstituteList(nextList);
+        res.json({ success: true });
       } catch (err) {
         res.status(500).json({ success: false, error: err.message });
       }
@@ -25598,13 +27645,27 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     rawDbForQuota.groups || [],
     rawDbForQuota.trainees || []
   );
+  const groupQuotas = computeDynamicGroupQuotas(
+    rawDbForQuota.groups || [],
+    rawDbForQuota.trainees || []
+  );
+  const studentQuotaSummary = computeDynamicStudentQuotaSummary(
+    rawDbForQuota.trainees || []
+  );
   const firestoreMetrics = {
     ...firestoreRaw,
     roleAllocations,
     trainerQuotas,
+    groupQuotas,
+    studentQuotaSummary,
+    labPolicy: {
+      mode: "local_only_zero_cloud",
+      dailyWriteLimit: 0,
+      heartbeatsEnabled: false
+    },
     resetCountdownHours,
     resetCountdownMinutes,
-    storageUsageNote: "\u0633\u0639\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0643\u0641\u064A \u0644\u0623\u0643\u062B\u0631 \u0645\u0646 50,000 \u0637\u0627\u0644\u0628"
+    storageUsageNote: "\u0633\u0639\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0643\u0641\u064A \u0644\u0623\u0643\u062B\u0631 \u0645\u0646 50,000 \u0637\u0627\u0644\u0628 \u2014 \u0627\u0644\u0645\u0639\u0645\u0644 \u064A\u0639\u0645\u0644 \u0645\u062D\u0644\u064A\u0627\u064B 0% \u0633\u062D\u0627\u0628\u0629"
   };
   const cloudRunProd = "https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app";
   const cloudRunDev = "https://ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app";
@@ -26153,6 +28214,9 @@ apiRouter.post("/system/portal-control", requireRole(LAB_OPERATIONAL_ROLES), (re
       updatedAt: updated.updatedAt
     };
     activeLabStatus["global"] = statusObj;
+    if (!portals.lab) {
+      clearLiveSessionArtifactsOnLabClose(Date.now());
+    }
     broadcastLabEvent("lab:status", statusObj);
   }
   broadcastLabEvent("portal:control", getPortalControlState(false));
@@ -26586,7 +28650,7 @@ apiRouter.post("/system/compact-database", requireRole(["super_admin", "admin"])
 apiRouter.get("/live-lectures/:groupId", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { groupId } = req.params;
   const liveMap = db.getData().liveLectures || {};
-  const session = liveMap[groupId] || {
+  const session = sanitizeLiveLecture(liveMap[groupId]) || {
     groupId,
     trainerName: "",
     title: "",
@@ -26687,7 +28751,7 @@ apiRouter.post("/live-lectures/:groupId/chat", async (req, res) => {
 apiRouter.get("/public/live-lecture/:groupId", (req, res) => {
   const { groupId } = req.params;
   const liveMap = db.getData().liveLectures || {};
-  const session = liveMap[groupId] || null;
+  const session = sanitizeLiveLecture(liveMap[groupId] || null);
   res.json({ success: true, liveLecture: session });
 });
 apiRouter.get("/system/term-archives", requireRole(["super_admin", "admin", "branch_manager"]), (req, res) => {
@@ -26697,7 +28761,13 @@ apiRouter.get("/system/term-archives", requireRole(["super_admin", "admin", "bra
 });
 apiRouter.post("/system/archive-term", requireRole(["super_admin", "admin"]), async (req, res) => {
   try {
-    const { termTitle, clearExams = true, clearAttendance = true, clearHomeworkSubmissions = true } = req.body || {};
+    const {
+      termTitle,
+      clearExams = false,
+      clearExamResults = true,
+      clearAttendance = true,
+      clearHomeworkSubmissions = true
+    } = req.body || {};
     const data = db.getData();
     const cleanTitle = String(termTitle || `\u0623\u0631\u0634\u064A\u0641 \u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u062F\u0631\u0627\u0633\u064A - ${(/* @__PURE__ */ new Date()).toLocaleDateString("ar-EG")}`).trim();
     const archiveEntry = {
@@ -26705,6 +28775,7 @@ apiRouter.post("/system/archive-term", requireRole(["super_admin", "admin"]), as
       termTitle: cleanTitle,
       archivedAt: (/* @__PURE__ */ new Date()).toISOString(),
       archivedBy: req.user?.fullName || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+      preservedExamBank: !clearExams,
       counts: {
         traineesPreserved: (data.trainees || []).length,
         examsCount: (data.exams || []).length,
@@ -26730,6 +28801,9 @@ apiRouter.post("/system/archive-term", requireRole(["super_admin", "admin"]), as
       data.questions = [];
       data.examResults = [];
       dirty.push("exams", "questions", "examResults");
+    } else if (clearExamResults) {
+      data.examResults = [];
+      dirty.push("examResults");
     }
     if (clearAttendance) {
       data.attendance = [];
@@ -26745,7 +28819,7 @@ apiRouter.post("/system/archive-term", requireRole(["super_admin", "admin"]), as
       action: "\u0623\u0631\u0634\u0641\u0629 \u0648\u062A\u0631\u062D\u064A\u0644 \u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u062F\u0631\u0627\u0633\u064A",
       entity: "\u0627\u0644\u0646\u0638\u0627\u0645",
       entityId: archiveEntry.id,
-      details: `\u062A\u0645 \u0623\u0631\u0634\u0641\u0629 (${cleanTitle}) \u0648\u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0643\u0627\u0645\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646 \u0648\u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629`
+      details: `\u062A\u0645 \u0623\u0631\u0634\u0641\u0629 (${cleanTitle}) \u0648\u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0643\u0627\u0645\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646 \u0648\u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629${clearExams ? "" : " \u0648\u0628\u0646\u0643 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A"}`
     });
     await db.saveLocalOnly();
     if (dirty.length > 0) {
@@ -26781,8 +28855,12 @@ apiRouter.get("/settings", (req, res) => {
     if (!isAdminUser) {
       delete rawSettings.adminPasscode;
       delete rawSettings.trainerPasscode;
+      delete rawSettings.labPasscode;
       delete rawSettings.vercelApiToken;
       delete rawSettings.serviceAccountJson;
+    }
+    if (!req.user) {
+      delete rawSettings.driveMasterOwnerEmail;
     }
     res.json(rawSettings);
   } catch (err) {
@@ -26817,9 +28895,20 @@ apiRouter.post("/settings", requireRole(["super_admin", "admin", "branch_manager
 apiRouter.put("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const data = db.getData();
+    const normPin = (v) => String(v ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const incomingSettings = { ...req.body || {} };
+    if (incomingSettings.adminPasscode !== void 0) {
+      incomingSettings.adminPasscode = normPin(incomingSettings.adminPasscode);
+    }
+    if (incomingSettings.trainerPasscode !== void 0) {
+      incomingSettings.trainerPasscode = normPin(incomingSettings.trainerPasscode);
+    }
+    if (incomingSettings.labPasscode !== void 0) {
+      incomingSettings.labPasscode = normPin(incomingSettings.labPasscode);
+    }
     data.settings = {
       ...data.settings || {},
-      ...req.body || {}
+      ...incomingSettings
     };
     if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
@@ -27328,38 +29417,72 @@ apiRouter.get("/download/installer-bat", (req, res) => {
 chcp 65001 >nul
 title Nagah M-S Setup & Launcher
 echo ========================================================
-echo          Nagah M-S - \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628
+echo          Nagah - \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A
 echo            \u062C\u0627\u0631\u064A \u062A\u062B\u0628\u064A\u062A \u0648\u062A\u062C\u0647\u064A\u0632 \u0627\u0644\u062A\u0637\u0628\u064A\u0642...
 echo ========================================================
 echo.
 
-set "APP_NAME=Nagah M-S"
+set "APP_NAME=\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A"
 set "APP_URL=${appUrl}"
+set "BASE_URL=${protocol}://${safeHost}"
 set "DESKTOP_DIR=%USERPROFILE%\\Desktop"
 set "STARTMENU_DIR=%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs"
+set "APP_DATA_DIR=%LOCALAPPDATA%\\NagahPlatform"
+set "ICON_FILE=%APP_DATA_DIR%\\nagah.ico"
+set "PROFILE_DIR=%APP_DATA_DIR%\\Profile"
+set "BROWSER_EXE="
 
-echo [1/3] \u0625\u0646\u0634\u0627\u0621 \u0627\u062E\u062A\u0635\u0627\u0631 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628...
-powershell -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah M-S.lnk'); $s.TargetPath = 'msedge.exe'; $s.Arguments = '--app=%APP_URL%'; $s.Description = '\u0646\u0638\u0627\u0645 \u0625\u062F\u0627\u0631\u0629 \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 - Nagah M-S'; $s.Save()"
+if not exist "%APP_DATA_DIR%" mkdir "%APP_DATA_DIR%" >nul 2>&1
+if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"
+if not defined BROWSER_EXE if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER_EXE=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"
 
-if not exist "%DESKTOP_DIR%\\Nagah M-S.lnk" (
-    powershell -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%DESKTOP_DIR%\\Nagah M-S.lnk'); $s.TargetPath = 'chrome.exe'; $s.Arguments = '--app=%APP_URL%'; $s.Save()"
+echo [1/4] \u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u0643\u0627\u0634 \u0627\u0644\u0642\u062F\u064A\u0645 (\u0645\u0639 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0648\u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A)...
+if exist "%PROFILE_DIR%\\Default\\Cache" rmdir /s /q "%PROFILE_DIR%\\Default\\Cache" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\Code Cache" rmdir /s /q "%PROFILE_DIR%\\Default\\Code Cache" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\GPUCache" rmdir /s /q "%PROFILE_DIR%\\Default\\GPUCache" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\Service Worker\\CacheStorage" rmdir /s /q "%PROFILE_DIR%\\Default\\Service Worker\\CacheStorage" >nul 2>&1
+if exist "%PROFILE_DIR%\\Default\\Service Worker\\ScriptCache" rmdir /s /q "%PROFILE_DIR%\\Default\\Service Worker\\ScriptCache" >nul 2>&1
+
+echo [2/4] \u062A\u062D\u0645\u064A\u0644 \u0623\u064A\u0642\u0648\u0646\u0629 \u0634\u0639\u0627\u0631 \u0627\u0644\u0646\u062C\u0627\u062D \u0627\u0644\u062F\u0627\u0626\u0631\u064A\u0629...
+powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Uri '%BASE_URL%/api/lab/icon.ico' -OutFile '%ICON_FILE%' -TimeoutSec 8 } catch {}" >nul 2>&1
+
+echo [3/4] \u0625\u0646\u0634\u0627\u0621 \u0627\u062E\u062A\u0635\u0627\u0631 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628 \u0648\u0642\u0627\u0626\u0645\u0629 \u0627\u0628\u062F\u0623 \u0628\u0634\u0639\u0627\u0631 \u0627\u0644\u0646\u062C\u0627\u062D...
+if defined BROWSER_EXE (
+  powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; foreach ($p in @('%DESKTOP_DIR%\\\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A.lnk', '%STARTMENU_DIR%\\\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A.lnk')) { $s = $ws.CreateShortcut($p); $s.TargetPath = '%BROWSER_EXE%'; $s.Arguments = '--user-data-dir="%PROFILE_DIR%" --app=%APP_URL% --start-maximized --disk-cache-size=10485760'; $s.Description = '\u0645\u0646\u0635\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A'; if (Test-Path '%ICON_FILE%') { $s.IconLocation = '%ICON_FILE%,0' }; $s.Save() }" >nul 2>&1
+  echo [4/4] \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0645\u0646\u0635\u0629 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0645\u0633\u062A\u0642\u0644\u0629...
+  start "" "%BROWSER_EXE%" --user-data-dir="%PROFILE_DIR%" --app="%APP_URL%" --start-maximized --disk-cache-size=10485760
+) else (
+  start "" "%APP_URL%"
 )
-
-echo [2/3] \u0625\u0636\u0627\u0641\u0629 \u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0628\u062F\u0623...
-powershell -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%STARTMENU_DIR%\\Nagah M-S.lnk'); $s.TargetPath = 'msedge.exe'; $s.Arguments = '--app=%APP_URL%'; $s.Save()"
-
-echo [3/3] \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0645\u0633\u062A\u0642\u0644\u0629...
-start msedge.exe --app="${appUrl}" || start chrome.exe --app="${appUrl}" || start "" "${appUrl}"
 
 echo.
 echo ========================================================
-echo  \u062A\u0645 \u0627\u0644\u062A\u062B\u0628\u064A\u062A \u0628\u0646\u062C\u0627\u062D! \u062A\u0645 \u0625\u0646\u0634\u0627\u0621 \u0627\u062E\u062A\u0635\u0627\u0631 Nagah M-S \u0639\u0644\u0649 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628.
+echo  \u062A\u0645 \u0627\u0644\u062A\u062B\u0628\u064A\u062A \u0628\u0646\u062C\u0627\u062D! \u0627\u0636\u063A\u0637 \u0643\u0644\u064A\u0643 \u064A\u0645\u064A\u0646 \u0639\u0644\u0649 \u0627\u062E\u062A\u0635\u0627\u0631 \u0627\u0644\u0646\u062C\u0627\u062D \u062B\u0645 Pin to taskbar.
 echo ========================================================
-timeout /t 4
+timeout /t 3 >nul
 `;
   res.setHeader("Content-Type", "application/x-bat; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="Install-Nagah-MS.bat"');
   res.send(bat);
+});
+apiRouter.get("/lab/icon.ico", (_req, res) => {
+  const candidates = [
+    import_path10.default.join(process.cwd(), "public", "nagah-logo-circle.ico"),
+    import_path10.default.join(process.cwd(), "public", "favicon.ico"),
+    import_path10.default.join(process.cwd(), "dist", "nagah-logo-circle.ico"),
+    import_path10.default.join(process.cwd(), "dist", "favicon.ico")
+  ];
+  for (const p of candidates) {
+    if (import_fs10.default.existsSync(p)) {
+      res.setHeader("Content-Type", "image/x-icon");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.sendFile(p);
+    }
+  }
+  return res.status(404).end();
 });
 apiRouter.get("/download/shortcut-url", (req, res) => {
   const rawHost = String(req.get("host") || "").trim();
@@ -27369,11 +29492,31 @@ apiRouter.get("/download/shortcut-url", (req, res) => {
   const urlContent = `[InternetShortcut]
 URL=${appUrl}
 IconIndex=0
-IconFile=${appUrl}/favicon.ico
+IconFile=${appUrl}/api/lab/icon.ico
 `;
   res.setHeader("Content-Type", "application/internet-shortcut; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="Nagah-MS.url"');
   res.send(urlContent);
+});
+apiRouter.get("/download/lab-student-bat", (req, res) => {
+  const rawHost = String(req.get("host") || "").trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "localhost:3000";
+  const protocol = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
+  let kioskUrl = `${protocol}://${safeHost}/lab`;
+  const customUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+  if (/^https?:\/\/[a-zA-Z0-9._:/?=&%-]+$/.test(customUrl)) {
+    kioskUrl = customUrl;
+  }
+  let baseUrl = `${protocol}://${safeHost}`;
+  try {
+    const parsed = new URL(kioskUrl);
+    baseUrl = parsed.origin;
+  } catch {
+  }
+  const bat = buildNagahLabStudentBat(kioskUrl, baseUrl);
+  res.setHeader("Content-Type", "application/x-bat; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="Nagah-Lab-Student.bat"');
+  res.send(bat);
 });
 var handleLoginRequest = (req, res) => {
   try {
@@ -27540,9 +29683,13 @@ apiRouter.post("/auth/resolve-secret-entry", passcodeRateLimiter, (req, res) => 
   const input = normalizeDigits(passcode);
   const settingsObj = db.getData().settings || {};
   const adminPin = normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || "2026"));
-  const labPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || "1234"));
+  const trainerPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || "1234"));
+  const labPin = normalizeDigits(String(settingsObj.labPasscode || process.env.LAB_PASSCODE || "7777"));
   if (safeEq(input, adminPin)) {
     return res.json({ success: true, verified: true, target: "admin" });
+  }
+  if (safeEq(input, trainerPin)) {
+    return res.json({ success: true, verified: true, target: "trainer_portal" });
   }
   if (safeEq(input, labPin)) {
     return res.json({ success: true, verified: true, target: "lab" });
@@ -27556,10 +29703,16 @@ apiRouter.post("/auth/verify-trainer-passcode", passcodeRateLimiter, (req, res) 
   }
   const normalizeDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
   const normalizedInput = normalizeDigits(passcode);
-  const expectedPin = normalizeDigits(String(db.getData().settings?.trainerPasscode || process.env.TRAINER_PASSCODE || "1234"));
+  const settingsObj = db.getData().settings || {};
+  const candidates = [
+    normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || "1234")),
+    normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || "2026"))
+  ].filter(Boolean);
   const inputBuf = Buffer.from(normalizedInput);
-  const expectedBuf = Buffer.from(expectedPin);
-  const isMatch = inputBuf.length === expectedBuf.length && import_crypto6.default.timingSafeEqual(inputBuf, expectedBuf);
+  const isMatch = candidates.some((expectedPin) => {
+    const expectedBuf = Buffer.from(expectedPin);
+    return inputBuf.length === expectedBuf.length && import_crypto6.default.timingSafeEqual(inputBuf, expectedBuf);
+  });
   if (!isMatch) {
     return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0644\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D!" });
   }
@@ -28293,14 +30446,25 @@ apiRouter.put("/trainees/:id", requireRole(STAFF_ROLES), async (req, res) => {
 });
 apiRouter.get("/classpoint-code", (req, res) => {
   const memData = db.getData();
-  const code = memData.classPointCode || "";
-  res.json({ success: true, classPointCode: code });
+  const rawCode = String(memData.classPointCode || "").trim();
+  const updatedAt = Number(memData.classPointCodeUpdatedAt || 0);
+  const isExpired = !updatedAt || Date.now() - updatedAt > LIVE_BROADCAST_TTL_MS;
+  if (!rawCode || !isLabCurrentlyOpen() || isExpired) {
+    if (rawCode && (!isLabCurrentlyOpen() || isExpired)) {
+      memData.classPointCode = "";
+      memData.classPointCodeUpdatedAt = 0;
+      db.saveLocalOnly();
+    }
+    return res.json({ success: true, classPointCode: "" });
+  }
+  res.json({ success: true, classPointCode: rawCode });
 });
 apiRouter.post("/classpoint-code", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { code } = req.body || {};
   const cleanCode = String(code || "").trim();
   const memData = db.getData();
   memData.classPointCode = cleanCode;
+  memData.classPointCodeUpdatedAt = cleanCode ? Date.now() : 0;
   db.saveImmediate();
   try {
     if (global.io) {
@@ -28790,7 +30954,7 @@ apiRouter.post("/trainees/bulk-upgrade", requireRole(STAFF_ROLES), async (req, r
     res.status(500).json({ error: e.message });
   }
 });
-apiRouter.get("/trainees/promotion-preview", (req, res) => {
+apiRouter.get("/trainees/promotion-preview", requireRole(STAFF_ROLES), (req, res) => {
   const { branchId } = req.query;
   const dbData = db.getData();
   let trainees = dbData.trainees.filter((t) => t.status === "active");
@@ -28869,7 +31033,7 @@ apiRouter.get("/trainees/promotion-preview", (req, res) => {
     availableGroups: dbData.groups
   });
 });
-apiRouter.get("/trainees/promote-preview", (req, res) => {
+apiRouter.get("/trainees/promote-preview", requireRole(STAFF_ROLES), (req, res) => {
   const { branchId, academicYear } = req.query;
   const dbData = db.getData();
   const courses = dbData.courses;
@@ -29932,8 +32096,8 @@ apiRouter.post("/trainees/import-commit", requireRole(STAFF_ROLES), async (req, 
   }
 });
 async function resolveTrainerCodeAndPrefix(data, existingId) {
-  const allTrainers = await TrainerRepo.getAll();
-  const otherTrainers = existingId ? allTrainers.filter((t) => t.id !== existingId) : allTrainers;
+  const allTrainers2 = await TrainerRepo.getAll();
+  const otherTrainers = existingId ? allTrainers2.filter((t) => t.id !== existingId) : allTrainers2;
   let prefix = "TR";
   const inputTitle = (data.title || data.prefix || data.qualification || "").toString().toUpperCase().trim();
   const isCollectorRole = data.portalRole === "collector" || data.prefix === "ACC" || inputTitle === "ACC" || inputTitle.includes("\u0645\u062D\u0627\u0633\u0628") || inputTitle.includes("\u062A\u062D\u0635\u064A\u0644");
@@ -30418,8 +32582,8 @@ apiRouter.get("/groups", async (req, res) => {
 async function normalizeGroupTrainersPayload(data, fallbackGroup) {
   const rawIds = Array.isArray(data?.trainerIds) ? data.trainerIds : data?.trainerId !== void 0 ? data.trainerId ? [data.trainerId] : [] : Array.isArray(fallbackGroup?.trainerIds) ? fallbackGroup.trainerIds : fallbackGroup?.trainerId ? [fallbackGroup.trainerId] : [];
   const uniqueIds = Array.from(new Set(rawIds.map((id) => String(id || "").trim()).filter(Boolean)));
-  const allTrainers = await TrainerRepo.getAll();
-  const trainerNames = uniqueIds.map((tid) => allTrainers.find((tr) => tr.id === tid)?.name).filter(Boolean);
+  const allTrainers2 = await TrainerRepo.getAll();
+  const trainerNames = uniqueIds.map((tid) => allTrainers2.find((tr) => tr.id === tid)?.name).filter(Boolean);
   return {
     trainerId: uniqueIds[0] || "",
     trainerIds: uniqueIds,
@@ -31410,7 +33574,7 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
     if (!Array.isArray(dbData.trainees)) dbData.trainees = [];
     const allGroups = await GroupRepo.getAll().catch(() => dbData.groups || []);
     const allCourses = await CourseRepo.getAll().catch(() => dbData.courses || []);
-    const allTrainers = await TrainerRepo.getAll().catch(() => dbData.trainers || []);
+    const allTrainers2 = await TrainerRepo.getAll().catch(() => dbData.trainers || []);
     const affectedTrainers = /* @__PURE__ */ new Set();
     for (let i = 0; i < traineeIds.length; i++) {
       const tId = traineeIds[i];
@@ -31425,7 +33589,7 @@ var handleQuickBatchPayEndpoint = async (req, res) => {
         const group = allGroups.find((g) => g.id === trainee.groupId);
         if (group && group.trainerId) {
           trainerId = group.trainerId;
-          const tr = allTrainers.find((x) => x.id === group.trainerId);
+          const tr = allTrainers2.find((x) => x.id === group.trainerId);
           if (tr) {
             trainerName = tr.name;
             trainerCode = tr.code;
@@ -32427,9 +34591,10 @@ apiRouter.delete("/finance/owner-withdrawal/:id", requireRole(ADMIN_FINANCE_ROLE
 apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req, res) => {
   try {
     const { archiveTitle, pin, userId, userName } = req.body || {};
-    const configuredPin = String(
+    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
-    ).trim();
+    ));
     const isAdminUser = req.user?.role === "super_admin" || req.user?.role === "admin";
     if (!isAdminUser) {
       return res.status(403).json({ error: "403 FORBIDDEN: \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A \u0648\u0627\u0644\u0623\u0631\u0634\u0641\u0629 \u0645\u062A\u0627\u062D \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 \u0641\u0642\u0637." });
@@ -32437,7 +34602,7 @@ apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), p
     if (!configuredPin) {
       return res.status(403).json({ error: "\u064A\u0631\u062C\u0649 \u062A\u0639\u064A\u064A\u0646 \u0631\u0645\u0632 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0633\u0631\u064A \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0642\u0628\u0644 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u062A\u0635\u0641\u064A\u0631." });
     }
-    const providedPin = Buffer.from(String(pin || "").trim());
+    const providedPin = Buffer.from(normalizeDigits(String(pin || "")));
     const expectedPin = Buffer.from(configuredPin);
     const pinMatches = providedPin.length === expectedPin.length && import_crypto6.default.timingSafeEqual(providedPin, expectedPin);
     if (!pinMatches) {
@@ -32571,9 +34736,10 @@ apiRouter.post("/finance/secret-archives", requireRole(ADMIN_FINANCE_ROLES), pas
 apiRouter.post("/finance/reset-secret-treasury", requireRole(["super_admin", "admin"]), passcodeRateLimiter, async (req, res) => {
   try {
     const { pin, userId, userName } = req.body || {};
-    const configuredPin = String(
+    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
-    ).trim();
+    ));
     const isAdminUser = req.user?.role === "super_admin" || req.user?.role === "admin";
     if (!isAdminUser) {
       return res.status(403).json({ error: "403 FORBIDDEN: \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062E\u0632\u0646\u0629 \u0627\u0644\u0633\u0631\u064A\u0629 \u0645\u062A\u0627\u062D \u062D\u0635\u0631\u064A\u0627\u064B \u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645." });
@@ -32581,7 +34747,7 @@ apiRouter.post("/finance/reset-secret-treasury", requireRole(["super_admin", "ad
     if (!configuredPin) {
       return res.status(403).json({ error: "\u064A\u0631\u062C\u0649 \u062A\u0639\u064A\u064A\u0646 \u0631\u0645\u0632 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0633\u0631\u064A \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0648\u0644\u0627\u064B." });
     }
-    const providedBuf = Buffer.from(String(pin || "").trim());
+    const providedBuf = Buffer.from(normalizeDigits(String(pin || "")));
     const expectedBuf = Buffer.from(configuredPin);
     const isMasterPin = providedBuf.length === expectedBuf.length && import_crypto6.default.timingSafeEqual(providedBuf, expectedBuf);
     if (!isMasterPin) {
@@ -33823,6 +35989,18 @@ apiRouter.post("/homeworks/submit-quiz", async (req, res) => {
       });
     }
     db.saveImmediate();
+    syncHomeworkStatusDeltaToFirestore({
+      id: submission.id,
+      traineeId: submission.traineeId,
+      assignmentId: submission.assignmentId,
+      taskTitle: submission.taskTitle,
+      submitted: true,
+      status: submission.status,
+      grade: submission.grade,
+      maxGrade: submission.maxGrade,
+      submittedAt: submission.submittedAt
+    }).catch(() => {
+    });
     res.json({ success: true, submission, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0646\u062A\u064A\u062C\u0629 \u0648\u0645\u0646\u062D \u0627\u0644\u0646\u0642\u0627\u0637 \u0644\u0644\u0645\u062A\u062F\u0631\u0628 \u0628\u0646\u062C\u0627\u062D \u{1F389}" });
   } catch (err) {
     console.error("Error submitting quiz result:", err);
@@ -34387,7 +36565,10 @@ apiRouter.get("/public/trainees/lookup", async (req, res) => {
     }
     const group = db.getData().groups.find((g) => g.id === match.groupId);
     const course = db.getData().courses.find((c) => c.id === match.courseId);
+    const branch = db.getData().branches?.find((b) => b.id === match.branchId);
+    const rawSettings = db.getData().settings || {};
     const detectedGrade = match.grade || match.schoolGrade || match.stage || group?.grade || "";
+    const rawEnrollmentDate = match.registrationDate || match.enrollmentDate || match.subscriptionStartDate || (match.createdAt ? String(match.createdAt).split("T")[0] : "") || "";
     res.json({
       found: true,
       trainee: {
@@ -34403,7 +36584,15 @@ apiRouter.get("/public/trainees/lookup", async (req, res) => {
         groupGrade: group?.grade || "",
         courseId: match.courseId,
         courseName: course?.name || "",
+        branchName: branch?.name || "\u0627\u0644\u0641\u0631\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+        enrollmentDate: rawEnrollmentDate,
         currentPoints: match.currentPoints || match.points || 0
+      },
+      centerBranding: {
+        centerName: rawSettings.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+        logoUrl: !rawSettings.logoUrl || /\/logo\.svg(\?.*)?$/i.test(String(rawSettings.logoUrl)) ? "/logo.png" : rawSettings.logoUrl,
+        managerName: rawSettings.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+        primaryPhone: rawSettings.primaryPhone || "01001500686"
       }
     });
   } catch (err) {
@@ -34412,23 +36601,64 @@ apiRouter.get("/public/trainees/lookup", async (req, res) => {
 });
 apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
   try {
-    const { id } = req.params;
-    let exam = db.getData().exams?.find((e) => e.id === id);
-    if (!exam) {
-      exam = await ExamRepo.getById(id);
+    let rawId = String(req.params.id || "").trim();
+    try {
+      rawId = decodeURIComponent(rawId).trim();
+    } catch {
+    }
+    const idLower = rawId.toLowerCase();
+    const examsArr = Array.isArray(db.getData().exams) ? db.getData().exams : [];
+    let exam = examsArr.find(
+      (e) => String(e?.id || "") === rawId || e?.examCode && String(e.examCode).trim().toLowerCase() === idLower || e?.pin && String(e.pin).trim().toLowerCase() === idLower || e?.shortCode && String(e.shortCode).trim().toLowerCase() === idLower
+    );
+    if (!exam && rawId) {
+      try {
+        exam = await ExamRepo.getById(rawId);
+      } catch {
+      }
+    }
+    const activeSnap = activeLabExternalActivity && String(activeLabExternalActivity.examId || "") === rawId && activeLabExternalActivity.examSnapshot ? activeLabExternalActivity.examSnapshot : null;
+    if (!exam && activeSnap?.exam) {
+      exam = activeSnap.exam;
+    }
+    if (!exam && activeLabExternalActivity && String(activeLabExternalActivity.examId || "") === rawId) {
+      exam = {
+        id: rawId,
+        title: activeLabExternalActivity.title || "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A",
+        courseId: "",
+        groupId: activeLabExternalActivity.groupId,
+        durationMinutes: 30,
+        totalMarks: 100,
+        passingMarks: 55,
+        status: "published",
+        instructions: "\u064A\u0631\u062C\u0649 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0639\u0646 \u0643\u0627\u0641\u0629 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0628\u062F\u0642\u0629 \u0642\u0628\u0644 \u0627\u0646\u062A\u0647\u0627\u0621 \u0627\u0644\u0648\u0642\u062A.",
+        policy: {
+          shuffleQuestions: activeLabExternalActivity.shuffleQuestions !== false,
+          shuffleOptions: activeLabExternalActivity.shuffleOptions !== false,
+          practiceMode: Boolean(activeLabExternalActivity.practiceMode),
+          instantResults: true,
+          issueCertificateOnPass: true
+        }
+      };
     }
     if (!exam) {
       return res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0623\u0648 \u0623\u0646 \u0627\u0644\u0631\u0627\u0628\u0637 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D" });
     }
-    let questions = db.getData().questions?.filter((q) => q.examId === id) || [];
+    const effectiveExamId = String(exam.id || rawId);
+    let questions = (Array.isArray(db.getData().questions) ? db.getData().questions : []).filter(
+      (q) => String(q?.examId || "") === effectiveExamId || String(q?.examId || "") === rawId
+    );
     if (questions.length === 0) {
       try {
-        questions = await ExamQuestionRepo.query([{ field: "examId", operator: "==", value: id }]);
-      } catch (e) {
+        questions = await ExamQuestionRepo.query([{ field: "examId", operator: "==", value: effectiveExamId }]);
+      } catch {
       }
     }
-    const course = db.getData().courses.find((c) => c.id === exam.courseId);
-    const group = exam.groupId ? db.getData().groups.find((g) => g.id === exam.groupId) : void 0;
+    if (questions.length === 0 && Array.isArray(activeSnap?.questions) && activeSnap.questions.length > 0) {
+      questions = activeSnap.questions;
+    }
+    const course = db.getData().courses?.find((c) => c.id === exam.courseId);
+    const group = exam.groupId ? db.getData().groups?.find((g) => g.id === exam.groupId) : void 0;
     const inferExamGradeLabel = (raw) => {
       const s = String(raw || "").toLowerCase();
       if (/sec\s*2|2nd\s*sec|بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|s2/.test(s)) return "2nd Sec (Baccalaureate)";
@@ -35081,7 +37311,7 @@ apiRouter.post(["/public/exams/:id/submit", "/exams/:id/public-submit"], async (
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u0625\u0631\u0633\u0627\u0644 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
   }
 });
-apiRouter.get("/exams/:id/questions", async (req, res) => {
+apiRouter.get("/exams/:id/questions", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const questions = await ExamQuestionRepo.query([{ field: "examId", operator: "==", value: req.params.id }]);
     if (questions.length > 0) return res.json(questions);
@@ -35245,7 +37475,7 @@ apiRouter.delete("/exams/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, r
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062D\u0630\u0641 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
   }
 });
-apiRouter.get("/exams/:id/results", async (req, res) => {
+apiRouter.get("/exams/:id/results", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     if (db.getData().examResults) {
       db.getData().examResults = db.getData().examResults.filter(
@@ -35878,18 +38108,39 @@ apiRouter.get("/certificates/verify/:serialOrId", async (req, res) => {
   try {
     const key = decodeURIComponent(String(req.params.serialOrId || "")).trim().toLowerCase();
     const data = db.getData();
+    const settings = data.settings || {};
+    const centerBranding = {
+      centerName: settings.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+      centerNameEn: settings.centerNameEn || "Nagah Training & Consulting Center",
+      logoUrl: settings.logoUrl || "/icon-512.png",
+      managerName: settings.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+      signatureImageUrl: settings.signatureImageUrl || "",
+      trainerSignatureUrl: settings.trainerSignatureUrl || "",
+      sealImageUrl: settings.sealImageUrl || ""
+    };
     const certs = data.certificates || [];
     const found = certs.find(
       (c) => String(c.id || "").trim().toLowerCase() === key || String(c.serialNumber || "").trim().toLowerCase() === key || String(c.certificateNumber || "").trim().toLowerCase() === key || String(c.qrPayload || "").trim().toLowerCase() === key
     );
     if (!found) {
-      return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0628\u0631\u0642\u0645 \u0627\u0644\u062A\u0633\u0644\u0633\u0644 \u0627\u0644\u0645\u0637\u0644\u0648\u0628" });
+      const attestations = data.trainerAttestations || [];
+      const foundAttestation = attestations.find(
+        (a) => String(a.id || "").trim().toLowerCase() === key || String(a.attestationNumber || "").trim().toLowerCase() === key
+      );
+      if (foundAttestation) {
+        return res.json({
+          success: true,
+          recordType: "attestation",
+          attestation: foundAttestation,
+          centerBranding
+        });
+      }
+      return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0623\u0648 \u0627\u0644\u0625\u0641\u0627\u062F\u0629 \u0628\u0631\u0642\u0645 \u0627\u0644\u062A\u0633\u0644\u0633\u0644 \u0627\u0644\u0645\u0637\u0644\u0648\u0628" });
     }
     const foundCert = found;
     const matchedTrainee = (data.trainees || []).find((t) => t.id === foundCert.traineeId || t.code === foundCert.traineeCode);
     const matchedCourse = (data.courses || []).find((c) => c.id === foundCert.courseId || c.name === foundCert.courseName);
     const matchedGroup = (data.groups || []).find((g) => g.id === (foundCert.groupId || matchedTrainee?.groupId));
-    const settings = data.settings || {};
     const availableTemplates = (data.certificateTemplates || []).map((t) => ({
       id: t.id,
       name: t.name,
@@ -35902,6 +38153,7 @@ apiRouter.get("/certificates/verify/:serialOrId", async (req, res) => {
     }));
     return res.json({
       success: true,
+      recordType: "certificate",
       certificate: {
         ...foundCert,
         traineeCode: foundCert.traineeCode || matchedTrainee?.code || "",
@@ -35911,18 +38163,13 @@ apiRouter.get("/certificates/verify/:serialOrId", async (req, res) => {
         groupName: foundCert.groupName || matchedGroup?.name || matchedTrainee?.groupName || ""
       },
       centerBranding: {
-        centerName: settings.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-        centerNameEn: settings.centerNameEn || "Nagah Training & Consulting Center",
-        logoUrl: settings.logoUrl || "/icon-512.png",
-        managerName: foundCert.managerName || settings.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-        signatureImageUrl: settings.signatureImageUrl || "",
-        trainerSignatureUrl: settings.trainerSignatureUrl || "",
-        sealImageUrl: settings.sealImageUrl || ""
+        ...centerBranding,
+        managerName: foundCert.managerName || centerBranding.managerName
       },
       availableTemplates
     });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0634\u0647\u0627\u062F\u0629" });
+    return res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0645\u0633\u062A\u0646\u062F" });
   }
 });
 apiRouter.post("/certificates", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
@@ -37975,19 +40222,22 @@ setInterval(() => {
     console.warn("[hourly-lab-rollover] error:", err);
   }
 }, HOURLY_ROLLOVER_INTERVAL_MS);
-var LAB_ONLINE_FRESH_MS = 65 * 1e3;
-var LAB_RECONNECTING_WINDOW_MS = 180 * 1e3;
-var LAB_HEARTBEAT_WRITE_INTERVAL_MS = 45 * 1e3;
+var LAB_ONLINE_FRESH_MS = 180 * 1e3;
+var LAB_RECONNECTING_WINDOW_MS = 300 * 1e3;
+var LAB_HEARTBEAT_WRITE_INTERVAL_MS = 90 * 1e3;
 var labCloudLastResetAt = 0;
 var labCloudLocalExternalClearedAt = 0;
 var labCloudLocalQuestionClearedAt = 0;
 var labLeftStudentsCache = /* @__PURE__ */ new Map();
+var labRecentLoginAtCache = /* @__PURE__ */ new Map();
 function isStudentLeftOrResetLocal(codeUpper, refTimestampMs) {
   if (!refTimestampMs) return false;
-  if (labCloudLastResetAt > 0 && refTimestampMs < labCloudLastResetAt) return true;
+  const recentLoginAt = codeUpper ? labRecentLoginAtCache.get(codeUpper) || 0 : 0;
+  const effectiveRefMs = Math.max(refTimestampMs, recentLoginAt);
+  if (labCloudLastResetAt > 0 && effectiveRefMs < labCloudLastResetAt) return true;
   if (codeUpper) {
     const leftAt = labLeftStudentsCache.get(codeUpper) || 0;
-    if (leftAt > 0 && refTimestampMs < leftAt) return true;
+    if (leftAt > 0 && effectiveRefMs < leftAt) return true;
   }
   return false;
 }
@@ -38005,7 +40255,8 @@ async function hydrateLocalLabFromCloud(force = false) {
       for (const [k, v] of Object.entries(cloud.leftStudents)) {
         const cu = String(k).trim().toUpperCase();
         const ts = Number(v || 0);
-        if (cu && ts > (labLeftStudentsCache.get(cu) || 0)) {
+        const recentLogin = cu ? labRecentLoginAtCache.get(cu) || 0 : 0;
+        if (cu && ts > recentLogin && ts > (labLeftStudentsCache.get(cu) || 0)) {
           labLeftStudentsCache.set(cu, ts);
         }
       }
@@ -38096,8 +40347,12 @@ async function hydrateLocalLabFromCloud(force = false) {
         labCloudLocalExternalClearedAt
       );
       if (rActTs >= lActTs) {
-        activeLabExternalActivity = cloud.externalActivity || null;
-        masterBroadcast.activeExternalSession = cloud.externalActivity || null;
+        const nextExt = cloud.externalActivity && isExternalActivityFresh(cloud.externalActivity) ? cloud.externalActivity : null;
+        activeLabExternalActivity = nextExt;
+        masterBroadcast.activeExternalSession = nextExt;
+        if (!nextExt && cloud.externalActivity) {
+          saveActiveBroadcastToDisk(null);
+        }
       }
     }
     if (Array.isArray(cloud.assignments) && cloud.assignments.length > 0) {
@@ -38118,6 +40373,13 @@ async function hydrateLocalLabFromCloud(force = false) {
     }
     if (cloud.nagahHoot) {
       importNagahHootSnapshot(cloud.nagahHoot);
+    } else if (cloud.nagahHootUpdatedAt) {
+      importNagahHootSnapshot({
+        isActive: false,
+        roomId: "",
+        stage: "lobby",
+        updatedAt: Number(cloud.nagahHootUpdatedAt)
+      });
     }
     if (cloud.labStatus && typeof cloud.labStatus === "object") {
       Object.assign(activeLabStatus, cloud.labStatus);
@@ -38153,6 +40415,55 @@ async function hydrateLocalLabFromCloud(force = false) {
         }
       }
     }
+    if (cloud.raisedHands !== void 0 || cloud.labMessages !== void 0) {
+      syncLabInboxFromCloud(cloud.raisedHands, cloud.labMessages);
+    }
+    if (cloud.pushedFile !== void 0) {
+      const localFileTs = Number(getLabCurrentPushedFile()?.timestamp || 0);
+      const remoteFileTs = Number(cloud.pushedFile?.timestamp || cloud.pushedFileUpdatedAt || 0);
+      if (cloud.pushedFile && remoteFileTs >= localFileTs) {
+        setLabPushedFileSilent(cloud.pushedFile);
+      } else if (!cloud.pushedFile && remoteFileTs >= localFileTs) {
+        setLabPushedFileSilent(null);
+      }
+    }
+    if (cloud.activeUrl !== void 0) {
+      const localUrlTs = Number(getLabCurrentActiveUrl()?.timestamp || 0);
+      const remoteUrlTs = Number(cloud.activeUrl?.timestamp || 0);
+      if (cloud.activeUrl && remoteUrlTs >= localUrlTs) {
+        setLabActiveUrlSilent(cloud.activeUrl);
+      } else if (!cloud.activeUrl && localUrlTs === 0) {
+        setLabActiveUrlSilent(null);
+      }
+    }
+    if (cloud.screenState !== void 0) {
+      const localState = getLabScreenState();
+      const localScreenTs = Number(localState?.updatedAt || 0);
+      const localFrameFresh = Date.now() - getLabLastLocalScreenFrameAt() < 18e4;
+      const remoteScreenTs = Number(cloud.screenState?.updatedAt || 0);
+      if (localState?.isSharing && localFrameFresh && remoteScreenTs <= localScreenTs) {
+      } else if (cloud.screenState && remoteScreenTs > localScreenTs) {
+        const frameAgeMs = Date.now() - Math.max(remoteScreenTs, Number(cloud.latestScreenFrameUpdatedAt || 0));
+        if (cloud.screenState.isSharing && frameAgeMs < 9e5) {
+          setLabScreenStateSilent(cloud.screenState);
+          if (typeof cloud.latestScreenFrame === "string" && cloud.latestScreenFrame.startsWith("data:image/")) {
+            setLabLatestScreenFrameSilent(cloud.latestScreenFrame);
+            masterBroadcast.streamFrame = cloud.latestScreenFrame;
+          }
+        } else if (!localFrameFresh) {
+          setLabScreenStateSilent({ isSharing: false, sourceType: null, title: "", updatedAt: remoteScreenTs });
+          setLabLatestScreenFrameSilent("");
+          masterBroadcast.streamFrame = "";
+        }
+      }
+    }
+    if (cloud.browseControl && typeof cloud.browseControl === "object") {
+      const localBcTs = Number(getLabBrowseControl()?.updatedAt || 0);
+      const remoteBcTs = Number(cloud.browseControl.updatedAt || 0);
+      if (remoteBcTs >= localBcTs) {
+        setLabBrowseControlSilent(cloud.browseControl);
+      }
+    }
   } catch {
   }
 }
@@ -38169,6 +40480,9 @@ apiRouter.get("/devices", async (req, res) => {
   const traineesList = db.getData().trainees || [];
   const traineeByIdMap = new Map(traineesList.map((t) => [t.id, t]));
   const isCloudMode = shouldSyncLabToCloud();
+  const wsConnectedByCode = new Map(
+    getLabConnectedStudents().map((st) => [st.studentCode.toUpperCase(), st])
+  );
   devices.forEach((d) => {
     const codeUpper = d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : "";
     const loggedMs = d.loggedInAt ? new Date(d.loggedInAt).getTime() : 0;
@@ -38177,6 +40491,8 @@ apiRouter.get("/devices", async (req, res) => {
     if (d.currentTraineeId && isStudentLeftOrResetLocal(codeUpper, Math.max(loggedMs, hbMs))) {
       clearLabDeviceAssignment(d);
       d.connectionStatus = "offline";
+      d.latencyMs = void 0;
+      d.wsOnline = false;
       rolledOverAny = true;
       return;
     }
@@ -38187,6 +40503,8 @@ apiRouter.get("/devices", async (req, res) => {
       clearLabDeviceAssignment(d);
       d.isOnline = false;
       d.connectionStatus = "offline";
+      d.latencyMs = void 0;
+      d.wsOnline = false;
     } else {
       const liveT = traineeByIdMap.get(d.currentTraineeId);
       if (liveT) {
@@ -38196,6 +40514,10 @@ apiRouter.get("/devices", async (req, res) => {
         d.groupId = liveT.groupId || d.groupId || "";
         d.currentTraineePhoto = liveT.photoUrl || liveT.photo || d.currentTraineePhoto || "";
       }
+      const wsInfo = codeUpper ? wsConnectedByCode.get(codeUpper) : void 0;
+      d.wsOnline = Boolean(wsInfo?.wsOnline);
+      d.latencyMs = typeof wsInfo?.latencyMs === "number" ? wsInfo.latencyMs : void 0;
+      if (wsInfo?.lastPingAt) d.lastPingAt = wsInfo.lastPingAt;
       if (isCloudMode) {
         if (hbAgeMs <= LAB_ONLINE_FRESH_MS) {
           d.isOnline = true;
@@ -38212,7 +40534,7 @@ apiRouter.get("/devices", async (req, res) => {
         }
       } else {
         d.isOnline = true;
-        d.connectionStatus = hbAgeMs <= LAB_ONLINE_FRESH_MS ? "online" : "reconnecting";
+        d.connectionStatus = wsInfo || hbAgeMs <= LAB_ONLINE_FRESH_MS ? "online" : "reconnecting";
       }
     }
     if (!d.lastScreenshotUrl) {
@@ -38275,6 +40597,7 @@ apiRouter.post("/agent/leave", async (req, res) => {
   });
   leftCodes.forEach((c) => {
     recentPulseStudents.delete(c);
+    labRecentLoginAtCache.delete(c);
     labLeftStudentsCache.set(c, leaveTs);
   });
   if (changed) {
@@ -38332,6 +40655,7 @@ apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), async (
     d.lastHeartbeat = (/* @__PURE__ */ new Date(0)).toISOString();
   });
   recentPulseStudents.clear();
+  labRecentLoginAtCache.clear();
   clearLabConnectedStudents(requestedBranchId || void 0);
   db.saveLocalOnly().catch(() => {
   });
@@ -38528,13 +40852,217 @@ apiRouter.post("/agent/broadcast/stop", requireRole(LAB_OPERATIONAL_ROLES), (req
 apiRouter.get("/agent/broadcast/state", (req, res) => {
   res.json(masterBroadcast);
 });
-apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
-  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds } = req.body || {};
+var pushedFileBlobs = /* @__PURE__ */ new Map();
+function storePushedFileBlob(id, fileName, dataUrlOrB64, fallbackMime = "application/pdf") {
+  try {
+    let mimeType = fallbackMime || "application/pdf";
+    let b64Part = dataUrlOrB64;
+    const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrlOrB64);
+    if (match) {
+      mimeType = match[1];
+      b64Part = match[2];
+    }
+    if (fileName.toLowerCase().endsWith(".pdf")) {
+      mimeType = "application/pdf";
+    }
+    const buffer = Buffer.from(b64Part, "base64");
+    if (!buffer.length) return null;
+    pushedFileBlobs.set(id, { buffer, mimeType, fileName, createdAt: Date.now() });
+    if (pushedFileBlobs.size > 15) {
+      const oldestKey = pushedFileBlobs.keys().next().value;
+      if (oldestKey) pushedFileBlobs.delete(oldestKey);
+    }
+    return `/api/lab/pushed-file/${encodeURIComponent(id)}`;
+  } catch {
+    return null;
+  }
+}
+apiRouter.get("/lab/pushed-file/:id", (req, res) => {
+  const id = String(req.params.id || "").trim();
+  const entry = pushedFileBlobs.get(id);
+  if (!entry) {
+    return res.status(404).json({ error: "\u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B \u0639\u0644\u0649 \u0627\u0644\u0633\u064A\u0631\u0641\u0631 \u0627\u0644\u0645\u062D\u0644\u064A" });
+  }
+  const encodedName = encodeURIComponent(entry.fileName || "file.pdf");
+  res.setHeader("Content-Type", entry.mimeType || "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="lab-file.pdf"; filename*=UTF-8''${encodedName}`);
+  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.send(entry.buffer);
+});
+apiRouter.get("/agent/pushed-files", requireRole(LAB_OPERATIONAL_ROLES), (_req, res) => {
+  res.json({ success: true, files: getLabPushedFilesHistory() });
+});
+async function purgePushedFileFromAllStores(fileId, fileNameHint) {
+  const { deleted, deletedIds, remaining } = deleteLabPushedFile(fileId, fileNameHint);
+  const targetNameNorm = String(deleted?.fileName || fileNameHint || "").trim().toLowerCase();
+  pushedFileBlobs.delete(fileId);
+  for (const id of deletedIds) pushedFileBlobs.delete(id);
+  if (targetNameNorm) {
+    for (const [blobKey, entry] of pushedFileBlobs.entries()) {
+      if (String(entry?.fileName || "").trim().toLowerCase() === targetNameNorm) {
+        pushedFileBlobs.delete(blobKey);
+      }
+    }
+  }
+  if (masterBroadcast.pushedFile && (masterBroadcast.pushedFile.id === fileId || deletedIds.includes(String(masterBroadcast.pushedFile.id || "")) || targetNameNorm && String(masterBroadcast.pushedFile.fileName || "").trim().toLowerCase() === targetNameNorm)) {
+    masterBroadcast.pushedFile = remaining[0] ? {
+      id: remaining[0].id,
+      fileName: remaining[0].fileName,
+      fileUrl: remaining[0].fileUrl,
+      fileType: remaining[0].fileType,
+      openImmediately: false
+    } : null;
+    masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  }
+  try {
+    const data = db.getData();
+    let changed = false;
+    if (Array.isArray(data.lectureRecaps)) {
+      const beforeLen = data.lectureRecaps.length;
+      data.lectureRecaps = data.lectureRecaps.filter((r) => {
+        if (!r) return false;
+        if (r.labPushedFileId === fileId || deletedIds.includes(String(r.labPushedFileId || ""))) return false;
+        if (deleted?.recapId && r.id === deleted.recapId) return false;
+        if (targetNameNorm && r.labPushedFileId && String(r.attachmentName || "").trim().toLowerCase() === targetNameNorm) {
+          return false;
+        }
+        return true;
+      });
+      if (data.lectureRecaps.length !== beforeLen) changed = true;
+    }
+    if (Array.isArray(data.deviceCommands)) {
+      const beforeCmds = data.deviceCommands.length;
+      data.deviceCommands = data.deviceCommands.filter((c) => {
+        if (!c || typeof c.payload !== "string") return true;
+        if (!c.payload.includes("push_file")) return true;
+        if (c.payload.includes(fileId)) return false;
+        if (targetNameNorm && c.payload.toLowerCase().includes(targetNameNorm)) return false;
+        return true;
+      });
+      if (data.deviceCommands.length !== beforeCmds) changed = true;
+    }
+    if (changed) {
+      db.save();
+    }
+  } catch {
+  }
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState(
+      (state2) => {
+        if (state2.pushedFile && (state2.pushedFile.id === fileId || deletedIds.includes(String(state2.pushedFile.id || "")) || targetNameNorm && String(state2.pushedFile.fileName || "").trim().toLowerCase() === targetNameNorm)) {
+          state2.pushedFile = remaining[0] || null;
+          state2.pushedFileUpdatedAt = Date.now();
+        }
+      },
+      { forceWrite: true }
+    ).catch(() => {
+    });
+  }
+  return { deleted, deletedIds, remaining };
+}
+apiRouter.delete("/agent/push-file/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  const fileId = String(req.params.id || "").trim();
+  const fileNameHint = typeof req.query.fileName === "string" ? req.query.fileName.trim() : void 0;
+  if (!fileId) return res.status(400).json({ error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0645\u0644\u0641 \u0645\u0637\u0644\u0648\u0628" });
+  const { remaining } = await purgePushedFileFromAllStores(fileId, fileNameHint);
+  res.json({ success: true, deletedId: fileId, remaining });
+});
+apiRouter.delete("/agent/push-files/clear-all", requireRole(LAB_OPERATIONAL_ROLES), async (_req, res) => {
+  pushedFileBlobs.clear();
+  const { clearedCount, deletedFileNames, deletedRecapIds } = clearAllLabPushedFiles();
+  masterBroadcast.pushedFile = null;
+  masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    const data = db.getData();
+    let changed = false;
+    const normNames = new Set(deletedFileNames.map((n) => n.toLowerCase()));
+    if (Array.isArray(data.lectureRecaps)) {
+      const beforeLen = data.lectureRecaps.length;
+      data.lectureRecaps = data.lectureRecaps.filter((r) => {
+        if (!r) return false;
+        if (deletedRecapIds.includes(String(r.id || ""))) return false;
+        if (r.labPushedFileId && normNames.has(String(r.attachmentName || "").trim().toLowerCase())) return false;
+        return true;
+      });
+      if (data.lectureRecaps.length !== beforeLen) changed = true;
+    }
+    if (Array.isArray(data.deviceCommands)) {
+      const beforeCmds = data.deviceCommands.length;
+      data.deviceCommands = data.deviceCommands.filter(
+        (c) => !(c && typeof c.payload === "string" && c.payload.includes("push_file"))
+      );
+      if (data.deviceCommands.length !== beforeCmds) changed = true;
+    }
+    if (changed) db.save();
+  } catch {
+  }
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState(
+      (state2) => {
+        state2.pushedFile = null;
+        state2.pushedFileUpdatedAt = Date.now();
+      },
+      { forceWrite: true }
+    ).catch(() => {
+    });
+  }
+  res.json({ success: true, clearedCount, remaining: [] });
+});
+apiRouter.post("/agent/push-file/kiosk-admin-delete", passcodeRateLimiter, async (req, res) => {
+  const { passcode, fileId, fileName, clearAll } = req.body || {};
+  if (!passcode || typeof passcode !== "string") {
+    return res.status(401).json({ success: false, error: "\u0634\u0641\u0631\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u0644\u062D\u0630\u0641" });
+  }
+  const normDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  const normalizedInput = normDigits(passcode);
+  const candidates = [
+    normDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || "2026")),
+    normDigits(String(process.env.SECRET_TREASURY_PASSCODE || ""))
+  ].filter(Boolean);
+  const ok = candidates.some((expected) => constantTimeEqual(normalizedInput, expected));
+  if (!ok) {
+    return res.status(401).json({ success: false, error: "\u0634\u0641\u0631\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629" });
+  }
+  if (clearAll) {
+    pushedFileBlobs.clear();
+    const { clearedCount, deletedFileNames, deletedRecapIds } = clearAllLabPushedFiles();
+    masterBroadcast.pushedFile = null;
+    masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    try {
+      const data = db.getData();
+      const normNames = new Set(deletedFileNames.map((n) => n.toLowerCase()));
+      if (Array.isArray(data.lectureRecaps)) {
+        const before = data.lectureRecaps.length;
+        data.lectureRecaps = data.lectureRecaps.filter(
+          (r) => r && !deletedRecapIds.includes(String(r.id || "")) && !(r.labPushedFileId && normNames.has(String(r.attachmentName || "").trim().toLowerCase()))
+        );
+        if (data.lectureRecaps.length !== before) db.save();
+      }
+    } catch {
+    }
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state2) => {
+        state2.pushedFile = null;
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
+    return res.json({ success: true, clearedCount, remaining: [] });
+  }
+  const cleanId = String(fileId || "").trim();
+  const cleanName = typeof fileName === "string" ? fileName.trim() : void 0;
+  if (!cleanId && !cleanName) {
+    return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0645\u0644\u0641 \u0645\u0637\u0644\u0648\u0628" });
+  }
+  const { remaining } = await purgePushedFileFromAllStores(cleanId || cleanName || "", cleanName);
+  return res.json({ success: true, remaining });
+});
+apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds, courseId, courseName, groupId, groupName, trainerName, linkToRecap } = req.body || {};
   if (!fileName || typeof fileName !== "string") return res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0645\u0644\u0641 \u0645\u0637\u0644\u0648\u0628" });
   let safeFileUrl = void 0;
   if (typeof fileUrl === "string" && fileUrl.trim()) {
     const trimmed = fileUrl.trim();
-    if (trimmed.startsWith("/api/media/")) {
+    if (trimmed.startsWith("/api/media/") || trimmed.startsWith("/api/lab/pushed-file/")) {
       safeFileUrl = trimmed;
     } else {
       try {
@@ -38558,20 +41086,78 @@ apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), (req, res
       return res.status(400).json({ error: "\u0646\u0648\u0639 \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0645\u0631\u0641\u0648\u0639 \u063A\u064A\u0631 \u0645\u062F\u0639\u0648\u0645 \u0644\u0644\u0628\u062B \u0627\u0644\u0645\u0628\u0627\u0634\u0631" });
     }
   }
+  const fileId = "file-" + Date.now();
+  const cleanFileName = fileName.slice(0, 180);
+  const cleanFileType = typeof fileType === "string" && fileType.trim() ? fileType.slice(0, 100) : cleanFileName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream";
+  if (safeFileBase64 && !safeFileUrl) {
+    const httpUrl = storePushedFileBlob(fileId, cleanFileName, safeFileBase64, cleanFileType);
+    if (httpUrl) safeFileUrl = httpUrl;
+  }
+  let linkedRecapId = void 0;
+  if (linkToRecap !== false && (groupId || groupName || courseId || courseName)) {
+    try {
+      const data = db.getData();
+      if (!Array.isArray(data.lectureRecaps)) data.lectureRecaps = [];
+      linkedRecapId = `recap-lab-${fileId}`;
+      const displayTitle = cleanFileName.replace(/\.pdf$/i, "");
+      data.lectureRecaps.unshift({
+        id: linkedRecapId,
+        labPushedFileId: fileId,
+        title: `\u{1F4C4} \u0645\u0644\u0641 \u062D\u0635\u0629: ${displayTitle}`,
+        gradeLevel: typeof courseName === "string" && courseName ? courseName : "\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0639\u0645\u0644",
+        subject: typeof courseName === "string" && courseName ? courseName : "\u0645\u0644\u0641 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644",
+        courseId: typeof courseId === "string" ? courseId : "",
+        courseName: typeof courseName === "string" ? courseName.slice(0, 100) : "",
+        groupId: typeof groupId === "string" ? groupId : "",
+        groupName: typeof groupName === "string" ? groupName.slice(0, 100) : "",
+        trainerName: typeof trainerName === "string" && trainerName ? trainerName : "\u0627\u0644\u0645\u062D\u0627\u0636\u0631",
+        lectureDate: (/* @__PURE__ */ new Date()).toISOString(),
+        recapSummary: {
+          points: [`\u062A\u0645 \u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u0645\u0644\u0641 "${cleanFileName}" \u0623\u062B\u0646\u0627\u0621 \u062D\u0635\u0629 \u0627\u0644\u0645\u0639\u0645\u0644.`],
+          detailedNotes: safeFileUrl ? `\u0631\u0627\u0628\u0637 \u0627\u0644\u0645\u0644\u0641 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0639\u0645\u0644: ${safeFileUrl}` : ""
+        },
+        homeworkTasks: { tasks: [], bonusChallenge: "" },
+        nextLecturePrep: { prepPoints: [], teaserNotes: "" },
+        closingMessage: "\u0628\u0627\u0644\u062A\u0648\u0641\u064A\u0642 \u064A\u0627 \u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0646\u062C\u0627\u062D! \u{1F31F}",
+        attachmentUrl: safeFileUrl,
+        attachmentName: cleanFileName,
+        isPublished: true,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      db.saveLocalOnly();
+    } catch {
+    }
+  }
   masterBroadcast.pushedFile = {
-    fileName: fileName.slice(0, 180),
+    id: fileId,
+    fileName: cleanFileName,
     fileUrl: safeFileUrl,
     fileBase64: safeFileBase64,
-    fileType: typeof fileType === "string" ? fileType.slice(0, 100) : "application/octet-stream",
+    fileType: cleanFileType,
     openImmediately: openImmediately !== false
   };
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-  setLabPushedFile({
-    id: "file-" + Date.now(),
-    ...masterBroadcast.pushedFile,
-    courseName: typeof req.body?.courseName === "string" ? req.body.courseName.slice(0, 100) : void 0,
+  const pushedObj = {
+    id: fileId,
+    fileName: cleanFileName,
+    fileUrl: safeFileUrl,
+    fileBase64: safeFileBase64,
+    fileType: cleanFileType,
+    openImmediately: openImmediately !== false,
+    courseName: typeof courseName === "string" ? courseName.slice(0, 100) : void 0,
+    groupId: typeof groupId === "string" ? groupId : void 0,
+    groupName: typeof groupName === "string" ? groupName.slice(0, 100) : void 0,
+    recapId: linkedRecapId,
     timestamp: Date.now()
-  });
+  };
+  setLabPushedFile(pushedObj);
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.pushedFile = pushedObj;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   const devices = db.getData().devices.filter((d) => !targetDeviceIds || targetDeviceIds.includes(d.deviceId) || targetDeviceIds.includes(d.id));
   devices.forEach((d) => {
     db.getData().deviceCommands.push({
@@ -38587,9 +41173,14 @@ apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), (req, res
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   });
-  res.json({ success: true, deliveredToCount: devices.length, file: getLabCurrentPushedFile() });
+  res.json({
+    success: true,
+    deliveredToCount: devices.length,
+    file: getLabCurrentPushedFile(),
+    pushedFilesList: getLabPushedFilesHistory()
+  });
 });
-apiRouter.post("/agent/open-url", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/agent/open-url", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { url, targetDeviceIds } = req.body || {};
   if (!url || typeof url !== "string") return res.status(400).json({ error: "\u0627\u0644\u0631\u0627\u0628\u0637 \u0645\u0637\u0644\u0648\u0628" });
   let safeUrl = "";
@@ -38604,11 +41195,18 @@ apiRouter.post("/agent/open-url", requireRole(LAB_OPERATIONAL_ROLES), (req, res)
   }
   masterBroadcast.activeUrl = safeUrl;
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-  setLabActiveUrl({
+  const activeUrlObj = {
     url: safeUrl,
     title: typeof req.body?.title === "string" ? req.body.title.slice(0, 120) : void 0,
     timestamp: Date.now()
-  });
+  };
+  setLabActiveUrl(activeUrlObj);
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.activeUrl = activeUrlObj;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
   const devices = db.getData().devices.filter((d) => !targetDeviceIds || targetDeviceIds.includes(d.deviceId) || targetDeviceIds.includes(d.id));
   devices.forEach((d) => {
     db.getData().deviceCommands.push({
@@ -38955,7 +41553,7 @@ async function buildStudentPortalPayload(trainee, mustChangePassword, fallbackCo
   const realLabSchedules = (db.getData().labSchedules || []).filter((s) => s.groupId && s.groupId === trainee.groupId);
   const labSchedules = realLabSchedules.length > 0 ? realLabSchedules : buildGroupScheduleSummary(group);
   const latestSessionSummary = buildTraineeSessionSummary(trainee.id, trainee.code);
-  const activeLiveLecture = trainee.groupId ? (db.getData().liveLectures || {})[trainee.groupId] || null : null;
+  const activeLiveLecture = trainee.groupId ? sanitizeLiveLecture((db.getData().liveLectures || {})[trainee.groupId] || null) : null;
   return {
     success: true,
     token: portalToken,
@@ -39598,7 +42196,8 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     if (!Array.isArray(db.getData().devices)) {
       db.getData().devices = [];
     }
-    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const loginTs = Date.now();
+    const nowIso = new Date(loginTs).toISOString();
     const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
     const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
     db.getData().devices.forEach((d) => {
@@ -39613,6 +42212,7 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     const traineeCodeUpper = String(trainee.code || "").trim().toUpperCase();
     if (traineeCodeUpper) {
       labLeftStudentsCache.delete(traineeCodeUpper);
+      labRecentLoginAtCache.set(traineeCodeUpper, loginTs);
     }
     let registeredDevice = db.getData().devices.find(
       (d) => d && (d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId)
@@ -39729,6 +42329,7 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     res.json({
       success: true,
       token: labToken,
+      serverLoggedInAt: loginTs,
       message: attendanceMessage,
       attendanceResult: {
         status: attendanceResultStatus,
@@ -39965,7 +42566,7 @@ function getAllConnectedLabStudentsEnriched(branchId) {
     if (c2) traineeByCode.set(c2, t);
   });
   const merged = /* @__PURE__ */ new Map();
-  const upsert = (rawCode, rawName, ts, explicitBranch) => {
+  const upsert = (rawCode, rawName, ts, explicitBranch, latencyMs, wsOnline) => {
     const codeUpper = String(rawCode || "").trim().toUpperCase();
     if (!codeUpper) return;
     if (isStudentLeftOrResetLocal(codeUpper, ts)) return;
@@ -39985,10 +42586,14 @@ function getAllConnectedLabStudentsEnriched(branchId) {
       groupId: gid || prev?.groupId,
       groupName: (gid ? groupNameMap.get(gid) : "") || prev?.groupName || "",
       branchId: resolvedBranch || prev?.branchId || void 0,
-      connectedAt: Math.max(ts || 0, prev?.connectedAt || 0)
+      connectedAt: Math.max(ts || 0, prev?.connectedAt || 0),
+      latencyMs: typeof latencyMs === "number" ? latencyMs : prev?.latencyMs,
+      wsOnline: typeof wsOnline === "boolean" ? wsOnline : prev?.wsOnline
     });
   };
-  getLabConnectedStudents(normalizedBranch || void 0).forEach((c) => upsert(c.studentCode, c.studentName, c.connectedAt, c.branchId));
+  getLabConnectedStudents(normalizedBranch || void 0).forEach(
+    (c) => upsert(c.studentCode, c.studentName, c.connectedAt, c.branchId, c.latencyMs, c.wsOnline)
+  );
   const cutoff = Date.now() - LAB_RECENT_PULSE_TTL_FALLBACK_MS;
   recentPulseStudents.forEach((v) => {
     if (v.lastSeenAt >= cutoff) upsert(v.studentCode, v.studentName, v.lastSeenAt);
@@ -40001,6 +42606,118 @@ function getAllConnectedLabStudentsEnriched(branchId) {
     }
   });
   return Array.from(merged.values());
+}
+var LIVE_BROADCAST_TTL_MS = 2 * 60 * 60 * 1e3;
+function isLabCurrentlyOpen() {
+  const statusObj = activeLabStatus["global"];
+  if (statusObj?.isOpen === false) return false;
+  if (shouldSyncLabToCloud() && statusObj?.isOpen === true && statusObj?.updatedAt) {
+    return true;
+  }
+  try {
+    const pc = getPortalControlState(false);
+    if (pc?.portals && typeof pc.portals.lab === "boolean" && pc.portals.lab === false) {
+      return false;
+    }
+  } catch {
+  }
+  return true;
+}
+function getLabClosedAtTs() {
+  const st = activeLabStatus["global"];
+  if (st && st.isOpen === false && st.updatedAt) {
+    const parsed = new Date(st.updatedAt).getTime();
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+function isExternalActivityFresh(activity) {
+  if (!activity || typeof activity !== "object") return false;
+  const now = Date.now();
+  if (activity.expiresAt && now > Number(activity.expiresAt)) return false;
+  const mode = String(activity.mode || "live");
+  if (mode === "assignment") return true;
+  const actTs = Number(activity.updatedAt || activity.publishedAt || 0);
+  if (!actTs || now - actTs > LIVE_BROADCAST_TTL_MS) return false;
+  if (mode === "live" && !isLabCurrentlyOpen()) {
+    const closedAt = getLabClosedAtTs();
+    if (!closedAt || actTs <= closedAt) return false;
+  }
+  return true;
+}
+function getActiveExternalActivityIfFresh() {
+  const current = activeLabExternalActivity || masterBroadcast.activeExternalSession || null;
+  if (!current) return null;
+  if (!isExternalActivityFresh(current)) {
+    const clearTs = Date.now();
+    labCloudLocalExternalClearedAt = clearTs;
+    activeLabExternalActivity = null;
+    masterBroadcast.activeExternalSession = null;
+    saveActiveBroadcastToDisk(null);
+    if (shouldSyncLabToCloud()) {
+      patchLabCloudState((state2) => {
+        if (state2.externalActivity && !isExternalActivityFresh(state2.externalActivity)) {
+          state2.externalActivity = null;
+          state2.externalActivityUpdatedAt = clearTs;
+        }
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
+    return null;
+  }
+  return current;
+}
+function sanitizeLiveLecture(session) {
+  if (!session || typeof session !== "object") return null;
+  if (session.isLive) {
+    const ts = new Date(session.updatedAt || session.startedAt || 0).getTime();
+    if (!ts || Number.isNaN(ts) || Date.now() - ts > LIVE_BROADCAST_TTL_MS || !isLabCurrentlyOpen()) {
+      return { ...session, isLive: false };
+    }
+  }
+  return session;
+}
+function clearLiveSessionArtifactsOnLabClose(closedAtTs) {
+  let clearedExternal = false;
+  const currentExt = activeLabExternalActivity || masterBroadcast.activeExternalSession;
+  if (currentExt && (String(currentExt.mode || "live") !== "assignment" || !isExternalActivityFresh(currentExt))) {
+    labCloudLocalExternalClearedAt = closedAtTs;
+    activeLabExternalActivity = null;
+    masterBroadcast.activeExternalSession = null;
+    saveActiveBroadcastToDisk(null);
+    broadcastLabEvent("lab:external_activity", null);
+    clearedExternal = true;
+  }
+  if (activeLabQuickQuestion) {
+    labCloudLocalQuestionClearedAt = closedAtTs;
+    activeLabQuickQuestion = null;
+    broadcastLabEvent("lab:quick_question", null);
+  }
+  try {
+    const memData = db.getData();
+    let dirty = false;
+    if (memData.classPointCode) {
+      memData.classPointCode = "";
+      memData.classPointCodeUpdatedAt = 0;
+      dirty = true;
+      if (global.io) {
+        global.io.emit("classpoint_code_updated", { classPointCode: "" });
+      }
+    }
+    const liveMap = memData.liveLectures;
+    if (liveMap && typeof liveMap === "object") {
+      const closedIso = new Date(closedAtTs).toISOString();
+      for (const k of Object.keys(liveMap)) {
+        if (liveMap[k] && liveMap[k].isLive) {
+          liveMap[k] = { ...liveMap[k], isLive: false, endedAt: closedIso, updatedAt: closedIso };
+          dirty = true;
+        }
+      }
+    }
+    if (dirty) db.saveLocalOnly();
+  } catch {
+  }
+  return { clearedExternal };
 }
 function saveActiveBroadcastToDisk(activity) {
   try {
@@ -40020,6 +42737,18 @@ function loadActiveBroadcastFromDisk() {
     const raw = import_fs10.default.readFileSync(ACTIVE_BROADCAST_FILE, "utf8");
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && (parsed.examId || parsed.gamePin || parsed.url)) {
+      const now = Date.now();
+      const mode = String(parsed.mode || "live");
+      const expiredByField = Boolean(parsed.expiresAt && now > Number(parsed.expiresAt));
+      const actTs = Number(parsed.updatedAt || parsed.publishedAt || 0);
+      const expiredLive = mode !== "assignment" && (!actTs || now - actTs > LIVE_BROADCAST_TTL_MS);
+      if (expiredByField || expiredLive) {
+        try {
+          import_fs10.default.unlinkSync(ACTIVE_BROADCAST_FILE);
+        } catch {
+        }
+        return null;
+      }
       return parsed;
     }
   } catch {
@@ -40148,8 +42877,16 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
   let sessionExpired = false;
   let sessionNotice = null;
   let needsImmediateCloudWrite = false;
-  if (qStudentCode && clientLoggedInAt > 0 && isStudentLeftOrResetLocal(qStudentCode, clientLoggedInAt)) {
-    sessionExpired = true;
+  if (qStudentCode && clientLoggedInAt > 0) {
+    const existingDevices = Array.isArray(db.getData().devices) ? db.getData().devices : [];
+    const activeDevForStudent = existingDevices.find(
+      (d) => d && d.currentTraineeId && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
+    );
+    const serverDevLoginMs = activeDevForStudent?.loggedInAt ? new Date(activeDevForStudent.loggedInAt).getTime() : 0;
+    const effectiveLoginMs = Math.max(clientLoggedInAt, serverDevLoginMs || 0);
+    if (isStudentLeftOrResetLocal(qStudentCode, effectiveLoginMs)) {
+      sessionExpired = true;
+    }
   }
   if (qStudentCode && !sessionExpired) {
     markStudentRecentlySeen(qStudentCode);
@@ -40254,51 +42991,18 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
         if (evalRes.action !== "ok" || evalRes.preEndingSeconds && evalRes.preEndingSeconds <= 300) {
           sessionNotice = evalRes;
         }
-        if (shouldSyncLabToCloud()) {
-          const hbSnap = { ...matchedDev };
-          const hbKey = `hb:${String(matchedDev.deviceId || matchedDev.id || qStudentCode)}`;
-          const syncWritePromise = patchLabCloudState((state2) => {
-            const idx = (state2.devices || []).findIndex(
-              (d) => d && (d.deviceId === hbSnap.deviceId || d.id === hbSnap.id)
-            );
-            if (idx >= 0) {
-              state2.devices[idx] = { ...state2.devices[idx], ...hbSnap };
-            } else {
-              state2.devices.push(hbSnap);
-            }
-            if (qStudentCode) {
-              const rest = (state2.recentPulseStudents || []).filter(
-                (p) => String(p?.studentCode || "").toUpperCase() !== qStudentCode
-              );
-              rest.push({
-                studentCode: qStudentCode,
-                studentName: String(hbSnap.currentTraineeName || qStudentCode),
-                branchId: hbSnap.branchId || "branch-1",
-                groupId: hbSnap.groupId || "",
-                deviceId: String(hbSnap.deviceId || hbSnap.id || ""),
-                lastSeenAt: Date.now()
-              });
-              state2.recentPulseStudents = rest;
-            }
-          }, {
-            forceWrite: needsImmediateCloudWrite,
-            minWriteIntervalMs: needsImmediateCloudWrite ? 0 : LAB_HEARTBEAT_WRITE_INTERVAL_MS,
-            throttleKey: hbKey
-          }).catch(() => false);
-          if (needsImmediateCloudWrite) {
-            await syncWritePromise;
-          }
-        }
+        void shouldSyncLabPresenceToCloud();
       }
     }
   }
   syncNagahHootClockIfNeeded();
-  const labStatus = activeLabStatus[branchId] || activeLabStatus["global"] || {
+  const rawLabStatus = activeLabStatus[branchId] || activeLabStatus["global"] || {
     isOpen: true,
     trainerName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
     roomName: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
+  const labStatus = isLabCurrentlyOpen() ? rawLabStatus : { ...rawLabStatus, isOpen: false };
   const isTeacher = isStaffUser(req) || req.user?.role === "trainer";
   let quickQuestion = activeLabQuickQuestion;
   if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
@@ -40314,7 +43018,7 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
       )
     };
   }
-  const externalActivity = activeLabExternalActivity || masterBroadcast.activeExternalSession || null;
+  const externalActivity = getActiveExternalActivityIfFresh();
   if (masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) > 48e4) {
     masterBroadcast.activeCeremony = null;
   }
@@ -40323,6 +43027,7 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
   const nowTs = Date.now();
   const activeAssignments = assignmentsList.filter((a) => !a.expiresAt || Number(a.expiresAt) > nowTs).slice(0, 20);
   let studentPoints = null;
+  let studentRank = null;
   if (qStudentCode) {
     const allTrainees = db.getData().trainees || [];
     const matchedStudent = allTrainees.find(
@@ -40337,6 +43042,20 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
         totalPoints: pts,
         starsCount: Math.max(0, Math.floor(pts / 10))
       };
+      const peers = matchedStudent.groupId ? allTrainees.filter((t) => t.groupId === matchedStudent.groupId) : matchedStudent.branchId ? allTrainees.filter((t) => t.branchId === matchedStudent.branchId) : allTrainees;
+      const sortedPeers = [...peers].sort((a, b) => {
+        const pa = Number(a.totalPoints !== void 0 ? a.totalPoints : a.points || 0);
+        const pb = Number(b.totalPoints !== void 0 ? b.totalPoints : b.points || 0);
+        return pb - pa;
+      });
+      const foundIdx = sortedPeers.findIndex((t) => t.id === matchedStudent.id);
+      const grpObj = matchedStudent.groupId ? (db.getData().groups || []).find((g) => g.id === matchedStudent.groupId) : null;
+      studentRank = {
+        rank: foundIdx >= 0 ? foundIdx + 1 : 1,
+        totalPeers: Math.max(1, sortedPeers.length),
+        points: pts,
+        groupName: grpObj?.name || void 0
+      };
     }
   }
   res.json({
@@ -40349,20 +43068,26 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
     assignments: activeAssignments,
     activeCeremony,
     studentPoints,
+    studentRank,
     lastPointsAwarded: masterBroadcast.lastPointsAwarded || null,
     pushedFile: getLabCurrentPushedFile(),
+    pushedFilesList: getLabPushedFilesHistory(),
     activeUrl: getLabCurrentActiveUrl(),
     screenState: getLabScreenState(),
     latestFrame: getLabLatestScreenFrame() || masterBroadcast.streamFrame || "",
+    browseControl: getLabBrowseControl(),
     nagahhootState: getNagahHootStateForRole(isTeacher ? "trainer" : "student"),
+    handRaised: qStudentCode ? isStudentHandRaised(qStudentCode) : false,
+    labMessages: qStudentCode ? getLabEphemeralMessages(qStudentCode) : [],
+    screenShareRequestedBy: qStudentCode ? getPendingScreenRequest(qStudentCode)?.trainerName || null : null,
     timestamp: Date.now()
   });
 });
 registerLabStateProvider(() => ({
   quickQuestion: activeLabQuickQuestion,
-  externalActivity: activeLabExternalActivity || masterBroadcast.activeExternalSession || null,
+  externalActivity: getActiveExternalActivityIfFresh(),
   activeCeremony: masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) <= 48e4 ? masterBroadcast.activeCeremony : null,
-  labStatus: activeLabStatus["global"] || { isOpen: true }
+  labStatus: isLabCurrentlyOpen() ? activeLabStatus["global"] || { isOpen: true } : { ...activeLabStatus["global"] || {}, isOpen: false }
 }));
 registerExamProgressHandler((payload, clientMeta) => {
   recordLiveExamProgress(payload, clientMeta);
@@ -40374,12 +43099,13 @@ registerNagahHootCatalogProvider(() => ({
 apiRouter.get("/lab/status", async (req, res) => {
   await hydrateLocalLabFromCloud();
   const branchId = req.query.branchId || "global";
-  const status = activeLabStatus[branchId] || activeLabStatus["global"] || {
+  const rawStatus = activeLabStatus[branchId] || activeLabStatus["global"] || {
     isOpen: true,
     trainerName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
     roomName: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
+  const status = isLabCurrentlyOpen() ? rawStatus : { ...rawStatus, isOpen: false };
   res.json({ success: true, ...status });
 });
 apiRouter.post("/lab/status", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
@@ -40405,10 +43131,20 @@ apiRouter.post("/lab/status", requireRole(LAB_OPERATIONAL_ROLES), async (req, re
     db.saveLocalOnly();
   } catch (e) {
   }
+  const closedAtTs = Date.now();
+  const { clearedExternal } = !isOpen ? clearLiveSessionArtifactsOnLabClose(closedAtTs) : { clearedExternal: false };
   if (shouldSyncLabToCloud()) {
     await patchLabCloudState((state2) => {
       state2.labStatus[branchId] = statusObj;
       state2.labStatus["global"] = statusObj;
+      if (!isOpen) {
+        if (clearedExternal || state2.externalActivity && String(state2.externalActivity.mode || "live") !== "assignment") {
+          state2.externalActivity = null;
+          state2.externalActivityUpdatedAt = closedAtTs;
+        }
+        state2.quickQuestion = null;
+        state2.quickQuestionUpdatedAt = closedAtTs;
+      }
       state2.devices = (state2.devices || []).map(
         (d) => !branchId || branchId === "global" || d.branchId === branchId ? { ...d, status: isOpen ? "active" : "locked" } : d
       );
@@ -40416,11 +43152,19 @@ apiRouter.post("/lab/status", requireRole(LAB_OPERATIONAL_ROLES), async (req, re
     });
   }
   broadcastLabEvent("lab:status", statusObj);
+  if (!isOpen) {
+    broadcastSessionEndedCelebration({
+      trainerName,
+      roomName,
+      branchId,
+      endedAt: closedAtTs
+    });
+  }
   res.json({ success: true, ...statusObj });
 });
 apiRouter.get("/lab/quick-question", async (req, res) => {
   await hydrateLocalLabFromCloud();
-  const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
+  const external = getActiveExternalActivityIfFresh();
   const isTeacher = isStaffUser(req) || req.user?.role === "trainer";
   let dataToSend = activeLabQuickQuestion;
   if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
@@ -40439,7 +43183,313 @@ apiRouter.get("/lab/quick-question", async (req, res) => {
   res.json({
     success: true,
     data: dataToSend,
-    externalActivity: external
+    externalActivity: external,
+    ...isTeacher ? {
+      raisedHands: getLabRaisedHands(),
+      labMessages: getLabEphemeralMessages(),
+      studentScreens: getLabStudentScreens(),
+      connectedStudents: getAllConnectedLabStudentsEnriched()
+    } : {}
+  });
+});
+apiRouter.post("/lab/raise-hand", async (req, res) => {
+  try {
+    await hydrateLocalLabFromCloud(true);
+    const body = req.body || {};
+    const studentCode = String(body.studentCode || "").trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || "\u0637\u0627\u0644\u0628").trim().slice(0, 60);
+    const raised = Boolean(body.raised);
+    const reason = String(body.reason || "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644").trim().slice(0, 120);
+    const branchId = String(body.branchId || "global");
+    if (!studentCode) {
+      return res.status(400).json({ success: false, error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
+    }
+    markStudentRecentlySeen(studentCode, studentName);
+    const hands = setStudentHandRaisedHttp(studentCode, studentName, raised, reason, branchId);
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state2) => {
+        const rest = (state2.raisedHands || []).filter(
+          (h) => String(h?.studentCode || "").toUpperCase() !== studentCode
+        );
+        if (raised) {
+          rest.push({
+            studentCode,
+            studentName,
+            reason,
+            raisedAt: Date.now(),
+            branchId
+          });
+        }
+        state2.raisedHands = rest;
+        state2.raisedHandsUpdatedAt = Date.now();
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
+    res.json({ success: true, raised, raisedHands: hands });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062D\u062F\u064A\u062B \u062D\u0627\u0644\u0629 \u0631\u0641\u0639 \u0627\u0644\u064A\u062F" });
+  }
+});
+apiRouter.post("/lab/help-message", async (req, res) => {
+  try {
+    await hydrateLocalLabFromCloud(true);
+    const body = req.body || {};
+    const studentCode = String(body.studentCode || "").trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || "\u0637\u0627\u0644\u0628").trim().slice(0, 60);
+    const text = String(body.text || "").trim().slice(0, 500);
+    const screenshot = typeof body.screenshot === "string" ? body.screenshot : void 0;
+    const branchId = String(body.branchId || "global");
+    if (!studentCode || !text && !screenshot) {
+      return res.status(400).json({ success: false, error: "\u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0648\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+    }
+    markStudentRecentlySeen(studentCode, studentName);
+    const entry = addLabHelpMessageHttp(studentCode, studentName, text, screenshot, branchId);
+    if (!entry) {
+      return res.status(400).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629" });
+    }
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state2) => {
+        const list = Array.isArray(state2.labMessages) ? [...state2.labMessages] : [];
+        list.push({
+          id: entry.id,
+          fromRole: "student",
+          studentCode: entry.studentCode,
+          studentName: entry.studentName,
+          text: entry.text,
+          createdAt: entry.createdAt,
+          branchId: entry.branchId,
+          acked: false
+        });
+        state2.labMessages = list.slice(-40);
+        state2.labMessagesUpdatedAt = Date.now();
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
+    res.json({ success: true, message: entry });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u0629" });
+  }
+});
+apiRouter.post("/lab/trainer-inbox/action", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    await hydrateLocalLabFromCloud(true);
+    const body = req.body || {};
+    const action = String(body.action || "").trim();
+    const studentCode = String(body.studentCode || "").trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || "\u0637\u0627\u0644\u0628").trim().slice(0, 60);
+    const branchId = String(body.branchId || req.user?.branchId || "global");
+    if (action === "ack_hand" && studentCode) {
+      const reply = String(body.reply || "").trim().slice(0, 300);
+      const result = ackStudentHandHttp(studentCode, studentName, reply, branchId);
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState((state2) => {
+          state2.raisedHands = (state2.raisedHands || []).filter(
+            (h) => String(h?.studentCode || "").toUpperCase() !== studentCode
+          );
+          state2.raisedHandsUpdatedAt = Date.now();
+          if (result.replyEntry) {
+            const list = Array.isArray(state2.labMessages) ? [...state2.labMessages] : [];
+            list.push({
+              id: result.replyEntry.id,
+              fromRole: "trainer",
+              studentCode: result.replyEntry.studentCode,
+              studentName: result.replyEntry.studentName,
+              text: result.replyEntry.text,
+              createdAt: result.replyEntry.createdAt,
+              branchId: result.replyEntry.branchId,
+              acked: true
+            });
+            state2.labMessages = list.slice(-40);
+            state2.labMessagesUpdatedAt = Date.now();
+          }
+        }, { forceWrite: true }).catch(() => {
+        });
+      }
+      return res.json({ success: true, raisedHands: result.raisedHands, replyEntry: result.replyEntry || null });
+    }
+    if (action === "reply_student" && studentCode) {
+      const text = String(body.text || "").trim().slice(0, 400);
+      if (!text) return res.status(400).json({ success: false, error: "\u0646\u0635 \u0627\u0644\u0631\u062F \u0645\u0637\u0644\u0648\u0628" });
+      const replyEntry = replyToStudentHttp(studentCode, studentName, text, branchId);
+      if (replyEntry && shouldSyncLabToCloud()) {
+        await patchLabCloudState((state2) => {
+          const list = Array.isArray(state2.labMessages) ? [...state2.labMessages] : [];
+          list.push({
+            id: replyEntry.id,
+            fromRole: "trainer",
+            studentCode: replyEntry.studentCode,
+            studentName: replyEntry.studentName,
+            text: replyEntry.text,
+            createdAt: replyEntry.createdAt,
+            branchId: replyEntry.branchId,
+            acked: true
+          });
+          state2.labMessages = list.slice(-40);
+          state2.labMessagesUpdatedAt = Date.now();
+        }, { forceWrite: true }).catch(() => {
+        });
+      }
+      return res.json({ success: true, replyEntry });
+    }
+    if (action === "request_screen" && studentCode) {
+      const trainerName = String(body.trainerName || req.user?.fullName || "\u0627\u0644\u0645\u062F\u0631\u0628").trim().slice(0, 60);
+      requestStudentScreenHttp(studentCode, trainerName);
+      return res.json({ success: true });
+    }
+    if (action === "clear_inbox") {
+      clearLabInboxHttp();
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState((state2) => {
+          state2.raisedHands = [];
+          state2.raisedHandsUpdatedAt = Date.now();
+          state2.labMessages = [];
+          state2.labMessagesUpdatedAt = Date.now();
+        }, { forceWrite: true }).catch(() => {
+        });
+      }
+      return res.json({ success: true });
+    }
+    return res.status(400).json({ success: false, error: "\u0625\u062C\u0631\u0627\u0621 \u063A\u064A\u0631 \u0645\u0639\u0631\u0648\u0641" });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u0646\u0641\u064A\u0630 \u0625\u062C\u0631\u0627\u0621 \u0635\u0646\u062F\u0648\u0642 \u0627\u0644\u0645\u0639\u0645\u0644" });
+  }
+});
+apiRouter.post("/lab/screen-frame", (req, res) => {
+  try {
+    const body = req.body || {};
+    const studentCode = String(body.studentCode || "").trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || "\u0637\u0627\u0644\u0628").trim().slice(0, 60);
+    const frame = typeof body.frame === "string" ? body.frame : "";
+    const isLive = body.isLive !== false;
+    const branchId = String(body.branchId || "global");
+    if (!studentCode || !frame.startsWith("data:image/")) {
+      return res.status(400).json({ success: false, error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0635\u0648\u0631\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+    }
+    markStudentRecentlySeen(studentCode, studentName);
+    const preview = setStudentScreenFrameHttp(studentCode, studentName, frame, isLive, branchId);
+    if (!preview) {
+      return res.status(400).json({ success: false, error: "\u062D\u062C\u0645 \u0623\u0648 \u0635\u064A\u063A\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629" });
+    }
+    res.json({ success: true, preview });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0634\u0627\u0634\u0629 \u0627\u0644\u0637\u0627\u0644\u0628" });
+  }
+});
+apiRouter.post("/lab/screen-stop", (req, res) => {
+  try {
+    const studentCode = String(req.body?.studentCode || "").trim().toUpperCase();
+    if (studentCode) {
+      stopStudentScreenHttp(studentCode);
+    }
+    res.json({ success: true });
+  } catch {
+    res.json({ success: true });
+  }
+});
+apiRouter.post("/lab/screen-request/dismiss", (req, res) => {
+  const studentCode = String(req.body?.studentCode || "").trim().toUpperCase();
+  if (studentCode) clearPendingScreenRequest(studentCode);
+  res.json({ success: true });
+});
+apiRouter.post("/agent/trainer-screen-frame", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const action = String(body.action || "frame");
+    if (action === "stop") {
+      const nextState2 = {
+        isSharing: false,
+        sourceType: null,
+        title: "",
+        slideIndex: void 0,
+        totalSlides: void 0,
+        updatedAt: Date.now()
+      };
+      setLabScreenState(nextState2);
+      broadcastLabEvent("lab:screen_laser", { pos: null }, "student");
+      masterBroadcast.streamFrame = "";
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState(
+          (state2) => {
+            state2.screenState = nextState2;
+            state2.latestScreenFrame = "";
+            state2.latestScreenFrameUpdatedAt = Date.now();
+          },
+          { forceWrite: true }
+        ).catch(() => {
+        });
+      }
+      return res.json({ success: true, screenState: getLabScreenState() });
+    }
+    const frame = typeof body.frame === "string" && body.frame.startsWith("data:image/") ? body.frame : "";
+    const sourceType = body.sourceType === "powerpoint" || body.sourceType === "pdf" || body.sourceType === "screen" || body.sourceType === "whiteboard" ? body.sourceType : getLabScreenState().sourceType || "screen";
+    const nextState = {
+      isSharing: true,
+      sourceType,
+      title: typeof body.title === "string" ? body.title.slice(0, 140) : getLabScreenState().title || "\u0628\u062B \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+      trainerName: typeof body.trainerName === "string" ? body.trainerName.slice(0, 80) : getLabScreenState().trainerName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631",
+      slideIndex: body.slideIndex !== void 0 ? Number(body.slideIndex) : getLabScreenState().slideIndex,
+      totalSlides: body.totalSlides !== void 0 ? Number(body.totalSlides) : getLabScreenState().totalSlides,
+      updatedAt: Date.now()
+    };
+    if (action === "start" || !getLabScreenState().isSharing || body.slideIndex !== void 0) {
+      setLabScreenState(nextState);
+    }
+    if (frame && frame.length < 2 * 1024 * 1024) {
+      relayLabScreenFrame(frame);
+      masterBroadcast.streamFrame = frame;
+    }
+    if (shouldSyncLabToCloud() && action === "start") {
+      const cloudSafeFrame = frame && frame.length < 450 * 1024 ? frame : void 0;
+      await patchLabCloudState(
+        (state2) => {
+          state2.screenState = nextState;
+          if (cloudSafeFrame) {
+            state2.latestScreenFrame = cloudSafeFrame;
+            state2.latestScreenFrameUpdatedAt = Date.now();
+          }
+        },
+        { forceWrite: true }
+      ).catch(() => {
+      });
+    }
+    return res.json({ success: true, screenState: getLabScreenState() });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0628\u062B \u0627\u0644\u0634\u0627\u0634\u0629" });
+  }
+});
+apiRouter.post("/agent/trainer-browse-control", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const updated = setLabBrowseControl({
+      mode: body.mode === "trainer" ? "trainer" : "student",
+      currentPage: Number(body.currentPage) || 1,
+      totalPages: Number(body.totalPages) || 1,
+      scrollRatio: Number(body.scrollRatio) || 0,
+      zoom: Number(body.zoom) || 100,
+      updatedAt: Date.now()
+    });
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState(
+        (state2) => {
+          state2.browseControl = updated;
+        },
+        { forceWrite: true }
+      ).catch(() => {
+      });
+    }
+    return res.json({ success: true, browseControl: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062D\u062F\u064A\u062B \u062A\u062D\u0643\u0645 \u0627\u0644\u062A\u0635\u0641\u062D" });
+  }
+});
+apiRouter.get("/lab/trainer-inbox", requireRole(LAB_OPERATIONAL_ROLES), async (_req, res) => {
+  await hydrateLocalLabFromCloud();
+  res.json({
+    success: true,
+    raisedHands: getLabRaisedHands(),
+    messages: getLabEphemeralMessages(),
+    studentScreens: getLabStudentScreens(),
+    connectedStudents: getAllConnectedLabStudentsEnriched()
   });
 });
 apiRouter.post("/ai/snip-question", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
@@ -40579,11 +43629,60 @@ apiRouter.post("/ai/snip-question", requireRole(LAB_OPERATIONAL_ROLES), async (r
     });
   }
 });
+async function closeNagahHootForSwitch(reasonTs = Date.now()) {
+  const prevState = getNagahHootStateForRole("trainer");
+  if (!prevState?.isActive && !prevState?.roomId) return;
+  try {
+    handleNagahHootHostCommand("nagahhoot:close", {});
+  } catch {
+  }
+  const closeTs = Math.max(reasonTs, Number(prevState?.updatedAt || 0) + 1);
+  const closedSnap = { isActive: false, roomId: "", stage: "lobby", updatedAt: closeTs };
+  broadcastLabEvent("nagahhoot:state", closedSnap);
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      const cloudTs = Math.max(closeTs, Number(state2.nagahHoot?.updatedAt || state2.nagahHootUpdatedAt || 0) + 1);
+      state2.nagahHoot = { ...closedSnap, updatedAt: cloudTs };
+      state2.nagahHootUpdatedAt = cloudTs;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
+}
+async function clearQuickQuestionForSwitch(clearTs = Date.now()) {
+  if (!activeLabQuickQuestion) return;
+  labCloudLocalQuestionClearedAt = Math.max(clearTs, labCloudLocalQuestionClearedAt + 1);
+  activeLabQuickQuestion = null;
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.quickQuestion = null;
+      state2.quickQuestionUpdatedAt = labCloudLocalQuestionClearedAt;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
+  broadcastLabQuestion(null);
+}
+async function clearLiveExternalForSwitch(clearTs = Date.now()) {
+  if (!activeLabExternalActivity || activeLabExternalActivity.mode === "assignment") return;
+  labCloudLocalExternalClearedAt = Math.max(clearTs, labCloudLocalExternalClearedAt + 1);
+  activeLabExternalActivity = null;
+  masterBroadcast.activeExternalSession = null;
+  saveActiveBroadcastToDisk(null);
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state2) => {
+      state2.externalActivity = null;
+      state2.externalActivityUpdatedAt = labCloudLocalExternalClearedAt;
+    }, { forceWrite: true }).catch(() => {
+    });
+  }
+  broadcastLabEvent("lab:external_activity", null);
+}
 apiRouter.post("/lab/quick-question/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { type, questionText, questionImage, correctAnswer, correctAnswers, defaultPoints, options } = req.body || {};
+  const qNow = Date.now();
+  await closeNagahHootForSwitch(qNow);
+  await clearLiveExternalForSwitch(qNow);
   const safeImg = typeof questionImage === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(questionImage.trim()) ? questionImage.trim().slice(0, 4e5) : void 0;
   const normalizedCorrects = Array.isArray(correctAnswers) ? correctAnswers.map((k) => String(k).trim()).filter(Boolean) : correctAnswer ? [String(correctAnswer).trim()] : [];
-  const qNow = Date.now();
   activeLabQuickQuestion = {
     id: "q-" + qNow,
     version: qNow,
@@ -40834,12 +43933,12 @@ apiRouter.get("/lab/assignments", async (_req, res) => {
 });
 apiRouter.get("/lab/active-activity", async (_req, res) => {
   await hydrateLocalLabFromCloud();
-  const external = activeLabExternalActivity || masterBroadcast.activeExternalSession;
+  const external = getActiveExternalActivityIfFresh();
   res.json({ success: true, activity: external });
 });
 apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   await hydrateLocalLabFromCloud();
-  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, practiceMode, mode, targetStudentIds, clear } = req.body || {};
+  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, practiceMode, mode, targetStudentIds, clear, examSnapshot } = req.body || {};
   if (clear || !url && !gamePin && !examId) {
     const clearTs = Date.now();
     labCloudLocalExternalClearedAt = clearTs;
@@ -40864,8 +43963,43 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
   const cleanExamId = examId ? String(examId).trim() : void 0;
   const sameExamActive = cleanExamId && activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === cleanExamId;
   const nowTs = Date.now();
+  if (activityMode !== "assignment") {
+    await closeNagahHootForSwitch(nowTs);
+    await clearQuickQuestionForSwitch(nowTs);
+  }
   const prevVersion = Number(activeLabExternalActivity?.version || 0);
   const nextVersion = Math.max(prevVersion + 1, nowTs);
+  let safeExamSnapshot = void 0;
+  if (cleanExamId && examSnapshot && typeof examSnapshot === "object" && examSnapshot.exam) {
+    const rawQs = Array.isArray(examSnapshot.questions) ? examSnapshot.questions.slice(0, 60) : [];
+    safeExamSnapshot = {
+      exam: {
+        id: cleanExamId,
+        title: String(examSnapshot.exam.title || title || "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A").slice(0, 200),
+        courseId: examSnapshot.exam.courseId || "",
+        groupId: examSnapshot.exam.groupId || groupId || void 0,
+        grade: examSnapshot.exam.grade,
+        gradeLabel: examSnapshot.exam.gradeLabel,
+        durationMinutes: Number(examSnapshot.exam.durationMinutes) || 30,
+        totalMarks: Number(examSnapshot.exam.totalMarks) || 100,
+        passingMarks: Number(examSnapshot.exam.passingMarks) || 55,
+        instructions: examSnapshot.exam.instructions,
+        language: examSnapshot.exam.language,
+        strict15: Boolean(examSnapshot.exam.strict15),
+        paperStyle: examSnapshot.exam.paperStyle,
+        wordBank: Array.isArray(examSnapshot.exam.wordBank) ? examSnapshot.exam.wordBank.slice(0, 60) : void 0,
+        policy: examSnapshot.exam.policy
+      },
+      questions: rawQs.map((q, idx) => ({
+        id: q?.id || `snap-q-${idx + 1}`,
+        examId: cleanExamId,
+        questionType: q?.questionType || "mcq",
+        questionText: String(q?.questionText || "").slice(0, 1500),
+        options: Array.isArray(q?.options) ? q.options.slice(0, 10) : [],
+        marks: Number(q?.marks) || 10
+      }))
+    };
+  }
   const sessionObj = {
     id: sameExamActive && activeLabExternalActivity?.id ? activeLabExternalActivity.id : `ext-${nowTs}`,
     version: nextVersion,
@@ -40873,14 +44007,14 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
     lifecycleStatus: "published",
     title: title || (cleanExamId ? activityMode === "makeup" ? "\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0639\u0648\u064A\u0636\u064A \u0644\u0644\u0637\u0644\u0627\u0628 \u0627\u0644\u0645\u062A\u0628\u0642\u064A\u0646" : "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A" : activityMode === "assignment" ? `\u062A\u0643\u0644\u064A\u0641 ${effectivePlatform} (\u0645\u0641\u062A\u0648\u062D 3 \u0623\u064A\u0627\u0645)` : activityMode === "makeup" ? `\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0639\u0648\u064A\u0636\u064A ${effectivePlatform}` : `\u0645\u0633\u0627\u0628\u0642\u0629 ${effectivePlatform} \u0627\u0644\u062D\u064A\u0629`),
     platform: effectivePlatform,
-    url: url || (cleanExamId ? `/?view=interactive-exam&examId=${cleanExamId}${practiceMode ? "&practiceMode=1" : ""}` : effectivePlatform === "Kahoot" ? effectivePin ? `https://kahoot.it/?pin=${encodeURIComponent(effectivePin)}` : "https://kahoot.it" : effectivePlatform === "Quizizz" ? "https://quizizz.com/join" : "https://www.classpoint.app"),
+    url: url || (cleanExamId ? `/?view=interactive-exam&examId=${encodeURIComponent(cleanExamId)}${practiceMode ? "&practiceMode=1" : ""}` : effectivePlatform === "Kahoot" ? effectivePin ? `https://kahoot.it/?pin=${encodeURIComponent(effectivePin)}` : "https://kahoot.it" : effectivePlatform === "Quizizz" ? "https://quizizz.com/join" : "https://www.classpoint.app"),
     gamePin: effectivePin,
     examId: cleanExamId,
     groupId: groupId ? String(groupId).trim() : void 0,
     mode: activityMode,
     practiceMode: Boolean(practiceMode),
     targetStudentIds: sanitizedTargetIds.length > 0 ? sanitizedTargetIds : void 0,
-    expiresAt: activityMode === "assignment" ? nowTs + 3 * 24 * 60 * 60 * 1e3 : void 0,
+    expiresAt: activityMode === "assignment" ? nowTs + 3 * 24 * 60 * 60 * 1e3 : nowTs + LIVE_BROADCAST_TTL_MS,
     participants: sameExamActive && Array.isArray(activeLabExternalActivity?.participants) ? activeLabExternalActivity.participants : [],
     timeAdjustmentMinutes: sameExamActive ? activeLabExternalActivity?.timeAdjustmentMinutes || 0 : 0,
     timeSyncId: sameExamActive ? activeLabExternalActivity?.timeSyncId : void 0,
@@ -40889,6 +44023,7 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
     pushedToStudents: sameExamActive && activeLabExternalActivity?.pushedToStudents ? activeLabExternalActivity.pushedToStudents : {},
     shuffleQuestions: shuffleQuestions !== false,
     shuffleOptions: shuffleOptions !== false,
+    examSnapshot: safeExamSnapshot || (sameExamActive ? activeLabExternalActivity?.examSnapshot : void 0),
     updatedAt: nowTs
   };
   activeLabExternalActivity = sessionObj;
@@ -42582,7 +45717,19 @@ apiRouter.post(["/student/submit-homework", "/student/submit-homework/"], requir
     });
     await db.saveLocalOnly();
     await Promise.all([
-      db.markCollectionsDirty(["homeworkSubmissions", "notifications"]),
+      db.markCollectionsDirty(["notifications"]),
+      syncHomeworkStatusDeltaToFirestore({
+        id: newSubmission.id,
+        traineeId: newSubmission.traineeId,
+        assignmentId: newSubmission.assignmentId,
+        taskTitle: newSubmission.taskTitle,
+        submitted: true,
+        status: newSubmission.status,
+        grade: newSubmission.grade,
+        maxGrade: newSubmission.maxGrade,
+        submittedAt: newSubmission.submittedAt
+      }).catch(() => {
+      }),
       totalPointsToAward > 0 ? syncPointsDeltaToFirestore([trainee], []).catch(() => {
       }) : Promise.resolve()
     ]);
@@ -43394,11 +46541,32 @@ apiRouter.post("/lab/nagahhoot/host", requireRole(LAB_OPERATIONAL_ROLES), async 
     const rawEvent = String(req.body?.event || "").trim();
     const event = rawEvent.startsWith("nagahhoot:") ? rawEvent : `nagahhoot:${rawEvent}`;
     const branchId = String(req.body?.branchId || req.body?.data?.branchId || req.user?.branchId || "global");
-    if (event !== "nagahhoot:host_open" && event !== "nagahhoot:close") {
+    if (event !== "nagahhoot:close") {
       await hydrateLocalLabFromCloud(true);
       syncNagahHootClockIfNeeded();
     }
-    const handled = handleNagahHootHostCommand(event, req.body?.data || {}, branchId);
+    const hostData = { ...req.body?.data || {} };
+    if (event === "nagahhoot:host_open") {
+      const switchTs = Date.now();
+      await clearQuickQuestionForSwitch(switchTs);
+      await clearLiveExternalForSwitch(switchTs);
+    }
+    if (event === "nagahhoot:host_open" || event === "nagahhoot:pull_connected_students") {
+      const serverOnline = getAllConnectedLabStudentsEnriched(branchId);
+      const fallbackAll = serverOnline.length > 0 ? serverOnline : getAllConnectedLabStudentsEnriched();
+      const incomingExtra = Array.isArray(hostData.extraStudents) ? hostData.extraStudents : [];
+      const mergedMap = /* @__PURE__ */ new Map();
+      for (const s of [...incomingExtra, ...fallbackAll]) {
+        const code = String(s?.studentCode || s?.code || "").trim().toUpperCase();
+        if (!code || mergedMap.has(code)) continue;
+        mergedMap.set(code, {
+          studentCode: code,
+          studentName: String(s?.studentName || s?.name || code).trim()
+        });
+      }
+      hostData.extraStudents = Array.from(mergedMap.values());
+    }
+    const handled = handleNagahHootHostCommand(event, hostData, branchId);
     if (!handled && event !== "nagahhoot:close") {
       return res.status(400).json({
         success: false,
@@ -43406,11 +46574,23 @@ apiRouter.post("/lab/nagahhoot/host", requireRole(LAB_OPERATIONAL_ROLES), async 
         state: getNagahHootStateForRole("trainer")
       });
     }
+    if (event === "nagahhoot:close") {
+      const curState = getNagahHootStateForRole("trainer");
+      const closeTs = Math.max(Date.now(), Number(curState?.updatedAt || 0));
+      broadcastLabEvent("nagahhoot:state", {
+        isActive: false,
+        roomId: "",
+        stage: "lobby",
+        updatedAt: closeTs
+      });
+    }
     if (shouldSyncLabToCloud()) {
-      const nhSnap = exportNagahHootSnapshot();
+      const curState = getNagahHootStateForRole("trainer");
+      const nhSnap = event === "nagahhoot:close" ? { isActive: false, roomId: "", stage: "lobby", updatedAt: Math.max(Date.now(), Number(curState?.updatedAt || 0)) } : exportNagahHootSnapshot();
       await patchLabCloudState((state2) => {
-        state2.nagahHoot = nhSnap;
-        state2.nagahHootUpdatedAt = Date.now();
+        const syncTs = Math.max(Date.now(), Number(state2.nagahHoot?.updatedAt || state2.nagahHootUpdatedAt || 0) + 1, Number(nhSnap?.updatedAt || 0));
+        state2.nagahHoot = event === "nagahhoot:close" ? { isActive: false, roomId: "", stage: "lobby", updatedAt: syncTs } : nhSnap;
+        state2.nagahHootUpdatedAt = syncTs;
       }, { forceWrite: true }).catch(() => {
       });
     }
@@ -43460,7 +46640,15 @@ apiRouter.post("/lab/nagahhoot/answer", async (req, res) => {
       optionIndex: body.optionIndex !== void 0 ? Number(body.optionIndex) : void 0,
       textAnswer: typeof body.textAnswer === "string" ? body.textAnswer : void 0,
       pairs: body.pairs && typeof body.pairs === "object" ? body.pairs : void 0,
-      order: Array.isArray(body.order) ? body.order.map(String) : void 0
+      order: Array.isArray(body.order) ? body.order.map(String) : void 0,
+      questionIndex: body.questionIndex !== void 0 ? Number(body.questionIndex) : void 0,
+      questionId: typeof body.questionId === "string" ? body.questionId : void 0,
+      questionEpoch: body.questionEpoch !== void 0 ? Number(body.questionEpoch) : void 0,
+      traineeCode: typeof body.traineeCode === "string" ? body.traineeCode : void 0,
+      traineeId: typeof body.traineeId === "string" ? body.traineeId : void 0,
+      nickname: typeof body.nickname === "string" ? body.nickname : void 0,
+      avatar: typeof body.avatar === "string" ? body.avatar : void 0,
+      hat: typeof body.hat === "string" ? body.hat : void 0
     });
     if (ok && shouldSyncLabToCloud()) {
       const snap = exportNagahHootSnapshot();
@@ -43471,19 +46659,27 @@ apiRouter.post("/lab/nagahhoot/answer", async (req, res) => {
             if (!state2.nagahHoot.players) state2.nagahHoot.players = {};
             state2.nagahHoot.players[upperKey] = snap.players[upperKey];
           }
-          if (snap.answeredThisQuestion?.[upperKey] !== void 0) {
+          const cloudQIdx = Number(state2.nagahHoot.currentQuestionIndex || 0);
+          const snapQIdx = Number(snap.currentQuestionIndex || 0);
+          const sameQuestion = cloudQIdx === snapQIdx;
+          if (sameQuestion && snap.answeredThisQuestion?.[upperKey] !== void 0) {
             if (!state2.nagahHoot.answeredThisQuestion) state2.nagahHoot.answeredThisQuestion = {};
             state2.nagahHoot.answeredThisQuestion[upperKey] = snap.answeredThisQuestion[upperKey];
+            state2.nagahHoot.answerBreakdown = snap.answerBreakdown;
           }
-          state2.nagahHoot.answerBreakdown = snap.answerBreakdown;
-          state2.nagahHoot.stage = snap.stage;
-          state2.nagahHoot.stageStartedAt = snap.stageStartedAt;
-          state2.nagahHoot.timerSeconds = snap.timerSeconds;
-          state2.nagahHoot.updatedAt = Date.now();
-          state2.nagahHootUpdatedAt = state2.nagahHoot.updatedAt;
+          if (sameQuestion && state2.nagahHoot.stage === "question" && snap.stage === "reveal_answer") {
+            state2.nagahHoot.stage = snap.stage;
+            state2.nagahHoot.stageStartedAt = snap.stageStartedAt;
+            state2.nagahHoot.timerSeconds = snap.timerSeconds;
+          }
+          const nextUpdated = Math.max(Date.now(), Number(state2.nagahHoot.updatedAt || 0) + 1);
+          state2.nagahHoot.updatedAt = nextUpdated;
+          state2.nagahHootUpdatedAt = nextUpdated;
         } else {
+          const nextUpdated = Math.max(Date.now(), Number(state2.nagahHoot?.updatedAt || 0) + 1);
+          if (snap) snap.updatedAt = nextUpdated;
           state2.nagahHoot = snap;
-          state2.nagahHootUpdatedAt = Date.now();
+          state2.nagahHootUpdatedAt = nextUpdated;
         }
       }, { forceWrite: true }).catch(() => {
       });
@@ -43497,7 +46693,7 @@ async function buildParentPortalPayload(matched, primaryPhoneOrUser, mustChangeP
   const data = db.getData();
   const allCourses = data.courses || [];
   const allGroups = data.groups || [];
-  const allTrainers = data.trainers || [];
+  const allTrainers2 = data.trainers || [];
   const allAttendance = data.attendance || [];
   const allPayments = data.payments || [];
   const allSchedules = data.schedules || [];
@@ -43506,7 +46702,7 @@ async function buildParentPortalPayload(matched, primaryPhoneOrUser, mustChangeP
   const enrichedChildren = matched.map((t) => {
     const course = allCourses.find((c) => c.id === t.courseId);
     const group = allGroups.find((g) => g.id === t.groupId);
-    const trainer = group ? allTrainers.find((tr) => tr.id === group.trainerId) : null;
+    const trainer = group ? allTrainers2.find((tr) => tr.id === group.trainerId) : null;
     const childAtt = allAttendance.filter(
       (a) => a.student_id === t.id || a.studentId === t.id || a.traineeId === t.id || a.student_code === t.code
     );
@@ -43971,7 +47167,7 @@ apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req,
     }
     const allCourses = await CourseRepo.getAll();
     const allGroups = await GroupRepo.getAll();
-    const allTrainers = await TrainerRepo.getAll();
+    const allTrainers2 = await TrainerRepo.getAll();
     const allAttendance = await AttendanceRepo.getAll();
     const allPayments = await PaymentRepo.getAll();
     const allSchedules = await ScheduleRepo.getAll();
@@ -43979,7 +47175,7 @@ apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req,
     const data = db.getData();
     const course = allCourses.find((c) => c.id === targetStudent.courseId);
     const group = allGroups.find((g) => g.id === targetStudent.groupId);
-    const trainer = group ? allTrainers.find((tr) => tr.id === group.trainerId) : null;
+    const trainer = group ? allTrainers2.find((tr) => tr.id === group.trainerId) : null;
     const childAtt = allAttendance.filter(
       (a) => a.student_id === targetStudent.id || a.studentId === targetStudent.id || a.traineeId === targetStudent.id || a.student_code === targetStudent.code
     );
@@ -44984,6 +48180,283 @@ ${showAnswer && correctAnswer ? `\u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u06
     res.status(500).json({ success: false, error: err?.message || "Explain failed" });
   }
 });
+var processedOutboxOpIds = /* @__PURE__ */ new Set();
+function getLocalLanIpv4Addresses() {
+  const result = [];
+  try {
+    const nets = import_os8.default.networkInterfaces();
+    for (const ifaces of Object.values(nets)) {
+      if (!Array.isArray(ifaces)) continue;
+      for (const iface of ifaces) {
+        if (iface && iface.family === "IPv4" && !iface.internal && iface.address) {
+          result.push(iface.address);
+        }
+      }
+    }
+  } catch {
+  }
+  return result;
+}
+function extractClientIp(req) {
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const raw = forwarded || String(req.ip || req.socket?.remoteAddress || "");
+  return raw.replace(/^::ffff:/, "").trim();
+}
+function isPrivateLanAddress(ip) {
+  if (!ip) return false;
+  if (ip === "127.0.0.1" || ip === "::1" || ip === "localhost") return true;
+  if (/^10\./.test(ip)) return true;
+  if (/^192\.168\./.test(ip)) return true;
+  const m172 = ip.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+apiRouter.get("/system/network-context", (req, res) => {
+  const isVercel2 = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const host = String(req.headers.host || "").split(":")[0].toLowerCase();
+  const clientIp = extractClientIp(req);
+  const serverLanIps = getLocalLanIpv4Addresses();
+  const primaryCenterIp = String(db.getData()?.settings?.primaryCenterIp || "").trim();
+  const matchesPrimaryIp = Boolean(
+    primaryCenterIp && (clientIp === primaryCenterIp || host === primaryCenterIp.toLowerCase())
+  );
+  const isLocalHost = host === "localhost" || host === "127.0.0.1" || isPrivateLanAddress(host) || isPrivateLanAddress(clientIp);
+  const isCenterLan = !isVercel2 && (matchesPrimaryIp || isLocalHost);
+  return res.json({
+    success: true,
+    isCenterLan,
+    mode: isCenterLan ? "lan" : "remote",
+    isVercel: isVercel2,
+    clientIp,
+    host,
+    serverLanIps,
+    primaryCenterIp
+  });
+});
+apiRouter.post("/system/primary-ip", requireRole(STAFF_ROLES), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const serverLanIps = getLocalLanIpv4Addresses();
+    const detectedIp = extractClientIp(req);
+    const chosenIp = body.useCurrent ? isPrivateLanAddress(detectedIp) && detectedIp !== "127.0.0.1" ? detectedIp : serverLanIps[0] || detectedIp : String(body.ip || "").trim();
+    const data = db.getData();
+    if (!data.settings) data.settings = {};
+    data.settings.primaryCenterIp = chosenIp;
+    await db.saveData("settings", false);
+    return res.json({
+      success: true,
+      primaryCenterIp: chosenIp,
+      serverLanIps
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0627\u0644\u0622\u064A \u0628\u064A \u0627\u0644\u0623\u0633\u0627\u0633\u064A" });
+  }
+});
+apiRouter.get("/sync/group-bundle/:groupId", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId || "").trim();
+    if (!groupId) {
+      return res.status(400).json({ success: false, error: "groupId \u0645\u0637\u0644\u0648\u0628" });
+    }
+    const since = Number(req.query.since || 0) || 0;
+    const bundle = db.getScopedGroupBundle(groupId, since);
+    return res.json({
+      success: true,
+      bundle
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u062D\u0632\u0645\u0629 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629" });
+  }
+});
+apiRouter.get("/sync/remote-check", requireAuth, async (req, res) => {
+  try {
+    const since = Number(req.query.since || 0) || 0;
+    const versions = db.getGroupSyncVersions();
+    const maxVersion = Object.values(versions).reduce((m, v) => Math.max(m, Number(v) || 0), 0);
+    const lastMetaUpdate = Math.max(maxVersion, Number(db.lastRemoteSyncMetaTime || 0));
+    return res.json({
+      success: true,
+      versions,
+      serverTime: Date.now(),
+      lastMetaUpdate,
+      totalActiveGroups: Object.keys(versions).length,
+      hasChangesSince: since > 0 ? lastMetaUpdate > since : lastMetaUpdate > 0
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0641\u062D\u0635 \u0627\u0644\u062A\u062D\u062F\u064A\u062B\u0627\u062A" });
+  }
+});
+apiRouter.post("/sync/session-outbox", async (req, res) => {
+  try {
+    if (!req.user) {
+      const fallbackToken = String(req.body?.token || req.query?.token || "").trim();
+      if (fallbackToken) {
+        const verified = verifySessionToken(fallbackToken);
+        if (verified) req.user = verified;
+      }
+    }
+    if (!req.user) {
+      return res.status(401).json({ success: false, error: "401 Unauthorized" });
+    }
+    if (!LAB_OPERATIONAL_ROLES.includes(req.user.role) && req.user.role !== "super_admin") {
+      return res.status(403).json({ success: false, error: "403 Forbidden" });
+    }
+    const operations = Array.isArray(req.body?.operations) ? req.body.operations : [];
+    const flushNow = Boolean(req.body?.flushNow);
+    const processedOpIds = [];
+    const skippedOpIds = [];
+    const touchedCollections = /* @__PURE__ */ new Set();
+    const touchedStudentIds = /* @__PURE__ */ new Set();
+    const touchedGroupIds = /* @__PURE__ */ new Set();
+    const data = db.getData();
+    for (const op of operations) {
+      const opId = String(op?.opId || "").trim();
+      if (!opId) continue;
+      if (processedOutboxOpIds.has(opId)) {
+        skippedOpIds.push(opId);
+        continue;
+      }
+      const kind = String(op?.kind || "");
+      const payload = op?.payload || {};
+      const groupId = String(op?.groupId || payload.groupId || "").trim();
+      if (groupId) touchedGroupIds.add(groupId);
+      if (kind === "attendance_batch" && Array.isArray(payload.records) && payload.records.length > 0) {
+        if (!Array.isArray(data.attendance)) data.attendance = [];
+        const dateStr = String(payload.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
+        for (const rec of payload.records) {
+          if (!rec?.traineeId) continue;
+          const sid = String(rec.traineeId);
+          touchedStudentIds.add(sid);
+          const recId = rec.id || `att_${groupId}_${sid}_${dateStr}`;
+          const nextEntry = {
+            id: recId,
+            groupId,
+            traineeId: sid,
+            branchId: payload.branchId || "branch-1",
+            courseId: payload.courseId || "",
+            trainerId: payload.trainerId || "",
+            date: dateStr,
+            status: rec.status || "present",
+            notes: rec.notes || "",
+            conductedByTrainerId: payload.conductedByTrainerId || "",
+            conductedByTrainerName: payload.conductedByTrainerName || "",
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          const existingIdx = data.attendance.findIndex(
+            (a) => a && (a.id === recId || String(a.groupId || "") === groupId && String(a.traineeId || "") === sid && String(a.date || "") === dateStr)
+          );
+          if (existingIdx >= 0) {
+            data.attendance[existingIdx] = { ...data.attendance[existingIdx], ...nextEntry };
+          } else {
+            data.attendance.push(nextEntry);
+          }
+        }
+        touchedCollections.add("attendance");
+      } else if (kind === "session_grades_batch" && Array.isArray(payload.records) && payload.records.length > 0) {
+        if (!Array.isArray(data.sessionGrades)) data.sessionGrades = [];
+        const gradesList = data.sessionGrades;
+        const dateStr = String(payload.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
+        for (const rec of payload.records) {
+          if (!rec?.traineeId || rec.score === "" || rec.score === null || rec.score === void 0) continue;
+          const sid = String(rec.traineeId);
+          touchedStudentIds.add(sid);
+          const gradeId = rec.id || `sg_${groupId}_${sid}_${dateStr}`;
+          const nextGrade = {
+            id: gradeId,
+            groupId,
+            traineeId: sid,
+            date: dateStr,
+            score: Number(rec.score),
+            maxScore: Number(rec.maxScore || payload.maxScore || 10),
+            note: rec.note || "",
+            updatedBy: payload.updatedBy || req.user.fullName || "trainer",
+            conductedByTrainerId: payload.conductedByTrainerId || "",
+            conductedByTrainerName: payload.conductedByTrainerName || "",
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          const existingIdx = gradesList.findIndex(
+            (g) => g && (g.id === gradeId || String(g.groupId || "") === groupId && String(g.traineeId || "") === sid && String(g.date || "") === dateStr)
+          );
+          if (existingIdx >= 0) {
+            gradesList[existingIdx] = { ...gradesList[existingIdx], ...nextGrade };
+          } else {
+            gradesList.push(nextGrade);
+          }
+        }
+        touchedCollections.add("sessionGrades");
+      } else if (kind === "points_award") {
+        const traineeIds = Array.isArray(payload.traineeIds) ? payload.traineeIds.map(String) : payload.traineeId ? [String(payload.traineeId)] : [];
+        const pts = Number(payload.points || 0);
+        if (traineeIds.length > 0 && pts !== 0) {
+          for (const tid of traineeIds) {
+            await awardTraineePoints(
+              tid,
+              pts,
+              String(payload.reason || "\u062A\u0641\u0627\u0639\u0644 \u0648\u0645\u0634\u0627\u0631\u0643\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u062D\u0635\u0629"),
+              {
+                ruleId: payload.ruleId,
+                addedByUserId: req.user.id,
+                addedByUserName: req.user.fullName
+              }
+            );
+            touchedStudentIds.add(tid);
+          }
+          touchedCollections.add("pointTransactions");
+          touchedCollections.add("trainees");
+        }
+      }
+      processedOutboxOpIds.add(opId);
+      if (processedOutboxOpIds.size > 5e3) {
+        const firstKey = processedOutboxOpIds.values().next().value;
+        if (firstKey) processedOutboxOpIds.delete(firstKey);
+      }
+      processedOpIds.push(opId);
+    }
+    if (touchedCollections.size > 0) {
+      await db.saveLocalOnly().catch(() => {
+      });
+      recordRoleQuotaWrite(
+        req.user.role === "trainer" ? "trainers" : "admin",
+        Math.max(1, touchedCollections.size),
+        req.user.trainerId || req.user.id
+      );
+      for (const gid of touchedGroupIds) {
+        recordEntityQuotaWrite({
+          groupId: gid,
+          studentIds: Array.from(touchedStudentIds),
+          units: Math.max(1, touchedCollections.size)
+        });
+      }
+      if (flushNow) {
+        await db.markCollectionsDirty(Array.from(touchedCollections), true).catch(() => {
+        });
+        await db.flushDirtyCollectionsToCloud().catch(() => {
+        });
+      }
+      for (const gid of touchedGroupIds) {
+        broadcastLabEvent("lab:group_delta", {
+          groupId: gid,
+          collections: Array.from(touchedCollections),
+          studentIds: Array.from(touchedStudentIds),
+          updatedAt: Date.now()
+        }, "student");
+      }
+    }
+    return res.json({
+      success: true,
+      processedCount: processedOpIds.length,
+      processedOpIds,
+      skippedOpIds,
+      touchedCollections: Array.from(touchedCollections),
+      flushedToCloud: flushNow && touchedCollections.size > 0
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u0641\u0634\u0644 \u0645\u0639\u0627\u0644\u062C\u0629 \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u0645\u062D\u0644\u064A\u0629" });
+  }
+});
 
 // server/ogPreviewService.ts
 var import_fs11 = __toESM(require("fs"), 1);
@@ -45795,6 +49268,17 @@ app.use(import_express7.default.static(import_path12.default.join(process.cwd(),
 app.use(import_express7.default.json({ limit: "100mb" }));
 app.use(import_express7.default.urlencoded({ extended: true, limit: "100mb" }));
 registerOgPreviewRoutes(app);
+app.get("/api/health", (_req, res) => {
+  sendResponse(res, true, {
+    service: "Nagah Core Backend",
+    status: "healthy",
+    database: "active",
+    hydrated: db.isHydrated(),
+    aiProvider: aiClient2 ? "Google Gemini Active" : "Configured (API Key Required)",
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    environment: process.env.NODE_ENV || "development"
+  });
+});
 app.set("etag", "weak");
 app.use("/api", async (req, res, next) => {
   if (req.method === "GET" && !req.url.includes("/export") && !req.url.includes("/backup")) {
@@ -45802,10 +49286,14 @@ app.use("/api", async (req, res, next) => {
   }
   const urlPath = req.url || "";
   const isLocalOnlyRoute = urlPath.startsWith("/health") || urlPath.startsWith("/lab/") || urlPath.startsWith("/devices") || urlPath.startsWith("/kiosk/") || urlPath.startsWith("/agent/") || urlPath.startsWith("/classroom/") || urlPath.startsWith("/rtc/") || urlPath.startsWith("/system/quota") || urlPath.startsWith("/audit-logs") || urlPath.startsWith("/backup") || urlPath.startsWith("/notifications") || urlPath.startsWith("/public/exams/") || urlPath.startsWith("/public/trainees/") || urlPath.startsWith("/student/messages/");
-  if (!db.isHydrated() || req.method === "GET" && !isLocalOnlyRoute) {
+  if (!urlPath.startsWith("/health") && (!db.isHydrated() || req.method === "GET" && !isLocalOnlyRoute)) {
     const isFresh = req.query?.fresh === "true" || req.headers?.["x-fresh"] === "true";
-    await db.ensureHydrated(isFresh).catch(() => {
-    });
+    const maxWaitMs = isLocalOnlyRoute ? 1500 : 4500;
+    await Promise.race([
+      db.ensureHydrated(isFresh).catch(() => {
+      }),
+      new Promise((resolve) => setTimeout(resolve, maxWaitMs))
+    ]);
   }
   next();
 });
@@ -45866,16 +49354,6 @@ function sendResponse(res, success, data = null, error = null, code = 200) {
     requestId
   });
 }
-app.get("/api/health", (req, res) => {
-  sendResponse(res, true, {
-    service: "Nagah Cloud Run Backend",
-    status: "healthy",
-    database: "active",
-    aiProvider: aiClient2 ? "Google Gemini Active" : "Configured (API Key Required)",
-    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-    environment: process.env.NODE_ENV || "development"
-  });
-});
 app.post("/api/ai/generate", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { prompt, task, model } = req.body;
   if (!prompt) {
@@ -46009,7 +49487,8 @@ app.use("/api", (req, res) => {
 });
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
-    const vite = await (0, import_vite.createServer)({
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
       server: {
         middlewareMode: true,
         hmr: false,
@@ -46098,6 +49577,8 @@ async function startServer() {
   process.once("SIGINT", gracefulShutdown);
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Nagah Core Production Server + Lab WebSocket running on port ${PORT}`);
+    db.ensureHydrated(false).catch(() => {
+    });
   });
 }
 startServer();

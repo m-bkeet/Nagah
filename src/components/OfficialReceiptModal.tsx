@@ -6,6 +6,7 @@ import { numberToArabicWords } from '../utils/numberToArabicWords';
 import { resolveDisplayNextDueDate } from '../utils/paymentUtils';
 import { getPublicBaseUrl } from '../utils/urlHelper';
 import { api } from '../services/api';
+import { LocalQrCode } from './LocalQrCode';
 
 interface OfficialReceiptModalProps {
   isOpen: boolean;
@@ -423,8 +424,9 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
                 <p>طريقة الدفع: {getMethodLabel(payment.paymentMethod)}</p>
                 <p className="font-bold text-emerald-700 dark:text-emerald-400 print:text-black mt-1">حالة الإيصال: معتمد ومسدد بالكامل ✅</p>
                 <div className="mt-2 flex justify-center">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(`${getPublicBaseUrl()}/?verifyReceipt=${payment.receiptNumber || payment.id}&code=${displayCode}`)}`}
+                  <LocalQrCode
+                    value={`${getPublicBaseUrl()}/?verifyReceipt=${encodeURIComponent(String(payment.receiptNumber || payment.id))}&code=${encodeURIComponent(String(displayCode || ''))}`}
+                    size={120}
                     alt="QR Verification"
                     className="w-16 h-16 bg-white p-1 rounded shadow"
                   />
@@ -562,8 +564,9 @@ export const OfficialReceiptModal: React.FC<OfficialReceiptModalProps> = ({
               {/* QR Verification Bar & Electronic Stamp */}
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 print:border-slate-300 flex items-center justify-between gap-4 text-xs">
                 <div className="flex items-center gap-3">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(`${getPublicBaseUrl()}/?verifyReceipt=${payment.receiptNumber || payment.id}&code=${displayCode}`)}`}
+                  <LocalQrCode
+                    value={`${getPublicBaseUrl()}/?verifyReceipt=${encodeURIComponent(String(payment.receiptNumber || payment.id))}&code=${encodeURIComponent(String(displayCode || ''))}`}
+                    size={140}
                     alt="QR Verification"
                     className="w-14 h-14 bg-white p-1 rounded-xl shadow border border-slate-300 dark:border-slate-700 print:border-black shrink-0"
                   />

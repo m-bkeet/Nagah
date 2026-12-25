@@ -65,7 +65,17 @@ interface PublicParentPortalViewProps {
 }
 
 export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ onBack }) => {
-  const [codeOrPhone, setCodeOrPhone] = useState('');
+  const urlPrefillCode = React.useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return (sp.get('code') || sp.get('studentCode') || '').trim();
+    } catch {
+      return '';
+    }
+  }, []);
+
+  const [codeOrPhone, setCodeOrPhone] = useState(() => urlPrefillCode);
   const [parentPasswordInput, setParentPasswordInput] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [requiresPassword, setRequiresPassword] = useState(true);
@@ -1325,6 +1335,18 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 أدخل كود الطالب ورقم الهاتف المسجل (أو كلمة المرور الخاصة بكم)
               </p>
             </div>
+
+            {urlPrefillCode && (
+              <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-indigo-800 dark:text-indigo-200 text-xs flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-black">تمت قراءة كود الطالب ({urlPrefillCode}) من البطاقة الذكية</p>
+                  <p className="text-[11px] opacity-90 mt-0.5">
+                    أدخل رقم الهاتف المسجل أو كلمة مرور ولي الأمر لعرض تقارير الحضور والنتائج بأمان.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {forgotSupportInfo && (
               <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-xs space-y-2">

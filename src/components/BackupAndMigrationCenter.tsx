@@ -124,7 +124,13 @@ export const BackupAndMigrationCenter: React.FC = () => {
   const [driveBackups, setDriveBackups] = useState<any[]>([]);
   const [isLoadingDriveBackups, setIsLoadingDriveBackups] = useState(false);
 
+  const isOwnerSuperAdmin = String(user?.role || '').toLowerCase() === 'super_admin';
+
   const handleUploadToDrive = async () => {
+    if (!isOwnerSuperAdmin) {
+      showToast('رفع النسخ السحابية على Google Drive متاح لحساب المالك الرئيسي فقط.', 'info');
+      return;
+    }
     try {
       setIsDriveUploading(true);
       showToast('جارٍ التحقق من حساب Google Workspace / Google Drive... ⏳', 'info');
@@ -149,6 +155,10 @@ export const BackupAndMigrationCenter: React.FC = () => {
   };
 
   const handleOpenDriveModal = async () => {
+    if (!isOwnerSuperAdmin) {
+      showToast('استعراض نسخ Google Drive السحابية متاح لحساب المالك الرئيسي فقط.', 'info');
+      return;
+    }
     setShowDriveModal(true);
     try {
       setIsLoadingDriveBackups(true);
@@ -607,34 +617,42 @@ export const BackupAndMigrationCenter: React.FC = () => {
           </div>
 
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 mt-4 flex items-center gap-2">
-            <button
-              type="button"
-              disabled={isDriveUploading}
-              onClick={handleUploadToDrive}
-              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-black text-xs rounded-xl shadow-md shadow-sky-600/25 transition-all active:scale-95"
-            >
-              {isDriveUploading ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>جارٍ الرفع...</span>
-                </>
-              ) : (
-                <>
-                  <CloudUpload className="w-3.5 h-3.5" />
-                  <span>رفع إلى Drive ☁️</span>
-                </>
-              )}
-            </button>
+            {isOwnerSuperAdmin ? (
+              <>
+                <button
+                  type="button"
+                  disabled={isDriveUploading}
+                  onClick={handleUploadToDrive}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-black text-xs rounded-xl shadow-md shadow-sky-600/25 transition-all active:scale-95"
+                >
+                  {isDriveUploading ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>جارٍ الرفع...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      <span>رفع إلى Drive المالك ☁️</span>
+                    </>
+                  )}
+                </button>
 
-            <button
-              type="button"
-              onClick={handleOpenDriveModal}
-              className="flex items-center justify-center gap-1 py-2.5 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl transition-all"
-              title="عرض نسخ Google Drive"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>استعراض</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleOpenDriveModal}
+                  className="flex items-center justify-center gap-1 py-2.5 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl transition-all"
+                  title="عرض نسخ Google Drive"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>استعراض</span>
+                </button>
+              </>
+            ) : (
+              <div className="w-full py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[11px] font-bold text-center">
+                مخصص لحساب المالك الرئيسي فقط — استخدم التصدير المحلي
+              </div>
+            )}
           </div>
         </div>
       </div>
