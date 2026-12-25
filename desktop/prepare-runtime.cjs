@@ -21,9 +21,13 @@ copyIfExists('firebase-applet-config.json', 'firebase-applet-config.json');
 copyIfExists('public', 'public');
 copyIfExists(path.join('server', 'assets'), path.join('server', 'assets'));
 
-// Ensure Nagah Center logo icons are synced for Electron window, taskbar, and NSIS installer
-const logoPngSrc = path.join(rootDir, 'public', 'icon-512.png');
-const logoIcoSrc = path.join(rootDir, 'public', 'favicon.ico');
+// Ensure Nagah Center circular logo icons are synced for Electron window, taskbar, and NSIS installer
+const logoPngSrc = fs.existsSync(path.join(rootDir, 'public', 'nagah-logo-circle.png'))
+  ? path.join(rootDir, 'public', 'nagah-logo-circle.png')
+  : path.join(rootDir, 'public', 'icon-512.png');
+const logoIcoSrc = fs.existsSync(path.join(rootDir, 'public', 'nagah-logo-circle.ico'))
+  ? path.join(rootDir, 'public', 'nagah-logo-circle.ico')
+  : path.join(rootDir, 'public', 'favicon.ico');
 if (fs.existsSync(logoPngSrc)) {
   fs.copyFileSync(logoPngSrc, path.join(__dirname, 'icon.png'));
 }

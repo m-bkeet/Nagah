@@ -3,6 +3,11 @@ import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import {
+  enqueueSessionOperation,
+  flushSessionOutbox,
+  syncGroupBundleFromServer
+} from '../services/localCourseVaultService';
+import {
   Sparkles,
   CheckCircle2,
   Trophy,
@@ -61,7 +66,8 @@ import {
   FileText,
   MonitorUp,
   Hand,
-  MessageSquare
+  MessageSquare,
+  ShieldCheck
 } from 'lucide-react';
 import { Trainer, Group, Course, Trainee, AttendanceStatus, Exam, ExamResult, ExamQuestion } from '../types';
 import { getCurriculumExamQuestions } from '../data/ictCurriculumQuestions';
@@ -74,6 +80,8 @@ import {
   TrainerLabMessage,
   TrainerStudentScreen
 } from '../components/lab/TrainerLabInboxDrawer';
+import { LabOnlineDevicesPanel } from '../components/lab/LabOnlineDevicesPanel';
+import { LabCacheAndQuotaModal } from '../components/lab/LabCacheAndQuotaModal';
 import { SmartWhiteboardModal } from '../components/SmartWhiteboardModal';
 import { SmartFortuneWheelModal } from '../components/SmartFortuneWheelModal';
 import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
@@ -296,7 +304,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [externalMode, setExternalMode] = useState<'live' | 'assignment'>('live');
   const [activeBroadcast, setActiveBroadcast] = useState<any>(null);
   const [isBroadcastingExternal, setIsBroadcastingExternal] = useState(false);
-  const [liveConnectedStudents, setLiveConnectedStudents] = useState<Array<{ studentCode: string; studentName: string; connectedAt?: number }>>([]);
+  const [trainerWsConnected, setTrainerWsConnected] = useState<boolean>(false);
+  const [trainerWsLatencyMs, setTrainerWsLatencyMs] = useState<number | null>(null);
+  const [isLabMaintenanceOpen, setIsLabMaintenanceOpen] = useState<boolean>(false);
+  const [liveConnectedStudents, setLiveConnectedStudents] = useState<Array<{ studentCode: string; studentName: string; connectedAt?: number; latencyMs?: number; wsOnline?: boolean }>>([]);
   const [liveExamProgressMap, setLiveExamProgressMap] = useState<Record<string, {
     examId: string;
     studentId?: string;
@@ -656,6 +667,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       role: 'trainer',
       token: token || undefined,
       branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'global',
+      onStatusChange: (connected) => setTrainerWsConnected(connected),
+      onLatencyChange: (ms) => setTrainerWsLatencyMs(ms),
       onEvent: (event, data) => {
         if (event === 'lab:external_activity') {
           setActiveBroadcast(data || null);
@@ -726,6 +739,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             showToast('⏰ تم تفريغ أجهزة المعمل لاستقبال المجموعة الجديدة!', 'info');
           } else if (clearedCount > 0) {
             showToast(`⏰ انتهت مهلة ${clearedCount} جهاز غير منشغل باختبار، مع بقاء طلاب الاختبار متصلين بأمان.`, 'info');
+          }
+        } else if (event === 'lab:group_delta') {
+          loadDevices();
+          if (data?.groupId) {
+            syncGroupBundleFromServer(String(data.groupId)).catch(() => {});
           }
         }
       }
@@ -805,14 +823,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     } catch {}
 
-    // Zero-quota local RAM sync while visible (calm intervals so UI stays snappy)
+    // Zero-quota local RAM sync while visible — 0 idle polling on Vercel remote hosts
     const isVercelHost =
       typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
-    const labPollTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      loadDevices();
-      fetchActiveLabState();
-    }, isVercelHost ? 4000 : 3500);
+    const labPollIntervalMs = isVercelHost ? 0 : trainerWsConnected ? 15000 : 6000;
+    const labPollTimer =
+      labPollIntervalMs > 0
+        ? setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            loadDevices();
+            fetchActiveLabState();
+          }, labPollIntervalMs)
+        : null;
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
@@ -820,14 +842,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     window.addEventListener('storage', handleStorageSync);
 
     return () => {
-      clearInterval(labPollTimer);
+      if (labPollTimer) clearInterval(labPollTimer);
       try { syncChannel?.close(); } catch {}
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('nagah_trainee_mutated', handleTraineeMutated);
       window.removeEventListener('nagah_photo_updated', handlePhotoUpdated);
       window.removeEventListener('storage', handleStorageSync);
     };
-  }, [loadData, loadDevices, fetchActiveLabState, refreshKey, isTrainerScoped]);
+  }, [loadData, loadDevices, fetchActiveLabState, refreshKey, isTrainerScoped, trainerWsConnected]);
 
   // Available groups (all assigned trainer groups when scoped, otherwise active branch)
   const branchGroups = useMemo(() => {
@@ -1199,8 +1221,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       try {
         const conductor = activeConductorRef.current;
         await Promise.all([
-          api.saveAttendanceBatch(
-            {
+          enqueueSessionOperation({
+            coalesceKey: `att_${snap.group.id}_${snap.date}`,
+            kind: 'attendance_batch',
+            groupId: snap.group.id,
+            payload: {
               groupId: snap.group.id,
               date: snap.date,
               branchId: snap.group.branchId || snap.activeBranchId,
@@ -1209,11 +1234,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               conductedByTrainerId: conductor.id,
               conductedByTrainerName: conductor.name,
               records
-            },
-            { keepalive: opts?.keepalive }
-          ),
-          api.saveSessionGradesBatch(
-            {
+            }
+          }),
+          enqueueSessionOperation({
+            coalesceKey: `grades_${snap.group.id}_${snap.date}`,
+            kind: 'session_grades_batch',
+            groupId: snap.group.id,
+            payload: {
               groupId: snap.group.id,
               date: snap.date,
               maxScore: snap.sessionMaxScore,
@@ -1221,10 +1248,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               conductedByTrainerName: conductor.name,
               updatedBy: conductor.name || 'trainer',
               records: gradeRecords
-            },
-            { keepalive: opts?.keepalive }
-          )
+            }
+          })
         ]);
+
+        const outboxRes = await flushSessionOutbox({
+          useBeacon: Boolean(opts?.keepalive),
+          flushCloudNow: Boolean(opts?.forceFlushServer)
+        });
+        if (!outboxRes.ok && !opts?.keepalive) {
+          throw new Error('Outbox flush deferred');
+        }
         if (!opts?.keepalive) {
           saveLocalSessionData({
             groupId: snap.group.id,
@@ -1237,13 +1271,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           window.dispatchEvent(new CustomEvent('nagah_attendance_updated'));
         }
       } catch {
-        // Re-mark dirty so next trigger retries automatically
+        // Outbox preserves unsynced local operations automatically for next LAN/online retry
         sessionDirtyRef.current = true;
         if (!opts?.keepalive) setSessionSyncStatus('error');
       }
     }
 
     if (opts?.forceFlushServer) {
+      await flushSessionOutbox({ useBeacon: Boolean(opts?.keepalive), flushCloudNow: true }).catch(() => {});
       await api.flushPendingSync(Boolean(opts?.keepalive)).catch(() => {});
     }
   }, []);
@@ -1251,10 +1286,52 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const scheduleSmartSessionAutoSave = useCallback(() => {
     sessionDirtyRef.current = true;
     setSessionSyncStatus('unsaved');
+    const snap = latestSessionRef.current;
+    if (snap.group?.id && snap.trainees.length > 0) {
+      const conductor = activeConductorRef.current;
+      enqueueSessionOperation({
+        coalesceKey: `att_${snap.group.id}_${snap.date}`,
+        kind: 'attendance_batch',
+        groupId: snap.group.id,
+        payload: {
+          groupId: snap.group.id,
+          date: snap.date,
+          branchId: snap.group.branchId || snap.activeBranchId,
+          courseId: snap.group.courseId,
+          trainerId: snap.group.trainerId,
+          conductedByTrainerId: conductor.id,
+          conductedByTrainerName: conductor.name,
+          records: snap.trainees.map(t => ({
+            traineeId: t.id,
+            status: snap.attendanceMap[t.id] || 'present',
+            notes: snap.attendanceDetails[t.id]?.notes || ''
+          }))
+        }
+      }).catch(() => {});
+      enqueueSessionOperation({
+        coalesceKey: `grades_${snap.group.id}_${snap.date}`,
+        kind: 'session_grades_batch',
+        groupId: snap.group.id,
+        payload: {
+          groupId: snap.group.id,
+          date: snap.date,
+          maxScore: snap.sessionMaxScore,
+          conductedByTrainerId: conductor.id,
+          conductedByTrainerName: conductor.name,
+          updatedBy: conductor.name || 'trainer',
+          records: snap.trainees.map(t => ({
+            traineeId: t.id,
+            score: snap.sessionGradesMap[t.id] ?? '',
+            maxScore: snap.sessionMaxScore,
+            note: snap.attendanceDetails[t.id]?.notes || ''
+          }))
+        }
+      }).catch(() => {});
+    }
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
     }
-    // Coalesce rapid typing/edits for 3.5 seconds into ONE single batch save + ONE Firestore delta write!
+    // Coalesce rapid typing/edits for 3.5 seconds into ONE single outbox batch sync!
     autoSaveTimerRef.current = setTimeout(() => {
       autoSaveTimerRef.current = null;
       flushSessionChangesSilently({ forceFlushServer: false }).catch(() => {});
@@ -1279,6 +1356,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       };
       if (effectiveGroup?.id) {
         loadGroupAttendanceRecords(effectiveGroup.id, selectedDate);
+        syncGroupBundleFromServer(effectiveGroup.id).catch(() => {});
       }
     };
 
@@ -3625,6 +3703,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <Trophy className="w-3.5 h-3.5" />
             </button>
 
+            <button
+              type="button"
+              onClick={handleEndSessionAndCeremony}
+              title="إنهاء الحصة وإرسال السجل المحلي دفعة واحدة"
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] border border-emerald-700/40 cursor-pointer transition-colors shadow-xs"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>إنهاء الحصة ومزامنة</span>
+            </button>
+
             {isTrainerScoped && trainerScope?.onOpenAddStudent && (
               <button
                 type="button"
@@ -3635,6 +3723,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 <UserPlus className="w-3.5 h-3.5" />
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsLabMaintenanceOpen(true)}
+              title="الكاش وسرعة الشبكة ومراقبة الكوتا"
+              className="hidden sm:flex p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 items-center justify-center cursor-pointer transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+            </button>
 
             <button
               type="button"
@@ -4644,100 +4741,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           {rosterSubTab === 'group_session' && (
             <div className="space-y-4 animate-fadeIn">
 
-              {/* Live Online Lab Devices Strip (Zero Firestore Quota) */}
-              {true && (
-                <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2 text-xs font-black text-emerald-800 dark:text-emerald-300">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <span>متصل الآن على أجهزة المعمل ({onlineLabDevices.length} طالب)</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => loadDevices()}
-                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>تحديث الأجهزة</span>
-                    </button>
-                  </div>
-                  {onlineLabDevices.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {onlineLabDevices.map((dev: any) => {
-                      const liveTrainee = trainees.find(
-                        t => t.id === dev.currentTraineeId || (dev.currentTraineeCode && t.code === dev.currentTraineeCode)
-                      );
-                      const devPhoto = getResolvedTraineePhoto(
-                        liveTrainee || { id: dev.currentTraineeId, code: dev.currentTraineeCode, photoUrl: dev.currentTraineePhoto }
-                      );
-                      const devDisplayName = liveTrainee?.fullName || dev.currentTraineeName || dev.assignedUser;
-                      const devDisplayCode = liveTrainee?.code || dev.currentTraineeCode;
-                      const isReconnecting = dev.connectionStatus === 'reconnecting';
-                      const hasActiveActivity = Boolean(activeBroadcast?.id);
-                      const isActivityAcked = hasActiveActivity &&
-                        String(dev.ackedActivityId || '') === String(activeBroadcast.id || '') &&
-                        Number(dev.ackedActivityVersion || 0) >= Number(activeBroadcast.version || 0);
-                      return (
-                        <span
-                          key={dev.id || dev.deviceId}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold text-slate-800 dark:text-slate-100 shadow-xs ${
-                            isReconnecting
-                              ? 'border-amber-300 dark:border-amber-500/40'
-                              : 'border-emerald-200 dark:border-emerald-500/30'
-                          }`}
-                        >
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${isReconnecting ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'}`} />
-                          {devPhoto && (
-                            <img
-                              src={devPhoto}
-                              alt={devDisplayName}
-                              onError={handleTraineePhotoError}
-                              className="w-5 h-5 rounded-full object-cover border border-emerald-300 dark:border-emerald-600 shrink-0"
-                            />
-                          )}
-                          <span>{devDisplayName}</span>
-                          {devDisplayCode && (
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
-                              {devDisplayCode}
-                            </span>
-                          )}
-                          {isReconnecting && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/25 text-amber-800 dark:text-amber-300">
-                              جاري إعادة الاتصال
-                            </span>
-                          )}
-                          {hasActiveActivity && (
-                            <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                isActivityAcked
-                                  ? 'bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                              }`}
-                            >
-                              {isActivityAcked ? 'وصلت المهمة ✓' : 'بانتظار الاستلام'}
-                            </span>
-                          )}
-                          {dev.overtimeExamActive ? (
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/25 text-amber-800 dark:text-amber-300">
-                              ⏳ وقت إضافي (اختبار)
-                            </span>
-                          ) : dev.overtimeSince ? (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/25 text-sky-800 dark:text-sky-300">
-                              ⏰ مهلة خروج
-                            </span>
-                          ) : null}
-                          <span className="text-[10px] text-slate-400">({dev.name || dev.deviceId})</span>
-                        </span>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 font-medium px-1">
-                    لا توجد أجهزة متصلة بالمعمل حالياً — اضغط زر "تحديث الأجهزة" أعلاه لفحص الاتصال وتحديث قائمة الطلاب.
-                  </div>
-                )}
-              </div>
-              )}
+              {/* Live Online Lab Devices Strip (Modular Component — Zero Firestore Quota) */}
+              <LabOnlineDevicesPanel
+                onlineLabDevices={onlineLabDevices}
+                trainees={trainees}
+                activeBroadcast={activeBroadcast}
+                trainerWsConnected={trainerWsConnected}
+                trainerWsLatencyMs={trainerWsLatencyMs}
+                liveConnectedStudents={liveConnectedStudents}
+                onRefreshDevices={() => loadDevices()}
+                onOpenMaintenanceModal={() => setIsLabMaintenanceOpen(true)}
+              />
 
               {/* Metrics & Filter Bar */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-gradient-to-l from-slate-50/90 via-white to-slate-50/90 dark:from-slate-950 dark:via-slate-950/90 dark:to-slate-950 p-2.5 sm:p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
@@ -7766,7 +7780,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {isWhiteboardOpen && (
         <SmartWhiteboardModal
           isOpen={isWhiteboardOpen}
-          onClose={() => setIsWhiteboardOpen(false)}
+          onClose={() => {
+            setIsWhiteboardOpen(false);
+            api.stopScreenBroadcast().catch(() => {});
+          }}
         />
       )}
 
@@ -8205,7 +8222,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 trainees={currentGroupTrainees}
                 connectedLabStudents={onlineLabDevices.map((d: any) => ({
                   studentCode: String(d.currentTraineeCode || d.currentTraineeId || '').trim().toUpperCase(),
-                  studentName: String(d.currentTraineeName || d.currentTraineeCode || 'طالب').trim()
+                  studentName: String(d.currentTraineeName || d.currentTraineeCode || 'طالب').trim(),
+                  latencyMs: typeof d.latencyMs === 'number' ? d.latencyMs : undefined,
+                  wsOnline: Boolean(d.wsOnline)
                 })).filter((s: any) => Boolean(s.studentCode))}
                 sessionContext={{
                   gradeKey: detectedGrade.gradeKey,
@@ -8502,6 +8521,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           </div>
         </div>
       )}
+      <LabCacheAndQuotaModal
+        isOpen={isLabMaintenanceOpen}
+        onClose={() => setIsLabMaintenanceOpen(false)}
+        wsConnected={trainerWsConnected}
+        wsLatencyMs={trainerWsLatencyMs}
+        onlineCount={onlineLabDevices.length}
+        getAuthHeaders={() => getStaffAuthHeaders(false)}
+        onResetLab={handleResetLab}
+        onShowToast={showToast}
+      />
     </div>
   );
 };

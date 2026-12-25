@@ -125,18 +125,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
-  if (typeof window === 'undefined' || !db) return;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-void testConnection();
-
+// Avoid unauthenticated test/connection reads on every page load (prevents denied rule hits & wasted quota).
 export const auth = authInstance;
 export { db };
 export default app;

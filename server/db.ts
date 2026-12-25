@@ -5072,28 +5072,28 @@ class DatabaseManager {
 
           for (const [key, val] of Object.entries(remoteData)) {
             if (Array.isArray(val)) {
-              if (key === 'payments') {
-                // PAYMENTS ARE STRICTLY APPEND-ONLY AND NEVER OVERWRITTEN BY STALE REMOTE DATA
+              if (['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals', 'secretFinancialArchives'].includes(key)) {
+                // FINANCIAL COLLECTIONS ARE STRICTLY ADDITIVE: new entries from any client/device are merged, never dropped by stale snapshots
                 const remoteList = Array.isArray(val) ? val : [];
-                const localList = Array.isArray(merged.payments) ? merged.payments : [];
-                const localMap = new Map(localList.map((p: any) => [p.id, p]));
-                
-                // Keep all local payments!
-                const combinedPayments = [...localList];
-                for (const remP of remoteList) {
-                  if (remP && remP.id && !localMap.has(remP.id)) {
-                    combinedPayments.push(remP);
-                  } else if (remP && remP.id && localMap.has(remP.id)) {
-                    const locP = localMap.get(remP.id);
-                    const remTime = new Date(remP.updatedAt || remP.createdAt || 0).getTime();
-                    const locTime = new Date(locP.updatedAt || locP.createdAt || 0).getTime();
-                    if (remTime > locTime) {
-                      const idx = combinedPayments.findIndex(p => p.id === remP.id);
-                      if (idx >= 0) combinedPayments[idx] = remP;
-                    }
+                const localList = Array.isArray(merged[key]) ? merged[key] : [];
+                const byId = new Map<string, any>();
+                const getFinTs = (item: any) =>
+                  new Date(item?.updatedAt || item?.lastModifiedAt || item?.createdAt || item?.date || 0).getTime() || 0;
+
+                for (const locItem of localList) {
+                  if (locItem && locItem.id) {
+                    byId.set(String(locItem.id), locItem);
                   }
                 }
-                merged.payments = combinedPayments;
+                for (const remItem of remoteList) {
+                  if (!remItem || !remItem.id) continue;
+                  const id = String(remItem.id);
+                  const existing = byId.get(id);
+                  if (!existing || getFinTs(remItem) > getFinTs(existing)) {
+                    byId.set(id, remItem);
+                  }
+                }
+                merged[key] = Array.from(byId.values());
               } else if (key === 'trainees') {
                 const remoteList = Array.isArray(val) ? val : [];
                 const localList = Array.isArray(merged[key]) ? merged[key] : [];
@@ -6029,6 +6029,103 @@ class DatabaseManager {
     this.saveDataDirect(this.data);
     this.recalculateTraineeRankings();
     this.recalculateTrainerFinances();
+  }
+
+  public getScopedGroupBundle(groupId: string, sinceMs = 0) {
+    const gid = String(groupId || '').trim();
+    const safeData = this.data || ({} as any);
+    const group = (safeData.groups || []).find((g: any) => String(g?.id) === gid) || null;
+    const course = group?.courseId
+      ? (safeData.courses || []).find((c: any) => String(c?.id) === String(group.courseId)) || null
+      : null;
+    const trainer = group?.trainerId
+      ? (safeData.trainers || []).find((t: any) => String(t?.id) === String(group.trainerId)) || null
+      : null;
+
+    const filterSince = (items: any[]) => {
+      if (!sinceMs || sinceMs <= 0) return items;
+      return items.filter((item: any) => {
+        const ts = new Date(
+          item?.updatedAt || item?.lastModifiedAt || item?.createdAt || item?.date || 0
+        ).getTime();
+        return !ts || ts >= sinceMs;
+      });
+    };
+
+    const groupTrainees = (safeData.trainees || []).filter(
+      (t: any) => t && String(t.groupId || '') === gid && t.status !== 'archived'
+    );
+    const traineeIds = new Set(groupTrainees.map((t: any) => String(t.id)));
+
+    const attendance = filterSince(
+      (safeData.attendance || []).filter(
+        (a: any) => a && (String(a.groupId || '') === gid || traineeIds.has(String(a.traineeId || '')))
+      )
+    );
+    const sessionGrades = filterSince(
+      (safeData.sessionGrades || []).filter(
+        (g: any) => g && (String(g.groupId || '') === gid || traineeIds.has(String(g.traineeId || '')))
+      )
+    );
+    const pointTransactions = filterSince(
+      (safeData.pointTransactions || []).filter(
+        (p: any) => p && traineeIds.has(String(p.traineeId || ''))
+      )
+    );
+    const payments = filterSince(
+      (safeData.payments || []).filter(
+        (p: any) => p && traineeIds.has(String(p.traineeId || ''))
+      )
+    );
+    const certificates = filterSince(
+      (safeData.certificates || []).filter(
+        (c: any) => c && traineeIds.has(String(c.traineeId || ''))
+      )
+    );
+    const exams = (safeData.exams || []).filter(
+      (e: any) => e && (String(e.groupId || '') === gid || (group?.courseId && String(e.courseId || '') === String(group.courseId)))
+    );
+
+    return {
+      groupId: gid,
+      fetchedAt: Date.now(),
+      version: Math.max(this.lastRemoteSyncMetaTime || 0, this.getGroupSyncVersions()[gid] || Date.now()),
+      group,
+      course,
+      trainer,
+      trainees: filterSince(groupTrainees),
+      attendance,
+      sessionGrades,
+      pointTransactions,
+      payments,
+      certificates,
+      exams
+    };
+  }
+
+  public getGroupSyncVersions(): Record<string, number> {
+    const safeData = this.data || ({} as any);
+    const versions: Record<string, number> = {};
+    const touch = (gid: string | undefined, tsRaw: any) => {
+      if (!gid) return;
+      const ts = new Date(tsRaw || 0).getTime() || 0;
+      if (ts > (versions[gid] || 0)) {
+        versions[gid] = ts;
+      }
+    };
+    for (const g of safeData.groups || []) {
+      if (g?.id) touch(String(g.id), g.updatedAt || g.createdAt || Date.now());
+    }
+    for (const t of safeData.trainees || []) {
+      if (t?.groupId) touch(String(t.groupId), t.updatedAt || t.createdAt);
+    }
+    for (const a of safeData.attendance || []) {
+      if (a?.groupId) touch(String(a.groupId), a.updatedAt || a.createdAt || a.date);
+    }
+    for (const s of safeData.sessionGrades || []) {
+      if (s?.groupId) touch(String(s.groupId), s.updatedAt || s.createdAt || s.date);
+    }
+    return versions;
   }
 }
 

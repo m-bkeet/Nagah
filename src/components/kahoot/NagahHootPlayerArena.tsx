@@ -132,8 +132,8 @@ class PlayerAudio {
     setTimeout(() => this.playTone(784, 0.24, 'triangle', 0.16), 195);
   }
   playWrong() {
-    this.playTone(250, 0.16, 'sawtooth', 0.09);
-    setTimeout(() => this.playTone(185, 0.24, 'sawtooth', 0.09), 140);
+    this.playTone(330, 0.12, 'triangle', 0.055);
+    setTimeout(() => this.playTone(262, 0.16, 'sine', 0.05), 110);
   }
   playFanfare() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => {
@@ -182,6 +182,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const wsRef = useRef<LabWsConnection | null>(null);
   const lastAppliedNhRef = useRef<{ roomId: string; updatedAt: number }>({ roomId: '', updatedAt: 0 });
   const [internalConnected, setInternalConnected] = useState(false);
+  const [internalLatencyMs, setInternalLatencyMs] = useState<number | null>(null);
   const [internalState, setInternalState] = useState<any>(null);
   const [internalTimer, setInternalTimer] = useState<number>(20);
 
@@ -273,6 +274,9 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const [hasSubmittedComplex, setHasSubmittedComplex] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [lastAckKey, setLastAckKey] = useState<string>('');
+  const [liveReactions, setLiveReactions] = useState<Array<{ id: string; emoji: string; fromName: string }>>([]);
+  const reactionCooldownRef = useRef<number>(0);
   const lastFeedbackQRef = useRef<string>('');
   const lastQuestionKeyRef = useRef<string>('');
   const stableGuestIdRef = useRef<string>('');
@@ -325,12 +329,24 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         .then((json) => {
           if (json?.success && json?.state) {
             applyInternalState(json.state);
+            if (event === 'nagahhoot:answer') {
+              setLastAckKey(`${data?.questionIndex ?? qIndexRef.current}:${data?.questionEpoch ?? qEpochRef.current}`);
+            }
           }
         })
         .catch(() => {});
       return true;
     }
     return sentWs;
+  };
+
+  const emitReaction = (emoji: string) => {
+    const now = Date.now();
+    if (now - reactionCooldownRef.current < 900) return;
+    reactionCooldownRef.current = now;
+    playerAudio.playClick();
+    const senderName = (nickname || presetStudent?.realName || 'بطل النجاح').trim();
+    sendEvent('nagahhoot:react', { emoji, nickname: senderName });
   };
 
   useEffect(() => {
@@ -351,6 +367,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       studentCode: effectiveCode || undefined,
       studentName: nickname || presetStudent?.realName || undefined,
       onStatusChange: setInternalConnected,
+      onLatencyChange: setInternalLatencyMs,
       onEvent: (event, data) => {
         if (event === 'lab:init' && data?.nagahhootState) {
           applyInternalState(data.nagahhootState);
@@ -363,6 +380,18 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
           setInternalTimer(data.timerSeconds);
         } else if (event === 'nagahhoot:laser') {
           setLaserPos(data?.pos || null);
+        } else if (event === 'nagahhoot:answer_ack' && data?.accepted) {
+          setLastAckKey(`${data.questionIndex ?? qIndexRef.current}:${data.questionEpoch ?? qEpochRef.current}`);
+        } else if (event === 'nagahhoot:reaction' && data?.emoji) {
+          const item = {
+            id: String(data.id || `${Date.now()}-${Math.random()}`),
+            emoji: String(data.emoji),
+            fromName: String(data.fromName || 'بطل النجاح')
+          };
+          setLiveReactions((prev) => [...prev.slice(-4), item]);
+          setTimeout(() => {
+            setLiveReactions((prev) => prev.filter((r) => r.id !== item.id));
+          }, 2600);
         }
       }
     });
@@ -445,7 +474,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   }, [roomState?.isActive, roomState?.roomId, hasConfirmedJoin, myPlayerRecord?.id]);
 
   useEffect(() => {
-    const qKey = `${roomState?.roomId || ''}:${currentQIndex}`;
+    const qEpoch = Number(roomState?.questionEpoch || 0);
+    const qKey = `${roomState?.roomId || ''}:${currentQIndex}:${qEpoch}`;
     const isNewQuestion = Boolean(roomState?.roomId) && lastQuestionKeyRef.current !== qKey;
 
     if (isNewQuestion) {
@@ -454,6 +484,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       setTextAnswerInput('');
       setMatchingSelection({});
       setHasSubmittedComplex(false);
+      setLastAckKey('');
       setOrderingItems(Array.isArray(currentQ?.orderPool) ? [...currentQ.orderPool] : []);
       setShowTranslation(assistLevel === 'training');
     } else if (stage === 'question') {
@@ -461,8 +492,11 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       const serverRecordedMe =
         Boolean(myPlayerRecord?.id && answeredIds.includes(myPlayerRecord.id)) ||
         Boolean(myPlayerId && answeredIds.includes(myPlayerId));
-      if (serverRecordedMe && typeof myPlayerRecord?.lastAnswerIndex === 'number') {
-        setSelectedOption((prev) => (prev !== null ? prev : myPlayerRecord.lastAnswerIndex));
+      if (serverRecordedMe) {
+        setLastAckKey((prev) => prev || `${currentQIndex}:${qEpoch}`);
+        if (typeof myPlayerRecord?.lastAnswerIndex === 'number') {
+          setSelectedOption((prev) => (prev !== null ? prev : myPlayerRecord.lastAnswerIndex));
+        }
       }
       if (Array.isArray(currentQ?.orderPool) && orderingItems.length === 0) {
         setOrderingItems([...currentQ.orderPool]);
@@ -471,7 +505,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 
     if (stage === 'reveal_answer') {
       setLaserPos(null);
-      const key = `${roomState?.roomId}-${currentQIndex}`;
+      const key = `${roomState?.roomId}-${currentQIndex}-${qEpoch}`;
       if (lastFeedbackQRef.current !== key) {
         lastFeedbackQRef.current = key;
         if (myPlayerRecord?.lastAnswerCorrect === true) playerAudio.playCorrect();
@@ -487,7 +521,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     } else if (stage !== 'read_question' && stage !== 'read_options' && stage !== 'question') {
       setLaserPos(null);
     }
-  }, [stage, currentQIndex, roomState?.roomId, assistLevel]);
+  }, [stage, currentQIndex, roomState?.roomId, roomState?.questionEpoch, assistLevel]);
 
   useEffect(() => {
     if (roomState?.laserPos !== undefined && stage !== 'read_question' && stage !== 'read_options' && stage !== 'question') {
@@ -583,7 +617,11 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     }
     sendEvent('nagahhoot:answer', {
       playerId: myPlayerRecord?.id || myPlayerId,
+      traineeId: presetStudent?.traineeId,
       traineeCode: effectiveCode || undefined,
+      nickname: (nickname || presetStudent?.realName || 'بطل النجاح').trim(),
+      avatar,
+      hat,
       optionIndex: optIdx,
       questionIndex: currentQIndex,
       questionId: currentQ?.id,
@@ -611,7 +649,11 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     }
     sendEvent('nagahhoot:answer', {
       playerId: myPlayerRecord?.id || myPlayerId,
+      traineeId: presetStudent?.traineeId,
       traineeCode: effectiveCode || undefined,
+      nickname: (nickname || presetStudent?.realName || 'بطل النجاح').trim(),
+      avatar,
+      hat,
       questionIndex: currentQIndex,
       questionId: currentQ?.id,
       questionEpoch: Number(roomState?.questionEpoch || 0),
@@ -712,6 +754,21 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         </div>
       )}
 
+      {/* Subtle Live Reactions Floating Strip */}
+      {liveReactions.length > 0 && (
+        <div className="pointer-events-none fixed top-14 left-3 z-30 flex flex-col gap-1 items-start">
+          {liveReactions.map((r) => (
+            <div
+              key={r.id}
+              className="px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-300/40 shadow-lg flex items-center gap-1.5 text-[11px] font-black text-white animate-bounce"
+            >
+              <span className="text-base leading-none">{r.emoji}</span>
+              <span className="truncate max-w-[120px]">{r.fromName}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Top HUD Bar — ultra-compact single-screen fit */}
       <div className="relative z-20 px-2.5 py-1 sm:px-3 sm:py-1.5 bg-slate-950/85 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -722,9 +779,24 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 {myPlayerRecord?.nickname || nickname || presetStudent?.realName || 'بطل النجاح'}
               </span>
               {connected ? (
-                <Wifi className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span
+                  title={`سرعة الاتصال: ${myPlayerRecord?.latencyMs ?? internalLatencyMs ?? '--'}ms`}
+                  className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9px] font-mono tabular-nums text-emerald-300 shrink-0"
+                >
+                  <Wifi className="w-2.5 h-2.5 shrink-0" />
+                  <span>
+                    {typeof (myPlayerRecord?.latencyMs ?? internalLatencyMs) === 'number'
+                      ? `${myPlayerRecord?.latencyMs ?? internalLatencyMs}ms`
+                      : 'متصل'}
+                  </span>
+                </span>
               ) : (
                 <WifiOff className="w-3 h-3 text-amber-400 shrink-0" />
+              )}
+              {(roomState?.masteryRoundCount ?? 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[9px] font-black text-amber-200 whitespace-nowrap shrink-0">
+                  🛡️ حارس الإتقان 2x
+                </span>
               )}
             </div>
             <div className="text-[10px] text-indigo-200 font-bold flex items-center gap-1 tabular-nums leading-tight">
@@ -1049,14 +1121,29 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowAvatarPicker((v) => !v)}
-                className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Palette className="w-3 h-3" />
-                <span>تخصيص الإطار والصورة</span>
-              </button>
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setShowAvatarPicker((v) => !v)}
+                  className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Palette className="w-3 h-3" />
+                  <span>تخصيص الإطار والصورة</span>
+                </button>
+                <div className="flex items-center gap-1 bg-slate-900/80 border border-white/10 rounded-lg px-1.5 py-0.5">
+                  {['👏', '🔥', '🎉', '⭐', '💪'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => emitReaction(em)}
+                      className="w-6 h-6 rounded hover:bg-white/15 active:scale-90 text-sm cursor-pointer transition-transform"
+                      title="إرسال تفاعل حي للمدرب والزملاء"
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* Slim Side Panel: Joined Heroes */}
@@ -1121,71 +1208,91 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               (currentQ.useSpeed === undefined && roomState?.gameMode === 'speed');
             return (
               <div className="w-full max-w-3xl space-y-2">
-                <div className="flex items-center justify-between gap-1.5 flex-wrap bg-slate-950/85 backdrop-blur-md border border-white/15 px-2.5 py-1 rounded-xl">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="text-[10px] font-black text-indigo-200 tabular-nums">
-                      {currentQIndex + 1}/{roomState.totalQuestions}
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-black border ${
-                        isNoSpeedQ
-                          ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
-                          : isSpeedQ
-                          ? 'bg-orange-500/20 border-orange-400/50 text-orange-200'
-                          : 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
-                      }`}
-                    >
-                      {isNoSpeedQ ? '🎯 دقة' : isSpeedQ ? '⚡ سرعة' : '⚖️ متوازن'}
-                    </span>
-                    {isReadQ && (
-                      <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-black">
-                        اقرأ السؤال
-                      </span>
-                    )}
-                    {isReadOpts && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black inline-flex items-center gap-0.5">
-                        <Lock className="w-2.5 h-2.5" />
-                        اقرأ
-                      </span>
-                    )}
-                    {isGo && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[10px] font-black animate-pulse">
-                        جاوب!
-                      </span>
-                    )}
-                  </div>
+                {(() => {
+                  const maxDur = Math.max(1, Number(roomState?.currentMaxDurationSec || roomState?.defaultTimeLimit || 15));
+                  const pct = Math.max(0, Math.min(100, Math.round((timerSeconds / maxDur) * 100)));
+                  return (
+                    <div className="bg-slate-950/85 backdrop-blur-md border border-white/15 rounded-xl overflow-hidden">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap px-2.5 py-1">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <span className="text-[10px] font-black text-indigo-200 tabular-nums">
+                            {currentQIndex + 1}/{roomState.totalQuestions}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-black border ${
+                              isNoSpeedQ
+                                ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                                : isSpeedQ
+                                ? 'bg-orange-500/20 border-orange-400/50 text-orange-200'
+                                : 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
+                            }`}
+                          >
+                            {isNoSpeedQ ? '🎯 دقة' : isSpeedQ ? '⚡ سرعة' : '⚖️ متوازن'}
+                          </span>
+                          {isReadQ && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-black">
+                              اقرأ السؤال
+                            </span>
+                          )}
+                          {isReadOpts && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black inline-flex items-center gap-0.5">
+                              <Lock className="w-2.5 h-2.5" />
+                              اقرأ
+                            </span>
+                          )}
+                          {isGo && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[10px] font-black">
+                              جاوب!
+                            </span>
+                          )}
+                        </div>
 
-                  <div
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono text-sm sm:text-base font-black tabular-nums ${
-                      isGo && timerSeconds <= 5
-                        ? 'bg-rose-600 border-rose-200 animate-pulse text-white'
-                        : isGo
-                        ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-300'
-                        : 'bg-slate-900 border-amber-300/40 text-amber-300'
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>{timerSeconds}s</span>
-                  </div>
+                        <div
+                          className={`flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono text-sm sm:text-base font-black tabular-nums ${
+                            isGo && timerSeconds <= 5
+                              ? 'bg-rose-600 border-rose-200 text-white'
+                              : isGo
+                              ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-300'
+                              : 'bg-slate-900 border-amber-300/40 text-amber-300'
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>{timerSeconds}s</span>
+                        </div>
 
-                  {assistLevel === 'exam_strict' ? (
-                    <span className="text-[10px] font-bold text-rose-300 flex items-center gap-0.5">
-                      <Lock className="w-2.5 h-2.5" />
-                      <span>اختبار</span>
-                    </span>
-                  ) : currentQ.questionAr || currentQ.questionEn || currentQ.explanation ? (
-                    <button
-                      type="button"
-                      onClick={() => setShowTranslation((v) => !v)}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold flex items-center gap-0.5 cursor-pointer ${
-                        showTranslation ? 'bg-emerald-600 text-white' : 'bg-white/10 hover:bg-white/20 text-slate-200'
-                      }`}
-                    >
-                      <Languages className="w-3 h-3" />
-                      <span>{showTranslation ? 'إخفاء' : 'ترجمة'}</span>
-                    </button>
-                  ) : null}
-                </div>
+                        {assistLevel === 'exam_strict' ? (
+                          <span className="text-[10px] font-bold text-rose-300 flex items-center gap-0.5">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>اختبار</span>
+                          </span>
+                        ) : currentQ.questionAr || currentQ.questionEn || currentQ.explanation ? (
+                          <button
+                            type="button"
+                            onClick={() => setShowTranslation((v) => !v)}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold flex items-center gap-0.5 cursor-pointer ${
+                              showTranslation ? 'bg-emerald-600 text-white' : 'bg-white/10 hover:bg-white/20 text-slate-200'
+                            }`}
+                          >
+                            <Languages className="w-3 h-3" />
+                            <span>{showTranslation ? 'إخفاء' : 'ترجمة'}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="h-1 w-full bg-slate-900/90">
+                        <div
+                          style={{ width: `${pct}%` }}
+                          className={`h-full transition-all duration-500 ${
+                            isGo && timerSeconds <= 5
+                              ? 'bg-rose-500'
+                              : isGo
+                              ? 'bg-emerald-400'
+                              : 'bg-amber-400'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="relative overflow-hidden bg-slate-950/85 backdrop-blur-md border border-white/20 rounded-xl p-2 sm:p-2.5 text-center space-y-0.5 shadow-lg">
                   {activeLaser && (
@@ -1406,8 +1513,15 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 )}
 
                 {isGo && selectedOption !== null && (
-                  <div className="text-center text-[10px] font-bold text-slate-300 py-0.5">
-                    يمكنك الضغط على خيار آخر لتغيير إجابتك قبل انتهاء الوقت
+                  <div className="flex items-center justify-center gap-2 flex-wrap py-0.5">
+                    {lastAckKey === `${currentQIndex}:${Number(roomState?.questionEpoch || 0)}` && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-black text-emerald-200">
+                        ✓ محفوظة بالسيرفر
+                      </span>
+                    )}
+                    <span className="text-[10px] font-bold text-slate-300">
+                      يمكنك الضغط على خيار آخر لتغيير إجابتك قبل انتهاء الوقت
+                    </span>
                   </div>
                 )}
               </div>
@@ -1426,17 +1540,26 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 </div>
                 {myRank && <div className="text-xs font-bold text-emerald-100 tabular-nums">ترتيبك الآن: المركز #{myRank}</div>}
               </div>
+            ) : myPlayerRecord?.lastAnswerPartial ? (
+              <div className="bg-amber-600/95 border-b-4 border-amber-900 rounded-2xl p-3.5 space-y-1 shadow-xl flex flex-col items-center">
+                <Sparkles className="w-9 h-9 text-white" />
+                <h2 className="text-lg sm:text-xl font-black">إجابة قريبة جداً — أحسنت المحاولة! ⭐</h2>
+                <div className="text-lg font-black font-mono text-amber-100 tabular-nums">
+                  +{myPlayerRecord.lastEarnedPoints || 0} نقطة (تطابق جزئي)
+                </div>
+                {myRank && <div className="text-xs font-bold text-amber-50 tabular-nums">ترتيبك الآن: المركز #{myRank}</div>}
+              </div>
             ) : (
               <div className="bg-rose-700/95 border-b-4 border-rose-950 rounded-2xl p-3.5 space-y-1.5 shadow-xl flex flex-col items-center">
                 <XCircle className="w-9 h-9 text-white" />
                 <h2 className="text-lg sm:text-xl font-black">
-                  {selectedOption === null ? 'انتهى الوقت ⏰' : 'حظ أوفر في السؤال القادم 💪'}
+                  {selectedOption === null && !hasSubmittedComplex ? 'انتهى الوقت ⏰' : 'حظ أوفر في السؤال القادم 💪'}
                 </h2>
                 <div className="bg-black/30 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-black text-white w-full">
                   الإجابة الصحيحة:{' '}
                   <span className="text-amber-300" dir="auto">
                     {currentQ.type === 'fill_blank' || currentQ.type === 'short_answer'
-                      ? (currentQ.acceptedAnswers?.[0] || currentQ.options?.[0] || '')
+                      ? (currentQ.acceptedAnswers?.[0] || currentQ.options?.[currentQ.correctIndex] || currentQ.options?.[0] || '')
                       : currentQ.type === 'matching' && Array.isArray(currentQ.pairs)
                       ? currentQ.pairs.map((p: any) => `${p.left} ← ${p.right}`).join(' | ')
                       : currentQ.type === 'ordering' && Array.isArray(currentQ.orderItems)
@@ -1510,7 +1633,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               <span>لوحة الأبطال</span>
             </h2>
             <div className="space-y-1.5">
-              {sortedPlayers.slice(0, 6).map((p, idx) => (
+              {sortedPlayers.slice(0, 8).map((p, idx) => (
                 <div
                   key={p.id}
                   className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${
@@ -1534,7 +1657,19 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                       #{idx + 1}
                     </span>
                     {renderAvatarCircle(p.avatar, p.hat, p.realPhotoUrl, p.useRealPhoto, 'w-8 h-8 text-base', p.id === myPlayerRecord?.id)}
-                    <span className="font-black text-xs sm:text-sm truncate">{p.nickname}</span>
+                    <div className="min-w-0">
+                      <div className="font-black text-xs sm:text-sm truncate">{p.nickname}</div>
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-300 tabular-nums">
+                        {typeof p.accuracyPct === 'number' && p.answeredCount > 0 && (
+                          <span className="text-emerald-300">دقة {p.accuracyPct}%</span>
+                        )}
+                        {typeof p.rankDelta === 'number' && p.rankDelta !== 0 && (
+                          <span className={p.rankDelta > 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                            {p.rankDelta > 0 ? `▲+${p.rankDelta}` : `▼${Math.abs(p.rankDelta)}`}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                   <span className="font-mono font-black text-amber-300 text-sm tabular-nums">{p.score}</span>
                 </div>
@@ -1543,20 +1678,29 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
           </div>
         )}
 
-        {/* Active Game — PODIUM (compact) */}
+        {/* Active Game — PODIUM (compact & celebratory) */}
         {isPodium && (
-          <div className="w-full max-w-2xl text-center space-y-3 bg-slate-950/70 backdrop-blur-md border border-amber-300/40 rounded-2xl p-4 sm:p-5 shadow-2xl">
-            <div className="space-y-0.5">
-              <div className="text-[11px] font-black text-amber-300 flex items-center justify-center gap-1">
+          <div className="w-full max-w-2xl text-center space-y-2.5 bg-slate-950/75 backdrop-blur-md border border-amber-300/40 rounded-2xl p-3.5 sm:p-5 shadow-2xl">
+            <div className="space-y-1">
+              <div className="text-[11px] font-black text-amber-300 flex items-center justify-center gap-1.5 flex-wrap">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>انتهت المسابقة</span>
+                <span>
+                  {roomState?.endedEarly
+                    ? `تم إنهاء المسابقة وإعلان النتيجة (${roomState?.questionsPlayed || roomState?.totalQuestions}/${roomState?.totalQuestions})`
+                    : 'انتهت المسابقة — النتيجة النهائية'}
+                </span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-black text-white">منصة تتويج الأبطال</h2>
+              <h2 className="text-xl sm:text-2xl font-black text-white">منصة تتويج الأبطال 🏆</h2>
               {myRank && (
                 <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold">
                   <span className="text-emerald-300 tabular-nums">
                     المركز #{myRank} · {myPlayerRecord?.score || 0} نقطة
                   </span>
+                  {typeof myPlayerRecord?.accuracyPct === 'number' && (
+                    <span className="text-sky-300 tabular-nums">
+                      دقة {myPlayerRecord.accuracyPct}%
+                    </span>
+                  )}
                   <span className="text-amber-300 tabular-nums">
                     ★ {myPlayerRecord?.starsEarned ?? 0}/{roomState?.maxStarsPerMatch ?? 10}
                   </span>
@@ -1598,6 +1742,50 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               )}
             </div>
 
+            {/* Special Awards Row */}
+            {Array.isArray(roomState?.specialAwards) && roomState.specialAwards.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-right">
+                {roomState.specialAwards.slice(0, 3).map((aw: any) => (
+                  <div
+                    key={aw.key}
+                    className="bg-slate-900/85 border border-amber-400/30 rounded-xl px-2.5 py-1.5 flex items-center gap-2"
+                  >
+                    <span className="text-lg shrink-0">{aw.emoji}</span>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-black text-amber-300 truncate">{aw.title}</div>
+                      <div className="text-xs font-black text-white truncate">{aw.nickname}</div>
+                      <div className="text-[10px] text-slate-400 truncate tabular-nums">{aw.detail}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Full Standings for Rank #4+ so every student sees their rank & stars */}
+            {sortedPlayers.length > 3 && (
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-2 text-right max-h-36 overflow-y-auto space-y-1">
+                {sortedPlayers.slice(3).map((p, idx) => (
+                  <div
+                    key={p.id}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-xs ${
+                      p.id === myPlayerRecord?.id
+                        ? 'bg-indigo-600/60 border border-amber-300 text-white font-black'
+                        : 'bg-slate-950/60 text-slate-200 font-bold'
+                    }`}
+                  >
+                    <span className="truncate tabular-nums">
+                      #{idx + 4} · {p.avatar} {p.nickname}
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                      {typeof p.accuracyPct === 'number' && <span className="text-emerald-300">{p.accuracyPct}%</span>}
+                      <span className="text-amber-300">{p.score}ن</span>
+                      {typeof p.starsEarned === 'number' && <span className="text-amber-200">★{p.starsEarned}</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {roomState?.gameMode === 'teams' && Array.isArray(roomState?.teamStandings) && roomState.teamStandings.length > 0 && (
               <div className="bg-slate-900/80 border border-amber-400/30 rounded-xl p-2.5 text-right space-y-1">
                 <div className="text-[11px] font-black text-amber-300">ترتيب الفرق</div>
@@ -1610,15 +1798,30 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               </div>
             )}
 
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 font-black text-xs sm:text-sm cursor-pointer"
-              >
-                العودة لشاشة المعمل
-              </button>
-            )}
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1 bg-slate-900/90 border border-white/15 rounded-xl px-2 py-1">
+                {['👏', '🎉', '🔥', '🏆', '⭐'].map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => emitReaction(em)}
+                    className="w-7 h-7 rounded-lg hover:bg-white/15 active:scale-90 text-base cursor-pointer transition-transform"
+                    title="احتفل مع الأبطال"
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 font-black text-xs sm:text-sm cursor-pointer"
+                >
+                  العودة لشاشة المعمل
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -1010,6 +1010,7 @@ export interface CenterSettings {
   defaultTrainerCommission?: number;
   defaultCenterCommission?: number;
   serverIp?: string;
+  primaryCenterIp?: string;
   primaryPhone?: string;
   phone?: string;
   vodafoneCash?: string;

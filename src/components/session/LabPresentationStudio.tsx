@@ -254,7 +254,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         payload?.forceHttp ||
         action === 'start' ||
         !ws?.isConnected() ||
-        now - lastHttpFrameAtRef.current >= 950;
+        now - lastHttpFrameAtRef.current >= 3000;
       if (shouldSendHttp && !httpFrameInFlightRef.current) {
         httpFrameInFlightRef.current = true;
         lastHttpFrameAtRef.current = now;
@@ -264,7 +264,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           body: JSON.stringify({
             action,
             frame: payload?.frame,
-            sourceType: payload?.sourceType === 'whiteboard' ? 'screen' : payload?.sourceType,
+            sourceType: payload?.sourceType || 'screen',
             title: payload?.title,
             trainerName,
             slideIndex: payload?.slideIndex,
@@ -4019,6 +4019,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         isOpen={isWhiteboardOpen}
         onClose={() => {
           setIsWhiteboardOpen(false);
+          const wasStarted = whiteboardStartedRef.current;
           whiteboardStartedRef.current = false;
           if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
             const frame = composeAnnotatedCanvasDataUrl(
@@ -4037,6 +4038,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 forceHttp: true
               });
             }
+          } else if (wasStarted && !isSharingScreen) {
+            relayScreenFrameToAll('stop');
           }
         }}
         defaultFullscreen={true}

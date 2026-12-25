@@ -771,9 +771,11 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     };
   }, [isPreviewMode, examId, phase, studentAnswers, currentIndex, reportLiveProgress]);
 
-  // Periodic lightweight LAN heartbeat every 15s while solving so trainer always sees live remaining time
+  // Periodic lightweight LAN heartbeat every 15s while solving (disabled on Vercel remote hosts to save quota)
   useEffect(() => {
-    if (isPreviewMode || !examId || phase !== 'testing') return;
+    const isVercelHost =
+      typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
+    if (isVercelHost || isPreviewMode || !examId || phase !== 'testing') return;
     const hb = setInterval(() => {
       reportLiveProgress({ status: 'in_progress' });
     }, 15000);

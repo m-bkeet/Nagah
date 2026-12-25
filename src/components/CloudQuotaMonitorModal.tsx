@@ -3,10 +3,10 @@ import {
   Cloud,
   RefreshCw,
   X,
-  Flame,
-  Database,
-  ShieldCheck,
-  ExternalLink
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  AlertTriangle
 } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -17,24 +17,20 @@ interface CloudQuotaMonitorModalProps {
 }
 
 const COL_LABELS_AR: Record<string, string> = {
-  trainee_points_delta: 'تحديث النقاط (دلتا)',
-  pt_live_delta: 'سجل النقاط (دلتا)',
-  certificates_live_delta: 'الشهادات (دلتا)',
-  wall_live_delta: 'النجاح بوك (دلتا)',
-  trainees_live_delta: 'ملفات الطلاب (دلتا)',
-  attendance_live_delta: 'الحضور (دلتا)',
-  grades_live_delta: 'الدرجات (دلتا)',
-  trainees: 'ملف الطلاب الكامل',
-  certificates: 'ملف الشهادات الكامل',
-  groups: 'المجموعات',
-  trainers: 'المدربون',
-  courses: 'الدورات',
+  trainee_points_delta: 'النقاط',
+  pt_live_delta: 'سجل النقاط',
+  certificates_live_delta: 'الشهادات',
+  wall_live_delta: 'النجاح بوك',
+  trainees_live_delta: 'الطلاب',
+  attendance_live_delta: 'الحضور',
+  grades_live_delta: 'الدرجات',
+  trainees: 'ملف الطلاب',
+  certificates: 'الشهادات',
   examResults: 'نتائج الاختبارات',
   attendance: 'الحضور',
   homeworkSubmissions: 'الواجبات',
-  payments: 'المدفوعات',
-  pointTransactions: 'حركات النقاط',
-  auditLogs: 'سجل العمليات'
+  homework_status_live_delta: 'حالة الواجبات',
+  payments: 'المدفوعات'
 };
 
 export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
@@ -44,6 +40,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 }) => {
   const [quotaData, setQuotaData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   const fetchQuotaStatus = async (forceRefresh = false) => {
     setIsLoading(true);
@@ -59,6 +56,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setShowDetails(false);
       fetchQuotaStatus(false);
     }
   }, [isOpen]);
@@ -74,63 +72,63 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
   const writesPct = Math.min(100, Math.round((writesUsed / Math.max(1, writesMax)) * 100));
 
   const isFirestorePaused = Boolean(quotaData?.firestore?.circuitBreaker?.active);
-  const resetAtCairo = quotaData?.firestore?.resetAtCairo || '10:00 ص بتوقيت القاهرة';
+  const resetAtCairo = quotaData?.firestore?.resetAtCairo || '10:00 ص';
   const resetHours = quotaData?.firestore?.resetCountdownHours ?? 0;
   const resetMins = quotaData?.firestore?.resetCountdownMinutes ?? 0;
-  const partitions: any[] = Array.isArray(quotaData?.firestore?.partitions) ? quotaData.firestore.partitions : [];
-
   const remote = quotaData?.firestoreRemote;
   const localDb = quotaData?.localDbSummary;
   const consoleUrl =
     remote?.consoleUrl ||
     'https://console.firebase.google.com/project/booming-list-379600/firestore/databases/ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573/usage';
+  const isLimitHit = isFirestorePaused || remote?.httpStatus === 429;
+  const isLocalZero = readsUsed === 0 && writesUsed === 0;
 
   return (
     <div
-      className="fixed inset-0 z-[150] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3"
+      className="fixed inset-0 z-[150] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3"
       dir="rtl"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg max-h-[90dvh] shadow-2xl text-xs flex flex-col overflow-hidden"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl text-xs overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* HEADER */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+        {/* COMPACT HEADER */}
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <div
-              className={`w-8 h-8 rounded-xl flex items-center justify-center ${
-                isFirestorePaused || remote?.httpStatus === 429
-                  ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/50'
-                  : 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/50'
+              className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                isLimitHit
+                  ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/60'
+                  : 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60'
               }`}
             >
               <Cloud className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-sm font-black text-slate-800 dark:text-slate-100">
-                مراقبة الكوتا
+            <div className="leading-tight">
+              <h3 className="text-[13px] font-black text-slate-800 dark:text-slate-100">
+                كوتا Firestore
               </h3>
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                تتجدد يومياً {resetAtCairo} ({resetHours}س {resetMins}د متبقية)
+                تجديد يومي {resetAtCairo} ({resetHours}س {resetMins}د)
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => fetchQuotaStatus(true)}
               disabled={isLoading}
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
-              title="فحص لحظي"
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+              title="تحديث"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-500' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer"
               title="إغلاق"
             >
               <X className="w-3.5 h-3.5" />
@@ -138,145 +136,171 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
           </div>
         </div>
 
-        {/* BODY */}
-        <div className="p-4 space-y-3 overflow-y-auto flex-1">
-          {/* LIVE REMOTE FIRESTORE CHECK */}
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="flex items-center gap-1.5 font-black text-slate-800 dark:text-slate-200">
-                <Flame className={`w-4 h-4 ${remote?.ok === false ? 'text-rose-500' : 'text-emerald-500'}`} />
-                <span>فحص Firestore الحي</span>
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                  remote?.ok
+        {/* COMPACT BODY */}
+        <div className="p-3.5 space-y-2.5">
+          {/* Status Row */}
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                isLimitHit
+                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                  : remote?.ok
                     ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                }`}
-              >
-                {remote?.statusLabel || 'جاري الفحص...'}
-              </span>
-            </div>
-
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              {isLimitHit ? 'وصل للحد اليومي (يعمل محلياً)' : remote?.ok ? 'متصل ويعمل' : (remote?.statusLabel || 'جاري الفحص...')}
+            </span>
             {remote?.lastRemoteWriteCairo && (
-              <div className="text-[10.5px] text-slate-600 dark:text-slate-300">
-                آخر كتابة فعلية على السحابة: <strong className="text-slate-900 dark:text-white">{remote.lastRemoteWriteCairo}</strong>
-              </div>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                آخر كتابة: <strong className="text-slate-700 dark:text-slate-200">{remote.lastRemoteWriteCairo}</strong>
+              </span>
             )}
+          </div>
 
-            {Array.isArray(remote?.recentCollections) && remote.recentCollections.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                {remote.recentCollections.slice(0, 6).map((c: any) => (
-                  <div
-                    key={c.name}
-                    className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/60 text-[10px]"
-                  >
-                    <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
-                      {COL_LABELS_AR[c.name] || c.name}
-                    </span>
-                    <span className="text-slate-400 font-mono shrink-0">{c.updatedAtCairo}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Local Container Counters */}
-            <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+          {/* Reads & Writes Bars */}
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 space-y-2">
+            <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600 dark:text-slate-400">قراءات هذه النسخة اليوم (4KB/وحدة)</span>
+                <span className="text-slate-600 dark:text-slate-400">القراءات (هذه النسخة)</span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                   {readsUsed.toLocaleString()} / {readsMax.toLocaleString()}
                 </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                <div className={`h-full ${readsPct > 85 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${readsPct}%` }} />
+                <div className={`h-full transition-all ${readsPct > 85 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${readsPct}%` }} />
               </div>
+            </div>
 
+            <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600 dark:text-slate-400">كتابات هذه النسخة اليوم</span>
+                <span className="text-slate-600 dark:text-slate-400">الكتابات (هذه النسخة)</span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                   {writesUsed.toLocaleString()} / {writesMax.toLocaleString()}
                 </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                <div className={`h-full ${writesPct > 85 ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${writesPct}%` }} />
+                <div className={`h-full transition-all ${writesPct > 85 ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${writesPct}%` }} />
               </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-              <span className="text-[9.5px] text-slate-500 dark:text-slate-400">
-                المجموع الرسمي المجمّع لجميع الروابط (التطوير + المشترك + فيرسيل + نتلايفاي) يظهر داخل لوحة Google:
-              </span>
-              <a
-                href={consoleUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] shrink-0"
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>لوحة Firebase</span>
-              </a>
             </div>
           </div>
 
-          {/* 9 QUOTA PARTITIONS */}
-          {partitions.length > 0 && (
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
-              <div className="flex items-center gap-1.5 font-black text-slate-800 dark:text-slate-200">
-                <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                <span>تقسيم الكوتا حسب الأولوية (محمي / مرن)</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {partitions.map((p: any) => (
-                  <div
-                    key={p.domain}
-                    className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/60 space-y-1"
-                  >
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
-                        {p.protected ? '🛡️' : '⚡'} {p.labelAr}
-                      </span>
-                      <span className="font-mono text-slate-500 shrink-0">
-                        {Number(p.usedWrites || 0).toLocaleString()} / {Number(p.dailyWriteLimit || 0).toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="w-full h-1 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                      <div
-                        className={`h-full ${p.blocked ? 'bg-rose-500' : p.protected ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                        style={{ width: `${Math.min(100, Number(p.percentageUsed || 0))}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* Honest Combined Usage Note */}
+          <div className="flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50 text-[10px] text-amber-800 dark:text-amber-300 leading-relaxed">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>
+              {isLocalZero
+                ? 'هذه النسخة تعمل محلياً أو أعيد تشغيلها؛ الاستهلاك الفعلي المجمّع (فيرسيل + المشترك + التطوير) يظهر في لوحة Firebase.'
+                : 'العداد أعلاه لهذه النسخة فقط. الإجمالي المجمّع لكل الروابط داخل لوحة Firebase.'}
+            </span>
+          </div>
 
-          {/* LOCAL DB LARGEST COLLECTIONS */}
-          {localDb?.topCollections?.length > 0 && (
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-black text-slate-800 dark:text-slate-200">
-                  <Database className="w-3.5 h-3.5 text-sky-500" />
-                  <span>أكبر الجداول حجماً محلياً</span>
-                </span>
-                <span className="font-mono text-[10px] text-slate-500">
-                  الإجمالي: {localDb.totalKB} KB
+          {/* Actions Row */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <a
+              href={consoleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>لوحة Firebase الرسمية</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => setShowDetails((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10.5px] cursor-pointer"
+            >
+              <span>تفاصيل</span>
+              {showDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </button>
+          </div>
+
+          {/* Collapsible Brief Details */}
+          {showDetails && (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2 text-[10px]">
+              <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300">حصة المعمل السحابية</span>
+                <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {quotaData?.firestore?.labPolicy?.dailyWriteLimit ?? 0}% (محلي LAN فقط)
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {localDb.topCollections.map((c: any) => (
-                  <div
-                    key={c.name}
-                    className="flex items-center justify-between px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/60 text-[10px]"
-                  >
-                    <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
-                      {COL_LABELS_AR[c.name] || c.name}
-                    </span>
-                    <span className="font-mono text-slate-500 shrink-0">{c.kb}KB</span>
+
+              {quotaData?.firestore?.studentQuotaSummary && (
+                <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                  <span className="font-bold text-slate-600 dark:text-slate-300">ميزانية الطالب اليومية</span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                    {quotaData.firestore.studentQuotaSummary.perStudentDailyWrites} عملية/يوم
+                  </span>
+                </div>
+              )}
+
+              {Array.isArray(quotaData?.firestore?.priorityTiers) && quotaData.firestore.priorityTiers.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-bold text-slate-500 dark:text-slate-400">توزيع الكوتا اليومي بالأولويات (24 ساعة)</div>
+                  <div className="space-y-1">
+                    {quotaData.firestore.priorityTiers.map((t: any) => (
+                      <div
+                        key={t.tier}
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60"
+                        title={t.policyAr}
+                      >
+                        <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
+                          {t.labelAr} ({t.sharePct}%)
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400 font-mono shrink-0 tabular-nums">
+                          {t.usedWrites} / {t.allocatedWrites}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </div>
+              )}
+
+              {Array.isArray(quotaData?.firestore?.groupQuotas) && quotaData.firestore.groupQuotas.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-bold text-slate-500 dark:text-slate-400">أعلى المجموعات (اليوم)</div>
+                  <div className="space-y-1">
+                    {quotaData.firestore.groupQuotas.slice(0, 3).map((g: any) => (
+                      <div
+                        key={g.groupId}
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60"
+                      >
+                        <span className="font-bold text-slate-700 dark:text-slate-200 truncate">{g.groupName}</span>
+                        <span className="text-slate-500 dark:text-slate-400 font-mono shrink-0 tabular-nums">
+                          {g.usedWrites} / {g.allocatedWrites}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray(remote?.recentCollections) && remote.recentCollections.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-bold text-slate-500 dark:text-slate-400">آخر تحديثات السحابة</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {remote.recentCollections.slice(0, 4).map((c: any) => (
+                      <div
+                        key={c.name}
+                        className="flex items-center justify-between gap-1 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60"
+                      >
+                        <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
+                          {COL_LABELS_AR[c.name] || c.name}
+                        </span>
+                        <span className="text-slate-400 font-mono shrink-0">{c.updatedAtCairo}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {localDb?.totalKB > 0 && (
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 pt-1">
+                  <span>حجم القاعدة المحلية</span>
+                  <span className="font-mono font-bold text-slate-700 dark:text-slate-200">{localDb.totalKB} KB</span>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -1108,6 +1108,14 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [isAuthenticated, token, refreshAll, refreshCoreData]);
 
+  useEffect(() => {
+    const onManualRemoteSync = () => {
+      refreshAll();
+    };
+    window.addEventListener('nagah_manual_remote_sync', onManualRemoteSync);
+    return () => window.removeEventListener('nagah_manual_remote_sync', onManualRemoteSync);
+  }, [refreshAll]);
+
   // Keyboard shortcut Ctrl+K for search
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

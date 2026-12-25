@@ -203,6 +203,24 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
     }
   }, [isOpen, defaultFullscreen, autoBroadcast]);
 
+  const handleSafeClose = React.useCallback(() => {
+    if (isBroadcasting && !autoBroadcast) {
+      api.stopScreenBroadcast().catch(() => {});
+    }
+    onClose();
+  }, [isBroadcasting, autoBroadcast, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleSafeClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleSafeClose]);
+
   // Interactive Student Attendees (Synced with Active Branch)
   const [students, setStudents] = useState<StudentCollab[]>([
     { id: 'A001', name: 'أحمد محمود العبدلي', avatar: '👨‍🎓', canDraw: true, isOnline: true, score: 85 },
@@ -418,7 +436,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   // Helper: Emit composite frame to BroadcastChannel + Lab Presentation Studio students
   const emitLiveBroadcastFrame = (force = false) => {
     const canvas = canvasRef.current;
-    if (!canvas || (!isBroadcasting && !autoBroadcast && !force)) return;
+    if (!canvas || canvas.width === 0 || canvas.height === 0) return;
+    if (!isBroadcasting && !autoBroadcast && !force) return;
     try {
       const exportCanvas = document.createElement('canvas');
       const maxW = 1280;
@@ -432,7 +451,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
       expCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
       expCtx.drawImage(canvas, 0, 0, exportCanvas.width, exportCanvas.height);
 
-      const frameData = exportCanvas.toDataURL('image/jpeg', 0.78);
+      // Compact JPEG quality keeps LAN frames instant & comfortably under cloud 450KB cap
+      const frameData = exportCanvas.toDataURL('image/jpeg', 0.68);
       if (broadcastChannelRef.current) {
         broadcastChannelRef.current.postMessage({
           type: 'FULL_FRAME_BROADCAST',
@@ -446,11 +466,20 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
     } catch {}
   };
 
-  // Emit initial frame automatically when opened inside Lab Presentation Studio
+  // Emit initial frame reliably once canvas is sized + lightweight 20s keep-alive (0 Firestore quota on WS)
   useEffect(() => {
     if (!isOpen || (!autoBroadcast && !onBroadcastFrame)) return;
-    const t = setTimeout(() => emitLiveBroadcastFrame(true), 160);
-    return () => clearTimeout(t);
+    const t1 = setTimeout(() => emitLiveBroadcastFrame(true), 140);
+    const t2 = setTimeout(() => emitLiveBroadcastFrame(true), 480);
+    const keepAlive = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      emitLiveBroadcastFrame(true);
+    }, 20000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearInterval(keepAlive);
+    };
   }, [isOpen, boardBg]);
 
   const pushUndoSnapshot = () => {
@@ -1237,9 +1266,10 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
             {/* Close Modal */}
             <button
-              onClick={onClose}
-              className="p-2 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded-xl border border-red-500/30 transition-all"
-              title="إغلاق السبورة"
+              type="button"
+              onClick={handleSafeClose}
+              className="p-2 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded-xl border border-red-500/30 transition-all cursor-pointer"
+              title="إغلاق السبورة (Esc)"
             >
               <X className="w-4 h-4" />
             </button>

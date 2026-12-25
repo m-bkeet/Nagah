@@ -92,22 +92,23 @@ function computeNextPacificMidnightMs(): number {
   }
 }
 
-// In-memory Firestore Quota Tracking metrics + Per-Domain Partitioning Engine
+// In-memory Firestore Quota Tracking metrics + Per-Domain Priority Partitioning Engine (40,000 daily write ceiling)
 export type QuotaDomain =
-  | 'points'
-  | 'attendance'
-  | 'payments'
-  | 'certificates'
-  | 'grades'
   | 'trainees'
+  | 'certificates'
+  | 'payments'
+  | 'points'
+  | 'homework_status'
+  | 'grades'
   | 'wall'
   | 'media'
-  | 'system';
+  | 'system'
+  | 'attendance';
 
 interface QuotaDomainConfig {
   labelAr: string;
   dailyWriteLimit: number;
-  protected: boolean; // Protected domains keep reserved capacity that wall/media can NEVER touch
+  protected: boolean; // Protected Tiers 1-3 never lose reserve capacity to Tier 4 non-critical writes
   priority: 1 | 2 | 3 | 4;
 }
 
@@ -116,15 +117,20 @@ const DAILY_FREE_WRITES = 40000;
 const DAILY_FREE_DELETES = 20000;
 
 export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
-  grades:       { labelAr: 'الاختبارات والدرجات',     dailyWriteLimit: 5500, protected: true,  priority: 1 },
-  points:       { labelAr: 'النجوم والنقاط',          dailyWriteLimit: 4500, protected: true,  priority: 1 },
-  attendance:   { labelAr: 'المعمل والحضور',          dailyWriteLimit: 8000, protected: true,  priority: 1 },
-  payments:     { labelAr: 'الماليات والمدفوعات',     dailyWriteLimit: 1500, protected: true,  priority: 1 },
-  certificates: { labelAr: 'الشهادات',                dailyWriteLimit: 1500, protected: true,  priority: 1 },
-  trainees:     { labelAr: 'ملفات الطلاب',            dailyWriteLimit: 1500, protected: true,  priority: 1 },
-  wall:         { labelAr: 'النجاح بوك والمنشورات',   dailyWriteLimit: 1000, protected: false, priority: 2 },
-  media:        { labelAr: 'الصور والملفات',          dailyWriteLimit: 500,  protected: false, priority: 2 },
-  system:       { labelAr: 'المزامنة والإعدادات',     dailyWriteLimit: 500,  protected: false, priority: 2 }
+  // Tier 1 (35% = 14,000): Student registration, profiles, counts & issued certificates
+  trainees:        { labelAr: 'تسجيل وبيانات الطلاب',       dailyWriteLimit: 10500, protected: true,  priority: 1 },
+  certificates:    { labelAr: 'الشهادات الصادرة',           dailyWriteLimit: 3500,  protected: true,  priority: 1 },
+  // Tier 2 (25% = 10,000): Center finances & receipts (compact JSON only, zero images/PDFs)
+  payments:        { labelAr: 'الماليات وسندات المركز',     dailyWriteLimit: 10000, protected: true,  priority: 2 },
+  // Tier 3 (25% = 10,000): Student points (1-unit tpts) & homework completion status only
+  points:          { labelAr: 'نقاط الطلاب (tpts)',         dailyWriteLimit: 7500,  protected: true,  priority: 3 },
+  homework_status: { labelAr: 'حالة تسليم الواجبات فقط',    dailyWriteLimit: 2500,  protected: true,  priority: 3 },
+  // Tier 4 (15% = 6,000): Capped secondary domains & admin attendance override (Lab = 0% cloud LAN)
+  grades:          { labelAr: 'نتائج الاختبارات والدرجات',  dailyWriteLimit: 3000,  protected: false, priority: 4 },
+  wall:            { labelAr: 'النجاح بوك والمنشورات',     dailyWriteLimit: 1200,  protected: false, priority: 4 },
+  system:          { labelAr: 'المزامنة والإعدادات',       dailyWriteLimit: 800,   protected: false, priority: 4 },
+  media:           { labelAr: 'الصور والملفات (<1.5MB)',   dailyWriteLimit: 600,   protected: false, priority: 4 },
+  attendance:      { labelAr: 'الحضور الإداري (المعمل LAN)', dailyWriteLimit: 400,  protected: false, priority: 4 }
 };
 
 export const STUDENT_DAILY_LIMITS = {
@@ -138,7 +144,7 @@ export const DOMAIN_HOURLY_PACING_LIMIT: Partial<Record<QuotaDomain, number>> = 
   media: 60
 };
 
-export type QuotaRolePool = 'admin' | 'trainers' | 'students' | 'emergency';
+export type QuotaRolePool = 'admin' | 'trainers' | 'students' | 'lab' | 'emergency';
 
 export const ROLE_QUOTA_SHARES: Record<QuotaRolePool, {
   labelAr: string;
@@ -146,19 +152,23 @@ export const ROLE_QUOTA_SHARES: Record<QuotaRolePool, {
   dailyWriteLimit: number;
   canBorrow: boolean;
 }> = {
-  admin:     { labelAr: 'الإدارة والمنصة',          sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
-  trainers:  { labelAr: 'المدربون (حسب عدد الطلاب)', sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
-  students:  { labelAr: 'الطلاب وأولياء الأمور',     sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
-  emergency: { labelAr: 'احتياطي الطوارئ والمعمل',   sharePct: 5,  dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
+  admin:     { labelAr: 'الإدارة والمنصة',             sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
+  trainers:  { labelAr: 'المدربون (حسب عدد الطلاب)',    sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
+  students:  { labelAr: 'الطلاب وأولياء الأمور',        sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
+  lab:       { labelAr: 'المعمل والجلسات (محلي LAN فقط)', sharePct: 0,  dailyWriteLimit: 0,                                    canBorrow: false },
+  emergency: { labelAr: 'احتياطي الطوارئ',              sharePct: 5,  dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
 };
 
 let rolePoolWritesToday: Record<QuotaRolePool, number> = {
   admin: 0,
   trainers: 0,
   students: 0,
+  lab: 0,
   emergency: 0
 };
 let trainerWritesToday: Record<string, number> = {};
+let groupWritesToday: Record<string, number> = {};
+let studentWritesToday: Record<string, number> = {};
 
 export function recordRoleQuotaWrite(pool: QuotaRolePool, units = 1, actorId?: string) {
   checkDateRollover();
@@ -167,6 +177,22 @@ export function recordRoleQuotaWrite(pool: QuotaRolePool, units = 1, actorId?: s
   if (pool === 'trainers' && actorId) {
     const key = String(actorId).trim();
     if (key) trainerWritesToday[key] = (trainerWritesToday[key] || 0) + safeUnits;
+  }
+  persistQuotaStateToDisk(false);
+}
+
+export function recordEntityQuotaWrite(opts: { groupId?: string; studentIds?: string[]; units?: number }) {
+  checkDateRollover();
+  const safeUnits = Math.max(1, Math.round(opts.units || 1));
+  if (opts.groupId) {
+    const gKey = String(opts.groupId).trim();
+    if (gKey) groupWritesToday[gKey] = (groupWritesToday[gKey] || 0) + safeUnits;
+  }
+  if (Array.isArray(opts.studentIds) && opts.studentIds.length > 0) {
+    for (const sid of opts.studentIds) {
+      const sKey = String(sid || '').trim();
+      if (sKey) studentWritesToday[sKey] = (studentWritesToday[sKey] || 0) + 1;
+    }
   }
   persistQuotaStateToDisk(false);
 }
@@ -213,6 +239,64 @@ export function computeDynamicTrainerQuotas(
       remainingWrites: Math.max(0, allocatedWrites - usedWrites)
     };
   }).sort((a, b) => b.activeStudents - a.activeStudents);
+}
+
+export function computeDynamicGroupQuotas(
+  groups: any[] = [],
+  trainees: any[] = []
+) {
+  checkDateRollover();
+  const groupPoolBudget = ROLE_QUOTA_SHARES.trainers.dailyWriteLimit;
+  const studentCounts = new Map<string, number>();
+  (Array.isArray(trainees) ? trainees : []).forEach((t: any) => {
+    if (!t || t.status === 'archived' || !t.groupId) return;
+    const gid = String(t.groupId);
+    studentCounts.set(gid, (studentCounts.get(gid) || 0) + 1);
+  });
+
+  const list = Array.isArray(groups) ? groups : [];
+  const totalWeighted = list.reduce((sum, g: any) => sum + Math.max(3, studentCounts.get(String(g.id)) || 0), 0) || 1;
+
+  return list.map((g: any) => {
+    const id = String(g.id || '');
+    const activeStudents = studentCounts.get(id) || 0;
+    const weight = Math.max(3, activeStudents);
+    const allocatedWrites = Math.max(80, Math.round((weight / totalWeighted) * groupPoolBudget));
+    const usedWrites = groupWritesToday[id] || 0;
+    return {
+      groupId: id,
+      groupName: String(g.name || 'مجموعة'),
+      activeStudents,
+      sharePct: Number(((weight / totalWeighted) * 100).toFixed(1)),
+      allocatedWrites,
+      usedWrites,
+      remainingWrites: Math.max(0, allocatedWrites - usedWrites)
+    };
+  }).sort((a, b) => b.usedWrites - a.usedWrites || b.activeStudents - a.activeStudents);
+}
+
+export function computeDynamicStudentQuotaSummary(trainees: any[] = []) {
+  checkDateRollover();
+  const activeCount = Math.max(1, (Array.isArray(trainees) ? trainees.filter((t: any) => t && t.status !== 'archived').length : 0));
+  const studentPoolBudget = ROLE_QUOTA_SHARES.students.dailyWriteLimit;
+  const perStudentDailyWrites = Math.max(5, Math.min(80, Math.floor(studentPoolBudget / activeCount)));
+  const totalStudentWritesToday = Object.values(studentWritesToday).reduce((s, v) => s + (Number(v) || 0), 0);
+  const topActiveStudents = Object.entries(studentWritesToday)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([studentId, usedWrites]) => ({
+      studentId,
+      usedWrites,
+      dailyLimit: perStudentDailyWrites
+    }));
+
+  return {
+    activeStudentsCount: activeCount,
+    studentPoolBudget,
+    perStudentDailyWrites,
+    totalStudentWritesToday,
+    topActiveStudents
+  };
 }
 
 export function getRolePoolQuotaMetrics() {
@@ -293,15 +377,16 @@ const QUOTA_STATE_FILE = isServerlessRuntime
 
 function createEmptyDomainCounters(): Record<QuotaDomain, number> {
   return {
-    points: 0,
-    attendance: 0,
-    payments: 0,
-    certificates: 0,
-    grades: 0,
     trainees: 0,
+    certificates: 0,
+    payments: 0,
+    points: 0,
+    homework_status: 0,
+    grades: 0,
     wall: 0,
     media: 0,
-    system: 0
+    system: 0,
+    attendance: 0
   };
 }
 
@@ -323,6 +408,18 @@ function loadQuotaStateFromDisk() {
         writesCountToday = Number(parsed.writesCountToday) || 0;
         deletesCountToday = Number(parsed.deletesCountToday) || 0;
         domainWritesToday = { ...createEmptyDomainCounters(), ...(parsed.domainWritesToday || {}) };
+        if (parsed.rolePoolWritesToday && typeof parsed.rolePoolWritesToday === 'object') {
+          rolePoolWritesToday = { ...rolePoolWritesToday, ...parsed.rolePoolWritesToday, lab: 0 };
+        }
+        if (parsed.trainerWritesToday && typeof parsed.trainerWritesToday === 'object') {
+          trainerWritesToday = parsed.trainerWritesToday;
+        }
+        if (parsed.groupWritesToday && typeof parsed.groupWritesToday === 'object') {
+          groupWritesToday = parsed.groupWritesToday;
+        }
+        if (parsed.studentWritesToday && typeof parsed.studentWritesToday === 'object') {
+          studentWritesToday = parsed.studentWritesToday;
+        }
         if (parsed.studentDailyActions && typeof parsed.studentDailyActions === 'object') {
           studentDailyActions = parsed.studentDailyActions;
         }
@@ -352,6 +449,10 @@ function persistQuotaStateToDisk(force = false) {
         deletesCountToday,
         domainWritesToday,
         domainWritesThisHour,
+        rolePoolWritesToday,
+        trainerWritesToday,
+        groupWritesToday,
+        studentWritesToday,
         studentDailyActions
       }),
       'utf-8'
@@ -363,9 +464,10 @@ loadQuotaStateFromDisk();
 
 function inferDomainFromDocId(docId: string): QuotaDomain {
   const id = String(docId || '').toLowerCase();
-  if (id.includes('point') || id.startsWith('pt_')) return 'points';
+  if (id.includes('point') || id.startsWith('pt_') || id.startsWith('tpts_')) return 'points';
+  if (id.includes('homework')) return 'homework_status';
   if (id.includes('attendance') || id === 'devices' || id.includes('lab_')) return 'attendance';
-  if (id.includes('payment')) return 'payments';
+  if (id.includes('payment') || id.includes('expense') || id.includes('settlement') || id.includes('withdrawal') || id.includes('financialarchive')) return 'payments';
   if (id.includes('certificate') || id.includes('cert')) return 'certificates';
   if (id.includes('grade') || id.includes('exam')) return 'grades';
   if (id.includes('trainee') || id.includes('profile')) return 'trainees';
@@ -377,10 +479,11 @@ function inferDomainFromDocId(docId: string): QuotaDomain {
 function inferDomainFromCollection(collectionName: string): QuotaDomain {
   const c = String(collectionName || '').toLowerCase();
   if (c.includes('point') || c.includes('badge')) return 'points';
+  if (c.includes('homework')) return 'homework_status';
   if (c.includes('attendance')) return 'attendance';
-  if (c.includes('payment') || c.includes('expense') || c.includes('settlement')) return 'payments';
+  if (c.includes('payment') || c.includes('expense') || c.includes('settlement') || c.includes('withdrawal') || c.includes('financialarchive')) return 'payments';
   if (c.includes('certificate') || c.includes('attestation')) return 'certificates';
-  if (c.includes('grade') || c.includes('exam') || c.includes('homework')) return 'grades';
+  if (c.includes('grade') || c.includes('exam')) return 'grades';
   if (c.includes('trainee') || c.includes('trainer') || c.includes('user')) return 'trainees';
   if (c.includes('wall') || c.includes('post') || c.includes('comment') || c.includes('message')) return 'wall';
   if (c.includes('media') || c.includes('screenshot')) return 'media';
@@ -392,12 +495,17 @@ export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allow
   const cfg = DOMAIN_QUOTA_CONFIG[domain] || DOMAIN_QUOTA_CONFIG.system;
   const used = domainWritesToday[domain] || 0;
 
-  // Hard global safety margin: stop non-essential before reaching full Google free cap (19,500 of 20,000)
-  if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - 500) {
-    return { allowed: false, reason: 'daily_hard_cap_reached' };
+  //Tiered safety reserves: Priority 1 gets down to 150 remaining, Priority 2 down to 400, Priority 3 down to 800, Tier 4 stops earlier
+  const safetyBuffer =
+    cfg.priority === 1 ? 150 :
+    cfg.priority === 2 ? 400 :
+    cfg.priority === 3 ? 800 : 2000;
+
+  if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - safetyBuffer) {
+    return { allowed: false, reason: `daily_tier${cfg.priority}_safety_reserve_reached` };
   }
 
-  // Hourly pacing for Priority 2 non-critical domains so bursts at 10 AM never wipe out 2 PM classes
+  // Hourly pacing for Tier 4 non-critical domains so morning bursts never starve classes
   const hourlyCap = DOMAIN_HOURLY_PACING_LIMIT[domain];
   if (!cfg.protected && hourlyCap) {
     const usedThisHour = domainWritesThisHour[domain] || 0;
@@ -406,21 +514,20 @@ export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allow
     }
   }
 
-  // 1. Within allocated domain quota
+  // 1. Within allocated domain budget
   if (used + estimatedUnits <= cfg.dailyWriteLimit) {
     return { allowed: true };
   }
 
-  // 2. Intelligent Auto-Borrowing ONLY for Priority 1 Protected Core domains
-  // (grades, points, attendance, payments, certificates, trainees)
+  // 2. Dynamic Borrowing ONLY for Protected Tiers 1-3 (Trainees/Certs -> Finances -> Points/Homework Status)
   if (cfg.protected) {
     const totalRemainingGlobal = Math.max(0, DAILY_FREE_WRITES - writesCountToday);
-    if (totalRemainingGlobal > 500) {
+    if (totalRemainingGlobal > safetyBuffer) {
       return { allowed: true, borrowed: true };
     }
   }
 
-  // 3. Priority 2 domains (wall, media, system) strictly stop at their cap — never touch core lab quota
+  // 3. Tier 4 domains (grades, wall, system, media, attendance) strictly stop at their daily cap
   return { allowed: false, reason: `domain_budget_cap:${domain}` };
 }
 
@@ -537,6 +644,10 @@ function checkDateRollover() {
     deletesCountToday = 0;
     domainWritesToday = createEmptyDomainCounters();
     domainWritesThisHour = {};
+    rolePoolWritesToday = { admin: 0, trainers: 0, students: 0, lab: 0, emergency: 0 };
+    trainerWritesToday = {};
+    groupWritesToday = {};
+    studentWritesToday = {};
     studentDailyActions = {};
     persistQuotaStateToDisk(true);
     if (isQuotaExceeded || isReadQuotaExceeded || isWriteQuotaExceeded) {
@@ -746,11 +857,15 @@ const TRANSIENT_COLLECTIONS = new Set([
   'deletedDeviceIds'
 ]);
 
-// ONLY these 3 user-requested collections auto-sync to Cloud Firestore (points, new trainees, new payments)
+// Core user-approved priority collections for lightweight auto-sync (Students, Finances JSON, Points)
 const AUTO_CLOUD_SYNC_COLLECTIONS = new Set([
   'trainees',
-  'pointTransactions',
-  'payments'
+  'certificates',
+  'payments',
+  'expenses',
+  'trainerSettlements',
+  'ownerWithdrawals',
+  'pointTransactions'
 ]);
 
 // Live Compact Delta Document IDs in `nagah_store` (each typically 1–20 KB vs 170–493 KB full blobs)
@@ -759,6 +874,7 @@ const DELTA_DOC_POINTS_BATCH = 'points_batch_delta';
 const DELTA_DOC_POINTS_TX = 'pt_live_delta';
 const DELTA_DOC_TRAINEES = 'trainees_live_delta';
 const DELTA_DOC_PAYMENTS = 'payments_live_delta';
+const DELTA_DOC_HOMEWORK_STATUS = 'homework_status_live_delta';
 const DELTA_DOC_ATTENDANCE = 'attendance_live_delta';
 const DELTA_DOC_GRADES = 'grades_live_delta';
 const DELTA_DOC_WALL = 'wall_live_delta';
@@ -770,6 +886,17 @@ let cachedTraineePointsDelta: Record<string, { totalPoints: number; points: numb
 let cachedPtDelta: any[] | null = null;
 let cachedTraineesDelta: any[] | null = null;
 let cachedPaymentsDelta: { items: any[]; deletedIds: string[] } | null = null;
+let cachedHomeworkStatusDelta: Array<{
+  id: string;
+  traineeId: string;
+  assignmentId?: string;
+  taskTitle?: string;
+  submitted: boolean;
+  status: string;
+  grade?: number;
+  maxGrade?: number;
+  submittedAt: string;
+}> | null = null;
 let cachedAttendanceDelta: { items: any[]; deletedIds: string[] } | null = null;
 let cachedGradesDelta: { sessionGrades: any[]; examResults: any[]; deletedSessionGradeIds: string[]; deletedExamResultIds: string[] } | null = null;
 
@@ -1844,6 +1971,64 @@ export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentI
 }
 
 /**
+ * Tier 3 Ultra-lightweight Homework Completion Status sync (~200-400 bytes per entry).
+ * Syncs ONLY submitted=true/status/grade — heavy images/audio stay strictly local or on Google Drive.
+ */
+export async function syncHomeworkStatusDeltaToFirestore(entry: {
+  id: string;
+  traineeId: string;
+  assignmentId?: string;
+  taskTitle?: string;
+  submitted?: boolean;
+  status?: string;
+  grade?: number;
+  maxGrade?: number;
+  submittedAt?: string;
+}): Promise<boolean> {
+  if (isFirestoreWriteBlocked() || !entry || !entry.id || !entry.traineeId) return false;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_HOMEWORK_STATUS);
+    let baseList: any[] = [];
+    if (remoteRes.status === 'ok' && Array.isArray(remoteRes.data)) {
+      baseList = [...remoteRes.data];
+    } else if (remoteRes.status === 'not_found') {
+      baseList = Array.isArray(cachedHomeworkStatusDelta) ? [...cachedHomeworkStatusDelta] : [];
+    } else if (Array.isArray(cachedHomeworkStatusDelta)) {
+      baseList = [...cachedHomeworkStatusDelta];
+    } else {
+      baseList = [];
+    }
+
+    const compactItem = {
+      id: String(entry.id),
+      traineeId: String(entry.traineeId),
+      assignmentId: entry.assignmentId ? String(entry.assignmentId) : undefined,
+      taskTitle: entry.taskTitle ? String(entry.taskTitle).slice(0, 80) : undefined,
+      submitted: entry.submitted !== false,
+      status: String(entry.status || 'graded'),
+      grade: typeof entry.grade === 'number' ? entry.grade : undefined,
+      maxGrade: typeof entry.maxGrade === 'number' ? entry.maxGrade : undefined,
+      submittedAt: entry.submittedAt || new Date().toISOString()
+    };
+
+    const idx = baseList.findIndex((x: any) => x && x.id === compactItem.id);
+    if (idx >= 0) {
+      baseList[idx] = { ...baseList[idx], ...compactItem };
+    } else {
+      baseList.unshift(compactItem);
+    }
+    if (baseList.length > 180) {
+      baseList = baseList.slice(0, 180);
+    }
+    cachedHomeworkStatusDelta = baseList;
+    return await writeDeltaDoc(DELTA_DOC_HOMEWORK_STATUS, cachedHomeworkStatusDelta, 'sync_deltas');
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+/**
  * Compact full trainees base snapshot on student create/delete so ALL platforms
  * (Vercel, Cloud Run, Mobile, AI Studio) always see the exact same unified trainee list.
  */
@@ -2090,12 +2275,13 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
     ? Array.from(changedDocs).filter((k) => k.startsWith(DIRECT_POINTS_PREFIX)).slice(0, 60)
     : [];
 
-  const [tp, tpBatch, pt, tr, pay, att, grd, wall, certs, profs, notifs, directPointDocs] = await Promise.all([
+  const [tp, tpBatch, pt, tr, pay, hwStatus, att, grd, wall, certs, profs, notifs, directPointDocs] = await Promise.all([
     shouldLoad(DELTA_DOC_TRAINEE_POINTS) ? readDeltaDoc(DELTA_DOC_TRAINEE_POINTS).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_POINTS_BATCH) ? readDeltaDoc(DELTA_DOC_POINTS_BATCH).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_POINTS_TX) ? readDeltaDoc(DELTA_DOC_POINTS_TX).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_TRAINEES) ? readDeltaDoc(DELTA_DOC_TRAINEES).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_PAYMENTS) ? readDeltaDoc(DELTA_DOC_PAYMENTS).catch(() => null) : Promise.resolve(null),
+    shouldLoad(DELTA_DOC_HOMEWORK_STATUS) ? readDeltaDoc(DELTA_DOC_HOMEWORK_STATUS).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_ATTENDANCE) ? readDeltaDoc(DELTA_DOC_ATTENDANCE).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_GRADES) ? readDeltaDoc(DELTA_DOC_GRADES).catch(() => null) : Promise.resolve(null),
     shouldLoad(DELTA_DOC_WALL) ? readWallDeltaFromFirestore(true).catch(() => null) : Promise.resolve(null),
@@ -2169,6 +2355,7 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
   if (mergedTp) cachedTraineePointsDelta = mergedTp;
   if (Array.isArray(mergedPt)) cachedPtDelta = mergedPt;
   if (Array.isArray(tr)) cachedTraineesDelta = tr;
+  if (Array.isArray(hwStatus)) cachedHomeworkStatusDelta = hwStatus;
   if (pay && typeof pay === 'object') {
     cachedPaymentsDelta = {
       items: Array.isArray(pay.items) ? pay.items : [],
@@ -2195,6 +2382,7 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
     ptDelta: Array.isArray(mergedPt) ? mergedPt : null,
     traineesDelta: Array.isArray(tr) ? tr : null,
     paymentsDelta: shouldLoad(DELTA_DOC_PAYMENTS) ? cachedPaymentsDelta : null,
+    homeworkStatusDelta: shouldLoad(DELTA_DOC_HOMEWORK_STATUS) ? cachedHomeworkStatusDelta : null,
     attendanceDelta: shouldLoad(DELTA_DOC_ATTENDANCE) ? cachedAttendanceDelta : null,
     gradesDelta: shouldLoad(DELTA_DOC_GRADES) ? cachedGradesDelta : null,
     wallDelta: wall,
@@ -2259,6 +2447,25 @@ function sanitizeForFirestore(collectionName: string, items: any): any {
         delete sanitized.parentPhotoUrl;
       }
 
+      return sanitized;
+    });
+  }
+
+  if (['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals', 'secretFinancialArchives'].includes(collectionName)) {
+    // Receipts print from dynamic template; strictly strip binary/image/PDF payloads so finances remain ultra-compact JSON
+    return items.map((fin: any) => {
+      if (!fin || typeof fin !== 'object') return fin;
+      const sanitized = { ...fin };
+      delete sanitized.receiptImage;
+      delete sanitized.imageBase64;
+      delete sanitized.pdfBase64;
+      delete sanitized.fileData;
+      if (typeof sanitized.attachmentUrl === 'string' && sanitized.attachmentUrl.startsWith('data:')) {
+        delete sanitized.attachmentUrl;
+      }
+      if (typeof sanitized.receiptUrl === 'string' && sanitized.receiptUrl.startsWith('data:')) {
+        delete sanitized.receiptUrl;
+      }
       return sanitized;
     });
   }
@@ -2972,6 +3179,29 @@ export function getFirestoreQuotaMetrics() {
     };
   });
 
+  const tierDefs: Array<{ tier: 1 | 2 | 3 | 4; labelAr: string; policyAr: string }> = [
+    { tier: 1, labelAr: 'الأولوية 1: تسجيل وبيانات الطلاب والشهادات', policyAr: '35% محمية بالكامل (14,000 كتابة) — تتمدد أولاً عند الحاجة' },
+    { tier: 2, labelAr: 'الأولوية 2: ماليات المركز وسنداته (JSON فقط)', policyAr: '25% محمية (10,000 كتابة) — الإيصال يُطبع من القالب بدون صور' },
+    { tier: 3, labelAr: 'الأولوية 3: نقاط الطلاب وحالة إتمام الواجبات', policyAr: '25% محمية (10,000 كتابة) — حالة الإتمام فقط بدون مرفقات' },
+    { tier: 4, labelAr: 'الأولوية 4: التقييمات والنجاح بوك والحضور الإداري', policyAr: '15% مقيدة (6,000 كتابة) — المعمل يعمل LAN 0% سحابة' }
+  ];
+
+  const priorityTiers = tierDefs.map((td) => {
+    const tierParts = partitions.filter((p) => p.priority === td.tier);
+    const allocatedWrites = tierParts.reduce((s, p) => s + p.dailyWriteLimit, 0);
+    const usedWrites = tierParts.reduce((s, p) => s + p.usedWrites, 0);
+    return {
+      tier: td.tier,
+      labelAr: td.labelAr,
+      policyAr: td.policyAr,
+      sharePct: Math.round((allocatedWrites / DAILY_FREE_WRITES) * 100),
+      allocatedWrites,
+      usedWrites,
+      remainingWrites: Math.max(0, allocatedWrites - usedWrites),
+      domains: tierParts.map((p) => p.domain)
+    };
+  });
+
   const resetAtCairo = getNextCairoResetTimeLabel();
 
   return {
@@ -2997,13 +3227,14 @@ export function getFirestoreQuotaMetrics() {
       writes: Number(((writesCountToday / DAILY_FREE_WRITES) * 100).toFixed(2))
     },
     partitions,
+    priorityTiers,
     circuitBreaker: {
       active: isBackoff,
       remainingSeconds: backoffRemaining,
       lastNotice: quotaExceededNoticeTime ? new Date(quotaExceededNoticeTime).toISOString() : null,
       lastError: lastQuotaErrorMessage
     },
-    health: isBackoff ? 'quota_exhausted_backoff' : (readsCountToday > 45000 || writesCountToday > 18000 ? 'warning_near_limit' : 'optimal')
+    health: isBackoff ? 'quota_exhausted_backoff' : (readsCountToday > 45000 || writesCountToday > 36000 ? 'warning_near_limit' : 'optimal')
   };
 }
 
@@ -3349,16 +3580,19 @@ export interface LabCloudState {
 }
 
 const LAB_CLOUD_DOC_ID = 'devices';
-const LAB_CLOUD_READ_CACHE_MS = 1200;
-const LAB_CLOUD_PREWRITE_REFRESH_MS = 800;
+const LAB_CLOUD_READ_CACHE_MS = 3500;
+const LAB_CLOUD_PREWRITE_REFRESH_MS = 2500;
 const LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1000;
 const LAB_RECENT_PULSE_TTL_MS = 180 * 1000;
 const LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1000;
 const LAB_INBOX_TTL_MS = 2 * 60 * 60 * 1000;
+const LAB_GLOBAL_NONURGENT_WRITE_MS = 12 * 1000;
 
 let cachedLabCloudState: LabCloudState | null = null;
 let lastLabCloudReadAt = 0;
 let lastLabCloudWriteAt = 0;
+let lastLabCloudNonUrgentWriteAt = 0;
+let lastLabCloudWrittenHash = '';
 const lastLabCloudWriteByKey: Record<string, number> = {};
 
 export function shouldSyncLabToCloud(): boolean {
@@ -3656,11 +3890,20 @@ export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ
   }
 }
 
+export function shouldSyncLabPresenceToCloud(): boolean {
+  // ZERO-HEARTBEAT POLICY: Lab device presence runs 100% locally in LAN RAM/WebSocket with 0% cloud quota.
+  return false;
+}
+
 export async function patchLabCloudState(
   mutator: (state: LabCloudState) => void,
   opts?: { forceWrite?: boolean; minWriteIntervalMs?: number; throttleKey?: string }
 ): Promise<boolean> {
   if (!IS_SERVERLESS_STORAGE) return false;
+  // Strictly block all periodic heartbeats and non-explicit lab presence writes to preserve 0% Lab cloud quota
+  if (opts?.throttleKey?.startsWith('hb:') || !opts?.forceWrite) {
+    return false;
+  }
   if (isFirestoreWriteBlocked()) return false;
 
   const now = Date.now();
@@ -3674,7 +3917,7 @@ export async function patchLabCloudState(
     return false;
   }
 
-  // On forceWrite (logins, launches, answers, ACKs), always refresh latest doc from Firestore
+  // On forceWrite (logins, launches, answers, ACKs), refresh latest doc from Firestore
   // so concurrent Vercel Lambda invocations never overwrite each other's changes.
   const mustPullFresh =
     Boolean(opts?.forceWrite) ||
@@ -3825,6 +4068,15 @@ export async function patchLabCloudState(
   draft.updatedAt = pruneNow;
   draft.__nagahLabCloud = 1;
 
+  // Skip writing completely if structural payload (ignoring updatedAt) is identical to last cloud snapshot
+  const semanticHash = hashPayload({ ...draft, updatedAt: 0 });
+  if (!opts?.forceWrite && semanticHash === lastLabCloudWrittenHash) {
+    cachedLabCloudState = draft;
+    lastLabCloudReadAt = pruneNow;
+    lastLabCloudWriteByKey[throttleKey] = pruneNow;
+    return true;
+  }
+
   let ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, 'devices', false);
   if (!ok && opts?.forceWrite && !isFirestoreWriteBlocked()) {
     // One clean retry on transient network blip during critical broadcast/login mutations
@@ -3834,6 +4086,8 @@ export async function patchLabCloudState(
     cachedLabCloudState = draft;
     lastLabCloudReadAt = pruneNow;
     lastLabCloudWriteAt = pruneNow;
+    if (!opts?.forceWrite) lastLabCloudNonUrgentWriteAt = pruneNow;
+    lastLabCloudWrittenHash = semanticHash;
     lastLabCloudWriteByKey[throttleKey] = pruneNow;
   }
   return ok;

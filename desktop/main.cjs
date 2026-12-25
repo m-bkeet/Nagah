@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog, session } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog, session, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -18,22 +18,42 @@ const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-conf
 const DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
 
 function getAppIconPath() {
+  const unpackedDir = __dirname.includes('app.asar')
+    ? __dirname.replace('app.asar', 'app.asar.unpacked')
+    : __dirname;
+  const resourcesDir = process.resourcesPath || '';
   const candidates = process.platform === 'win32'
     ? [
+        resourcesDir ? path.join(resourcesDir, 'icon.ico') : '',
+        path.join(unpackedDir, 'icon.ico'),
+        resourcesDir ? path.join(resourcesDir, 'server-runtime', 'public', 'nagah-logo-circle.ico') : '',
         path.join(__dirname, 'icon.ico'),
-        path.join(__dirname, 'icon.png'),
-        path.join(__dirname, '..', 'public', 'nagah-logo-circle.ico'),
-        path.join(__dirname, '..', 'public', 'icon-512.png')
+        resourcesDir ? path.join(resourcesDir, 'icon.png') : '',
+        path.join(unpackedDir, 'icon.png'),
+        path.join(__dirname, '..', 'public', 'nagah-logo-circle.ico')
       ]
     : [
+        resourcesDir ? path.join(resourcesDir, 'icon.png') : '',
+        path.join(unpackedDir, 'icon.png'),
         path.join(__dirname, 'icon.png'),
-        path.join(__dirname, 'icon.ico'),
-        path.join(__dirname, '..', 'public', 'icon-512.png'),
-        path.join(__dirname, '..', 'public', 'logo.png')
+        path.join(__dirname, '..', 'public', 'icon-512.png')
       ];
   for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
+    if (p && !p.includes('app.asar' + path.sep) && fs.existsSync(p)) return p;
   }
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return undefined;
+}
+
+function getAppIconImage() {
+  const iconPath = getAppIconPath();
+  if (!iconPath) return undefined;
+  try {
+    const img = nativeImage.createFromPath(iconPath);
+    if (img && !img.isEmpty()) return img;
+  } catch {}
   return undefined;
 }
 
@@ -368,18 +388,22 @@ function openSettingsWindow() {
     settingsWindow.focus();
     return;
   }
+  const appIcon = getAppIconImage();
   settingsWindow = new BrowserWindow({
     width: 560,
     height: 680,
     resizable: false,
     title: 'النجاح للتدريب والاستشارات - إعدادات التطبيق (محمية)',
-    icon: getAppIconPath(),
+    icon: appIcon || getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false
     }
   });
+  if (appIcon && typeof settingsWindow.setIcon === 'function') {
+    try { settingsWindow.setIcon(appIcon); } catch {}
+  }
   settingsWindow.setMenuBarVisibility(false);
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
   settingsWindow.on('closed', () => {
@@ -577,9 +601,19 @@ function registerIpc() {
     return normalizeDigits(pin) === expected;
   });
   ipcMain.handle('nagah:save-config', (_e, patch) => {
+    const normalizeDigits = (v) =>
+      String(v || '')
+        .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .trim();
     const safePatch = { ...(patch || {}) };
-    if (typeof safePatch.settingsPin === 'string' && safePatch.settingsPin.trim() === '__KEEP__') {
-      delete safePatch.settingsPin;
+    if (typeof safePatch.settingsPin === 'string') {
+      if (safePatch.settingsPin.trim() === '__KEEP__') {
+        delete safePatch.settingsPin;
+      } else {
+        safePatch.settingsPin = normalizeDigits(safePatch.settingsPin);
+      }
     }
     const updated = writeConfig(safePatch);
     buildAppMenu();
@@ -686,6 +720,7 @@ function registerIpc() {
 }
 
 function createMainWindow() {
+  const appIcon = getAppIconImage();
   mainWindow = new BrowserWindow({
     width: 1366,
     height: 860,
@@ -695,13 +730,16 @@ function createMainWindow() {
     autoHideMenuBar: true,
     backgroundColor: '#0b1120',
     title: 'النجاح للتدريب والاستشارات - Nagah',
-    icon: getAppIconPath(),
+    icon: appIcon || getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false
     }
   });
+  if (appIcon && typeof mainWindow.setIcon === 'function') {
+    try { mainWindow.setIcon(appIcon); } catch {}
+  }
   mainWindow.setMenuBarVisibility(false);
   mainWindow.maximize();
   showSplashScreen();

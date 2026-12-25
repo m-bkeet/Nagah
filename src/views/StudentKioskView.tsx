@@ -9,6 +9,8 @@ import { NagahHootPlayerArena } from '../components/kahoot/NagahHootPlayerArena'
 import { LabStudentHelpBar, LabReplyMessage } from '../components/lab/LabStudentHelpBar';
 import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
 import { audioService } from '../services/audioService';
+import { buildNagahLabStudentBat } from '../utils/labBatGenerator';
+import { normalizeSecretDigits } from '../utils/normalizeDigits';
 import {
   CheckCircle2,
   Star,
@@ -290,15 +292,40 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [labSetupTapCount, setLabSetupTapCount] = useState<number>(7);
   const [labAdminDeleting, setLabAdminDeleting] = useState<boolean>(false);
   const [labAdminNotice, setLabAdminNotice] = useState<string>('');
+  const [labInstallMode, setLabInstallMode] = useState<'lan' | 'cloud'>('lan');
+  const [labTargetLanBase, setLabTargetLanBase] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const saved = window.localStorage.getItem('nagah_lab_target_lan_url') || '';
+      if (saved.trim()) return saved.trim().replace(/\/+$/, '');
+      const host = window.location.hostname;
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        /^192\.168\./.test(host) ||
+        /^10\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+      ) {
+        return window.location.origin.replace(/\/+$/, '');
+      }
+    } catch {}
+    return '';
+  });
+  const [labBatNotice, setLabBatNotice] = useState<string>('');
   const verifiedAdminPinRef = useRef<string>('');
   const logoTapCountRef = useRef<number>(0);
   const logoTapTimerRef = useRef<number | null>(null);
+  const topLogoTapCountRef = useRef<number>(0);
+  const topLogoTapTimerRef = useRef<number | null>(null);
+  const screenStateTsRef = useRef<number>(0);
+  const lastWsScreenFrameAtRef = useRef<number>(0);
 
   const openLabSetupModal = useCallback(() => {
     setLabSetupUnlocked(false);
     setLabSetupPin('');
     setLabSetupPinErr('');
     setLabAdminNotice('');
+    setLabBatNotice('');
     setShowPwaGuideTip(false);
     setShowInstallHintModal(true);
   }, []);
@@ -375,9 +402,27 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
       if (logoTapTimerRef.current) window.clearTimeout(logoTapTimerRef.current);
+      if (topLogoTapTimerRef.current) window.clearTimeout(topLogoTapTimerRef.current);
     };
   }, [openLabSetupModal]);
 
+  // Top header logo: 5 quick taps returns to the main homepage (/)
+  const handleLabTopLogoHomeTap = () => {
+    topLogoTapCountRef.current += 1;
+    if (topLogoTapTimerRef.current) window.clearTimeout(topLogoTapTimerRef.current);
+    if (topLogoTapCountRef.current >= 5) {
+      topLogoTapCountRef.current = 0;
+      if (typeof window !== 'undefined') {
+        window.location.href = '/';
+      }
+      return;
+    }
+    topLogoTapTimerRef.current = window.setTimeout(() => {
+      topLogoTapCountRef.current = 0;
+    }, 3500);
+  };
+
+  // Student code card logo: opens PIN-protected Lab App download & install modal
   const handleLabLogoSecretTap = () => {
     if (showInstallHintModal) return;
     logoTapCountRef.current += 1;
@@ -393,7 +438,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   };
 
   const handleVerifyLabSetupPin = async () => {
-    const raw = labSetupPin.trim();
+    const raw = normalizeSecretDigits(labSetupPin);
     if (!raw) {
       setLabSetupPinErr('أدخل الرقم السري');
       return;
@@ -410,6 +455,23 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         verifiedAdminPinRef.current = raw;
         setLabSetupUnlocked(true);
         setLabSetupPin('');
+        // One-time on-demand LAN IP lookup (zero polling)
+        fetch('/api/system/info')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((info) => {
+            const ip = String(info?.serverIp || '').trim();
+            const port = Number(info?.port) || 3000;
+            if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(ip)) {
+              const detected = `http://${ip}:${port}`;
+              setLabTargetLanBase((prev) => {
+                if (prev && !prev.includes('localhost') && !prev.includes('127.0.0.1')) return prev;
+                try { window.localStorage.setItem('nagah_lab_target_lan_url', detected); } catch {}
+                return detected;
+              });
+              setLabInstallMode('lan');
+            }
+          })
+          .catch(() => {});
       } else {
         const data = await resp.json().catch(() => ({}));
         setLabSetupPinErr(data?.error || 'الرقم السري غير صحيح');
@@ -418,6 +480,42 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       setLabSetupPinErr('تعذر الاتصال بالسيرفر للتحقق من الشفرة السرية، حاول مرة أخرى');
     } finally {
       setLabSetupBusy(false);
+    }
+  };
+
+  const getEffectiveLabBaseUrl = (): string => {
+    const origin = typeof window !== 'undefined' ? window.location.origin.replace(/\/+$/, '') : '';
+    if (labInstallMode === 'cloud') return origin;
+    const raw = labTargetLanBase.trim().replace(/\/+$/, '');
+    if (!raw) return origin;
+    const withProto = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+    return withProto.replace(/\/lab$/i, '').replace(/\/+$/, '');
+  };
+
+  const handleDownloadLabStudentBat = () => {
+    const baseUrl = getEffectiveLabBaseUrl();
+    if (!/^https?:\/\/[a-zA-Z0-9._:-]+/i.test(baseUrl)) {
+      setLabBatNotice('اكتب رابط السيرفر المحلي بشكل صحيح مثل: http://192.168.1.21:3000');
+      return;
+    }
+    if (labInstallMode === 'lan' && labTargetLanBase.trim()) {
+      try { window.localStorage.setItem('nagah_lab_target_lan_url', baseUrl); } catch {}
+    }
+    const kioskUrl = `${baseUrl}/lab`;
+    const batContent = buildNagahLabStudentBat(kioskUrl, baseUrl);
+    try {
+      const blob = new Blob([batContent], { type: 'application/octet-stream' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = 'Nagah-Lab-Student.bat';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+      setLabBatNotice(`تم تنزيل ملف التثبيت مربوطاً بـ: ${kioskUrl} — شغّله من التنزيلات مباشرة (ولا ترسله عبر واتساب حتى لا يحجبه).`);
+    } catch {
+      setLabBatNotice('تعذر إنشاء الملف من المتصفح، جرّب تثبيت PWA أو اختصار .url');
     }
   };
 
@@ -438,9 +536,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   };
 
   const handleDownloadLabUrlShortcut = () => {
-    const origin = window.location.origin.replace(/\/+$/, '');
-    const labUrl = `${origin}/lab`;
-    const urlContent = `[InternetShortcut]\r\nURL=${labUrl}\r\nIconIndex=0\r\nIconFile=${origin}/api/lab/icon.ico\r\n`;
+    const baseUrl = getEffectiveLabBaseUrl();
+    const labUrl = `${baseUrl}/lab`;
+    const urlContent = `[InternetShortcut]\r\nURL=${labUrl}\r\nIconIndex=0\r\nIconFile=${baseUrl}/api/lab/icon.ico\r\n`;
     const blob = new Blob([urlContent], { type: 'application/internet-shortcut;charset=utf-8' });
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -450,10 +548,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(blobUrl);
+    setLabBatNotice(`تم تنزيل اختصار سطح المكتب للرابط: ${labUrl}`);
   };
 
   const handleCopyLabDirectUrl = async () => {
-    const labUrl = `${window.location.origin.replace(/\/+$/, '')}/lab`;
+    const labUrl = `${getEffectiveLabBaseUrl()}/lab`;
     try {
       await navigator.clipboard.writeText(labUrl);
     } catch {
@@ -503,7 +602,6 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
   const renderLabSetupModal = () => {
     if (!showInstallHintModal) return null;
-    const origin = typeof window !== 'undefined' ? window.location.origin.replace(/\/+$/, '') : '';
     return (
       <div
         className="fixed inset-0 z-[260] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
@@ -519,7 +617,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-9 h-9 rounded-full shadow-xs" />
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                  {labSetupUnlocked ? 'تثبيت واختصار معمل النجاح' : 'تثبيت معمل النجاح (Ctrl+Shift)'}
+                  {labSetupUnlocked ? 'تثبيت واختصار معمل النجاح' : 'إدارة وتثبيت معمل النجاح'}
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {labSetupUnlocked
@@ -549,7 +647,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   data-lpignore="true"
                   autoFocus
                   value={labSetupPin}
-                  onChange={(e) => setLabSetupPin(e.target.value)}
+                  onChange={(e) => setLabSetupPin(normalizeSecretDigits(e.target.value))}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -574,19 +672,71 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             </div>
           ) : (
             <div className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
-              <a
-                href={`/api/download/lab-student-bat?url=${encodeURIComponent(`${origin}/lab`)}`}
-                download="Nagah-Lab-Student.bat"
-                className="w-full p-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 flex items-center gap-3 text-right transition-colors"
+              {/* Target Server Selector: Local LAN (0 quota) vs Cloud Vercel */}
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setLabInstallMode('lan')}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-black cursor-pointer transition-colors ${
+                      labInstallMode === 'lan'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    محلي LAN (0 كوتا)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLabInstallMode('cloud')}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-black cursor-pointer transition-colors ${
+                      labInstallMode === 'cloud'
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    سحابي Vercel
+                  </button>
+                </div>
+                {labInstallMode === 'lan' && (
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold text-slate-500">
+                      رابط جهاز السيرفر المحلي بالمعمل (يظهر في إعدادات برنامج النجاح):
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={labTargetLanBase}
+                      onChange={(e) => {
+                        setLabTargetLanBase(e.target.value);
+                        try { window.localStorage.setItem('nagah_lab_target_lan_url', e.target.value.trim()); } catch {}
+                      }}
+                      placeholder="http://192.168.1.21:3000"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-[11px] font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDownloadLabStudentBat}
+                className="w-full p-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 flex items-center gap-3 text-right cursor-pointer transition-colors"
               >
                 <Monitor className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
                 <div>
                   <div className="font-black text-sky-900 dark:text-sky-300">تنزيل وتثبيت المعمل للويندوز (.bat)</div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    ينشئ اختصار سطح المكتب + يثبّت أيقونة النجاح في شريط المهام لتفتح المعمل دائماً (وليس المتصفح)
+                    يُنشأ مباشرة من المتصفح مربوطاً بـ {labInstallMode === 'lan' ? 'السيرفر المحلي LAN (0 كوتا)' : 'Vercel'} ويثبّت أيقونة النجاح
                   </div>
                 </div>
-              </a>
+              </button>
+
+              {labBatNotice && (
+                <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 leading-relaxed">
+                  {labBatNotice}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -599,7 +749,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     {isStandaloneApp ? 'المعمل مثبّت بالفعل كتطبيق' : 'تثبيت كتطبيق / صفحة رئيسية (PWA)'}
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    يضيف أيقونة النجاح الدائرية كبرنامج مستقل من المتصفح
+                    بدون ملفات خارجية وبدون تحذير ويندوز — مباشرة من المتصفح
                   </div>
                 </div>
               </button>
@@ -619,7 +769,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div>
                   <div className="font-black text-emerald-900 dark:text-emerald-300">تثبيت اختصار رابط على سطح المكتب (.url)</div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    ينزّل اختصاراً مباشراً لبوابة المعمل بأيقونة النجاح الدائرية
+                    ينزّل اختصاراً مباشراً للرابط المختار بأيقونة النجاح الدائرية
                   </div>
                 </div>
               </button>
@@ -630,8 +780,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 {labUrlCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                <span>{labUrlCopied ? 'تم نسخ رابط المعمل!' : `نسخ الرابط: ${origin}/lab`}</span>
+                <span className="truncate">{labUrlCopied ? 'تم نسخ رابط المعمل!' : `نسخ الرابط: ${getEffectiveLabBaseUrl()}/lab`}</span>
               </button>
+
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed text-center px-1">
+                تنبيه: لا ترسل ملف .bat عبر واتساب لأن التطبيقات تحجبه برسالة «لا يمكن فتحه». افتح هذا الرابط على جهاز المعمل واضغط النقطة الصغيرة أسفل الشاشة.
+              </p>
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1.5">
                 <button
@@ -762,7 +916,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     if (typeof nhData.timerSeconds === 'number') {
       setNagahHootTimer(nhData.timerSeconds);
     }
-    const autoOpenStages = ['lobby', 'get_ready', 'read_question', 'read_options', 'question', 'reveal_answer', 'leaderboard'];
+    const autoOpenStages = ['lobby', 'get_ready', 'read_question', 'read_options', 'question', 'reveal_answer', 'leaderboard', 'podium'];
     if (autoOpenStages.includes(nhData.stage) && nagahHootDismissedRoomRef.current !== nextRoomId) {
       if (nhData.stage === 'lobby' && nextRoomId && lastNagahHootAppliedRef.current.chimedRoomId !== nextRoomId) {
         lastNagahHootAppliedRef.current.chimedRoomId = nextRoomId;
@@ -778,6 +932,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     trainerName?: string;
     slideIndex?: number;
     totalSlides?: number;
+    updatedAt?: number;
   } | null>(null);
   const [liveScreenFrame, setLiveScreenFrame] = useState<string>('');
   const [liveScreenLaser, setLiveScreenLaser] = useState<{ x: number; y: number } | null>(null);
@@ -804,6 +959,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [lectureWindow, setLectureWindow] = useState<any>(null);
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
   const [isShareFullscreen, setIsShareFullscreen] = useState<boolean>(false);
+  const [isShareMinimized, setIsShareMinimized] = useState<boolean>(false);
   const [isBadgeCollapsed, setIsBadgeCollapsed] = useState<boolean>(false);
   const [shareFitMode, setShareFitMode] = useState<'fit_screen' | 'fit_width'>('fit_screen');
   const [shareZoom, setShareZoom] = useState<number>(100);
@@ -1283,12 +1439,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       }
       if (json.activeUrl) recordSharedLink(json.activeUrl);
       if (json.screenState) {
-        setLiveScreenState(json.screenState);
-        if (!json.screenState.isSharing) {
-          setLiveScreenFrame('');
-          setLiveScreenLaser(null);
-        } else if (json.latestFrame) {
-          setLiveScreenFrame(json.latestFrame);
+        const incomingTs = Number(json.screenState.updatedAt || 0);
+        const wsFrameFresh = Date.now() - lastWsScreenFrameAtRef.current < 5000;
+        // Never allow a stale HTTP poll snapshot to flicker or hide a newer WS whiteboard/screen share
+        if (incomingTs >= screenStateTsRef.current || screenStateTsRef.current === 0) {
+          if (json.screenState.isSharing || !wsFrameFresh || incomingTs > screenStateTsRef.current) {
+            screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs);
+            setLiveScreenState(json.screenState);
+            if (!json.screenState.isSharing) {
+              setLiveScreenFrame('');
+              setLiveScreenLaser(null);
+            } else if (json.latestFrame && !wsFrameFresh) {
+              setLiveScreenFrame(json.latestFrame);
+            }
+          }
         }
       }
       if ('nagahhootState' in json) {
@@ -1473,8 +1637,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       onStatusChange: setWsConnected,
       onEvent: (event, data) => {
         if (event === 'lab:init') {
-          if (data?.screenState) setLiveScreenState(data.screenState);
-          if (data?.latestFrame) setLiveScreenFrame(data.latestFrame);
+          if (data?.screenState) {
+            const incomingTs = Number(data.screenState.updatedAt || Date.now());
+            if (incomingTs >= screenStateTsRef.current) {
+              screenStateTsRef.current = incomingTs;
+              setLiveScreenState(data.screenState);
+            }
+          }
+          if (data?.latestFrame) {
+            lastWsScreenFrameAtRef.current = Date.now();
+            setLiveScreenFrame(data.latestFrame);
+          }
           if (data?.pushedFile) recordSharedFile(data.pushedFile);
           if (data?.activeUrl) recordSharedLink(data.activeUrl);
           if (data?.quickQuestion) setActiveQuestion(data.quickQuestion);
@@ -1529,13 +1702,24 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           if (typeof data.questionEpoch === 'number' && data.questionEpoch !== nhSyncMetaRef.current.questionEpoch) return;
           setNagahHootTimer(data.timerSeconds);
         } else if (event === 'lab:screen_state') {
-          setLiveScreenState(data);
-          if (!data?.isSharing) {
-            setLiveScreenFrame('');
-            setLiveScreenLaser(null);
+          const incomingTs = Number(data?.updatedAt || Date.now());
+          if (incomingTs >= screenStateTsRef.current) {
+            screenStateTsRef.current = incomingTs;
+            setLiveScreenState(data);
+            if (!data?.isSharing) {
+              setLiveScreenFrame('');
+              setLiveScreenLaser(null);
+            }
           }
         } else if (event === 'lab:screen_frame' && data?.frame) {
+          const now = Date.now();
+          lastWsScreenFrameAtRef.current = now;
           setLiveScreenFrame(data.frame);
+          setLiveScreenState((prev) => {
+            if (prev?.isSharing) return prev;
+            screenStateTsRef.current = Math.max(screenStateTsRef.current, now);
+            return { ...(prev || {}), isSharing: true, sourceType: prev?.sourceType || 'whiteboard', updatedAt: now };
+          });
         } else if (event === 'lab:screen_laser') {
           const p = data?.pos;
           if (p && typeof p.x === 'number' && typeof p.y === 'number') {
@@ -1723,6 +1907,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               setTimeout(() => setPointsAwardBanner(null), 5000);
             }
           }
+        } else if (event === 'lab:group_delta') {
+          const myGroupId = String(currentTrainee?.groupId || '');
+          const myId = String(currentTrainee?.id || '');
+          const targetIds: string[] = Array.isArray(data?.studentIds) ? data.studentIds.map(String) : [];
+          if ((data?.groupId && String(data.groupId) === myGroupId) || (myId && targetIds.includes(myId))) {
+            fetchKioskPulse();
+          }
         }
       }
     });
@@ -1745,19 +1936,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
     // Fast Zero-Quota LAN HTTP fallback sync whenever WebSocket is disconnected;
-    // on Vercel serverless hosts use responsive 5s polling when logged in / 8s when idle
+    // on Vercel remote hosts disable idle polling unless a live broadcast or NagahHoot quiz is actively running
     const isVercelHost =
       typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
+    const isLiveBroadcastRunning = Boolean(isNagahHootOpen || nagahHootState?.isActive || liveScreenState?.isSharing);
     const intervalMs = !wsConnected
       ? isVercelHost
-        ? (activeStudentCode ? 3000 : 5000)
-        : (liveScreenState?.isSharing || nagahHootState?.isActive ? 2500 : 4000)
-      : 25000;
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      if (wsConnected) return;
-      fetchKioskPulse();
-    }, intervalMs);
+        ? (isLiveBroadcastRunning ? 5000 : 0)
+        : (isLiveBroadcastRunning ? 2500 : 4000)
+      : isVercelHost
+        ? 0
+        : 25000;
+    const timer =
+      intervalMs > 0
+        ? setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            if (wsConnected) return;
+            fetchKioskPulse();
+          }, intervalMs)
+        : null;
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
@@ -1778,7 +1975,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     window.addEventListener('offline', handleOfflineNotice);
 
     return () => {
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
@@ -1786,7 +1983,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       window.removeEventListener('offline', handleOfflineNotice);
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
-  }, [fetchKioskPulse, isLabLocked, wsConnected, activeStudentCode, liveScreenState?.isSharing, nagahHootState?.isActive]);
+  }, [fetchKioskPulse, isLabLocked, wsConnected, activeStudentCode, liveScreenState?.isSharing, nagahHootState?.isActive, isNagahHootOpen]);
 
   // Immediately inform the server when student opens or closes an interactive exam
   useEffect(() => {
@@ -1794,9 +1991,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     fetchKioskPulse(activeStudentCode);
   }, [activeLabExamId, activeStudentCode, fetchKioskPulse]);
 
-  // Failover watchdog while NagahHoot is open/active: only polls when WS is disconnected
+  // Failover watchdog while NagahHoot is open/active: LAN HTTP fallback only (Vercel already gets nagahhootState inside /api/kiosk/pulse)
   useEffect(() => {
-    if ((!isNagahHootOpen && !nagahHootState?.isActive) || wsConnected) return;
+    const isVercelHost =
+      typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
+    if (isVercelHost || (!isNagahHootOpen && !nagahHootState?.isActive) || wsConnected) return;
     let cancelled = false;
     const verifyActive = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -1812,7 +2011,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         }
       } catch {}
     };
-    const id = window.setInterval(verifyActive, 4000);
+    const id = window.setInterval(verifyActive, 4500);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -2053,16 +2252,19 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  // Automatically leave fullscreen when trainer stops sharing
+  // Automatically leave fullscreen & reset minimize state when trainer stops sharing
   useEffect(() => {
-    if (!isSharingActive && isShareFullscreen) {
-      setIsShareFullscreen(false);
-      setIsBadgeCollapsed(false);
-      if (document.fullscreenElement) {
-        document.exitFullscreen?.().catch(() => {});
+    if (!isSharingActive) {
+      if (isShareMinimized) setIsShareMinimized(false);
+      if (isShareFullscreen) {
+        setIsShareFullscreen(false);
+        setIsBadgeCollapsed(false);
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
       }
     }
-  }, [isSharingActive, isShareFullscreen]);
+  }, [isSharingActive, isShareFullscreen, isShareMinimized]);
 
   const toggleShareFullscreen = useCallback(async () => {
     if (!isShareFullscreen) {
@@ -2234,8 +2436,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               <img
                 src="/icon-192.png?v=3"
                 alt="النجاح للتدريب والاستشارات"
-                onClick={handleLabLogoSecretTap}
-                className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs select-none"
+                onClick={handleLabTopLogoHomeTap}
+                className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs select-none cursor-pointer"
                 draggable={false}
               />
               <span className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
@@ -2258,7 +2460,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 src="/icon-192.png?v=3"
                 alt="النجاح للتدريب والاستشارات"
                 onClick={handleLabLogoSecretTap}
-                className="w-16 h-16 mx-auto rounded-full object-cover shadow-md ring-2 ring-amber-400/70 select-none"
+                className="w-16 h-16 mx-auto rounded-full object-cover shadow-md ring-2 ring-amber-400/70 select-none cursor-pointer"
                 draggable={false}
               />
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
@@ -2315,8 +2517,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
         {renderLabSetupModal()}
 
-        <footer className="max-w-[1440px] mx-auto w-full px-6 py-3 text-center text-xs text-slate-500 dark:text-slate-400">
-          النجاح للتدريب والاستشارات
+        <footer className="max-w-[1440px] mx-auto w-full px-6 py-3 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <span>النجاح للتدريب والاستشارات</span>
+          <button
+            type="button"
+            onClick={openLabSetupModal}
+            aria-label="إدارة المعمل"
+            className="w-2.5 h-2.5 rounded-full bg-slate-400/45 hover:bg-amber-500 transition-colors cursor-pointer shrink-0"
+          />
         </footer>
       </div>
     );
@@ -2340,9 +2548,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   // Normal share state shows a slim top strip with a Maximize button.
   // Maximized fullscreen fills 100% of the monitor (native Fullscreen API) with ONLY a compact
   // floating circular badge showing name, code, points, remaining session time, and Minimize.
-  if (liveScreenState?.isSharing && liveScreenFrame) {
+  if (liveScreenState?.isSharing && liveScreenFrame && !isShareMinimized) {
     const sourceLabel =
-      liveScreenState.sourceType === 'powerpoint'
+      liveScreenState.sourceType === 'whiteboard'
+        ? 'السبورة البيضاء المباشرة'
+        : liveScreenState.sourceType === 'powerpoint'
         ? 'عرض باوربوينت مباشر'
         : liveScreenState.sourceType === 'pdf'
         ? 'عرض ملف PDF مباشر'
@@ -2596,6 +2806,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span>تكبير</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsShareMinimized(true)}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                title="العودة المؤقتة لشاشة المعمل مع استمرار إمكانية الرجوع للبث"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>عودة للمعمل</span>
               </button>
             </div>
           </div>
@@ -2884,12 +3103,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
       {/* Fixed Live Trainer Broadcast Notification Dock (stays pinned right under the fixed top bar while student scrolls) */}
       {(() => {
+        const hasScreenShareDock = Boolean(liveScreenState?.isSharing && liveScreenFrame && isShareMinimized);
         const hasNagahHootDock = Boolean(nagahHootState?.isActive && !isNagahHootOpen);
         const hasExtActivityDock = Boolean(activeExternalActivity);
         const hasQuestionDock = Boolean(!nagahHootState?.isActive && activeQuestion && !activeQuestion.closed);
         const hasFileDock = Boolean(pushedFile || sharedFilesHistory.length > 0);
         const hasLinkDock = Boolean(pushedUrl?.url || sharedLinksHistory.length > 0);
-        const hasAnyDock = hasNagahHootDock || hasExtActivityDock || hasQuestionDock || hasFileDock || hasLinkDock;
+        const hasAnyDock = hasScreenShareDock || hasNagahHootDock || hasExtActivityDock || hasQuestionDock || hasFileDock || hasLinkDock;
         if (!hasAnyDock) return null;
         const latestFile = pushedFile || sharedFilesHistory[0] || null;
         const latestLink = (pushedUrl?.url ? pushedUrl : sharedLinksHistory[0]) || null;
@@ -2900,6 +3120,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                 بث مباشر من المدرب:
               </span>
+
+              {hasScreenShareDock && (
+                <button
+                  type="button"
+                  onClick={() => setIsShareMinimized(false)}
+                  className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                >
+                  <span>📺</span>
+                  <span>العودة للسبورة / البث المباشر</span>
+                </button>
+              )}
 
               {hasNagahHootDock && (
                 <button
@@ -4018,7 +4249,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       {renderLabSetupModal()}
 
       <footer className="w-full px-4 sm:px-6 py-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-        <span>النجاح للتدريب والاستشارات</span>
+        <div className="flex items-center gap-2">
+          <span>النجاح للتدريب والاستشارات</span>
+          <button
+            type="button"
+            onClick={openLabSetupModal}
+            aria-label="إدارة المعمل"
+            className="w-2.5 h-2.5 rounded-full bg-slate-400/45 hover:bg-amber-500 transition-colors cursor-pointer shrink-0"
+          />
+        </div>
         <span>
           {wsConnected
             ? 'متصل لحظياً بالمعمل'

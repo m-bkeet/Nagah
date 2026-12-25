@@ -10,7 +10,7 @@ import { db } from './db';
 import { getSystemQuotaStatus } from './systemQuotaService';
 import { registerOgPreviewRoutes } from './ogPreviewService';
 
-import { authMiddleware, requireRole, STAFF_ROLES } from './securityMiddleware';
+import { authMiddleware, requireRole, getAllowedCorsOrigin, STAFF_ROLES } from './securityMiddleware';
 
 const app = express();
 
@@ -81,13 +81,18 @@ app.get(['/health', '/api/health'], async (_req, res) => {
   });
 });
 
-// Add CORS to allow external forms/apps to hit the public APIs
-app.use(cors({
-  origin: true,
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-id', 'x-branch-id', 'x-trainer-id', 'x-trainee-id', 'x-fresh', 'X-Requested-With']
-}));
+// Scoped CORS for allowed origins only (prevents untrusted cross-origin credential reflection)
+app.use((req, res, next) => {
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  const hostHeader = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+  const allowedOrigin = getAllowedCorsOrigin(originHeader, hostHeader);
+  cors({
+    origin: allowedOrigin ? allowedOrigin : false,
+    credentials: Boolean(allowedOrigin),
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-id', 'x-branch-id', 'x-trainer-id', 'x-trainee-id', 'x-fresh', 'X-Requested-With']
+  })(req, res, next);
+});
 
 app.use(express.json({ limit: '15mb' }));
 app.use(express.text({ limit: '15mb', type: ['application/json', 'text/plain', '*/*'] }));
@@ -179,6 +184,7 @@ app.use(async (req, res, next) => {
       urlPath.startsWith('/classroom/') ||
       urlPath.startsWith('/rtc/') ||
       urlPath.startsWith('/system/quota') ||
+      urlPath.startsWith('/system/network-context') ||
       urlPath.startsWith('/audit-logs') ||
       urlPath.startsWith('/backup') ||
       urlPath.startsWith('/notifications') ||

@@ -1,6 +1,6 @@
 {
   "name": "nagah",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Nagah - منصة النجاح بالكامل (المدير + بوابة المدربين + وضع المعمل المحلي LAN والسحابي Vercel)",
   "main": "main.cjs",
   "author": "Nagah Training Center",
@@ -22,6 +22,10 @@
     "appId": "com.nagah.app",
     "productName": "Nagah",
     "asar": true,
+    "asarUnpack": [
+      "icon.ico",
+      "icon.png"
+    ],
     "afterPack": "./afterPack.cjs",
     "directories": {
       "output": "release"
@@ -41,6 +45,14 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "icon.png",
+        "to": "icon.png"
       }
     ],
     "win": {

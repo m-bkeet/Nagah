@@ -486,8 +486,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     };
 
     fetchBroadcast();
-    const pollMs = !wsConnected ? (nagahHootState?.isActive ? 2500 : 4500) : 15000;
-    const pollId = isLoggedIn
+    const isVercelHost =
+      typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
+    const pollMs = isVercelHost
+      ? (nagahHootState?.isActive ? 4000 : 0)
+      : (!wsConnected ? (nagahHootState?.isActive ? 2500 : 4500) : 15000);
+    const pollId = isLoggedIn && pollMs > 0
       ? setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           fetchBroadcast();

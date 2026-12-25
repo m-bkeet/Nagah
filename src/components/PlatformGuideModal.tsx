@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
+import { normalizeSecretDigits } from '../utils/normalizeDigits';
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
@@ -178,9 +179,9 @@ export const PlatformGuideModal: React.FC<PlatformGuideModalProps> = ({
 
   const handleSaveAdminGuide = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanAdminPin = editAdminPasscode.trim() || '2026';
-    const cleanTrainerPin = editTrainerPasscode.trim() || '1234';
-    const cleanLabPin = editLabPasscode.trim() || '7777';
+    const cleanAdminPin = normalizeSecretDigits(editAdminPasscode) || '2026';
+    const cleanTrainerPin = normalizeSecretDigits(editTrainerPasscode) || '1234';
+    const cleanLabPin = normalizeSecretDigits(editLabPasscode) || '7777';
     const cleanHomeTaps = Math.max(3, Math.min(15, Number(editHomeTapCount) || 5));
     const cleanLabTaps = Math.max(3, Math.min(15, Number(editLabTapCount) || 7));
     const cleanItems = editCustomItems

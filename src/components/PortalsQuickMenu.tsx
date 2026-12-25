@@ -298,7 +298,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     const batContent = buildNagahLabStudentBat(kioskUrl, baseUrl);
 
     try {
-      const blob = new Blob([batContent], { type: 'application/x-bat;charset=utf-8' });
+      const blob = new Blob([batContent], { type: 'application/octet-stream' });
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = blobUrl;
@@ -307,9 +307,14 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
-      showToast('تم تنزيل ملف تثبيت معمل النجاح — شغّله ثم اضغط كليك يمين على اختصار «معمل النجاح» بسطح المكتب ← Pin to taskbar لتثبيته بأيقونة النجاح الدائرية!', 'success');
+      showToast('تم تنزيل ملف تثبيت معمل النجاح — شغّله من مجلد التنزيلات مباشرة (ولا ترسله عبر واتساب حتى لا يحجبه).', 'success');
     } catch {
-      window.open(`/api/download/lab-student-bat?url=${encodeURIComponent(kioskUrl)}`, '_blank');
+      const link = document.createElement('a');
+      link.href = `/api/download/lab-student-bat?url=${encodeURIComponent(kioskUrl)}`;
+      link.download = 'Nagah-Lab-Student.bat';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     }
   };
 

@@ -777,4 +777,111 @@ export class GoogleDriveService {
     const json = await response.json();
     return json;
   }
+
+  // Encrypt any Term Archive / Backup JSON with AES-256-GCM + PBKDF2 SHA-256 using Web Crypto API
+  static async encryptArchivePayload(archiveData: any, passphrase: string): Promise<any> {
+    const cleanPass = String(passphrase || '').trim();
+    if (!cleanPass || typeof window === 'undefined' || !window.crypto?.subtle) {
+      return archiveData;
+    }
+    const enc = new TextEncoder();
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const keyMaterial = await window.crypto.subtle.importKey(
+      'raw',
+      enc.encode(cleanPass),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveKey']
+    );
+    const derivedKey = await window.crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+      keyMaterial,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt']
+    );
+    const plainBytes = enc.encode(JSON.stringify(archiveData));
+    const cipherBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, derivedKey, plainBytes);
+    const toB64 = (arr: Uint8Array) => {
+      let bin = '';
+      for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+      return btoa(bin);
+    };
+    return {
+      format: 'NAGAH_ENCRYPTED_TERM_ARCHIVE_V1',
+      algorithm: 'AES-256-GCM',
+      kdf: 'PBKDF2-SHA256-100000',
+      termTitle: archiveData?.termTitle || 'أرشيف فصل دراسي',
+      archivedAt: archiveData?.archivedAt || new Date().toISOString(),
+      saltB64: toB64(salt),
+      ivB64: toB64(iv),
+      cipherB64: toB64(new Uint8Array(cipherBuf))
+    };
+  }
+
+  // Upload (optionally AES-256 encrypted) Term Archive JSON directly to Google Drive
+  static async uploadTermArchive(
+    archiveData: any,
+    passphrase?: string,
+    tokenOverride?: string
+  ): Promise<{ success: boolean; fileId: string; fileName: string; encrypted: boolean }> {
+    let token = tokenOverride || this.getStoredToken();
+    if (!token) {
+      token = await this.requestAccessToken();
+    }
+
+    const encrypted = Boolean(passphrase && passphrase.trim().length > 0);
+    const finalPayload = encrypted
+      ? await this.encryptArchivePayload(archiveData, passphrase!.trim())
+      : archiveData;
+
+    const dateStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const safeTitle = String(archiveData?.termTitle || 'TermArchive').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 32);
+    const fileName = `Nagah_TermArchive_${safeTitle}_${dateStr}${encrypted ? '.enc' : ''}.json`;
+    const fileContent = JSON.stringify(finalPayload, null, 2);
+
+    const folderId = await this.getOrCreateCurriculumFolder(token).catch(() => '');
+    const metadata: any = {
+      name: fileName,
+      mimeType: 'application/json',
+      description: encrypted
+        ? 'أرشيف فصل دراسي مشفر (AES-256) من نظام مركز النجاح للتدريب'
+        : 'أرشيف فصل دراسي من نظام مركز النجاح للتدريب'
+    };
+    if (folderId) metadata.parents = [folderId];
+
+    const boundary = '-------314159265358979323846';
+    const delimiter = `\r\n--${boundary}\r\n`;
+    const closeDelimiter = `\r\n--${boundary}--`;
+    const multipartRequestBody =
+      delimiter +
+      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+      JSON.stringify(metadata) +
+      delimiter +
+      'Content-Type: application/json\r\n\r\n' +
+      fileContent +
+      closeDelimiter;
+
+    const response = await fetch(DRIVE_UPLOAD_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`
+      },
+      body: multipartRequestBody
+    });
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.disconnect();
+        throw new Error('انتهت صلاحية جلسة Google Drive، يرجى إعادة الربط');
+      }
+      const err = await response.text();
+      throw new Error(`فشل رفع أرشيف الفصل إلى Google Drive: ${err}`);
+    }
+
+    const data = await response.json();
+    return { success: true, fileId: data.id, fileName, encrypted };
+  }
 }

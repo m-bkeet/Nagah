@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { normalizeSecretDigits } from '../utils/normalizeDigits';
 import { 
   GraduationCap, 
   Users, 
@@ -125,10 +126,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   const handleSubmitSecretPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = secretPin
-      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-      .trim();
+    const cleaned = normalizeSecretDigits(secretPin);
     if (!cleaned || isVerifyingSecretPin) return;
     setIsVerifyingSecretPin(true);
     setSecretPinError('');
@@ -554,7 +552,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
               disabled={isVerifyingSecretPin}
               value={secretPin}
               onChange={(e) => {
-                setSecretPin(e.target.value);
+                setSecretPin(normalizeSecretDigits(e.target.value));
                 setSecretPinError('');
               }}
               placeholder="••••"

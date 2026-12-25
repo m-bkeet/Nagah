@@ -4,7 +4,9 @@ import {
   getFirestoreQuotaMetrics,
   getNextPacificMidnightUtc,
   getRolePoolQuotaMetrics,
-  computeDynamicTrainerQuotas
+  computeDynamicTrainerQuotas,
+  computeDynamicGroupQuotas,
+  computeDynamicStudentQuotaSummary
 } from './firestoreStorage.ts';
 import { db } from './db.ts';
 import { getAiQuotaMetrics } from './gemini.ts';
@@ -447,14 +449,28 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
     rawDbForQuota.groups || [],
     rawDbForQuota.trainees || []
   );
+  const groupQuotas = computeDynamicGroupQuotas(
+    rawDbForQuota.groups || [],
+    rawDbForQuota.trainees || []
+  );
+  const studentQuotaSummary = computeDynamicStudentQuotaSummary(
+    rawDbForQuota.trainees || []
+  );
 
   const firestoreMetrics = {
     ...firestoreRaw,
     roleAllocations,
     trainerQuotas,
+    groupQuotas,
+    studentQuotaSummary,
+    labPolicy: {
+      mode: 'local_only_zero_cloud',
+      dailyWriteLimit: 0,
+      heartbeatsEnabled: false
+    },
     resetCountdownHours,
     resetCountdownMinutes,
-    storageUsageNote: 'سعة قاعدة البيانات المجانية 1 جيجابايت تكفي لأكثر من 50,000 طالب'
+    storageUsageNote: 'سعة قاعدة البيانات المجانية 1 جيجابايت تكفي لأكثر من 50,000 طالب — المعمل يعمل محلياً 0% سحابة'
   };
 
   const cloudRunProd = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';

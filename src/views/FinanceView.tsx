@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { normalizeSecretDigits } from '../utils/normalizeDigits';
 import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -204,8 +205,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
   const handleExecuteResetSecretTreasury = async () => {
     setIsExecutingSecretReset(true);
     try {
+      const cleanSecretPin = normalizeSecretDigits(secretPin);
       const res = await api.resetSecretTreasury({
-        pin: secretPin,
+        pin: cleanSecretPin,
         userId: user?.id,
         userName: user?.fullName,
         userRole: user?.role,
@@ -214,7 +216,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       if (res.success) {
         showToast('تم تصفير الخزنة السرية بنجاح.', 'success');
         setIsResetSecretTreasuryConfirmOpen(false);
-        const archRes = await api.getSecretArchives(secretPin, user?.role);
+        const archRes = await api.getSecretArchives(cleanSecretPin, user?.role);
         if (archRes.success) {
           setSecretArchives(archRes.archives || []);
         }
@@ -228,7 +230,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
   const handleExecuteResetAndArchive = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetPin) {
+    const cleanResetPin = normalizeSecretDigits(resetPin);
+    if (!cleanResetPin) {
       showToast('يرجى إدخال رمز الأمان السري للمدير', 'warning');
       return;
     }
@@ -236,7 +239,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     try {
       const res = await api.resetFinancialsAndArchive({
         archiveTitle,
-        pin: resetPin,
+        pin: cleanResetPin,
         userId: user?.id,
         userName: user?.fullName
       });
@@ -255,13 +258,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
 
   const handleVerifySecretAccess = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!secretPin) {
+    const cleanSecretPin = normalizeSecretDigits(secretPin);
+    if (!cleanSecretPin) {
       showToast('يرجى إدخال رمز المدير السري', 'warning');
       return;
     }
     setIsLoadingArchives(true);
     try {
-      const res = await api.getSecretArchives(secretPin);
+      const res = await api.getSecretArchives(cleanSecretPin);
       if (res.success) {
         setSecretArchives(res.archives || []);
         setIsVerifiedSecret(true);
@@ -3264,7 +3268,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                   type="password"
                   placeholder="أدخل رمز المدير (الافتراضي: 1234)"
                   value={resetPin}
-                  onChange={(e) => setResetPin(e.target.value)}
+                  onChange={(e) => setResetPin(normalizeSecretDigits(e.target.value))}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-rose-500"
                   required
                 />
@@ -3326,7 +3330,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
                     type="password"
                     placeholder="أدخل رمز الإدارة السري"
                     value={secretPin}
-                    onChange={(e) => setSecretPin(e.target.value)}
+                    onChange={(e) => setSecretPin(normalizeSecretDigits(e.target.value))}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 font-mono text-center focus:outline-none focus:border-indigo-500"
                     required
                   />

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { normalizeSecretDigits } from '../utils/normalizeDigits';
 import { readExcelFileSheets } from '../utils/excelHelper';
 import { useCenter } from '../context/CenterContext';
 import { ElectronicPaymentWidget } from '../components/ElectronicPaymentWidget';
@@ -299,11 +300,18 @@ export const SettingsView: React.FC = () => {
   const [isGoogleSheetsModalOpen, setIsGoogleSheetsModalOpen] = useState(false);
   const [isGoogleWorkspaceModalOpen, setIsGoogleWorkspaceModalOpen] = useState(false);
 
-  // Term Rollover / Archive State
+  // Term Rollover / Archive State (keeps reusable Course Exam Bank by default!)
   const [termArchives, setTermArchives] = useState<any[]>([]);
   const [archiveTermTitle, setArchiveTermTitle] = useState('الترم الأول 2026/2027');
-  const [archiveSections, setArchiveSections] = useState({ exams: true, attendance: true, homeworks: true });
+  const [archiveSections, setArchiveSections] = useState({
+    clearExams: false,
+    clearExamResults: true,
+    attendance: true,
+    homeworks: true
+  });
+  const [archivePassword, setArchivePassword] = useState('');
   const [isArchivingTerm, setIsArchivingTerm] = useState(false);
+  const [uploadingArchiveId, setUploadingArchiveId] = useState<string | null>(null);
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
 
   useEffect(() => {
@@ -320,14 +328,15 @@ export const SettingsView: React.FC = () => {
     try {
       const res = await api.archiveTerm({
         termTitle: archiveTermTitle.trim() || 'فصل دراسي مؤرشف',
-        archiveExams: archiveSections.exams,
-        archiveAttendance: archiveSections.attendance,
-        archiveHomeworks: archiveSections.homeworks
+        clearExams: archiveSections.clearExams,
+        clearExamResults: archiveSections.clearExamResults,
+        clearAttendance: archiveSections.attendance,
+        clearHomeworkSubmissions: archiveSections.homeworks
       });
       if (res?.success) {
         if (res.archive) setTermArchives(prev => [res.archive, ...prev]);
         setShowArchiveConfirm(false);
-        showToast('تمت أرشفة الفصل الدراسي والترحيل للترم الجديد مع الحفاظ على الطلاب والأرصدة والدورات!', 'success');
+        showToast(res.message || 'تمت أرشفة الفصل الدراسي والترحيل للترم الجديد مع الحفاظ على الطلاب والأرصدة والدورات!', 'success');
         refreshAll();
       }
     } catch (err: any) {
@@ -337,14 +346,40 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleDownloadTermArchiveJson = (arch: any) => {
-    const blob = new Blob([JSON.stringify(arch, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `term-archive-${arch.id || Date.now()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const handleDownloadTermArchiveJson = async (arch: any) => {
+    try {
+      const hasPass = Boolean(archivePassword.trim());
+      const finalObj = hasPass
+        ? await GoogleDriveService.encryptArchivePayload(arch, archivePassword.trim())
+        : arch;
+      const blob = new Blob([JSON.stringify(finalObj, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `term-archive-${arch.id || Date.now()}${hasPass ? '.enc' : ''}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(hasPass ? 'تم تنزيل أرشيف الفصل مشفراً بـ AES-256 🔐' : 'تم تنزيل ملف أرشيف الفصل الدراسي بنجاح', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر تجهيز ملف الأرشيف', 'error');
+    }
+  };
+
+  const handleUploadTermArchiveToDrive = async (arch: any) => {
+    setUploadingArchiveId(arch.id);
+    try {
+      const res = await GoogleDriveService.uploadTermArchive(arch, archivePassword.trim() || undefined);
+      showToast(
+        res.encrypted
+          ? `تم رفع الأرشيف المشفر إلى Google Drive (${res.fileName}) 🔐☁️`
+          : `تم رفع الأرشيف إلى Google Drive (${res.fileName}) ☁️`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر رفع الأرشيف إلى Google Drive', 'error');
+    } finally {
+      setUploadingArchiveId(null);
+    }
   };
 
   const [resetOptions, setResetOptions] = useState({
@@ -1074,16 +1109,7 @@ export const SettingsView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-700 dark:text-slate-200">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={archiveSections.exams}
-                        onChange={(e) => setArchiveSections(prev => ({ ...prev, exams: e.target.checked }))}
-                        className="w-4 h-4 accent-amber-500 rounded"
-                      />
-                      <span>أرشفة الاختبارات والنتائج</span>
-                    </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
@@ -1091,7 +1117,7 @@ export const SettingsView: React.FC = () => {
                         onChange={(e) => setArchiveSections(prev => ({ ...prev, attendance: e.target.checked }))}
                         className="w-4 h-4 accent-amber-500 rounded"
                       />
-                      <span>أرشفة الحضور والغياب</span>
+                      <span>أرشفة وإخفاء حضور الترم الأول</span>
                     </label>
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -1100,14 +1126,45 @@ export const SettingsView: React.FC = () => {
                         onChange={(e) => setArchiveSections(prev => ({ ...prev, homeworks: e.target.checked }))}
                         className="w-4 h-4 accent-amber-500 rounded"
                       />
-                      <span>أرشفة تسليمات الواجبات</span>
+                      <span>أرشفة وإخفاء تسليمات الواجبات</span>
                     </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={archiveSections.clearExamResults}
+                        onChange={(e) => setArchiveSections(prev => ({ ...prev, clearExamResults: e.target.checked }))}
+                        className="w-4 h-4 accent-amber-500 rounded"
+                      />
+                      <span>تصفير نتائج الطلاب (مع بقاء الاختبارات للدورات)</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-rose-600 dark:text-rose-400">
+                      <input
+                        type="checkbox"
+                        checked={archiveSections.clearExams}
+                        onChange={(e) => setArchiveSections(prev => ({ ...prev, clearExams: e.target.checked }))}
+                        className="w-4 h-4 accent-rose-500 rounded"
+                      />
+                      <span>حذف بنك الاختبارات أيضاً (اختياري)</span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                      كلمة مرور تشفير الأرشيف (AES-256 — اختياري لحماية الملف عند التنزيل أو الرفع لـ Drive):
+                    </label>
+                    <input
+                      type="password"
+                      value={archivePassword}
+                      onChange={(e) => setArchivePassword(e.target.value)}
+                      placeholder="اتركه فارغاً بدون تشفير أو أدخل كلمة سر"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    />
                   </div>
 
                   {!showArchiveConfirm ? (
                     <button
                       type="button"
-                      disabled={!archiveSections.exams && !archiveSections.attendance && !archiveSections.homeworks}
+                      disabled={!archiveSections.clearExams && !archiveSections.clearExamResults && !archiveSections.attendance && !archiveSections.homeworks}
                       onClick={() => setShowArchiveConfirm(true)}
                       className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-sm transition-all cursor-pointer disabled:opacity-50"
                     >
@@ -1116,7 +1173,7 @@ export const SettingsView: React.FC = () => {
                   ) : (
                     <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/40 space-y-2">
                       <p className="text-xs font-bold text-slate-900 dark:text-amber-200">
-                        تأكيد نقل السجلات المحددة إلى أرشيف «{archiveTermTitle}» مع الإبقاء على كافة الطلاب والحسابات؟
+                        تأكيد نقل سجلات الترم الأول إلى أرشيف «{archiveTermTitle}» مع الإبقاء على الطلاب والأرصدة {!archiveSections.clearExams ? 'وبنك الاختبارات للدورات' : ''}؟
                       </p>
                       <div className="flex items-center gap-2">
                         <button
@@ -1147,23 +1204,36 @@ export const SettingsView: React.FC = () => {
                   {termArchives.length === 0 ? (
                     <p className="text-[11px] text-slate-500 py-4 text-center">لا توجد فصول دراسية مؤرشفة بعد.</p>
                   ) : (
-                    <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                       {termArchives.map((arch) => (
                         <div key={arch.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-xs font-black text-slate-900 dark:text-white truncate">{arch.termTitle}</p>
                             <p className="text-[10px] text-slate-500 tabular-nums">
-                              {new Date(arch.archivedAt).toLocaleDateString('ar-EG')} · اختبارات: {arch.counts?.exams || 0} · حضور: {arch.counts?.attendance || 0} · واجبات: {arch.counts?.homeworkSubmissions || 0}
+                              {new Date(arch.archivedAt).toLocaleDateString('ar-EG')} · نتائج: {arch.counts?.examResultsCount ?? arch.counts?.examsCount ?? 0} · حضور: {arch.counts?.attendanceCount ?? arch.counts?.attendance ?? 0} · واجبات: {arch.counts?.homeworksCount ?? arch.counts?.homeworkSubmissions ?? 0}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadTermArchiveJson(arch)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>JSON</span>
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleUploadTermArchiveToDrive(arch)}
+                              disabled={uploadingArchiveId === arch.id}
+                              title="رفع الأرشيف مباشرة إلى Google Drive"
+                              className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                            >
+                              <CloudUpload className="w-3 h-3" />
+                              <span>{uploadingArchiveId === arch.id ? '...' : 'Drive'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadTermArchiveJson(arch)}
+                              title={archivePassword.trim() ? 'تنزيل أرشيف مشفر AES-256' : 'تنزيل ملف الأرشيف JSON'}
+                              className="px-2 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>{archivePassword.trim() ? 'مشفر' : 'JSON'}</span>
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1489,7 +1559,7 @@ export const SettingsView: React.FC = () => {
                         placeholder="2026"
                         value={settings.adminPasscode || ''}
                         onChange={(e) => {
-                          const val = e.target.value;
+                          const val = normalizeSecretDigits(e.target.value);
                           setSettings({ ...settings, adminPasscode: val });
                           localStorage.setItem('nagah_admin_passcode', val);
                         }}
@@ -1507,7 +1577,7 @@ export const SettingsView: React.FC = () => {
                         placeholder="1234"
                         value={settings.trainerPasscode || ''}
                         onChange={(e) => {
-                          const val = e.target.value;
+                          const val = normalizeSecretDigits(e.target.value);
                           setSettings({ ...settings, trainerPasscode: val });
                         }}
                         className="w-full bg-slate-50 dark:bg-slate-800 border border-indigo-300 dark:border-indigo-500/40 rounded-xl px-3 py-2 text-indigo-800 dark:text-indigo-300 font-mono font-bold focus:border-indigo-500 focus:outline-none"
@@ -1524,7 +1594,7 @@ export const SettingsView: React.FC = () => {
                         placeholder="7777"
                         value={settings.labPasscode || ''}
                         onChange={(e) => {
-                          const val = e.target.value;
+                          const val = normalizeSecretDigits(e.target.value);
                           setSettings({ ...settings, labPasscode: val });
                         }}
                         className="w-full bg-slate-50 dark:bg-slate-800 border border-sky-300 dark:border-sky-500/40 rounded-xl px-3 py-2 text-sky-800 dark:text-sky-300 font-mono font-bold focus:border-sky-500 focus:outline-none"
@@ -1560,6 +1630,42 @@ export const SettingsView: React.FC = () => {
                           className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold focus:border-purple-500 focus:outline-none"
                         />
                       </div>
+                    </div>
+
+                    <div className="col-span-1 md:col-span-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl space-y-2">
+                      <label className="block text-slate-800 dark:text-slate-100 font-bold text-xs">
+                        🌐 عنوان IP الأساسي لشبكة السنتر (Primary Center IP للمزامنة التلقائية الصامتة)
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          placeholder="192.168.1.10"
+                          value={settings.primaryCenterIp || ''}
+                          onChange={(e) => setSettings({ ...settings, primaryCenterIp: e.target.value.trim() })}
+                          className="flex-1 min-w-[180px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono font-bold focus:border-emerald-500 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await api.savePrimaryCenterIp({ useCurrent: true });
+                              if (res?.primaryCenterIp) {
+                                setSettings((prev) => ({ ...prev, primaryCenterIp: res.primaryCenterIp }));
+                                showToast(`تم تثبيت الآي بي الأساسي للسنتر: ${res.primaryCenterIp}`, 'success');
+                              }
+                            } catch {
+                              showToast('تعذر التقاط الآي بي الحالي تلقائياً', 'error');
+                            }
+                          }}
+                          className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer transition-colors"
+                        >
+                          تعيين الآي بي الحالي تلقائياً
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        داخل شبكة السنتر (LAN) يتم تشغيل الحصص والمزامنة المجمعة تلقائياً بصفر استهلاك للسحابة؛ وخارج السنتر تظهر رسالة اختيار التحميل.
+                      </p>
                     </div>
 
                     <div className="col-span-1 md:col-span-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4">

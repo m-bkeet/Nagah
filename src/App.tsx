@@ -14,6 +14,10 @@ import { AudioAutoplayUnlockBanner } from './components/AudioAutoplayUnlockBanne
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalAccessGuard } from './components/PortalAccessGuard';
+import { LocalVaultConsentModal } from './components/LocalVaultConsentModal';
+import { RemoteUpdatePromptBanner } from './components/RemoteUpdatePromptBanner';
+import { GoogleDriveStartupPrompt } from './components/GoogleDriveStartupPrompt';
+import { attachVaultWindowLifecycle } from './services/localCourseVaultService';
 
 // Resilient Lazy Import Helper with In-Place Retry (avoids reload storms that trigger Rate Exceeded)
 const lazyWithRetry = <T extends React.ComponentType<any>>(
@@ -476,6 +480,11 @@ const AppContent: React.FC = () => {
   };
 
   const standaloneView = renderPublicView();
+  useEffect(() => {
+    const detach = attachVaultWindowLifecycle();
+    return () => detach();
+  }, []);
+
   if (standaloneView) {
     return (
       <Suspense fallback={<ViewLoadingFallback />}>
@@ -483,6 +492,8 @@ const AppContent: React.FC = () => {
         <ToastContainer />
         <PrintModal />
         <PwaUpdateToast />
+        <LocalVaultConsentModal />
+        <RemoteUpdatePromptBanner />
       </Suspense>
     );
   }
@@ -613,9 +624,7 @@ const AppContent: React.FC = () => {
         {/* Dynamic Main View Area - Independent Touch & Momentum Scroll Container */}
         <main 
           id="main-content-scrollable"
-          className={`flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 pb-24 md:pb-8 custom-scrollbar overscroll-contain transition-all duration-300 bg-white dark:bg-[#080a14] ${
-            isSidebarCollapsed ? 'md:pr-14 xl:pr-16' : 'md:pr-60 xl:pr-64'
-          }`}
+          className="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 pb-24 md:pb-8 custom-scrollbar overscroll-contain transition-all duration-300 bg-white dark:bg-[#080a14]"
         >
           <ErrorBoundary key={activeTab} fallbackTitle={`حدث خطأ في تحميل هذا التبويب (${activeTab})`}>
             <Suspense fallback={<ViewLoadingFallback />}>
@@ -650,6 +659,9 @@ const AppContent: React.FC = () => {
       <PwaUpdateToast />
       <IdleSleepWatcher />
       <AutoLocalBackupWatcher />
+      <LocalVaultConsentModal />
+      <RemoteUpdatePromptBanner />
+      <GoogleDriveStartupPrompt />
     </div>
   );
 };

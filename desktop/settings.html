@@ -102,8 +102,23 @@
     let firstStudentUrl = '';
     let hasPinSet = false;
 
+    const normalizeDigits = (v) =>
+      String(v || '')
+        .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .trim();
+    pinAttemptEl.addEventListener('input', () => {
+      const cleaned = normalizeDigits(pinAttemptEl.value);
+      if (pinAttemptEl.value !== cleaned) pinAttemptEl.value = cleaned;
+    });
+    settingsPinEl.addEventListener('input', () => {
+      const cleaned = normalizeDigits(settingsPinEl.value);
+      if (settingsPinEl.value !== cleaned) settingsPinEl.value = cleaned;
+    });
+
     async function tryUnlock() {
-      const ok = await api.verifyPin(pinAttemptEl.value);
+      const ok = await api.verifyPin(normalizeDigits(pinAttemptEl.value));
       if (ok) {
         pinGate.style.display = 'none';
         settingsBody.style.display = 'block';
@@ -154,7 +169,7 @@
       const mode = modeEl.value;
       const cloudUrl = cloudUrlEl.value.trim() || 'https://ngah.vercel.app';
       const port = Number(portEl.value) || 3000;
-      const newPin = settingsPinEl.value.trim();
+      const newPin = normalizeDigits(settingsPinEl.value);
       const payload = { defaultView, mode, cloudUrl, port };
       if (newPin) payload.settingsPin = newPin;
       await api.saveConfig(payload);

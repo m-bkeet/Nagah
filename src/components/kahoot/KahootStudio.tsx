@@ -37,6 +37,7 @@ import {
 import { Group, Course, Trainee } from '../../types';
 import { api } from '../../services/api';
 import { NagahCupLeaderboardPanel } from './NagahCupLeaderboardPanel';
+import { NagahHootSummaryCard, NagahHootQuestionStatItem } from './NagahHootSummaryCard';
 import { getAvatarMeta } from './NagahHootPlayerArena';
 import {
   buildAllCurriculumKahootDecks,
@@ -103,7 +104,7 @@ interface KahootStudioProps {
   groups?: Group[];
   courses?: Course[];
   trainees?: Trainee[];
-  connectedLabStudents?: Array<{ studentCode: string; studentName: string }>;
+  connectedLabStudents?: Array<{ studentCode: string; studentName: string; latencyMs?: number; wsOnline?: boolean }>;
   sessionContext?: NagahHootSessionContext;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onAwardPoints?: (traineeId: string, points: number, reason: string) => void;
@@ -126,13 +127,30 @@ interface LivePlayer {
   groupName?: string;
   score: number;
   streak: number;
+  maxStreak?: number;
   correctCount: number;
   answeredCount: number;
+  accuracyPct?: number;
+  avgResponseMs?: number;
+  rankDelta?: number;
   lastAnswerIndex?: number;
   lastEarnedPoints?: number;
   lastAnswerCorrect?: boolean;
+  lastAnswerPartial?: boolean;
   starsEarned?: number;
   isBot?: boolean;
+  latencyMs?: number;
+  wsOnline?: boolean;
+}
+
+interface SpecialAwardItem {
+  key: string;
+  title: string;
+  emoji: string;
+  playerId: string;
+  nickname: string;
+  avatar?: string;
+  detail: string;
 }
 
 interface CupStandingRow {
@@ -434,7 +452,10 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const wsConnRef = useRef<LabWsConnection | null>(null);
   const lastNhAppliedRef = useRef<{ roomId: string; updatedAt: number }>({ roomId: '', updatedAt: 0 });
   const [wsConnected, setWsConnected] = useState<boolean>(false);
-  const [wsConnectedStudents, setWsConnectedStudents] = useState<Array<{ studentCode: string; studentName: string }>>([]);
+  const [wsLatencyMs, setWsLatencyMs] = useState<number | null>(null);
+  const [wsConnectedStudents, setWsConnectedStudents] = useState<
+    Array<{ studentCode: string; studentName: string; latencyMs?: number; wsOnline?: boolean }>
+  >([]);
   const [roomActiveOnServer, setRoomActiveOnServer] = useState<boolean>(false);
   const roomActiveRef = useRef<boolean>(false);
   roomActiveRef.current = roomActiveOnServer;
@@ -453,6 +474,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   });
   const [maxStarsPerMatch, setMaxStarsPerMatch] = useState<number>(10);
   const [teamStandings, setTeamStandings] = useState<TeamStandingRow[]>([]);
+  const [questionStats, setQuestionStats] = useState<Record<string, NagahHootQuestionStatItem>>({});
+  const [missedQuestions, setMissedQuestions] = useState<NagahHootQuestionStatItem[]>([]);
+  const [masteryRoundCount, setMasteryRoundCount] = useState<number>(0);
   const [highlightedWordIndices, setHighlightedWordIndices] = useState<number[]>([]);
   const [answerKeyColor, setAnswerKeyColor] = useState<string>('#fde047');
   const [laserMode, setLaserMode] = useState<boolean>(false);
@@ -464,17 +488,27 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [joinedPlayers, setJoinedPlayers] = useState<LivePlayer[]>([]);
   const [responsesCount, setResponsesCount] = useState<number>(0);
   const [answerBreakdown, setAnswerBreakdown] = useState<number[]>([0, 0, 0, 0]);
+  const [endedEarly, setEndedEarly] = useState<boolean>(false);
+  const [questionsPlayed, setQuestionsPlayed] = useState<number>(0);
+  const [currentMaxDurationSec, setCurrentMaxDurationSec] = useState<number>(20);
+  const [easiestQuestion, setEasiestQuestion] = useState<NagahHootQuestionStatItem | null>(null);
+  const [specialAwards, setSpecialAwards] = useState<SpecialAwardItem[]>([]);
+  const [liveReactions, setLiveReactions] = useState<Array<{ id: string; emoji: string; fromName: string }>>([]);
   const [cupStandings, setCupStandings] = useState<CupStandingRow[]>([]);
   const [activeGroupCupRank, setActiveGroupCupRank] = useState<CupStandingRow | null>(null);
 
   const mergedConnectedLabStudents = useMemo(() => {
-    const map = new Map<string, { studentCode: string; studentName: string }>();
+    const map = new Map<string, { studentCode: string; studentName: string; latencyMs?: number; wsOnline?: boolean }>();
     [...connectedLabStudents, ...wsConnectedStudents].forEach((s) => {
       const code = String(s?.studentCode || '').trim().toUpperCase();
       if (!code) return;
-      if (!map.has(code)) {
-        map.set(code, { studentCode: code, studentName: s.studentName || code });
-      }
+      const prev = map.get(code);
+      map.set(code, {
+        studentCode: code,
+        studentName: s.studentName || prev?.studentName || code,
+        latencyMs: typeof s.latencyMs === 'number' ? s.latencyMs : prev?.latencyMs,
+        wsOnline: typeof s.wsOnline === 'boolean' ? s.wsOnline : prev?.wsOnline
+      });
     });
     return Array.from(map.values());
   }, [connectedLabStudents, wsConnectedStudents]);
@@ -568,33 +602,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     };
   }, [selectedGradeKey, sessionContext?.courseId, sessionContext?.courseName, sessionContext?.groupName, initialBookFile?.id]);
 
-  // Auto-close active Nagah Hoot room when trainer closes/unmounts KahootStudio or closes the browser tab
-  useEffect(() => {
-    const closeOnExit = () => {
-      if (!roomActiveRef.current) return;
-      roomActiveRef.current = false;
-      try {
-        wsConnRef.current?.send('nagahhoot:close', { branchId: branchIdRef.current });
-      } catch {}
-      try {
-        const token = getAuthToken();
-        fetch('/api/lab/nagahhoot/host', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify({ event: 'nagahhoot:close', branchId: branchIdRef.current }),
-          keepalive: true
-        }).catch(() => {});
-      } catch {}
-    };
-    window.addEventListener('pagehide', closeOnExit);
-    return () => {
-      window.removeEventListener('pagehide', closeOnExit);
-      closeOnExit();
-    };
-  }, []);
+  // NOTE: Never auto-close active Nagah Hoot rooms on tab switch, unmount, or pagehide — trainer explicitly ends via "إنهاء وإعلان النتيجة" or "إغلاق المسابقة".
 
   const applyServerState = (s: any) => {
     if (!s) return;
@@ -625,6 +633,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       setResponsesCount(0);
       setAnswerBreakdown([0, 0, 0, 0]);
       setTeamStandings([]);
+      setQuestionStats({});
+      setMissedQuestions([]);
+      setMasteryRoundCount(0);
+      setEndedEarly(false);
+      setQuestionsPlayed(0);
+      setEasiestQuestion(null);
+      setSpecialAwards([]);
       setHighlightedWordIndices([]);
       setHostLaserPos(null);
       return;
@@ -650,6 +665,14 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     if (s.phaseDurations) setPhaseDurations(s.phaseDurations);
     if (typeof s.maxStarsPerMatch === 'number') setMaxStarsPerMatch(s.maxStarsPerMatch);
     if (Array.isArray(s.teamStandings)) setTeamStandings(s.teamStandings);
+    if (s.questionStats && typeof s.questionStats === 'object') setQuestionStats(s.questionStats);
+    if (Array.isArray(s.missedQuestions)) setMissedQuestions(s.missedQuestions);
+    if (typeof s.masteryRoundCount === 'number') setMasteryRoundCount(s.masteryRoundCount);
+    if (typeof s.endedEarly === 'boolean') setEndedEarly(s.endedEarly);
+    if (typeof s.questionsPlayed === 'number') setQuestionsPlayed(s.questionsPlayed);
+    if (typeof s.currentMaxDurationSec === 'number') setCurrentMaxDurationSec(s.currentMaxDurationSec);
+    if (s.easiestQuestion !== undefined) setEasiestQuestion(s.easiestQuestion || null);
+    if (Array.isArray(s.specialAwards)) setSpecialAwards(s.specialAwards);
     if (Array.isArray(s.highlightedWordIndices)) setHighlightedWordIndices(s.highlightedWordIndices);
     if (typeof s.answerKeyColor === 'string') setAnswerKeyColor(s.answerKeyColor);
     if (typeof s.autoAdvance === 'boolean') setAutoAdvance(s.autoAdvance);
@@ -689,6 +712,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       token,
       branchId: sessionContext?.branchId || 'global',
       onStatusChange: (connected) => setWsConnected(connected),
+      onLatencyChange: (ms) => setWsLatencyMs(ms),
       onEvent: (event, data) => {
         if (event === 'lab:init') {
           if (data?.nagahhootState) applyServerState(data.nagahhootState);
@@ -707,6 +731,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
           if (data.timerSeconds <= 5 && data.timerSeconds > 0) {
             kahootAudio.playTick(true);
           }
+        } else if (event === 'nagahhoot:reaction' && data?.emoji) {
+          const item = {
+            id: String(data.id || `${Date.now()}-${Math.random()}`),
+            emoji: String(data.emoji),
+            fromName: String(data.fromName || 'بطل النجاح')
+          };
+          setLiveReactions((prev) => [...prev.slice(-4), item]);
+          setTimeout(() => {
+            setLiveReactions((prev) => prev.filter((r) => r.id !== item.id));
+          }, 2600);
         }
       }
     });
@@ -737,18 +771,20 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     return () => clearInterval(timer);
   }, [roomActiveOnServer, wsConnected]);
 
+  const [lobbyMusicEnabled, setLobbyMusicEnabled] = useState<boolean>(false);
+
   useEffect(() => {
     kahootAudio.setMuted(isAudioMuted);
   }, [isAudioMuted]);
 
   useEffect(() => {
-    if (hostStage === 'lobby' && roomActiveOnServer && !isAudioMuted) {
+    if (hostStage === 'lobby' && roomActiveOnServer && !isAudioMuted && lobbyMusicEnabled) {
       kahootAudio.startLobbyMusic();
     } else {
       kahootAudio.stopLobbyMusic();
     }
     return () => kahootAudio.stopLobbyMusic();
-  }, [hostStage, roomActiveOnServer, isAudioMuted]);
+  }, [hostStage, roomActiveOnServer, isAudioMuted, lobbyMusicEnabled]);
 
   const sendHostCommand = async (event: string, data?: any): Promise<boolean> => {
     const token = getAuthToken();
@@ -791,7 +827,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   // Open/Broadcast active deck onto LAN server (Zero-Quota HTTP + WS broadcast)
   const openRoomOnServer = async (pkg: KahootGamePackage, resetPlayers = false): Promise<boolean> => {
     const ok = await sendHostCommand('nagahhoot:host_open', {
-      roomId: pkg.id,
+      roomId: `${pkg.id || 'room'}-${Date.now()}`,
       pin: gamePin,
       title: pkg.title,
       subject: sessionContext?.courseName || pkg.subject,
@@ -1137,7 +1173,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       .replace(/(\d{3})(\d{3})/, '$1 $2');
     setGamePin(randomPin);
     if (roomActiveOnServer) {
-      openRoomOnServer(activeGame);
+      sendHostCommand('nagahhoot:update_pin', { pin: randomPin });
     }
   };
 
@@ -1239,9 +1275,20 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <h2 className="text-xs sm:text-sm font-black text-white whitespace-nowrap">نجاح هوت</h2>
               <span
-                title={wsConnected ? 'متصل شبكة محلية' : 'جاري الاتصال بالمعمل'}
-                className={`w-2 h-2 rounded-full shrink-0 ${wsConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`}
-              />
+                title={wsConnected ? `متصل شبكة محلية (${wsLatencyMs ?? '--'}ms)` : 'جاري الاتصال بالمعمل'}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold tabular-nums border shrink-0 whitespace-nowrap ${
+                  !wsConnected
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-400/30'
+                    : (wsLatencyMs ?? 0) <= 60
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
+                    : (wsLatencyMs ?? 0) <= 180
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-400/30'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-400/30'
+                }`}
+              >
+                {wsConnected ? <Wifi className="w-2.5 h-2.5" /> : <WifiOff className="w-2.5 h-2.5" />}
+                <span>{wsConnected ? (wsLatencyMs !== null ? `${wsLatencyMs}ms` : 'متصل') : 'إعادة ربط'}</span>
+              </span>
               <span className="hidden md:inline text-[10px] text-slate-400 truncate max-w-[160px]">
                 {sessionContext?.groupName || 'القاعة'} · {sessionContext?.courseName || activeGame.subject}
               </span>
@@ -1325,6 +1372,21 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             >
               {isAudioMuted ? <VolumeX className="w-3 h-3 text-rose-400" /> : <Volume2 className="w-3 h-3 text-emerald-400" />}
             </button>
+
+            {hostStage === 'lobby' && roomActiveOnServer && !isAudioMuted && (
+              <button
+                type="button"
+                onClick={() => setLobbyMusicEnabled((v) => !v)}
+                title={lobbyMusicEnabled ? 'إيقاف موسيقى الانتظار' : 'تشغيل موسيقى الانتظار'}
+                className={`px-1.5 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                  lobbyMusicEnabled
+                    ? 'bg-emerald-600/30 border-emerald-400/50 text-emerald-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+                }`}
+              >
+                {lobbyMusicEnabled ? '🎵 موسيقى' : '🔇 هادئ'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -1809,6 +1871,19 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 : 'bg-gradient-to-b from-slate-950/75 via-indigo-950/70 to-slate-950/90'
             }`} />
             <div className="relative z-10 h-full flex flex-col justify-center">
+            {liveReactions.length > 0 && (
+              <div className="pointer-events-none fixed top-20 left-6 z-40 flex flex-col gap-1 items-start">
+                {liveReactions.map((r) => (
+                  <div
+                    key={r.id}
+                    className="px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-300/40 shadow-lg flex items-center gap-1.5 text-xs font-black text-white animate-bounce"
+                  >
+                    <span className="text-base leading-none">{r.emoji}</span>
+                    <span className="truncate max-w-[140px]">{r.fromName}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {/* LOBBY STAGE (compact — students sit in the side panel!) */}
             {hostStage === 'lobby' && (
               <div className="space-y-2.5 text-center my-auto">
@@ -1885,19 +1960,37 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             )}
 
             {roomActiveOnServer && hostStage !== 'lobby' && (
-              <div className="mb-2 flex items-center justify-between gap-2 flex-wrap bg-slate-950/80 border border-rose-500/30 px-3 py-1.5 rounded-xl">
-                <span className="text-[11px] font-black text-emerald-300 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="mb-2 flex items-center justify-between gap-2 flex-wrap bg-slate-950/85 border border-indigo-500/30 px-3 py-1.5 rounded-xl">
+                <span className="text-[11px] font-black text-emerald-300 flex items-center gap-1.5 tabular-nums">
+                  <Wifi className="w-3.5 h-3.5 text-emerald-400" />
                   <span>بث مباشر جارٍ الآن ({joinedPlayers.length} لاعب)</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={handleCancelAndCloseRoom}
-                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                  <span>إغلاق المسابقة</span>
-                </button>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {hostStage !== 'podium' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await sendHostCommand('nagahhoot:finish_early');
+                        if (ok) {
+                          onShowToast('تم إنهاء المسابقة وحساب النتائج وإعلان الأبطال على منصة التتويج! 🏆', 'success');
+                        }
+                      }}
+                      className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black flex items-center gap-1 cursor-pointer shadow"
+                      title="إنهاء المسابقة الآن واحتساب النقاط والترتيب وعرض منصة التتويج"
+                    >
+                      <Trophy className="w-3 h-3" />
+                      <span>إنهاء وإعلان النتيجة</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCancelAndCloseRoom}
+                    className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>إغلاق المسابقة</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1907,6 +2000,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 <div className="text-5xl animate-bounce">⚡</div>
                 <h2 className="text-3xl font-black text-white">استعدوا للتحدي!</h2>
                 <p className="text-sm text-indigo-300">السؤال الأول ينطلق الآن على جميع الأجهزة...</p>
+                <button
+                  type="button"
+                  onClick={() => sendHostCommand('nagahhoot:next')}
+                  className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-lg cursor-pointer transition-transform active:scale-95"
+                >
+                  بدء السؤال فوراً ⚡
+                </button>
               </div>
             )}
 
@@ -1916,9 +2016,11 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               const isReadOpts = hostStage === 'read_options';
               const isGo = hostStage === 'question';
               const qWords = String(currentQ.question || '').split(/\s+/).filter(Boolean);
+              const timerPct = Math.max(0, Math.min(100, Math.round((timerSeconds / Math.max(1, currentMaxDurationSec)) * 100)));
               return (
-                <div className="space-y-3">
-                  <div className="bg-slate-950/80 border border-slate-800 px-2 py-1.5 rounded-xl flex items-center justify-between gap-1.5 flex-wrap">
+                <div className="space-y-2.5">
+                  <div className="bg-slate-950/85 border border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-2 py-1.5 flex items-center justify-between gap-1.5 flex-wrap">
                     <div className="flex items-center gap-1 text-[10px] font-bold flex-wrap">
                       <span className="bg-indigo-600 text-white px-2 py-0.5 rounded-lg tabular-nums">
                         {currentQuestionIndex + 1}/{activeGame.questions.length}
@@ -2074,6 +2176,19 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         <strong className="text-white">{responsesCount}</strong>/{joinedPlayers.length}
                       </span>
                     </div>
+                  </div>
+                  <div className="h-1 w-full bg-slate-900">
+                    <div
+                      style={{ width: `${timerPct}%` }}
+                      className={`h-full transition-all duration-500 ${
+                        isGo && timerSeconds <= 5
+                          ? 'bg-rose-500'
+                          : isGo
+                          ? 'bg-emerald-400'
+                          : 'bg-amber-400'
+                      }`}
+                    />
+                  </div>
                   </div>
 
                   {/* Interactive Question Prompt (Click any word to highlight live for students) */}
@@ -2495,7 +2610,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 </div>
 
                 <div className="space-y-2.5 max-w-xl mx-auto">
-                  {sortedPlayers.slice(0, 6).map((player, rank) => (
+                  {sortedPlayers.slice(0, 8).map((player, rank) => (
                     <div
                       key={player.id}
                       className={`p-3.5 rounded-2xl border flex items-center justify-between ${
@@ -2514,13 +2629,31 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         </span>
                         {renderPlayerAvatar(player, 'w-10 h-10 text-xl')}
                         <div>
-                          <div className="text-sm font-black text-white">{player.nickname}</div>
-                          {player.streak > 1 && (
-                            <div className="text-[11px] text-amber-300 font-bold flex items-center gap-1">
-                              <Flame className="w-3 h-3" />
-                              <span>سلسلة x{player.streak}</span>
-                            </div>
-                          )}
+                          <div className="text-sm font-black text-white flex items-center gap-1.5">
+                            <span>{player.nickname}</span>
+                            {typeof player.rankDelta === 'number' && player.rankDelta !== 0 && (
+                              <span
+                                className={`text-[10px] font-black px-1.5 py-0.5 rounded tabular-nums ${
+                                  player.rankDelta > 0
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-rose-500/20 text-rose-300'
+                                }`}
+                              >
+                                {player.rankDelta > 0 ? `▲+${player.rankDelta}` : `▼${Math.abs(player.rankDelta)}`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
+                            {typeof player.accuracyPct === 'number' && player.answeredCount > 0 && (
+                              <span className="text-emerald-300">دقة {player.accuracyPct}%</span>
+                            )}
+                            {player.streak > 1 && (
+                              <span className="text-amber-300 flex items-center gap-0.5">
+                                <Flame className="w-3 h-3" />
+                                <span>x{player.streak}</span>
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                       <div className="text-lg font-black text-amber-300 font-mono tabular-nums">
@@ -2569,8 +2702,12 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     />
                   ))}
                 </div>
-                <div className="relative z-10">
-                  <div className="text-[10px] font-black text-amber-300">ختام المسابقة الحية</div>
+                <div className="relative z-10 space-y-1">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] font-black text-amber-200">
+                    {endedEarly
+                      ? `إنهاء مبكر بواسطة المدرب · احتُسب ${questionsPlayed || activeGame.questions.length} من ${activeGame.questions.length} سؤالاً`
+                      : 'ختام المسابقة الحية'}
+                  </div>
                   <h3 className="text-xl sm:text-2xl font-black text-white">منصة تتويج الأبطال 🏆</h3>
                 </div>
 
@@ -2625,6 +2762,30 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   )}
                 </div>
 
+                {/* Full Class Standings #4+ */}
+                {sortedPlayers.length > 3 && (
+                  <div className="bg-slate-950/85 border border-slate-800 rounded-2xl p-2.5 max-w-2xl mx-auto text-right max-h-40 overflow-y-auto space-y-1">
+                    <div className="text-[11px] font-black text-slate-300 px-1 pb-0.5">
+                      الترتيب الكامل لبقية المشاركين ({sortedPlayers.length - 3})
+                    </div>
+                    {sortedPlayers.slice(3).map((p, idx) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/80 text-xs font-bold"
+                      >
+                        <span className="text-slate-100 truncate tabular-nums">
+                          #{idx + 4} · {p.avatar} {p.nickname}
+                        </span>
+                        <span className="flex items-center gap-2 font-mono text-[11px] shrink-0 tabular-nums">
+                          {typeof p.accuracyPct === 'number' && <span className="text-emerald-300">{p.accuracyPct}%</span>}
+                          <span className="text-amber-300">{p.score} نقطة</span>
+                          {typeof p.starsEarned === 'number' && <span className="text-amber-200">★{p.starsEarned}</span>}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {/* Team Standings when Teams mode is active */}
                 {gameMode === 'teams' && teamStandings.length > 0 && (
                   <div className="bg-slate-950 border border-sky-500/40 rounded-2xl p-4 max-w-2xl mx-auto text-right space-y-2">
@@ -2676,6 +2837,32 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     )}
                   </div>
                 )}
+
+                {/* Instant WhatsApp Post-Quiz Summary + Mastery Guard 2x Launcher */}
+                <NagahHootSummaryCard
+                  title={activeGame.title}
+                  courseName={sessionContext?.courseName || activeGame.subject}
+                  groupName={sessionContext?.groupName || activeGroupCupRank?.groupName}
+                  players={joinedPlayers}
+                  questionsCount={activeGame.questions.length}
+                  questionsPlayed={questionsPlayed}
+                  endedEarly={endedEarly}
+                  questionStats={questionStats}
+                  missedQuestions={missedQuestions}
+                  easiestQuestion={easiestQuestion}
+                  specialAwards={specialAwards}
+                  activeGroupCupRank={activeGroupCupRank}
+                  masteryRoundCount={masteryRoundCount}
+                  onStartMasteryGuard={async () => {
+                    const ok = await sendHostCommand('nagahhoot:start_mastery_guard');
+                    if (ok) {
+                      onShowToast('تم إطلاق جولة حارس الإتقان للأسئلة التي أخطأ فيها الطلاب (نقاط 2x)!', 'success');
+                    } else {
+                      onShowToast('لم يتم رصد أسئلة بأخطاء لإعادة تدريبها.', 'info');
+                    }
+                  }}
+                  onShowToast={onShowToast}
+                />
 
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-2 border-t border-slate-800">
                   <button
@@ -2784,6 +2971,36 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
+                      {!player.isBot && (() => {
+                        const codeUpper = String(player.traineeCode || player.id || '').toUpperCase();
+                        const matchedNet = mergedConnectedLabStudents.find((c) => c.studentCode === codeUpper);
+                        const lat = typeof player.latencyMs === 'number' ? player.latencyMs : matchedNet?.latencyMs;
+                        const online = typeof player.wsOnline === 'boolean' ? player.wsOnline : Boolean(matchedNet?.wsOnline);
+                        if (typeof lat === 'number') {
+                          const speedTone =
+                            lat <= 60
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : lat <= 180
+                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                              : 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+                          return (
+                            <span
+                              title={`سرعة الاتصال: ${lat}ms`}
+                              className={`px-1 py-0.5 rounded border text-[9px] font-mono tabular-nums ${speedTone}`}
+                            >
+                              {lat}ms
+                            </span>
+                          );
+                        }
+                        if (online) {
+                          return (
+                            <span className="px-1 py-0.5 rounded border bg-emerald-500/15 text-emerald-300 border-emerald-500/30 text-[9px] font-bold">
+                              سريع
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                       {player.score > 0 && (
                         <span className="text-[10px] font-mono font-black text-amber-300 tabular-nums">
                           {player.score}
@@ -2792,9 +3009,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       {hostStage === 'question' && (
                         <span
                           className={`w-2 h-2 rounded-full ${
-                            player.answeredCurrent ? 'bg-emerald-400' : 'bg-slate-700'
+                            (player as any).answeredCurrent ? 'bg-emerald-400' : 'bg-slate-700'
                           }`}
-                          title={player.answeredCurrent ? 'أجاب بسرية' : 'يفكر...'}
+                          title={(player as any).answeredCurrent ? 'أجاب بسرية' : 'يفكر...'}
                         />
                       )}
                     </div>
@@ -2818,13 +3035,22 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     return (
                       <span
                         key={st.studentCode}
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold border truncate max-w-full ${
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border truncate max-w-full ${
                           alreadyIn
                             ? 'bg-emerald-600/25 border-emerald-500/60 text-emerald-100'
                             : 'bg-slate-950 border-slate-700 text-slate-300'
                         }`}
                       >
-                        {alreadyIn ? '✓ ' : ''}{st.studentName}
+                        <span className="truncate">{alreadyIn ? '✓ ' : ''}{st.studentName}</span>
+                        {typeof st.latencyMs === 'number' && (
+                          <span
+                            className={`font-mono tabular-nums ${
+                              st.latencyMs <= 60 ? 'text-emerald-300' : st.latencyMs <= 180 ? 'text-amber-300' : 'text-rose-300'
+                            }`}
+                          >
+                            {st.latencyMs}ms
+                          </span>
+                        )}
                       </span>
                     );
                   })}

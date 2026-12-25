@@ -2321,10 +2321,64 @@ export const api = {
   getTermArchives: () =>
     request<{ success: boolean; archives: any[] }>('/system/term-archives'),
 
-  archiveTerm: (data: { termTitle: string; clearExams?: boolean; clearAttendance?: boolean; clearHomeworkSubmissions?: boolean }) =>
+  archiveTerm: (data: { termTitle: string; clearExams?: boolean; clearExamResults?: boolean; clearAttendance?: boolean; clearHomeworkSubmissions?: boolean }) =>
     request<{ success: boolean; archive: any; message: string }>('/system/archive-term', {
       method: 'POST',
       body: JSON.stringify(data)
+    }),
+
+  getNetworkContext: () =>
+    request<{
+      success: boolean;
+      isCenterLan: boolean;
+      mode: 'lan' | 'remote';
+      isVercel: boolean;
+      clientIp: string;
+      host: string;
+      serverLanIps: string[];
+      primaryCenterIp?: string;
+    }>('/system/network-context'),
+
+  savePrimaryCenterIp: (data: { ip?: string; useCurrent?: boolean }) =>
+    request<{ success: boolean; primaryCenterIp: string; serverLanIps: string[] }>('/system/primary-ip', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  getGroupBundle: (groupId: string, since = 0) =>
+    request<{ success: boolean; bundle: any }>(
+      `/sync/group-bundle/${encodeURIComponent(groupId)}${since > 0 ? `?since=${since}` : ''}`
+    ),
+
+  checkRemoteSync: (since = 0) =>
+    request<{
+      success: boolean;
+      versions: Record<string, number>;
+      serverTime: number;
+      lastMetaUpdate: number;
+      totalActiveGroups: number;
+      hasChangesSince: boolean;
+    }>(`/sync/remote-check${since > 0 ? `?since=${since}` : ''}`),
+
+  syncSessionOutbox: (
+    data: {
+      operations: Array<{ opId: string; kind: string; groupId?: string; payload: any }>;
+      flushNow?: boolean;
+      token?: string;
+    },
+    options?: { keepalive?: boolean }
+  ) =>
+    request<{
+      success: boolean;
+      processedCount: number;
+      processedOpIds: string[];
+      skippedOpIds: string[];
+      touchedCollections: string[];
+      flushedToCloud: boolean;
+    }>('/sync/session-outbox', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      ...(options?.keepalive ? { keepalive: true } : {})
     })
 };
 
