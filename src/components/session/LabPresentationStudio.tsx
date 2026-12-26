@@ -609,6 +609,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           if (Array.isArray(data?.pushedFilesList)) {
             setPushedFilesList(data.pushedFilesList);
           }
+          if (data?.browseControl?.mode === 'trainer' || data?.browseControl?.mode === 'student') {
+            setStudentBrowseMode(data.browseControl.mode);
+          }
+        } else if (event === 'lab:browse_control' && (data?.mode === 'trainer' || data?.mode === 'student')) {
+          setStudentBrowseMode(data.mode);
         } else if (event === 'lab:file_push' && data?.id) {
           setPushedFilesList((prev) => [
             { id: data.id, fileName: data.fileName, fileUrl: data.fileUrl, courseName: data.courseName, groupName: data.groupName, timestamp: data.timestamp || Date.now() },

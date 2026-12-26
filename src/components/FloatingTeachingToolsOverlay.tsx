@@ -2050,6 +2050,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         isOpen={activeTool === 'wheel'}
         onClose={() => setActiveTool('none')}
         activeBranchId={activeBranchId}
+        selectedGroupId={selectedGroupId !== 'all' ? selectedGroupId : 'auto'}
       />
       <FloatingPointsModal isOpen={isFloatingPointsOpen} onClose={() => setIsFloatingPointsOpen(false)} />
       <SmartSpeakerModal

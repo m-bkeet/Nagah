@@ -396,7 +396,7 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
             </button>
           </div>
         </div>,
-        document.body
+        (document.fullscreenElement || document.body)
       )}
 
       {/* Subtle Floating Toast */}
@@ -405,7 +405,7 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>,
-        document.body
+        (document.fullscreenElement || document.body)
       )}
 
       {/* Student Help & Screenshot Modal (portaled to body with clear Close X + Escape + backdrop click) */}
@@ -536,7 +536,7 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
             </div>
           </div>
         </div>,
-        document.body
+        (document.fullscreenElement || document.body)
       )}
     </>
   );

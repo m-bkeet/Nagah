@@ -34,6 +34,7 @@ import { api } from '../services/api';
 import { audioService } from '../services/audioService';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 
 export type WheelSourceMode = 'lab_present' | 'group_all' | 'questions' | 'seats' | 'custom';
 export type WheelThemeId = 'classic_academy' | 'vibrant_game' | 'cinema_night' | 'calm_pastel';
@@ -56,6 +57,7 @@ export interface SmartFortuneWheelModalProps {
   groups?: Group[];
   labSchedules?: LabScheduleSlot[];
   devices?: any[];
+  connectedStudents?: any[];
   attendanceMap?: Record<string, AttendanceStatus>;
   attendanceDetails?: Record<string, { status: AttendanceStatus; notes?: string }>;
   activeBranchId?: string;
@@ -123,6 +125,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
   groups: propGroups,
   labSchedules: propLabSchedules,
   devices: propDevices,
+  connectedStudents: propConnectedStudents,
   attendanceMap: propAttendanceMap,
   attendanceDetails: propAttendanceDetails,
   activeBranchId: propBranchId,
@@ -146,8 +149,9 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
   const animFrameRef = useRef<number | null>(null);
   const currentRotationRef = useRef<number>(0);
 
-  // Fallback internal fetches when opened outside InteractiveSessionsView (e.g. from Dashboard orb)
+  // Fallback internal fetches when opened outside InteractiveSessionsView (e.g. from Floating PDF Toolbar orb)
   const [fetchedDevices, setFetchedDevices] = useState<any[]>([]);
+  const [fetchedConnectedStudents, setFetchedConnectedStudents] = useState<any[]>([]);
   const [fetchedSchedules, setFetchedSchedules] = useState<LabScheduleSlot[]>([]);
   const [fetchedAttendanceMap, setFetchedAttendanceMap] = useState<Record<string, AttendanceStatus>>({});
   const [fetchedAttendanceDetails, setFetchedAttendanceDetails] = useState<Record<string, any>>({});
@@ -157,6 +161,15 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
   const groups = propGroups && propGroups.length > 0 ? propGroups : ctxGroups;
   const activeBranchId = propBranchId !== undefined ? propBranchId : ctxBranchId;
   const devices = propDevices !== undefined ? propDevices : fetchedDevices;
+  const connectedStudents = useMemo(() => {
+    const map = new Map<string, any>();
+    [...(propConnectedStudents || []), ...(fetchedConnectedStudents || [])].forEach((s: any) => {
+      if (!s) return;
+      const key = String(s.studentCode || s.code || s.traineeId || s.id || s.studentName || '').trim().toUpperCase();
+      if (key && !map.has(key)) map.set(key, s);
+    });
+    return Array.from(map.values());
+  }, [propConnectedStudents, fetchedConnectedStudents]);
   const labSchedules = propLabSchedules !== undefined ? propLabSchedules : fetchedSchedules;
   const attendanceMap = propAttendanceMap !== undefined ? propAttendanceMap : fetchedAttendanceMap;
   const attendanceDetails = propAttendanceDetails !== undefined ? propAttendanceDetails : fetchedAttendanceDetails;
@@ -232,12 +245,18 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
     setIsRefreshingLab(true);
     try {
       const todayStr = new Date().toISOString().split('T')[0];
-      const [devs, scheds, att] = await Promise.all([
+      const [devs, scheds, att, inboxRes] = await Promise.all([
         api.getDevices().catch(() => []),
         propLabSchedules ? Promise.resolve(propLabSchedules) : api.getLabSchedules().catch(() => []),
-        propAttendanceMap ? Promise.resolve([]) : api.getAttendance({ date: todayStr }).catch(() => [])
+        propAttendanceMap ? Promise.resolve([]) : api.getAttendance({ date: todayStr }).catch(() => []),
+        fetch('/api/lab/trainer-inbox', { headers: getStaffAuthHeaders() })
+          .then(r => (r.ok ? r.json() : null))
+          .catch(() => null)
       ]);
       if (Array.isArray(devs)) setFetchedDevices(devs);
+      if (Array.isArray(inboxRes?.connectedStudents)) {
+        setFetchedConnectedStudents(inboxRes.connectedStudents);
+      }
       if (Array.isArray(scheds) && !propLabSchedules) setFetchedSchedules(scheds);
       if (Array.isArray(att) && !propAttendanceMap) {
         const map: Record<string, AttendanceStatus> = {};
@@ -257,13 +276,17 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
   }, [propLabSchedules, propAttendanceMap]);
 
   useEffect(() => {
-    if (isOpen) {
-      refreshLiveLabSnapshot();
-    } else {
+    if (!isOpen) {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       setIsSpinning(false);
+      return;
     }
-  }, [isOpen]);
+    refreshLiveLabSnapshot();
+    const timer = window.setInterval(() => {
+      refreshLiveLabSnapshot();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, refreshLiveLabSnapshot]);
 
   // Track Fullscreen changes cleanly
   useEffect(() => {
@@ -305,7 +328,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
     return scheduleMatch.group || branchGroups?.[0] || groups?.[0] || null;
   }, [activeGroupChoice, groups, branchGroups, scheduleMatch]);
 
-  // Fast Online Lab Device Lookup
+  // Fast Online Lab Device & Live Browser Student Lookup
   const onlineDeviceByTrainee = useMemo(() => {
     const map = new Map<string, any>();
     (devices || []).forEach((d: any) => {
@@ -314,8 +337,23 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
       if (d.currentTraineeCode) map.set(`code:${String(d.currentTraineeCode).trim().toUpperCase()}`, d);
       if (d.currentTraineeName) map.set(`name:${String(d.currentTraineeName).trim()}`, d);
     });
+    (connectedStudents || []).forEach((s: any) => {
+      if (!s) return;
+      const entry = {
+        ...s,
+        isOnline: true,
+        isLiveBrowser: true,
+        name: s.deviceName || 'متصل بالمعمل مباشرة'
+      };
+      const sid = String(s.traineeId || s.id || '').trim();
+      const scode = String(s.studentCode || s.code || '').trim().toUpperCase();
+      const sname = String(s.studentName || s.fullName || s.name || '').trim();
+      if (sid && !map.has(`id:${sid}`)) map.set(`id:${sid}`, entry);
+      if (scode && !map.has(`code:${scode}`)) map.set(`code:${scode}`, entry);
+      if (sname && !map.has(`name:${sname}`)) map.set(`name:${sname}`, entry);
+    });
     return map;
-  }, [devices]);
+  }, [devices, connectedStudents]);
 
   const getOnlineDevice = useCallback(
     (t: Trainee) => {
@@ -341,7 +379,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
       });
     }
 
-    // Also include any trainee who actively logged into a lab device right now (even if guest/compensation session)
+    // Also include any trainee who actively logged into a lab device OR browser kiosk right now
     const seen = new Set(base.map(t => t.id));
     const merged = [...base];
     (devices || []).forEach((d: any) => {
@@ -356,9 +394,25 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
         merged.unshift(found);
       }
     });
+    (connectedStudents || []).forEach((s: any) => {
+      if (!s) return;
+      const sid = String(s.traineeId || s.id || '').trim();
+      const scode = String(s.studentCode || s.code || '').trim().toUpperCase();
+      const sname = String(s.studentName || s.fullName || s.name || '').trim();
+      const found = trainees.find(
+        t =>
+          (sid && String(t.id) === sid) ||
+          (scode && t.code && String(t.code).trim().toUpperCase() === scode) ||
+          (sname && t.fullName && String(t.fullName).trim() === sname)
+      );
+      if (found && !seen.has(found.id)) {
+        seen.add(found.id);
+        merged.unshift(found);
+      }
+    });
 
     return merged;
-  }, [trainees, effectiveGroup, activeGroupChoice, activeBranchId, devices]);
+  }, [trainees, effectiveGroup, activeGroupChoice, activeBranchId, devices, connectedStudents]);
 
   // Does explicit attendance exist (saved in DB/localDetails or manually overridden)?
   const hasExplicitAttendanceRecords = useMemo(() => {
@@ -985,9 +1039,56 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
         </header>
 
         {/* MAIN TWO-ZONE BODY */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden overscroll-y-contain touch-pan-y">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
           {/* ZONE 1: HUGE INTERACTIVE WHEEL STAGE (8 cols on desktop) */}
           <section className="lg:col-span-8 relative flex flex-col items-center justify-center p-4 sm:p-6 bg-slate-50 dark:bg-slate-950 overflow-y-auto">
+            {/* Prominent Quick Switcher: Present Lab Students ONLY vs ALL Students */}
+            {(sourceMode === 'lab_present' || sourceMode === 'group_all') && (
+              <div className="mb-3 flex items-center justify-center gap-2 flex-wrap">
+                <div className="inline-flex items-center p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setSourceMode('lab_present')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      sourceMode === 'lab_present'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Laptop className="w-3.5 h-3.5" />
+                    <span>الحاضرين بالمعمل فقط</span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px] font-mono tabular-nums">
+                      {presentRosterCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSourceMode('group_all')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      sourceMode === 'group_all'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>الكل</span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px] font-mono tabular-nums">
+                      {groupTrainees.length}
+                    </span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={refreshLiveLabSnapshot}
+                  disabled={isRefreshingLab}
+                  className="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  title="تحديث قائمة الحاضرين المتصلين بالمعمل الآن"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLab ? 'animate-spin' : ''}`} />
+                  <span>تحديث</span>
+                </button>
+              </div>
+            )}
             {/* Linked Contestant Banner when spinning a Question for a chosen student */}
             {linkedContestant && sourceMode !== 'lab_present' && sourceMode !== 'group_all' && (
               <div className="mb-3 px-4 py-2 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center gap-3 text-xs">
@@ -1454,7 +1555,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
                   }`}
                 >
                   <Laptop className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>الحاضرون بالمعمل</span>
+                  <span>الحاضرين فقط ({presentRosterCount})</span>
                 </button>
                 <button
                   type="button"
@@ -1466,7 +1567,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
                   }`}
                 >
                   <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  <span>تحضير المجموعة</span>
+                  <span>الكل ({groupTrainees.length})</span>
                 </button>
                 <button
                   type="button"

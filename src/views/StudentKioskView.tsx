@@ -19,8 +19,10 @@ import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
 import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
 import { isLockedToPwaScope } from '../utils/pwaContext';
 import { PublicStudentPortalView, LabTrainerPreviewSession } from './PublicStudentPortalView';
+import { BookletAnnotationLayer } from '../components/session/BookletAnnotationLayer';
 import {
   CheckCircle2,
+  Hand,
   Star,
   Trophy,
   Clock,
@@ -1157,8 +1159,30 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     totalPages: number;
     scrollRatio: number;
     zoom: number;
-  }>({ mode: 'student', currentPage: 1, totalPages: 1, scrollRatio: 0, zoom: 100 });
+    updatedAt?: number;
+  }>({ mode: 'student', currentPage: 1, totalPages: 1, scrollRatio: 0, zoom: 100, updatedAt: 0 });
+  const browseControlTsRef = useRef<number>(0);
+  const applyBrowseControl = useCallback((incoming: any) => {
+    if (!incoming || typeof incoming !== 'object') return;
+    const incomingTs = Number(incoming.updatedAt || 0);
+    // Ignore stale HTTP pulse snapshots older than a newer WS toggle
+    if (incomingTs > 0 && incomingTs < browseControlTsRef.current) return;
+    if (incomingTs === 0 && browseControlTsRef.current > 0) return;
+    if (incomingTs > browseControlTsRef.current) {
+      browseControlTsRef.current = incomingTs;
+    }
+    const normalizedMode: 'trainer' | 'student' = incoming.mode === 'trainer' ? 'trainer' : 'student';
+    setBrowseControl({
+      mode: normalizedMode,
+      currentPage: Math.max(1, Number(incoming.currentPage) || 1),
+      totalPages: Math.max(1, Number(incoming.totalPages) || 1),
+      scrollRatio: Math.max(0, Math.min(1, Number(incoming.scrollRatio) || 0)),
+      zoom: Math.max(50, Math.min(250, Number(incoming.zoom) || 100)),
+      updatedAt: incomingTs || browseControlTsRef.current
+    });
+  }, []);
   const [isViewerFullscreen, setIsViewerFullscreen] = useState<boolean>(false);
+  const [isViewerAnnotating, setIsViewerAnnotating] = useState<boolean>(false);
   const [gradeUpdatedNotice, setGradeUpdatedNotice] = useState<string>('');
   const viewerContainerRef = useRef<HTMLDivElement | null>(null);
   const viewerScrollAreaRef = useRef<HTMLDivElement | null>(null);
@@ -1756,16 +1780,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           });
           setViewerFile((prev) => {
             if (!prev) return null;
-            if (!json.pushedFile) return null;
+            // Never close an open booklet just because pushedFile briefly returned null during a poll
             const ok =
               (prev.id && serverIds.has(String(prev.id))) ||
-              (prev.fileName && serverNames.has(String(prev.fileName).trim().toLowerCase()));
+              (prev.fileName && serverNames.has(String(prev.fileName).trim().toLowerCase())) ||
+              Boolean(prev.cachedLocally);
             return ok ? prev : null;
           });
         }
       }
       if (json.browseControl) {
-        setBrowseControl(json.browseControl);
+        applyBrowseControl(json.browseControl);
       }
       if (json.activeUrl) recordSharedLink(json.activeUrl);
       else setPushedUrl(null);
@@ -2001,7 +2026,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             applyNagahHootState(data.nagahhootState);
           }
           if (data?.browseControl) {
-            setBrowseControl(data.browseControl);
+            applyBrowseControl(data.browseControl);
           }
           if (typeof data?.handRaised === 'boolean') {
             setHandRaised(data.handRaised);
@@ -2037,7 +2062,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setScreenShareRequestedBy(String(data?.trainerName || 'المدرب'));
           try { audioService.playStarSuccess(); } catch {}
         } else if (event === 'lab:browse_control' && data) {
-          setBrowseControl(data);
+          applyBrowseControl(data);
         } else if (event === 'nagahhoot:state') {
           applyNagahHootState(data);
         } else if (event === 'nagahhoot:kicked') {
@@ -3378,6 +3403,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     return (
       <div
         ref={shareContainerRef}
+        data-no-autofit="true"
         className={`fixed inset-0 bg-black text-white flex flex-col select-none font-sans overflow-hidden ${isShareFullscreen ? 'z-[215]' : 'z-[195]'}`}
         dir="rtl"
       >
@@ -3389,33 +3415,62 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             }`}
           >
             {isBadgeCollapsed ? (
-              /* Ultra-compact collapsed corner circle (click to expand) */
-              <button
-                type="button"
-                onClick={() => setIsBadgeCollapsed(false)}
-                title={`${studentName} — اضغط لإظهار التفاصيل`}
-                className="relative w-11 h-11 rounded-full bg-slate-950/85 hover:bg-slate-950 border-2 border-amber-400/70 shadow-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
-              >
-                <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center text-amber-300 font-extrabold text-xs">
-                  <span>{studentName[0] || 'ط'}</span>
-                  {studentPhoto && (
-                    <img
-                      src={studentPhoto}
-                      alt={studentName}
-                      onError={handleTraineePhotoError}
-                      className="absolute inset-0 w-full h-full object-cover rounded-full"
-                    />
-                  )}
-                </div>
-                <span
-                  className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-950 ${
-                    wsConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+              /* Ultra-compact collapsed corner circle + quick Raise Hand button */
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBadgeCollapsed(false)}
+                  title={`${studentName} — اضغط لإظهار التفاصيل`}
+                  className="relative w-11 h-11 rounded-full bg-slate-950/85 hover:bg-slate-950 border-2 border-amber-400/70 shadow-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
+                >
+                  <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center text-amber-300 font-extrabold text-xs">
+                    <span>{studentName[0] || 'ط'}</span>
+                    {studentPhoto && (
+                      <img
+                        src={studentPhoto}
+                        alt={studentName}
+                        onError={handleTraineePhotoError}
+                        className="absolute inset-0 w-full h-full object-cover rounded-full"
+                      />
+                    )}
+                  </div>
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-950 ${
+                      wsConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                    }`}
+                  />
+                  <span className="absolute -top-1.5 -left-2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black tabular-nums leading-none shadow">
+                    {currentPoints}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !handRaised;
+                    setHandRaised(next);
+                    const sent = wsConnRef.current?.send('student:raise_hand', {
+                      studentCode: String(studentCode),
+                      studentName,
+                      raised: next
+                    });
+                    if (!sent) {
+                      fetch('/api/lab/raise-hand', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ studentCode: String(studentCode), studentName, raised: next })
+                      }).catch(() => {});
+                    }
+                  }}
+                  title={handRaised ? 'إنزال اليد' : 'رفع اليد للمدرب'}
+                  className={`w-10 h-10 rounded-full shadow-2xl border flex items-center justify-center cursor-pointer transition-all ${
+                    handRaised
+                      ? 'bg-amber-400 text-slate-950 border-white animate-bounce'
+                      : 'bg-slate-950/85 hover:bg-amber-500/90 text-amber-300 hover:text-slate-950 border-amber-400/50'
                   }`}
-                />
-                <span className="absolute -top-1.5 -left-2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black tabular-nums leading-none shadow">
-                  {currentPoints}
-                </span>
-              </button>
+                >
+                  <Hand className="w-4 h-4" />
+                </button>
+              </div>
             ) : (
               /* Full sleek floating focus capsule */
               <div className="relative overflow-hidden rounded-full bg-slate-950/80 hover:bg-slate-950/95 backdrop-blur-md border border-white/15 shadow-2xl px-2 py-1.5 transition-colors">
@@ -3483,6 +3538,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       </>
                     )}
                   </div>
+
+                  <span className="w-px h-4 bg-white/15 shrink-0" aria-hidden="true" />
+
+                  {/* Always-visible Raise Hand / Help / Message controls inside native Fullscreen */}
+                  <LabStudentHelpBar
+                    compact
+                    studentCode={String(studentCode)}
+                    studentName={studentName}
+                    wsConnected={wsConnected}
+                    sendWs={(ev, payload) => wsConnRef.current?.send(ev, payload) || false}
+                    handRaised={handRaised}
+                    onHandRaisedChange={setHandRaised}
+                    messages={labHelpMessages}
+                    screenShareRequestedBy={screenShareRequestedBy}
+                    onDismissScreenRequest={() => setScreenShareRequestedBy(null)}
+                    onMessageSent={(msg) =>
+                      setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== msg.id), msg].slice(-30))
+                    }
+                  />
 
                   {/* Collapse badge into mini corner circle */}
                   <button
@@ -4853,7 +4927,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
       {/* Fullscreen Interactive Lab Exam Overlay */}
       {activeLabExamId && (
-        <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto overflow-x-hidden overscroll-y-auto touch-pan-y">
+        <div
+          data-no-autofit="true"
+          className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto overflow-x-hidden"
+        >
           {!examOverlayNoticeDismissed &&
             sessionNotice &&
             (sessionNotice.action === 'overtime_exam' ||
@@ -4937,9 +5014,28 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           } catch {}
         };
 
+        const fileAnnotationKey = String(viewerFile.id || viewerFile.fileName || 'booklet');
+        const toggleHandFromViewer = () => {
+          const next = !handRaised;
+          setHandRaised(next);
+          const sent = wsConnRef.current?.send('student:raise_hand', {
+            studentCode: String(studentCode),
+            studentName,
+            raised: next
+          });
+          if (!sent) {
+            fetch('/api/lab/raise-hand', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ studentCode: String(studentCode), studentName, raised: next })
+            }).catch(() => {});
+          }
+        };
+
         return (
           <div
             ref={viewerContainerRef}
+            data-no-autofit="true"
             className={`fixed inset-0 z-[150] bg-slate-950/95 flex flex-col ${isViewerFullscreen ? 'p-1.5' : 'p-2.5 sm:p-4'}`}
             dir="rtl"
           >
@@ -4948,10 +5044,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <FileText className="w-5 h-5 text-sky-400 shrink-0" />
                 <div className="min-w-0">
                   <span className="text-xs sm:text-sm font-bold truncate block">{viewerFile.fileName}</span>
-                  <span className="text-[10px] font-bold flex items-center gap-1.5 text-emerald-300">
-                    <span>✓ محفوظ محلياً على جهازك</span>
-                    {isTrainerControlled && (
+                  <span className="text-[10px] font-bold flex items-center gap-1.5 flex-wrap">
+                    <span className="text-emerald-300">✓ محفوظ محلياً على جهازك</span>
+                    {isTrainerControlled ? (
                       <span className="text-amber-300">· 🔒 المدرب يتحكم بالتصفح الآن</span>
+                    ) : (
+                      <span className="text-sky-300">· 🔓 تصفح حر — مرّر واقلب الصفحات وحل بالملزمة</span>
                     )}
                   </span>
                 </div>
@@ -5039,6 +5137,41 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   </button>
                 </div>
 
+                {/* Solve / Pen Annotation Toggle (PDFs & Images) */}
+                {!isPpt && (
+                  <button
+                    type="button"
+                    disabled={isTrainerControlled}
+                    onClick={() => setIsViewerAnnotating((v) => !v)}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 ${
+                      isViewerAnnotating
+                        ? 'bg-amber-400 text-slate-950 font-black shadow'
+                        : 'bg-white/10 hover:bg-white/20 text-white'
+                    }`}
+                    title={isViewerAnnotating ? 'إيقاف القلم والعودة للتمرير' : 'افتح القلم للحل والكتابة على الملزمة'}
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isViewerAnnotating ? 'إيقاف القلم' : 'قلم للحل'}</span>
+                  </button>
+                )}
+
+                {/* Always-visible Student Raise Hand / Help / Message controls inside viewer & fullscreen */}
+                <LabStudentHelpBar
+                  compact
+                  studentCode={String(studentCode)}
+                  studentName={studentName}
+                  wsConnected={wsConnected}
+                  sendWs={(ev, payload) => wsConnRef.current?.send(ev, payload) || false}
+                  handRaised={handRaised}
+                  onHandRaisedChange={setHandRaised}
+                  messages={labHelpMessages}
+                  screenShareRequestedBy={screenShareRequestedBy}
+                  onDismissScreenRequest={() => setScreenShareRequestedBy(null)}
+                  onMessageSent={(msg) =>
+                    setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== msg.id), msg].slice(-30))
+                  }
+                />
+
                 {/* True Fullscreen Toggle */}
                 <button
                   type="button"
@@ -5079,6 +5212,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   onClick={() => {
                     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
                     setIsViewerFullscreen(false);
+                    setIsViewerAnnotating(false);
                     setViewerFile(null);
                   }}
                   className="p-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 cursor-pointer"
@@ -5091,19 +5225,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
             <div
               ref={viewerScrollAreaRef}
-              onWheel={(e) => {
-                if (isTrainerControlled) return;
-                if (e.ctrlKey) return;
-                // Gentle wheel scrolling for images/content
-                if (isImg && viewerScrollAreaRef.current) {
-                  viewerScrollAreaRef.current.scrollTop += e.deltaY;
-                }
-              }}
               className="flex-1 min-h-0 bg-slate-900 rounded-xl overflow-auto border border-white/10 relative"
             >
               {isImg ? (
                 <div
-                  className={`min-h-full w-full flex ${
+                  className={`relative min-h-full w-full flex ${
                     viewerFitMode === 'fit_width' || viewerZoom > 100
                       ? 'items-start justify-center p-2'
                       : 'items-center justify-center p-2'
@@ -5123,41 +5249,112 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                         : 'max-h-[calc(100vh-6rem)] max-w-full object-contain rounded-lg'
                     }
                   />
+                  <BookletAnnotationLayer
+                    fileKey={fileAnnotationKey}
+                    page={1}
+                    isAnnotating={isViewerAnnotating}
+                    onCloseAnnotating={() => setIsViewerAnnotating(false)}
+                    disabled={isTrainerControlled}
+                  />
                 </div>
               ) : isPpt ? (
                 <div className="h-full w-full flex flex-col items-center justify-center text-white text-center p-8 gap-4">
                   <FileText className="w-16 h-16 text-amber-400" />
                   <h3 className="text-lg font-black">{viewerFile.fileName}</h3>
                   <p className="text-xs sm:text-sm text-slate-300 max-w-md">
-                    ملف عرض تقديمي (PowerPoint). يمكنك تحميله وفتحه على جهازك أو متابعة العرض المباشر على الشاشة.
+                    ملف عرض تقديمي (PowerPoint). يمكنك عرضه في ملء الشاشة مع بقاء زر رفع اليد وطلب المساعدة ظاهراً لك دائماً، أو تحميله على جهازك.
                   </p>
-                  {rawSrc && (
-                    <a
-                      href={rawSrc}
-                      download={viewerFile.fileName}
-                      className="px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm flex items-center gap-2 shadow-lg"
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={toggleViewerFullscreen}
+                      className="px-5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm flex items-center gap-2 shadow-lg cursor-pointer"
                     >
-                      <Download className="w-5 h-5" />
-                      <span>تحميل العرض التقديمي الآن</span>
-                    </a>
-                  )}
+                      {isViewerFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                      <span>{isViewerFullscreen ? 'إنهاء ملء الشاشة' : 'عرض ملء الشاشة'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleHandFromViewer}
+                      className={`px-5 py-3 rounded-2xl font-black text-sm flex items-center gap-2 shadow-lg cursor-pointer transition-colors ${
+                        handRaised
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
+                      }`}
+                    >
+                      <Hand className="w-4 h-4" />
+                      <span>{handRaised ? 'تم رفع اليد للمدرب ✓' : 'رفع اليد للمدرب'}</span>
+                    </button>
+                    {rawSrc && (
+                      <a
+                        href={rawSrc}
+                        download={viewerFile.fileName}
+                        className="px-5 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm flex items-center gap-2 shadow-lg"
+                      >
+                        <Download className="w-5 h-5" />
+                        <span>تحميل العرض التقديمي</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
               ) : (
-                <div
-                  className="h-full w-full overflow-auto bg-white"
-                >
+                <div className="h-full w-full overflow-auto bg-white relative">
                   <iframe
                     key={`${viewerFitMode}-${viewerZoom}-${viewerPage}`}
                     src={pdfDisplaySrc}
                     title={viewerFile.fileName}
                     style={
                       viewerFitMode === 'fit_width' || viewerZoom !== 100
-                        ? { width: `${Math.max(100, viewerZoom)}%`, minHeight: '100%', height: '100%', pointerEvents: isTrainerControlled ? 'none' : 'auto' }
-                        : { width: '100%', height: '100%', pointerEvents: isTrainerControlled ? 'none' : 'auto' }
+                        ? {
+                            width: `${Math.max(100, viewerZoom)}%`,
+                            minHeight: '100%',
+                            height: '100%',
+                            pointerEvents: isTrainerControlled || isViewerAnnotating ? 'none' : 'auto'
+                          }
+                        : {
+                            width: '100%',
+                            height: '100%',
+                            pointerEvents: isTrainerControlled || isViewerAnnotating ? 'none' : 'auto'
+                          }
                     }
                     className="border-0 block"
                   />
+                  <BookletAnnotationLayer
+                    fileKey={fileAnnotationKey}
+                    page={viewerPage}
+                    isAnnotating={isViewerAnnotating}
+                    onCloseAnnotating={() => setIsViewerAnnotating(false)}
+                    disabled={isTrainerControlled}
+                  />
                 </div>
+              )}
+            </div>
+
+            {/* Always-visible floating Raise Hand pill inside viewerContainerRef so it stays visible even in native Fullscreen */}
+            <div className="fixed bottom-4 right-4 z-[165] flex items-center gap-2 pointer-events-auto">
+              <button
+                type="button"
+                onClick={toggleHandFromViewer}
+                className={`px-3.5 py-2 rounded-full shadow-2xl border text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+                  handRaised
+                    ? 'bg-amber-400 text-slate-950 border-white animate-pulse'
+                    : 'bg-slate-900/90 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border-amber-400/60'
+                }`}
+                title={handRaised ? 'اضغط لإنزال اليد' : 'ارفع يدك للمدرب'}
+              >
+                <Hand className="w-4 h-4" />
+                <span>{handRaised ? 'تم رفع اليد ✓' : 'رفع اليد'}</span>
+              </button>
+              {!isPpt && !isTrainerControlled && !isViewerAnnotating && (
+                <button
+                  type="button"
+                  onClick={() => setIsViewerAnnotating(true)}
+                  className="px-3.5 py-2 rounded-full shadow-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 border border-sky-200/70 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  title="افتح القلم للحل على الملزمة"
+                >
+                  <PenTool className="w-4 h-4" />
+                  <span>قلم للحل</span>
+                </button>
               )}
             </div>
           </div>

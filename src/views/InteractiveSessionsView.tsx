@@ -8515,6 +8515,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         groups={groups}
         labSchedules={labSchedules}
         devices={devices}
+        connectedStudents={liveConnectedStudents}
         attendanceMap={attendanceMap}
         attendanceDetails={attendanceDetails}
         activeBranchId={activeBranchId}

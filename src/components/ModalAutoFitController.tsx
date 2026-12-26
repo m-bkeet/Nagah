@@ -52,6 +52,15 @@ export const ModalAutoFitController: React.FC = () => {
     if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') {
       return true;
     }
+    // Skip fullscreen kiosk/exam/viewer/share overlays that manage their own layout & scrolling
+    if (cls.includes('overflow-y-auto') && !el.getAttribute('role')) {
+      const innerDirect = Array.from(el.children) as HTMLElement[];
+      const hasCard = innerDirect.some((c) => {
+        const cCls = typeof c.className === 'string' ? c.className : '';
+        return cCls.includes('rounded-') && !cCls.includes('min-h-screen');
+      });
+      if (!hasCard) return true;
+    }
 
     const isDialogRole = el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true';
     const isCenteredFlexOverlay =
@@ -88,18 +97,19 @@ export const ModalAutoFitController: React.FC = () => {
   const hasDirectFlexScrollBody = (dialog: HTMLElement): boolean => {
     const checkChild = (el: Element): boolean => {
       const cls = typeof (el as HTMLElement).className === 'string' ? (el as HTMLElement).className : '';
-      const hasScroll = cls.includes('overflow-y-auto') || cls.includes('overflow-auto');
-      const isFlexBody = cls.includes('flex-1');
-      if (hasScroll && isFlexBody) return true;
-      return false;
+      // Strict check: only treat as an internal flex-scroll layout when the child is a REAL flex-1 vertical scroller
+      return cls.includes('flex-1') && (cls.includes('overflow-y-auto') || cls.includes('overflow-auto')) && !cls.includes('overflow-x-auto');
     };
     const directChildren = Array.from(dialog.children);
     for (const child of directChildren) {
       if (checkChild(child)) return true;
-      // Also check depth 2 (e.g. form wrapper containing header + flex-1 overflow-y-auto body + footer)
-      const grandChildren = Array.from(child.children);
-      for (const gc of grandChildren) {
-        if (checkChild(gc)) return true;
+      // Depth 2 only if intermediate wrapper itself is a flex column filling the dialog
+      const cStyle = window.getComputedStyle(child as HTMLElement);
+      if (cStyle.display === 'flex' && cStyle.flexDirection === 'column') {
+        const grandChildren = Array.from(child.children);
+        for (const gc of grandChildren) {
+          if (checkChild(gc)) return true;
+        }
       }
     }
     return false;
@@ -422,7 +432,7 @@ export const ModalAutoFitController: React.FC = () => {
       data-nagah-zoom-bar="true"
       data-no-autofit="true"
       dir="rtl"
-      className="fixed bottom-2 left-1/2 -translate-x-1/2 z-[999999] flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900/92 dark:bg-slate-950/95 text-white border border-white/15 shadow-xl backdrop-blur-md text-xs font-bold print:hidden select-none"
+      className="fixed bottom-3 left-3 z-[999999] flex items-center gap-1 px-2 py-1 rounded-full bg-slate-900/88 dark:bg-slate-950/92 text-white border border-white/15 shadow-xl backdrop-blur-md text-xs font-bold print:hidden select-none"
     >
       {!isBarMinimized && (
         <>

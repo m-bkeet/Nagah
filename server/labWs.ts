@@ -3608,13 +3608,15 @@ export function getLabBrowseControl() {
 }
 
 export function setLabBrowseControl(next: Partial<typeof labBrowseControl>) {
+  const monotonicTs = Math.max(Date.now(), (labBrowseControl.updatedAt || 0) + 1);
+  const incomingTs = Number(next.updatedAt || 0);
   labBrowseControl = {
     mode: next.mode === 'trainer' ? 'trainer' : 'student',
     currentPage: Math.max(1, Number(next.currentPage) || labBrowseControl.currentPage || 1),
     totalPages: Math.max(1, Number(next.totalPages) || labBrowseControl.totalPages || 1),
     scrollRatio: Math.max(0, Math.min(1, Number(next.scrollRatio) || 0)),
     zoom: Math.max(50, Math.min(250, Number(next.zoom) || labBrowseControl.zoom || 100)),
-    updatedAt: next.updatedAt || Date.now()
+    updatedAt: incomingTs > (labBrowseControl.updatedAt || 0) ? incomingTs : monotonicTs
   };
   broadcastLabEvent('lab:browse_control', labBrowseControl);
   return labBrowseControl;
@@ -4204,13 +4206,14 @@ export function initLabWebSocket(server: HttpServer) {
         });
       } else if (msg.event === 'trainer:browse_control' && msg.data) {
         const d = msg.data;
+        const monotonicTs = Math.max(Date.now(), (labBrowseControl.updatedAt || 0) + 1);
         labBrowseControl = {
           mode: d.mode === 'trainer' ? 'trainer' : 'student',
           currentPage: Math.max(1, Number(d.currentPage) || labBrowseControl.currentPage || 1),
           totalPages: Math.max(1, Number(d.totalPages) || labBrowseControl.totalPages || 1),
           scrollRatio: Math.max(0, Math.min(1, Number(d.scrollRatio) || 0)),
           zoom: Math.max(50, Math.min(250, Number(d.zoom) || labBrowseControl.zoom || 100)),
-          updatedAt: Date.now()
+          updatedAt: monotonicTs
         };
         broadcastLabEvent('lab:browse_control', labBrowseControl);
       }

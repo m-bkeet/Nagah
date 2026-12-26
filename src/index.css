@@ -717,9 +717,9 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
     width: 100vw !important;
     height: var(--nagah-vv-h, 100dvh) !important;
     max-height: var(--nagah-vv-h, 100dvh) !important;
-    overflow: hidden !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
     padding: 0.625rem !important;
-    overscroll-behavior: contain;
     box-sizing: border-box !important;
   }
 
@@ -728,14 +728,12 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
     min-height: 0 !important;
     max-width: calc((100vw - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
     max-height: calc((var(--nagah-vv-h, 100dvh) - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
-    overflow-x: hidden !important;
-    overscroll-behavior: contain;
     box-sizing: border-box !important;
   }
 
   .nagah-autofit-dialog.nagah-autofit-scrollable-card {
     overflow-y: auto !important;
-    overflow-x: hidden !important;
+    overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -745,20 +743,23 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
     overflow: hidden !important;
   }
 
-  /* Guarantee EVERY scrollable body inside ANY modal shrinks & scrolls vertically only */
+  /* Guarantee scrollable bodies inside modals shrink cleanly while preserving native wheel, trackpad, touch & horizontal zoom scrolling */
   .fixed.inset-0:not(.print-modal-overlay) .overflow-y-auto,
+  .nagah-autofit-dialog .overflow-y-auto {
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+  }
+
   .fixed.inset-0:not(.print-modal-overlay) .overflow-auto,
-  .nagah-autofit-dialog .overflow-y-auto,
   .nagah-autofit-dialog .overflow-auto {
-    min-height: 0 !important;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-    touch-action: pan-y;
+    min-height: 0;
+    min-width: 0;
     -webkit-overflow-scrolling: touch;
   }
 
   /* Make scrollbars clearly visible inside modals & student arenas on desktop/laptops */
   .fixed.inset-0 .overflow-y-auto::-webkit-scrollbar,
+  .fixed.inset-0 .overflow-auto::-webkit-scrollbar,
   .nagah-autofit-dialog::-webkit-scrollbar {
     width: 8px;
     height: 8px;
