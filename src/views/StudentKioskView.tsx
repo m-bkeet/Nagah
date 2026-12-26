@@ -6,6 +6,7 @@ import { transliterateArabicToEnglish } from '../utils/certificateHelpers';
 import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/StudentLabCeremonyModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
+import { doesBroadcastTargetMatchStudent, buildClientStudentScope } from '../utils/broadcastScope';
 import { NagahHootPlayerArena } from '../components/kahoot/NagahHootPlayerArena';
 import { LabStudentHelpBar, LabReplyMessage } from '../components/lab/LabStudentHelpBar';
 import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOverlay';
@@ -901,6 +902,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     gamePin?: string;
     examId?: string;
     groupId?: string;
+    groupName?: string;
+    courseId?: string;
+    courseName?: string;
+    gradeKey?: string;
+    gradeLabel?: string;
+    targetGroupIds?: string[];
     mode?: 'live' | 'assignment' | 'makeup';
     targetStudentIds?: string[];
     expiresAt?: number;
@@ -998,8 +1005,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     const kickedList: string[] = Array.isArray(nhData.kickedPlayerIds)
       ? nhData.kickedPlayerIds.map((k: any) => String(k || '').toUpperCase())
       : [];
-    const upperActiveCode = String(activeStudentCode || currentTrainee?.code || '').trim().toUpperCase();
-    const upperTraineeId = String(currentTrainee?.id || '').trim().toUpperCase();
+    const traineeSnap = currentTraineeRef.current;
+    const upperActiveCode = String(
+      traineeSnap?.code || traineeSnap?.studentCode || traineeSnap?.id || ''
+    ).trim().toUpperCase();
+    const upperTraineeId = String(traineeSnap?.id || '').trim().toUpperCase();
     if (
       kickedList.length > 0 &&
       ((upperActiveCode && kickedList.includes(upperActiveCode)) ||
@@ -1077,7 +1087,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setIsNagahHootOpen(true);
       }
     }
-  }, [activeStudentCode, currentTrainee?.code, currentTrainee?.id]);
+  }, []);
   const [liveScreenState, setLiveScreenState] = useState<{
     isSharing: boolean;
     sourceType?: string | null;
@@ -1529,10 +1539,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     const pulseGen = loginGenerationRef.current;
     try {
       const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
-      const codeKey = studentCodeForSync || currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
+      const activeStudentObj = currentTraineeRef.current || currentTrainee;
+      const codeKey = studentCodeForSync || activeStudentObj?.code || activeStudentObj?.studentCode || activeStudentObj?.id || '';
+      const pulseScope = buildClientStudentScope(activeStudentObj, codeKey ? String(codeKey) : undefined);
       const qs = new URLSearchParams();
       if (devId) qs.set('deviceId', devId);
       if (codeKey) qs.set('studentCode', String(codeKey));
+      if (pulseScope?.groupId) qs.set('groupId', pulseScope.groupId);
+      if (pulseScope?.courseId) qs.set('courseId', pulseScope.courseId);
+      if (pulseScope?.gradeKey) qs.set('gradeLevel', pulseScope.gradeKey);
       qs.set('inExam', activeLabExamIdRef.current ? '1' : '0');
       if (activeLabExamIdRef.current) qs.set('examId', activeLabExamIdRef.current);
       if (clientLoggedInAtRef.current > 0) qs.set('loggedInAt', String(clientLoggedInAtRef.current));
@@ -1619,8 +1634,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         }
       }
 
-      if (json.externalActivity && (json.externalActivity.gamePin || json.externalActivity.examId || json.externalActivity.title)) {
-        const act = json.externalActivity;
+      const rawPulseExt = json.externalActivity;
+      const extMatchesMe = Boolean(
+        rawPulseExt &&
+        (rawPulseExt.gamePin || rawPulseExt.examId || rawPulseExt.title) &&
+        doesBroadcastTargetMatchStudent(rawPulseExt, pulseScope)
+      );
+      if (extMatchesMe) {
+        const act = rawPulseExt;
         const actId = String(act.id || act.examId || act.gamePin || '');
         const actVersion = Number(act.version || act.updatedAt || 0);
         const dedupeKey = `${actId}:${actVersion}`;
@@ -1833,10 +1854,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
   const fetchLabAssignments = useCallback(async () => {
     try {
-      const res = await fetch('/api/lab/assignments');
+      const scope = buildClientStudentScope(currentTraineeRef.current, activeStudentCodeRef.current || undefined);
+      const qs = new URLSearchParams();
+      if (scope?.studentCode) qs.set('studentCode', scope.studentCode);
+      if (scope?.groupId) qs.set('groupId', scope.groupId);
+      if (scope?.courseId) qs.set('courseId', scope.courseId);
+      if (scope?.gradeKey) qs.set('gradeLevel', scope.gradeKey);
+      const res = await fetch(`/api/lab/assignments${qs.toString() ? `?${qs.toString()}` : ''}`);
       const json = await res.json();
       if (json?.success && Array.isArray(json.assignments)) {
-        setLabAssignments(json.assignments);
+        setLabAssignments(json.assignments.filter((a: any) => doesBroadcastTargetMatchStudent(a, scope)));
       }
     } catch {
       // silent
@@ -1935,7 +1962,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           if (data?.pushedFile) recordSharedFile(data.pushedFile);
           if (data?.activeUrl) recordSharedLink(data.activeUrl);
           if (data?.quickQuestion) setActiveQuestion(data.quickQuestion);
-          if (data?.externalActivity) setActiveExternalActivity(data.externalActivity);
+          if (data?.externalActivity) {
+            const myScope = buildClientStudentScope(currentTraineeRef.current, activeStudentCodeRef.current || undefined);
+            setActiveExternalActivity(
+              doesBroadcastTargetMatchStudent(data.externalActivity, myScope) ? data.externalActivity : null
+            );
+          } else if ('externalActivity' in (data || {})) {
+            setActiveExternalActivity(null);
+          }
           if (data?.activeCeremony?.top3?.length) setActiveCeremony(data.activeCeremony);
           if (data?.nagahhootState) {
             applyNagahHootState(data.nagahhootState);
@@ -2166,7 +2200,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             recordSharedLink(data);
           }
         } else if (event === 'lab:external_activity') {
-          setActiveExternalActivity(data || null);
+          const myScope = buildClientStudentScope(currentTraineeRef.current, activeStudentCodeRef.current || undefined);
+          setActiveExternalActivity(
+            data && doesBroadcastTargetMatchStudent(data, myScope) ? data : null
+          );
           fetchLabAssignments();
           setWallRefreshSignal((v) => v + 1);
         } else if (event === 'lab:exam_push' && data?.examId) {
@@ -4245,21 +4282,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         )}
 
         {/* Active External Challenge or Interactive Lab Exam Banner */}
-        {activeExternalActivity && (
+        {activeExternalActivity && doesBroadcastTargetMatchStudent(activeExternalActivity, buildClientStudentScope(currentTrainee, activeStudentCode)) && (
           activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (() => {
             const isMakeup = activeExternalActivity.mode === 'makeup';
-            const targets = Array.isArray(activeExternalActivity.targetStudentIds)
-              ? activeExternalActivity.targetStudentIds.map((t) => String(t).trim().toUpperCase()).filter(Boolean)
-              : [];
-            const myIdUpper = currentTrainee?.id ? String(currentTrainee.id).trim().toUpperCase() : '';
-            const myCodeUpper = String(activeStudentCode || currentTrainee?.code || '').trim().toUpperCase();
-            const myAltUpper = String(currentTrainee?.studentCode || '').trim().toUpperCase();
-            const isTargeted =
-              !isMakeup ||
-              targets.length === 0 ||
-              (!myIdUpper && !myCodeUpper && !myAltUpper) ||
-              targets.some((t) => t === myIdUpper || t === myCodeUpper || t === myAltUpper);
-            if (!isTargeted) return null;
             return (
               <div className={`${isMakeup ? 'bg-amber-950 border-amber-600/80' : 'bg-emerald-950 border-emerald-700'} text-white border rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
                 <div className="space-y-1">

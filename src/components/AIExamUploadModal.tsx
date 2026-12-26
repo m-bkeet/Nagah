@@ -33,6 +33,7 @@ import QRCode from 'qrcode';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { api } from '../services/api';
+import { normalizeBroadcastGradeKey } from '../utils/broadcastScope';
 import { Course, Group, Exam } from '../types';
 import { ICT_CURRICULUM_DATA } from '../data/ictCurriculumQuestions';
 import { getStaffAuthHeaders } from '../utils/labSecurity';
@@ -857,6 +858,19 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     if (!createdExam) return;
     setIsBroadcastingLab(true);
     try {
+      const targetGroupId = selectedGroupId || createdExam.groupId || '';
+      const targetGroupObj = targetGroupId ? groups.find(g => g.id === targetGroupId) : undefined;
+      const targetCourseId = targetGroupObj?.courseId || createdExam.courseId || selectedCourseId || '';
+      const targetCourseObj = targetCourseId ? courses.find(c => c.id === targetCourseId) : undefined;
+      const targetGradeLabel =
+        (targetGroupObj as any)?.gradeLevel ||
+        (targetCourseObj as any)?.gradeLevel ||
+        (createdExam as any)?.gradeLabel ||
+        (createdExam as any)?.grade ||
+        targetCourseObj?.name ||
+        targetGroupObj?.name ||
+        '';
+      const targetGradeKey = normalizeBroadcastGradeKey(`${targetGradeLabel} ${targetGroupObj?.name || ''} ${targetCourseObj?.name || ''}`);
       const res = await fetch('/api/lab/active-activity/broadcast', {
         method: 'POST',
         headers: getStaffAuthHeaders(true),
@@ -864,7 +878,12 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
           title: createdExam.title,
           platform: 'NagahExam',
           examId: createdExam.id,
-          groupId: selectedGroupId || createdExam.groupId || undefined,
+          groupId: targetGroupId || undefined,
+          groupName: targetGroupObj?.name || undefined,
+          courseId: targetCourseId || undefined,
+          courseName: targetCourseObj?.name || undefined,
+          gradeKey: targetGradeKey || undefined,
+          gradeLabel: targetGradeLabel || undefined,
           url: `/?view=interactive-exam&examId=${createdExam.id}`,
           gamePin: createdExam.id,
           shuffleQuestions,

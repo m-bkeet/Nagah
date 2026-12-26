@@ -18403,8 +18403,9 @@ function sanitizeLiveLecture(session: any): any {
 function resolveStudentBroadcastScope(
   studentCode?: string,
   fallbackGroupId?: string,
-  fallbackGradeLevel?: string
-): { groupId?: string; groupName?: string; courseId?: string; gradeKey?: string } {
+  fallbackGradeLevel?: string,
+  fallbackCourseId?: string
+): { traineeId?: string; studentCode?: string; groupId?: string; groupName?: string; courseId?: string; gradeKey?: string } {
   const data: any = db.getData() || {};
   const trainees = Array.isArray(data.trainees) ? data.trainees : [];
   const groups = Array.isArray(data.groups) ? data.groups : [];
@@ -18420,15 +18421,84 @@ function resolveStudentBroadcastScope(
     : null;
   const gId = String(st?.groupId || fallbackGroupId || '').trim();
   const grp = gId ? groups.find((g: any) => String(g.id) === gId) : null;
-  const cId = String(grp?.courseId || st?.courseId || '').trim();
+  const cId = String(grp?.courseId || st?.courseId || fallbackCourseId || '').trim();
   const crs = cId ? courses.find((c: any) => String(c.id) === cId) : null;
   const gradeKey =
     normalizeBroadcastGradeKey(grp?.gradeLevel || grp?.name || crs?.name || crs?.gradeLevel || st?.grade || fallbackGradeLevel);
   return {
+    traineeId: st?.id ? String(st.id).trim() : undefined,
+    studentCode: st?.code ? String(st.code).trim().toUpperCase() : (codeUpper || undefined),
     groupId: grp?.id || gId || undefined,
     groupName: grp?.name || undefined,
     courseId: crs?.id || cId || undefined,
     gradeKey: gradeKey || undefined
+  };
+}
+
+function resolveBroadcastScopeFromPayload(input: {
+  examId?: string;
+  groupId?: string;
+  groupName?: string;
+  courseId?: string;
+  courseName?: string;
+  gradeKey?: string;
+  gradeLabel?: string;
+  gradeLevel?: string;
+  targetGroupIds?: unknown;
+  targetStudentIds?: unknown;
+  title?: string;
+}) {
+  const data: any = db.getData() || {};
+  const exams = Array.isArray(data.exams) ? data.exams : [];
+  const groups = Array.isArray(data.groups) ? data.groups : [];
+  const courses = Array.isArray(data.courses) ? data.courses : [];
+
+  const cleanExamId = String(input.examId || '').trim();
+  const examObj = cleanExamId ? exams.find((e: any) => String(e.id) === cleanExamId) : null;
+
+  const rawGroupId = String(input.groupId || examObj?.groupId || '').trim();
+  const groupObj = rawGroupId ? groups.find((g: any) => String(g.id) === rawGroupId) : null;
+
+  const rawCourseId = String(input.courseId || groupObj?.courseId || examObj?.courseId || '').trim();
+  const courseObj = rawCourseId ? courses.find((c: any) => String(c.id) === rawCourseId) : null;
+
+  const resolvedGroupName = String(input.groupName || groupObj?.name || '').trim() || undefined;
+  const resolvedCourseName = String(input.courseName || courseObj?.name || '').trim() || undefined;
+  const resolvedGradeLabel =
+    String(
+      input.gradeLabel ||
+      input.gradeLevel ||
+      groupObj?.gradeLevel ||
+      courseObj?.gradeLevel ||
+      examObj?.gradeLabel ||
+      examObj?.grade ||
+      ''
+    ).trim() || undefined;
+
+  const resolvedGradeKey =
+    normalizeBroadcastGradeKey(input.gradeKey) ||
+    normalizeBroadcastGradeKey(resolvedGradeLabel) ||
+    normalizeBroadcastGradeKey(resolvedGroupName) ||
+    normalizeBroadcastGradeKey(resolvedCourseName) ||
+    normalizeBroadcastGradeKey(input.title) ||
+    undefined;
+
+  const targetGroupIds = Array.isArray(input.targetGroupIds)
+    ? Array.from(new Set(input.targetGroupIds.map((id: any) => String(id || '').trim()).filter(Boolean)))
+    : [];
+  const targetStudentIds = Array.isArray(input.targetStudentIds)
+    ? Array.from(new Set(input.targetStudentIds.map((id: any) => String(id || '').trim()).filter(Boolean)))
+    : [];
+
+  return {
+    groupId: groupObj?.id || rawGroupId || undefined,
+    groupName: resolvedGroupName,
+    courseId: courseObj?.id || rawCourseId || undefined,
+    courseName: resolvedCourseName,
+    gradeKey: resolvedGradeKey,
+    gradeLabel: resolvedGradeLabel || resolvedCourseName || resolvedGroupName || undefined,
+    targetGroupIds: targetGroupIds.length > 0 ? targetGroupIds : undefined,
+    targetStudentIds: targetStudentIds.length > 0 ? targetStudentIds : undefined
   };
 }
 
@@ -19106,14 +19176,14 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
     ? resolveStudentBroadcastScope(
         qStudentCode,
         typeof req.query.groupId === 'string' ? req.query.groupId : undefined,
-        typeof req.query.gradeLevel === 'string' ? req.query.gradeLevel : undefined
+        typeof req.query.gradeLevel === 'string' ? req.query.gradeLevel : undefined,
+        typeof req.query.courseId === 'string' ? req.query.courseId : undefined
       )
     : null;
-  const hasStudentScope = Boolean(studentScope && (studentScope.groupId || studentScope.courseId || studentScope.gradeKey));
 
   const rawQuickQuestion = activeLabQuickQuestion;
   let quickQuestion: any =
-    !isTeacher && hasStudentScope && rawQuickQuestion && !doesBroadcastTargetMatchStudent(rawQuickQuestion as any, studentScope)
+    !isTeacher && rawQuickQuestion && !doesBroadcastTargetMatchStudent(rawQuickQuestion as any, studentScope)
       ? null
       : rawQuickQuestion;
   if (quickQuestion && !isTeacher && !quickQuestion.revealed) {
@@ -19132,7 +19202,7 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
 
   const rawExternalActivity = getActiveExternalActivityIfFresh();
   const externalActivity =
-    !isTeacher && hasStudentScope && rawExternalActivity && !doesBroadcastTargetMatchStudent(rawExternalActivity as any, studentScope)
+    !isTeacher && rawExternalActivity && !doesBroadcastTargetMatchStudent(rawExternalActivity as any, studentScope)
       ? null
       : rawExternalActivity;
   if (masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) > 480000) {
@@ -19142,7 +19212,10 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
 
   const assignmentsList: any[] = Array.isArray((db.getData() as any).labAssignments) ? (db.getData() as any).labAssignments : [];
   const nowTs = Date.now();
-  const activeAssignments = assignmentsList.filter((a) => !a.expiresAt || Number(a.expiresAt) > nowTs).slice(0, 20);
+  const activeAssignments = assignmentsList
+    .filter((a) => !a.expiresAt || Number(a.expiresAt) > nowTs)
+    .filter((a) => isTeacher || doesBroadcastTargetMatchStudent(a, studentScope))
+    .slice(0, 20);
 
   let studentPoints: { id: string; code?: string; points: number; totalPoints: number; starsCount: number } | null = null;
   let studentRank: { rank: number; totalPeers: number; points: number; groupName?: string } | null = null;
@@ -19189,12 +19262,12 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
 
   const rawPushedFile = getLabCurrentPushedFile();
   const scopedPushedFile =
-    !isTeacher && hasStudentScope && rawPushedFile && !doesBroadcastTargetMatchStudent(rawPushedFile, studentScope)
+    !isTeacher && rawPushedFile && !doesBroadcastTargetMatchStudent(rawPushedFile, studentScope)
       ? null
       : rawPushedFile;
   const scopedPushedFilesList = (() => {
     const rawList = getLabPushedFilesHistory();
-    const list = !isTeacher && hasStudentScope
+    const list = !isTeacher
       ? rawList.filter((f: any) => doesBroadcastTargetMatchStudent(f, studentScope))
       : rawList;
     if (scopedPushedFile && scopedPushedFile.id && !list.some((f: any) => f.id === scopedPushedFile.id)) {
@@ -19205,12 +19278,12 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
   })();
   const rawActiveUrl = getLabCurrentActiveUrl();
   const scopedActiveUrl =
-    !isTeacher && hasStudentScope && rawActiveUrl && !doesBroadcastTargetMatchStudent(rawActiveUrl, studentScope)
+    !isTeacher && rawActiveUrl && !doesBroadcastTargetMatchStudent(rawActiveUrl, studentScope)
       ? null
       : rawActiveUrl;
   const rawScreenState = getLabScreenState();
   const scopedScreenState =
-    !isTeacher && hasStudentScope && rawScreenState.isSharing && !doesBroadcastTargetMatchStudent(rawScreenState, studentScope)
+    !isTeacher && rawScreenState.isSharing && !doesBroadcastTargetMatchStudent(rawScreenState, studentScope)
       ? { isSharing: false, sourceType: null, title: '', trainerName: '', updatedAt: rawScreenState.updatedAt || 0 }
       : rawScreenState;
 
@@ -19340,17 +19413,33 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), async (req: Re
 // Student Kiosk & Trainer get current quick question & active external challenge
 apiRouter.get('/lab/quick-question', async (req: AuthenticatedRequest, res: Response) => {
   await hydrateLocalLabFromCloud();
-  const external = getActiveExternalActivityIfFresh();
   const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
+  const qStudentCode = typeof req.query.studentCode === 'string' ? req.query.studentCode.trim().toUpperCase() : '';
+  const studentScope = !isTeacher
+    ? resolveStudentBroadcastScope(
+        qStudentCode,
+        typeof req.query.groupId === 'string' ? req.query.groupId : undefined,
+        typeof req.query.gradeLevel === 'string' ? req.query.gradeLevel : undefined,
+        typeof req.query.courseId === 'string' ? req.query.courseId : undefined
+      )
+    : null;
+  const rawExternal = getActiveExternalActivityIfFresh();
+  const external =
+    !isTeacher && rawExternal && !doesBroadcastTargetMatchStudent(rawExternal as any, studentScope)
+      ? null
+      : rawExternal;
 
-  let dataToSend: any = activeLabQuickQuestion;
-  if (activeLabQuickQuestion && !isTeacher && !activeLabQuickQuestion.revealed) {
+  let dataToSend: any =
+    !isTeacher && activeLabQuickQuestion && !doesBroadcastTargetMatchStudent(activeLabQuickQuestion as any, studentScope)
+      ? null
+      : activeLabQuickQuestion;
+  if (dataToSend && !isTeacher && !dataToSend.revealed) {
     dataToSend = {
-      ...activeLabQuickQuestion,
+      ...dataToSend,
       correctAnswer: undefined,
       correctAnswers: undefined,
       answers: Object.fromEntries(
-        Object.entries(activeLabQuickQuestion.answers).map(([k, v]) => [
+        Object.entries(dataToSend.answers).map(([k, v]) => [
           k,
           { ...v, isCorrect: undefined }
         ])
@@ -20206,25 +20295,70 @@ function saveExternalAssignmentRecord(act: any) {
 }
 
 // Get active non-expired external lab assignments (open for 3 days for home + lab)
-apiRouter.get('/lab/assignments', async (_req: Request, res: Response) => {
+apiRouter.get('/lab/assignments', async (req: AuthenticatedRequest, res: Response) => {
   await hydrateLocalLabFromCloud();
+  const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
+  const qStudentCode = typeof req.query.studentCode === 'string' ? req.query.studentCode.trim().toUpperCase() : '';
+  const studentScope = !isTeacher
+    ? resolveStudentBroadcastScope(
+        qStudentCode,
+        typeof req.query.groupId === 'string' ? req.query.groupId : undefined,
+        typeof req.query.gradeLevel === 'string' ? req.query.gradeLevel : undefined,
+        typeof req.query.courseId === 'string' ? req.query.courseId : undefined
+      )
+    : null;
   const dbData = db.getData();
   const list: any[] = Array.isArray((dbData as any).labAssignments) ? (dbData as any).labAssignments : [];
   const now = Date.now();
-  const active = list.filter((a) => !a.expiresAt || Number(a.expiresAt) > now);
+  const active = list
+    .filter((a) => !a.expiresAt || Number(a.expiresAt) > now)
+    .filter((a) => isTeacher || doesBroadcastTargetMatchStudent(a, studentScope));
   res.json({ success: true, assignments: active });
 });
 
 // Get / Broadcast active external lab session (Kahoot PIN, ClassPoint, Quizizz, NagahExam)
-apiRouter.get('/lab/active-activity', async (_req: Request, res: Response) => {
+apiRouter.get('/lab/active-activity', async (req: AuthenticatedRequest, res: Response) => {
   await hydrateLocalLabFromCloud();
-  const external = getActiveExternalActivityIfFresh();
+  const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
+  const rawExternal = getActiveExternalActivityIfFresh();
+  if (isTeacher || !rawExternal) {
+    return res.json({ success: true, activity: rawExternal });
+  }
+  const qStudentCode = typeof req.query.studentCode === 'string' ? req.query.studentCode.trim().toUpperCase() : '';
+  const studentScope = resolveStudentBroadcastScope(
+    qStudentCode,
+    typeof req.query.groupId === 'string' ? req.query.groupId : undefined,
+    typeof req.query.gradeLevel === 'string' ? req.query.gradeLevel : undefined,
+    typeof req.query.courseId === 'string' ? req.query.courseId : undefined
+  );
+  const external = doesBroadcastTargetMatchStudent(rawExternal as any, studentScope) ? rawExternal : null;
   res.json({ success: true, activity: external });
 });
 
 apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
-  const { title, platform, url, gamePin, examId, groupId, shuffleQuestions, shuffleOptions, practiceMode, mode, targetStudentIds, clear, examSnapshot } = req.body || {};
+  const {
+    title,
+    platform,
+    url,
+    gamePin,
+    examId,
+    groupId,
+    groupName,
+    courseId,
+    courseName,
+    gradeKey,
+    gradeLabel,
+    gradeLevel,
+    targetGroupIds,
+    shuffleQuestions,
+    shuffleOptions,
+    practiceMode,
+    mode,
+    targetStudentIds,
+    clear,
+    examSnapshot
+  } = req.body || {};
 
   if (clear || (!url && !gamePin && !examId)) {
     const clearTs = Date.now();
@@ -20255,6 +20389,19 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     ? Array.from(new Set(targetStudentIds.map((id: any) => String(id || '').trim()).filter(Boolean)))
     : [];
   const cleanExamId = examId ? String(examId).trim() : undefined;
+  const resolvedScope = resolveBroadcastScopeFromPayload({
+    examId: cleanExamId,
+    groupId,
+    groupName,
+    courseId,
+    courseName,
+    gradeKey,
+    gradeLabel,
+    gradeLevel,
+    targetGroupIds,
+    targetStudentIds: sanitizedTargetIds,
+    title
+  });
   const sameExamActive =
     cleanExamId && activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === cleanExamId;
   const nowTs = Date.now();
@@ -20275,10 +20422,10 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
       exam: {
         id: cleanExamId,
         title: String(examSnapshot.exam.title || title || 'اختبار المعمل التفاعلي').slice(0, 200),
-        courseId: examSnapshot.exam.courseId || '',
-        groupId: examSnapshot.exam.groupId || groupId || undefined,
-        grade: examSnapshot.exam.grade,
-        gradeLabel: examSnapshot.exam.gradeLabel,
+        courseId: examSnapshot.exam.courseId || resolvedScope.courseId || '',
+        groupId: examSnapshot.exam.groupId || resolvedScope.groupId || undefined,
+        grade: examSnapshot.exam.grade || resolvedScope.gradeKey,
+        gradeLabel: examSnapshot.exam.gradeLabel || resolvedScope.gradeLabel,
         durationMinutes: Number(examSnapshot.exam.durationMinutes) || 30,
         totalMarks: Number(examSnapshot.exam.totalMarks) || 100,
         passingMarks: Number(examSnapshot.exam.passingMarks) || 55,
@@ -20330,10 +20477,16 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
         : 'https://www.classpoint.app'),
     gamePin: effectivePin,
     examId: cleanExamId,
-    groupId: groupId ? String(groupId).trim() : undefined,
+    groupId: resolvedScope.groupId,
+    groupName: resolvedScope.groupName,
+    targetGroupIds: resolvedScope.targetGroupIds,
+    courseId: resolvedScope.courseId,
+    courseName: resolvedScope.courseName,
+    gradeKey: resolvedScope.gradeKey,
+    gradeLabel: resolvedScope.gradeLabel,
     mode: activityMode,
     practiceMode: Boolean(practiceMode),
-    targetStudentIds: sanitizedTargetIds.length > 0 ? sanitizedTargetIds : undefined,
+    targetStudentIds: resolvedScope.targetStudentIds,
     expiresAt: activityMode === 'assignment' ? nowTs + 3 * 24 * 60 * 60 * 1000 : nowTs + LIVE_BROADCAST_TTL_MS,
     participants: sameExamActive && Array.isArray(activeLabExternalActivity?.participants) ? activeLabExternalActivity.participants : [],
     timeAdjustmentMinutes: sameExamActive ? (activeLabExternalActivity?.timeAdjustmentMinutes || 0) : 0,
@@ -20376,7 +20529,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
 // Instant push / re-send exam to a SINGLE student (synced to cloud on Vercel)
 apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
-  const { examId, title, groupId, studentId, studentCode, studentName, shuffleQuestions, shuffleOptions, practiceMode } = req.body || {};
+  const { examId, title, groupId, groupName, courseId, courseName, gradeKey, gradeLabel, studentId, studentCode, studentName, shuffleQuestions, shuffleOptions, practiceMode } = req.body || {};
   const cleanExamId = String(examId || activeLabExternalActivity?.examId || '').trim();
   const cleanId = String(studentId || '').trim();
   const cleanCode = String(studentCode || '').trim().toUpperCase();
@@ -20388,6 +20541,16 @@ apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATION
   const now = Date.now();
   const identifiers = Array.from(new Set([cleanId, cleanCode].filter(Boolean)));
   const effectivePractice = practiceMode !== undefined ? Boolean(practiceMode) : Boolean(activeLabExternalActivity?.practiceMode);
+  const resolvedScope = resolveBroadcastScopeFromPayload({
+    examId: cleanExamId,
+    groupId: groupId || activeLabExternalActivity?.groupId,
+    groupName: groupName || activeLabExternalActivity?.groupName,
+    courseId: courseId || (activeLabExternalActivity as any)?.courseId,
+    courseName: courseName || (activeLabExternalActivity as any)?.courseName,
+    gradeKey: gradeKey || (activeLabExternalActivity as any)?.gradeKey,
+    gradeLabel: gradeLabel || (activeLabExternalActivity as any)?.gradeLabel,
+    title
+  });
 
   if (!activeLabExternalActivity || String(activeLabExternalActivity.examId || '') !== cleanExamId) {
     activeLabExternalActivity = {
@@ -20400,7 +20563,12 @@ apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATION
       url: `/?view=interactive-exam&examId=${encodeURIComponent(cleanExamId)}${effectivePractice ? '&practiceMode=1' : ''}`,
       gamePin: cleanExamId,
       examId: cleanExamId,
-      groupId: groupId ? String(groupId).trim() : undefined,
+      groupId: resolvedScope.groupId,
+      groupName: resolvedScope.groupName,
+      courseId: resolvedScope.courseId,
+      courseName: resolvedScope.courseName,
+      gradeKey: resolvedScope.gradeKey,
+      gradeLabel: resolvedScope.gradeLabel,
       mode: 'makeup',
       practiceMode: effectivePractice,
       targetStudentIds: identifiers,
@@ -20416,6 +20584,12 @@ apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATION
     activeLabExternalActivity.pushedToStudents[cleanCode || cleanId] = now;
     if (cleanId) activeLabExternalActivity.pushedToStudents[cleanId] = now;
     if (cleanCode) activeLabExternalActivity.pushedToStudents[cleanCode] = now;
+    if (!activeLabExternalActivity.groupId && resolvedScope.groupId) activeLabExternalActivity.groupId = resolvedScope.groupId;
+    if (!(activeLabExternalActivity as any).groupName && resolvedScope.groupName) (activeLabExternalActivity as any).groupName = resolvedScope.groupName;
+    if (!(activeLabExternalActivity as any).courseId && resolvedScope.courseId) (activeLabExternalActivity as any).courseId = resolvedScope.courseId;
+    if (!(activeLabExternalActivity as any).courseName && resolvedScope.courseName) (activeLabExternalActivity as any).courseName = resolvedScope.courseName;
+    if (!(activeLabExternalActivity as any).gradeKey && resolvedScope.gradeKey) (activeLabExternalActivity as any).gradeKey = resolvedScope.gradeKey;
+    if (!(activeLabExternalActivity as any).gradeLabel && resolvedScope.gradeLabel) (activeLabExternalActivity as any).gradeLabel = resolvedScope.gradeLabel;
     if (practiceMode !== undefined) {
       activeLabExternalActivity.practiceMode = Boolean(practiceMode);
     }
@@ -20484,12 +20658,25 @@ apiRouter.post('/lab/active-activity/adjust-time', requireRole(LAB_OPERATIONAL_R
   }
 
   const totalAdjustmentMinutes = Number(activeLabExternalActivity?.timeAdjustmentMinutes) || delta;
+  const activeExtScope = activeLabExternalActivity && (!cleanExamId || String(activeLabExternalActivity.examId || '') === cleanExamId)
+    ? activeLabExternalActivity
+    : null;
   broadcastLabEvent('lab:exam_time_update', {
     examId: cleanExamId,
     deltaMinutes: delta,
     totalAdjustmentMinutes,
     syncId: now,
-    ts: now
+    ts: now,
+    ...(activeExtScope
+      ? {
+          groupId: activeExtScope.groupId,
+          groupName: (activeExtScope as any).groupName,
+          courseId: (activeExtScope as any).courseId,
+          gradeKey: (activeExtScope as any).gradeKey,
+          targetGroupIds: (activeExtScope as any).targetGroupIds,
+          targetStudentIds: activeExtScope.targetStudentIds
+        }
+      : {})
   });
 
   res.json({
@@ -20501,17 +20688,30 @@ apiRouter.post('/lab/active-activity/adjust-time', requireRole(LAB_OPERATIONAL_R
   });
 });
 
-// Zero-quota LAN endpoint to broadcast a question hint/explanation to all connected student screens
+// Zero-quota LAN endpoint to broadcast a question hint/explanation to scoped student screens
 apiRouter.post('/lab/active-activity/broadcast-hint', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   const { examId, questionId, questionNumber, hintText } = req.body || {};
   const cleanExamId = String(examId || activeLabExternalActivity?.examId || '').trim();
   const now = Date.now();
+  const activeExtScope = activeLabExternalActivity && (!cleanExamId || String(activeLabExternalActivity.examId || '') === cleanExamId)
+    ? activeLabExternalActivity
+    : null;
   broadcastLabEvent('lab:question_hint', {
     examId: cleanExamId,
     questionId: String(questionId || ''),
     questionNumber: Number(questionNumber) || undefined,
     hintText: String(hintText || ''),
-    ts: now
+    ts: now,
+    ...(activeExtScope
+      ? {
+          groupId: activeExtScope.groupId,
+          groupName: (activeExtScope as any).groupName,
+          courseId: (activeExtScope as any).courseId,
+          gradeKey: (activeExtScope as any).gradeKey,
+          targetGroupIds: (activeExtScope as any).targetGroupIds,
+          targetStudentIds: activeExtScope.targetStudentIds
+        }
+      : {})
   });
   res.json({ success: true, examId: cleanExamId, questionId, hintText });
 });

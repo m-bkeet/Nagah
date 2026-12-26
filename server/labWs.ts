@@ -19,11 +19,23 @@ import {
   resolveEffectiveAnswerSeconds
 } from '../src/utils/nagahHootHelpers.ts';
 
+import {
+  BroadcastTargetScope,
+  StudentBroadcastScope,
+  normalizeBroadcastGradeKey,
+  doesBroadcastTargetMatchStudent,
+  hasBroadcastTargetScope
+} from '../src/utils/broadcastScope.ts';
+
+export type { BroadcastTargetScope, StudentBroadcastScope };
+export { normalizeBroadcastGradeKey, doesBroadcastTargetMatchStudent, hasBroadcastTargetScope };
+
 import { shouldSyncLabToCloud, patchLabCloudState } from './firestoreStorage.ts';
 
 interface LabClientMeta {
   ws: WebSocket;
   role: 'trainer' | 'student';
+  traineeId?: string;
   studentCode?: string;
   studentName?: string;
   groupId?: string;
@@ -650,24 +662,6 @@ let cupCatalogProvider: (() => { groups: any[]; courses: any[] }) | null = null;
 
 let examProgressHandler: ((payload: any, clientMeta: { studentCode?: string; studentName?: string }) => void) | null = null;
 
-export interface BroadcastTargetScope {
-  groupId?: string;
-  groupName?: string;
-  courseId?: string;
-  courseName?: string;
-  gradeKey?: string;
-  gradeLabel?: string;
-  gradeLevel?: string;
-  title?: string;
-}
-
-export interface StudentBroadcastScope {
-  groupId?: string;
-  groupName?: string;
-  courseId?: string;
-  gradeKey?: string;
-}
-
 let studentContextProvider: ((studentCode: string) => StudentBroadcastScope | null) | null = null;
 
 export function registerLabStateProvider(provider: typeof stateProvider) {
@@ -684,82 +678,6 @@ export function registerExamProgressHandler(handler: typeof examProgressHandler)
 
 export function registerStudentContextProvider(provider: typeof studentContextProvider) {
   studentContextProvider = provider;
-}
-
-function normalizeGradeTextForMatch(raw?: string): string {
-  return String(raw || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .replace(/\s+/g, ' ');
-}
-
-export function normalizeBroadcastGradeKey(raw?: string): string {
-  const s = normalizeGradeTextForMatch(raw);
-  if (!s) return '';
-  if (/(الصف الرابع|سنه رابعه|الرابع الابتدائي|رابعه ابتدائي|\bgrade\s*4\b|\bprimary\s*4\b|\bg4\b|\bp4\b|\b4th\b)/i.test(s)) return 'grade4';
-  if (/(الصف الخامس|سنه خامسه|الخامس الابتدائي|خامسه ابتدائي|\bgrade\s*5\b|\bprimary\s*5\b|\bg5\b|\bp5\b|\b5th\b)/i.test(s)) return 'grade5';
-  if (/(الصف السادس|سنه سادسه|السادس الابتدائي|سادسه ابتدائي|\bgrade\s*6\b|\bprimary\s*6\b|\bg6\b|\bp6\b|\b6th\b)/i.test(s)) return 'grade6';
-  if (/(اولي اعدادي|الاول الاعدادي|الصف الاول الاعدادي|\bprep\s*1\b|\b1st\s*prep\b)/i.test(s)) return 'prep1';
-  if (/(تانيه اعدادي|ثانيه اعدادي|الثاني الاعدادي|الصف الثاني الاعدادي|\bprep\s*2\b|\b2nd\s*prep\b)/i.test(s)) return 'prep2';
-  if (/(تالته اعدادي|ثالثه اعدادي|الثالث الاعدادي|الصف الثالث الاعدادي|\bprep\s*3\b|\b3rd\s*prep\b)/i.test(s)) return 'prep3';
-  if (/(اولي ثانوي|الاول الثانوي|الصف الاول الثانوي|\bsec\s*1\b|\b1st\s*sec\b)/i.test(s)) return 'sec1';
-  if (/(تانيه ثانوي|ثانيه ثانوي|الثاني الثانوي|الصف الثاني الثانوي|\bsec\s*2\b|\b2nd\s*sec\b)/i.test(s)) return 'sec2';
-  if (/(تالته ثانوي|ثالثه ثانوي|الثالث الثانوي|الصف الثالث الثانوي|\bsec\s*3\b|\b3rd\s*sec\b)/i.test(s)) return 'sec3';
-  if (/(\bpython\b|بايثون)/i.test(s)) return 'python';
-  if (/(\bscratch\b|سكراتش)/i.test(s)) return 'scratch';
-  if (/(\brobotics\b|روبوت)/i.test(s)) return 'robotics';
-  return '';
-}
-
-export function doesBroadcastTargetMatchStudent(
-  target: BroadcastTargetScope | null | undefined,
-  student: StudentBroadcastScope | null | undefined
-): boolean {
-  if (!target) return false;
-  const tGroupId = String(target.groupId || '').trim();
-  const tGroupName = normalizeGradeTextForMatch(target.groupName);
-  const tCourseId = String(target.courseId || '').trim();
-  const tGradeKey =
-    normalizeBroadcastGradeKey(target.gradeKey) ||
-    normalizeBroadcastGradeKey(target.gradeLabel) ||
-    normalizeBroadcastGradeKey(target.gradeLevel) ||
-    normalizeBroadcastGradeKey(target.courseName);
-
-  // If the broadcast has NO explicit target at all, allow it globally
-  if (!tGroupId && !tGroupName && !tCourseId && !tGradeKey) {
-    return true;
-  }
-
-  // If student has no resolved group/course/grade scope yet, allow only if no groupId restriction
-  const sGroupId = String(student?.groupId || '').trim();
-  const sGroupName = normalizeGradeTextForMatch(student?.groupName);
-  const sCourseId = String(student?.courseId || '').trim();
-  const sGradeKey = normalizeBroadcastGradeKey(student?.gradeKey);
-
-  if (!sGroupId && !sGroupName && !sCourseId && !sGradeKey) {
-    return !tGroupId;
-  }
-
-  if (tGroupId && sGroupId) {
-    return tGroupId === sGroupId;
-  }
-  if (tGroupName && sGroupName) {
-    return tGroupName === sGroupName;
-  }
-  if (tGradeKey && sGradeKey) {
-    return tGradeKey === sGradeKey;
-  }
-  if (tCourseId && sCourseId) {
-    return tCourseId === sCourseId;
-  }
-  // If target specifies a concrete groupId and student only has another group/course/grade, don't leak across groups
-  if (tGroupId && !sGroupId) {
-    return false;
-  }
-  return true;
 }
 
 // ====================================================
@@ -3522,7 +3440,9 @@ const SCOPED_STUDENT_BROADCAST_EVENTS = new Set([
   'lab:url_open',
   'lab:quick_question',
   'lab:external_activity',
-  'lab:recap_updated'
+  'lab:recap_updated',
+  'lab:exam_time_update',
+  'lab:question_hint'
 ]);
 
 export function broadcastLabEvent(event: string, data: any, targetRole?: 'trainer' | 'student') {
@@ -3576,6 +3496,9 @@ export function broadcastLabQuestion(rawQuestion: any) {
       };
 
   clients.forEach(c => {
+    if (c.role === 'student' && !doesBroadcastTargetMatchStudent(rawQuestion, c)) {
+      return;
+    }
     safeSend(c.ws, {
       event: 'lab:question',
       data: c.role === 'trainer' ? rawQuestion : maskedForStudents,
@@ -3721,7 +3644,8 @@ export function initLabWebSocket(server: HttpServer) {
     const meta: LabClientMeta = {
       ws,
       role: requestedRole === 'trainer' && isTrainerAuth ? 'trainer' : 'student',
-      studentCode: studentCode || undefined,
+      traineeId: initialStudentScope?.traineeId,
+      studentCode: initialStudentScope?.studentCode || studentCode || undefined,
       studentName: studentName || undefined,
       groupId: initialStudentScope?.groupId,
       groupName: initialStudentScope?.groupName,
@@ -3880,6 +3804,8 @@ export function initLabWebSocket(server: HttpServer) {
           evictDuplicateStudentSockets(nextCode, meta);
           const enriched = studentContextProvider?.(nextCode);
           if (enriched) {
+            meta.traineeId = enriched.traineeId;
+            meta.studentCode = enriched.studentCode || nextCode;
             meta.groupId = enriched.groupId;
             meta.groupName = enriched.groupName;
             meta.courseId = enriched.courseId;
@@ -3908,7 +3834,21 @@ export function initLabWebSocket(server: HttpServer) {
       }
 
       if (msg.event === 'trainer:broadcast_hint' && msg.data) {
-        broadcastLabEvent('lab:question_hint', msg.data);
+        const activeExt = stateProvider?.()?.externalActivity;
+        const hintPayload = {
+          ...msg.data,
+          ...(activeExt && (!msg.data.examId || String(activeExt.examId || '') === String(msg.data.examId))
+            ? {
+                groupId: msg.data.groupId || activeExt.groupId,
+                groupName: msg.data.groupName || activeExt.groupName,
+                courseId: msg.data.courseId || activeExt.courseId,
+                gradeKey: msg.data.gradeKey || activeExt.gradeKey,
+                targetGroupIds: msg.data.targetGroupIds || activeExt.targetGroupIds,
+                targetStudentIds: msg.data.targetStudentIds || activeExt.targetStudentIds
+              }
+            : {})
+        };
+        broadcastLabEvent('lab:question_hint', hintPayload);
         return;
       }
 

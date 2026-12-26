@@ -8,6 +8,7 @@ import {
   syncGroupBundleFromServer
 } from '../services/localCourseVaultService';
 import { ArabicDatePickerPopover } from '../components/session/ArabicDatePickerPopover';
+import { formatBroadcastScopeLabel, normalizeBroadcastGradeKey } from '../utils/broadcastScope';
 import {
   Sparkles,
   CheckCircle2,
@@ -2072,6 +2073,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
     setIsBroadcastingExternal(true);
     try {
+      const targetGroupId = effectiveGroup?.id || '';
+      const targetGroupName = effectiveGroup?.name || '';
+      const targetCourseId = activeCourseForLab?.id || effectiveGroup?.courseId || '';
+      const targetCourseName = activeCourseForLab?.name || '';
+      const targetGradeLabel = (effectiveGroup as any)?.gradeLevel || (activeCourseForLab as any)?.gradeLevel || targetCourseName || targetGroupName || '';
+      const targetGradeKey = normalizeBroadcastGradeKey(`${targetGradeLabel} ${targetGroupName} ${targetCourseName}`);
+      const scopeLabel = formatBroadcastScopeLabel({ groupName: targetGroupName, courseName: targetCourseName, gradeLabel: targetGradeLabel });
       const res = await fetch('/api/lab/active-activity/broadcast', {
         method: 'POST',
         headers: getStaffAuthHeaders(true),
@@ -2084,8 +2092,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           url: defaultUrl,
           gamePin: pin,
           mode: externalMode,
-          groupId: effectiveGroup?.id || '',
-          groupName: effectiveGroup?.name || ''
+          groupId: targetGroupId || undefined,
+          groupName: targetGroupName || undefined,
+          courseId: targetCourseId || undefined,
+          courseName: targetCourseName || undefined,
+          gradeKey: targetGradeKey || undefined,
+          gradeLabel: targetGradeLabel || undefined
         })
       });
       const data = await res.json();
@@ -2094,8 +2106,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         audioService.playFanfare();
         showToast(
           externalMode === 'assignment'
-            ? `تم نشر تكليف ${externalPlatform} (${pin}) لمدة 3 أيام للمعمل والمنزل والنجاح بوك`
-            : `تم بث كود ${externalPlatform} (${pin}) لجميع أجهزة المعمل والنجاح بوك فوراً`,
+            ? `تم نشر تكليف ${externalPlatform} (${pin}) لمدة 3 أيام لـ ${scopeLabel}`
+            : `تم بث كود ${externalPlatform} (${pin}) لـ ${scopeLabel} فقط`,
           'success'
         );
       } else {
@@ -2952,6 +2964,25 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const handleBroadcastExamToLab = async (examToBroadcast: Exam, options?: { makeupPendingOnly?: boolean }) => {
     try {
       const targetGroupId = effectiveGroup?.id || examToBroadcast.groupId || '';
+      const targetGroupObj = targetGroupId ? groups.find((g) => g.id === targetGroupId) || effectiveGroup : undefined;
+      const targetCourseId = targetGroupObj?.courseId || examToBroadcast.courseId || activeCourseForLab?.id || '';
+      const targetCourseObj = targetCourseId ? courses.find((c) => c.id === targetCourseId) || activeCourseForLab : undefined;
+      const targetGroupName = targetGroupObj?.name || '';
+      const targetCourseName = targetCourseObj?.name || '';
+      const targetGradeLabel =
+        (targetGroupObj as any)?.gradeLevel ||
+        (targetCourseObj as any)?.gradeLevel ||
+        (examToBroadcast as any)?.gradeLabel ||
+        (examToBroadcast as any)?.grade ||
+        targetCourseName ||
+        targetGroupName ||
+        '';
+      const targetGradeKey = normalizeBroadcastGradeKey(`${targetGradeLabel} ${targetGroupName} ${targetCourseName}`);
+      const scopeLabel = formatBroadcastScopeLabel({
+        groupName: targetGroupName,
+        courseName: targetCourseName,
+        gradeLabel: targetGradeLabel
+      });
       const isMakeup = Boolean(options?.makeupPendingOnly);
       const pendingTraineeIds = isMakeup
         ? examRosterRows
@@ -2983,8 +3014,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           exam: {
             id: examToBroadcast.id,
             title: examToBroadcast.title,
-            courseId: examToBroadcast.courseId,
+            courseId: targetCourseId || examToBroadcast.courseId,
             groupId: targetGroupId || undefined,
+            grade: targetGradeKey || (examToBroadcast as any).grade,
+            gradeLabel: targetGradeLabel || (examToBroadcast as any).gradeLabel,
             durationMinutes: examToBroadcast.durationMinutes || 30,
             totalMarks: examToBroadcast.totalMarks || 100,
             passingMarks: examToBroadcast.passingMarks || 55,
@@ -3006,7 +3039,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           platform: 'NagahExam',
           url: `/?view=interactive-exam&examId=${encodeURIComponent(examToBroadcast.id)}${usePractice ? '&practiceMode=1' : ''}`,
           examId: examToBroadcast.id,
-          groupId: targetGroupId,
+          groupId: targetGroupId || undefined,
+          groupName: targetGroupName || undefined,
+          courseId: targetCourseId || undefined,
+          courseName: targetCourseName || undefined,
+          gradeKey: targetGradeKey || undefined,
+          gradeLabel: targetGradeLabel || undefined,
           mode: isMakeup ? 'makeup' : 'live',
           practiceMode: usePractice,
           targetStudentIds: isMakeup ? pendingTraineeIds : undefined,
@@ -3025,10 +3063,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         audioService.playFanfare();
         showToast(
           isMakeup
-            ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للطلاب الغائبين والمتبقين (${pendingTraineeIds.length} طالب)!`
+            ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للطلاب الغائبين والمتبقين في ${scopeLabel} (${pendingTraineeIds.length} طالب)!`
             : usePractice
-            ? `🎓 تم بث اختبار "${examToBroadcast.title}" بوضع التدريب التفاعلي (تصحيح وشرح فوري لكل سؤال)!`
-            : `🚀 تم بث اختبار "${examToBroadcast.title}" لجميع شاشات وبوابات المعمل بنجاح (نماذج عشوائية مؤمّنة)!`,
+            ? `🎓 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} بوضع التدريب التفاعلي!`
+            : `🚀 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} فقط (نماذج عشوائية مؤمّنة)!`,
           'success'
         );
       } else {
@@ -3110,7 +3148,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         body: JSON.stringify({
           examId: selectedExamObj.id,
           title: selectedExamObj.title,
-          groupId: effectiveGroup?.id || selectedExamObj.groupId || '',
+          groupId: effectiveGroup?.id || selectedExamObj.groupId || trainee.groupId || '',
+          groupName: effectiveGroup?.name || '',
+          courseId: activeCourseForLab?.id || selectedExamObj.courseId || '',
+          courseName: activeCourseForLab?.name || '',
+          gradeLabel: (effectiveGroup as any)?.gradeLevel || (activeCourseForLab as any)?.gradeLevel || '',
           studentId: trainee.id,
           studentCode: trainee.code || (trainee as any).studentCode || '',
           studentName: trainee.fullName || trainee.name || '',
@@ -4115,7 +4157,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   : `🎮 بث مباشر نشط (${activeBroadcast.platform || 'مسابقة'}): كود ${activeBroadcast.gamePin}`}
               </div>
               <div className="text-[10.5px] text-rose-100 font-bold truncate">
-                يظل البث ظاهراً للمتدربين أثناء تنقلك بين التبويبات حتى تضغط «إيقاف البث».
+                {`موجّه إلى ${formatBroadcastScopeLabel({
+                  groupName: activeBroadcast.groupName,
+                  courseName: activeBroadcast.courseName,
+                  gradeLabel: activeBroadcast.gradeLabel
+                })} فقط — يظل البث ظاهراً لهم أثناء تنقلك بين التبويبات حتى تضغط «إيقاف البث».`}
               </div>
             </div>
           </div>

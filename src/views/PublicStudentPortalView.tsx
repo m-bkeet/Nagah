@@ -32,6 +32,7 @@ import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { buildFourSectionPresetData, printStandardizedPaperExam } from '../utils/examPrintHelper';
 import { buildRevisionBookletHtml, printHtmlAsA4Iframe, detectBookletPackForStudent, buildGradeMatchedPaperExamHtml } from '../utils/bookletPrintHelper';
 import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
+import { doesBroadcastTargetMatchStudent, buildClientStudentScope } from '../utils/broadcastScope';
 import { NagahHootPlayerArena } from '../components/kahoot/NagahHootPlayerArena';
 import {
   BookOpen,
@@ -334,6 +335,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     } catch (e) {}
     setIsOfflineFallbackData(false);
     setLiveLecture(null);
+    setActiveExternalBroadcast(null);
   };
 
   // Loaded Student Data
@@ -447,6 +449,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     gamePin?: string;
     examId?: string;
     groupId?: string;
+    groupName?: string;
+    courseId?: string;
+    courseName?: string;
+    gradeKey?: string;
+    gradeLabel?: string;
+    targetGroupIds?: string[];
+    targetStudentIds?: string[];
+    mode?: string;
     shuffleQuestions?: boolean;
     shuffleOptions?: boolean;
     updatedAt: number;
@@ -524,17 +534,31 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     }
   }, []);
 
+  const studentScopeMemo = useMemo(
+    () => (isLoggedIn && student ? buildClientStudentScope(student) : null),
+    [isLoggedIn, student]
+  );
+
   // Sync Active Live Lab Challenge / Interactive Exam via zero-quota RAM endpoint
   useEffect(() => {
     let isMounted = true;
     const fetchBroadcast = async () => {
       try {
-        const res = await fetch('/api/kiosk/pulse');
+        const qs = new URLSearchParams();
+        if (studentScopeMemo?.studentCode) qs.set('studentCode', studentScopeMemo.studentCode);
+        if (studentScopeMemo?.groupId) qs.set('groupId', studentScopeMemo.groupId);
+        if (studentScopeMemo?.courseId) qs.set('courseId', studentScopeMemo.courseId);
+        if (studentScopeMemo?.gradeKey) qs.set('gradeLevel', studentScopeMemo.gradeKey);
+        const res = await fetch(`/api/kiosk/pulse${qs.toString() ? `?${qs.toString()}` : ''}`);
         const json = await res.json();
         if (isMounted) {
           const labIsOpen = json?.labStatus?.isOpen;
           const ext = json?.externalActivity;
-          if (isStudentBroadcastFresh(ext, labIsOpen)) {
+          if (
+            isLoggedIn &&
+            isStudentBroadcastFresh(ext, labIsOpen) &&
+            doesBroadcastTargetMatchStudent(ext, studentScopeMemo)
+          ) {
             setActiveExternalBroadcast(ext);
           } else {
             setActiveExternalBroadcast(null);
@@ -584,7 +608,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       if (pollId) clearInterval(pollId);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [isLoggedIn, wsConnected, nagahHootState?.isActive, applyNagahHootState]);
+  }, [isLoggedIn, studentScopeMemo, wsConnected, nagahHootState?.isActive, applyNagahHootState]);
 
   useEffect(() => {
     const groupId = student?.groupDetails?.id || (student as any)?.groupId;
@@ -1245,7 +1269,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           if (data?.nagahhootState) applyNagahHootState(data.nagahhootState);
           const labIsOpen = data?.labStatus?.isOpen;
           if ('externalActivity' in (data || {})) {
-            setActiveExternalBroadcast(isStudentBroadcastFresh(data.externalActivity, labIsOpen) ? data.externalActivity : null);
+            const myScope = buildClientStudentScope(student);
+            setActiveExternalBroadcast(
+              isStudentBroadcastFresh(data.externalActivity, labIsOpen) &&
+              doesBroadcastTargetMatchStudent(data.externalActivity, myScope)
+                ? data.externalActivity
+                : null
+            );
           }
           if (labIsOpen === false) {
             setLiveLecture((prev: any) => (prev?.isLive ? { ...prev, isLive: false } : prev));
@@ -1253,7 +1283,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           return;
         }
         if (event === 'lab:external_activity') {
-          setActiveExternalBroadcast(isStudentBroadcastFresh(data) ? data : null);
+          const myScope = buildClientStudentScope(student);
+          setActiveExternalBroadcast(
+            isStudentBroadcastFresh(data) && doesBroadcastTargetMatchStudent(data, myScope)
+              ? data
+              : null
+          );
           return;
         }
         if (event === 'lab:status' && data && data.isOpen === false) {
@@ -2895,7 +2930,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             )}
 
             {/* ACTIVE LIVE EXTERNAL CHALLENGE OR LAB INTERACTIVE EXAM BANNER */}
-            {activeExternalBroadcast && (
+            {activeExternalBroadcast && doesBroadcastTargetMatchStudent(activeExternalBroadcast, studentScopeMemo) && (
               activeExternalBroadcast.platform === 'NagahExam' || activeExternalBroadcast.examId ? (
                 <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-indigo-950 border-2 border-emerald-400 rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden animate-fadeIn text-white space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-3">
