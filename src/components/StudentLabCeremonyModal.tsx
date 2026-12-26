@@ -310,7 +310,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
     return (
       <div
         data-no-autofit="true"
-        className={`fixed inset-0 z-[260] h-[100dvh] w-[100vw] ${theme.bg} text-white flex flex-col items-center justify-center p-3 sm:p-5 overflow-hidden animate-fadeIn`}
+        className={`fixed inset-0 z-[260] h-[100dvh] w-[100vw] ${theme.bg} text-white flex flex-col items-center justify-start sm:justify-center p-3 sm:p-5 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y animate-fadeIn`}
         dir="rtl"
       >
         {/* Ambient radiant lights */}
@@ -352,7 +352,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           </button>
         </div>
 
-        <div className="relative z-10 w-full max-w-2xl text-center flex flex-col items-center justify-center gap-3 sm:gap-4 max-h-full">
+        <div className="relative z-10 w-full max-w-3xl text-center flex flex-col items-center justify-center gap-3 sm:gap-4 my-auto py-8 sm:py-4">
           {/* Top Personalized Rank Ribbon */}
           <div className={`inline-flex items-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-black shadow-xl ${theme.badgeBg}`}>
             {myRevealedRank === 1 ? (
@@ -451,7 +451,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
   return (
     <div
       data-no-autofit="true"
-      className="fixed inset-0 z-[260] h-[100dvh] w-[100vw] flex items-center justify-center p-2 sm:p-4 bg-slate-950/92 backdrop-blur-md animate-fadeIn overflow-hidden"
+      className="fixed inset-0 z-[260] h-[100dvh] w-[100vw] flex items-stretch justify-stretch p-0 bg-slate-950/92 animate-fadeIn overflow-hidden"
       dir="rtl"
     >
       {/* Floating ambient celebration lights */}
@@ -462,7 +462,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
         <div className="absolute -bottom-10 right-[10%] w-14 h-18 rounded-full bg-sky-500/25 animate-bounce blur-[2px]" style={{ animationDelay: '0.2s' }} />
       </div>
 
-      <div className="relative w-full h-full max-w-5xl max-h-[96dvh] bg-gradient-to-b from-slate-900 via-indigo-950/95 to-slate-950 border-2 border-amber-400/70 rounded-2xl sm:rounded-3xl shadow-[0_24px_80px_rgba(245,158,11,0.3)] p-3 sm:p-5 lg:p-6 text-white flex flex-col justify-between gap-2 sm:gap-3 overflow-hidden">
+      <div className="relative w-full h-full max-w-none bg-gradient-to-b from-slate-900 via-indigo-950/95 to-slate-950 border-0 rounded-none shadow-[0_24px_80px_rgba(245,158,11,0.3)] p-3 sm:p-5 lg:p-6 text-white flex flex-col justify-between gap-2 sm:gap-3 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y">
         <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
           {autoCloseLeft !== null && autoCloseLeft > 0 && (
             <span className="px-2.5 py-1 rounded-xl bg-black/50 text-[11px] font-bold text-amber-200 tabular-nums">

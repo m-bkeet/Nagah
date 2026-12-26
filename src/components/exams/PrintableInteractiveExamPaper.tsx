@@ -1369,8 +1369,27 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                     >
                       {opts.map((opt, oIdx) => {
                         const chosen = !blankPrintMode && isOptionSelected(q, opt);
-                        const effectiveCorrectAns = res?.correctAnswer || q.correctAnswer || '';
-                        const isRightOpt = isSubmitted && opt.trim().toLowerCase() === effectiveCorrectAns.trim().toLowerCase();
+                        const effectiveCorrectAns = String(res?.correctAnswer || q.correctAnswer || '').trim();
+                        const normOptVal = (s: string) =>
+                          String(s || '')
+                            .split(/\s+[—–]\s+/)
+                            .pop()!
+                            .toLowerCase()
+                            .replace(/^[a-fأ-و][\)\.\-\:\s]+/i, '')
+                            .replace(/[\s\-_.,:;()'"`]/g, '');
+                        const letterToIdx: Record<string, number> = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, أ: 0, ب: 1, ج: 2, د: 3, ه: 4, و: 5 };
+                        const trimmedKeyLow = effectiveCorrectAns.toLowerCase().replace(/[\)\.\s]/g, '');
+                        const isIdxMatch =
+                          (trimmedKeyLow in letterToIdx && letterToIdx[trimmedKeyLow] === oIdx) ||
+                          (/^[0-9]+$/.test(trimmedKeyLow) &&
+                            ((Number(trimmedKeyLow) === oIdx && opts.length > oIdx) ||
+                              (Number(trimmedKeyLow) === oIdx + 1 && !effectiveCorrectAns.includes('0'))));
+                        const isRightOpt =
+                          isSubmitted &&
+                          effectiveCorrectAns.length > 0 &&
+                          (opt.trim().toLowerCase() === effectiveCorrectAns.toLowerCase() ||
+                            normOptVal(opt) === normOptVal(effectiveCorrectAns) ||
+                            isIdxMatch);
                         const tint = !isViolet ? getOfficialOptionTint(oIdx) : 'bg-slate-50';
                         let cellClass = tint;
                         if (!blankPrintMode && isSubmitted) {

@@ -254,7 +254,11 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
           : Math.max(nextEpoch, lastAppliedNhRef.current.questionEpoch),
         questionIndex: nextQIdx
       };
-    } else if (nextUpdatedAt === 0 || nextUpdatedAt >= lastAppliedNhRef.current.updatedAt) {
+    } else if (
+      next?.closedByHost === true ||
+      (nextUpdatedAt > 0 && nextUpdatedAt >= lastAppliedNhRef.current.updatedAt) ||
+      !lastAppliedNhRef.current.roomId
+    ) {
       lastAppliedNhRef.current = {
         roomId: '',
         updatedAt: nextUpdatedAt,
@@ -262,6 +266,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         questionEpoch: 0,
         questionIndex: 0
       };
+    } else {
+      return;
     }
     setInternalState(next);
     if (typeof next?.timerSeconds === 'number') {
@@ -271,11 +277,38 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 
   const roomState = isExternalManaged ? externalState : internalState;
   const connected = isExternalManaged ? Boolean(externalConnected) : internalConnected;
-  const timerSeconds = isExternalManaged
+  const baseTimerSeconds = isExternalManaged
     ? typeof externalTimer === 'number'
       ? externalTimer
       : Number(roomState?.timerSeconds ?? 20)
     : internalTimer;
+
+  // Monotonic wall-clock countdown fallback so timer never visually freezes at 2s if a WS tick drops
+  const [wallClockTimer, setWallClockTimer] = useState<number | null>(null);
+  useEffect(() => {
+    const st = roomState?.stage;
+    const isTimedStage = st === 'read_question' || st === 'read_options' || st === 'question';
+    const stageStart = Number(roomState?.stageStartedAt || 0);
+    const durSec = Number(roomState?.activeStageDurationSec || roomState?.currentMaxDurationSec || 0);
+    if (!roomState?.isActive || !isTimedStage || roomState?.gameMode === 'trainer_paced' || !stageStart || durSec <= 0) {
+      setWallClockTimer(null);
+      return;
+    }
+    const compute = () => {
+      const rem = Math.max(0, Math.ceil((durSec * 1000 - Math.max(0, Date.now() - stageStart)) / 1000));
+      setWallClockTimer(rem);
+    };
+    compute();
+    const id = setInterval(compute, 500);
+    return () => clearInterval(id);
+  }, [roomState?.isActive, roomState?.stage, roomState?.stageStartedAt, roomState?.activeStageDurationSec, roomState?.currentMaxDurationSec, roomState?.gameMode]);
+
+  const timerSeconds =
+    wallClockTimer !== null && Math.abs(wallClockTimer - baseTimerSeconds) <= 4
+      ? Math.min(baseTimerSeconds, wallClockTimer)
+      : wallClockTimer !== null && baseTimerSeconds <= 3 && wallClockTimer < baseTimerSeconds
+      ? wallClockTimer
+      : baseTimerSeconds;
 
   useEffect(() => {
     if (isExternalManaged && externalState && externalState.isActive === false) {
@@ -323,6 +356,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   );
   const [showAvatarPicker, setShowAvatarPicker] = useState<boolean>(false);
   const [showTranslation, setShowTranslation] = useState<boolean>(false);
+  const [autoExplainMap, setAutoExplainMap] = useState<Record<string, { translationAr?: string; explanationAr?: string; loading?: boolean }>>({});
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [textAnswerInput, setTextAnswerInput] = useState<string>('');
   const [matchingSelection, setMatchingSelection] = useState<Record<string, string>>({});
@@ -692,7 +726,10 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   }, [stage, currentQIndex, roomState?.roomId, roomState?.questionEpoch, roomState?.masteryRoundCount, roomState?.questionStartedAt, roomState?.stageStartedAt, roomState?.answeredPlayerIds, myPlayerRecord?.lastAnswerIndex, myPlayerRecord?.answeredCurrent, assistLevel]);
 
   useEffect(() => {
-    if (roomState?.laserPos !== undefined && stage !== 'read_question' && stage !== 'read_options' && stage !== 'question') {
+    if (
+      roomState?.laserPos === null ||
+      (roomState?.laserPos !== undefined && stage !== 'read_question' && stage !== 'read_options' && stage !== 'question')
+    ) {
       setLaserPos(null);
     }
   }, [roomState?.laserPos, stage]);
@@ -1153,8 +1190,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         </div>
       )}
 
-      {/* Main Arena Content — True Edge-to-Edge Full-Screen Distributed Layout */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center px-3 py-3 sm:px-6 sm:py-5 lg:px-8 lg:py-6 w-full max-w-none mx-auto">
+      {/* Main Arena Content — True Edge-to-Edge Scrollable Layout (no justify-center clip bug!) */}
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y flex flex-col items-center px-3 py-3 pb-10 sm:px-6 sm:py-5 lg:px-8 lg:py-6 w-full max-w-none mx-auto">
         {/* Waiting Room */}
         {!roomState?.isActive && (
           <div className="text-center space-y-6 max-w-2xl w-full bg-slate-950/88 border-2 border-white/15 rounded-3xl p-8 sm:p-12 shadow-2xl my-auto">
@@ -1428,7 +1465,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               currentQ.useSpeed === true ||
               (currentQ.useSpeed === undefined && roomState?.gameMode === 'speed');
             return (
-              <div className="w-full flex-1 flex flex-col justify-between gap-3 sm:gap-4 lg:gap-5">
+              <div className="w-full shrink-0 flex flex-col gap-3 sm:gap-4 lg:gap-5 pb-6">
                 {(() => {
                   const maxDur = Math.max(1, Number(roomState?.currentMaxDurationSec || roomState?.defaultTimeLimit || 15));
                   const pct = Math.max(0, Math.min(100, Math.round((timerSeconds / maxDur) * 100)));
@@ -1492,10 +1529,50 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                             <Lock className="w-5 h-5" />
                             <span>وضع اختبار</span>
                           </span>
-                        ) : currentQ.questionAr || currentQ.questionEn || currentQ.explanation ? (
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => setShowTranslation((v) => !v)}
+                            onClick={() => {
+                              const nextOpen = !showTranslation;
+                              setShowTranslation(nextOpen);
+                              const qKey = String(currentQ.id || currentQ.question || '').trim();
+                              if (
+                                nextOpen &&
+                                qKey &&
+                                !currentQ.questionAr &&
+                                !autoExplainMap[qKey]?.translationAr &&
+                                !autoExplainMap[qKey]?.loading
+                              ) {
+                                setAutoExplainMap((prev) => ({ ...prev, [qKey]: { ...prev[qKey], loading: true } }));
+                                const ctrl = new AbortController();
+                                const t = setTimeout(() => ctrl.abort(), 12000);
+                                fetch('/api/exams/explain-question', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  signal: ctrl.signal,
+                                  body: JSON.stringify({
+                                    questionText: currentQ.question,
+                                    options: Array.isArray(currentQ.options) ? currentQ.options : [],
+                                    showAnswer: false
+                                  })
+                                })
+                                  .then((r) => (r.ok ? r.json() : null))
+                                  .then((d) => {
+                                    setAutoExplainMap((prev) => ({
+                                      ...prev,
+                                      [qKey]: {
+                                        translationAr: String(d?.translationAr || '').trim(),
+                                        explanationAr: String(d?.explanationAr || '').trim(),
+                                        loading: false
+                                      }
+                                    }));
+                                  })
+                                  .catch(() => {
+                                    setAutoExplainMap((prev) => ({ ...prev, [qKey]: { ...prev[qKey], loading: false } }));
+                                  })
+                                  .finally(() => clearTimeout(t));
+                              }
+                            }}
                             className={`px-4 py-2 rounded-xl text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer ${
                               showTranslation ? 'bg-emerald-600 text-white' : 'bg-white/10 hover:bg-white/20 text-slate-100'
                             }`}
@@ -1503,7 +1580,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                             <Languages className="w-5 h-5" />
                             <span>{showTranslation ? 'إخفاء الترجمة' : 'ترجمة'}</span>
                           </button>
-                        ) : null}
+                        )}
                       </div>
                       <div className="h-3 w-full bg-slate-900/90">
                         <div
@@ -1559,15 +1636,25 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                       })
                     )}
                   </h2>
-                  {showTranslation && assistLevel !== 'exam_strict' && (
-                    <div className="w-full pt-3 mt-2 border-t border-white/15 text-lg sm:text-2xl font-bold text-emerald-200 space-y-1.5">
-                      {currentQ.questionAr && currentQ.questionAr !== currentQ.question && <div dir="rtl">{currentQ.questionAr}</div>}
-                      {currentQ.questionEn && currentQ.questionEn !== currentQ.question && <div dir="ltr">{currentQ.questionEn}</div>}
-                      {(currentQ.explanationAr || currentQ.explanation) && (
-                        <div className="text-base sm:text-xl text-amber-200">{currentQ.explanationAr || currentQ.explanation}</div>
-                      )}
-                    </div>
-                  )}
+                  {showTranslation && assistLevel !== 'exam_strict' && (() => {
+                    const qKey = String(currentQ.id || currentQ.question || '').trim();
+                    const dyn = autoExplainMap[qKey];
+                    const trAr = currentQ.questionAr || dyn?.translationAr || '';
+                    const expAr = currentQ.explanationAr || currentQ.explanation || dyn?.explanationAr || '';
+                    return (
+                      <div className="w-full pt-3 mt-2 border-t border-white/15 text-lg sm:text-2xl font-bold text-emerald-200 space-y-1.5">
+                        {dyn?.loading && !trAr && (
+                          <div className="text-sm sm:text-base text-indigo-200 animate-pulse">جاري ترجمة وتوضيح السؤال...</div>
+                        )}
+                        {trAr && trAr !== currentQ.question && <div dir="rtl">{trAr}</div>}
+                        {currentQ.questionEn && currentQ.questionEn !== currentQ.question && <div dir="ltr">{currentQ.questionEn}</div>}
+                        {expAr && <div className="text-base sm:text-xl text-amber-200" dir="rtl">{expAr}</div>}
+                        {!dyn?.loading && !trAr && !expAr && (
+                          <div className="text-sm sm:text-base text-slate-300" dir="rtl">تعذّر جلب الترجمة التلقائية حالياً — أعد الضغط على زر «ترجمة» للمحاولة مجدداً.</div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {isReadQOnly ? (

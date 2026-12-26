@@ -87,7 +87,7 @@
       "write": 0,
       "upload": 0,
       "download": 0,
-      "ai": 3
+      "ai": 6
     }
   },
   "recentEvents": [
@@ -116,6 +116,39 @@
     {
       "id": "q-1798293804445-m4y2",
       "timestamp": "2026-12-26T14:03:24.445Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798300271180-tozc",
+      "timestamp": "2026-12-26T15:51:11.180Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798300718773-dd9x",
+      "timestamp": "2026-12-26T15:58:38.772Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798300849047-3c4v",
+      "timestamp": "2026-12-26T16:00:49.047Z",
       "dateKey": "2026-12-26",
       "monthKey": "2026-12",
       "source": "home",

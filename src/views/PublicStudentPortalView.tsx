@@ -482,25 +482,46 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     questionIndex: 0,
     questionEpoch: 0
   });
+  const nhInactiveStreakRef = useRef<number>(0);
+  const extNullStreakRef = useRef<number>(0);
 
   const applyNagahHootState = useCallback((nhData: any) => {
     if (!nhData || !nhData.isActive) {
       const incomingClosedTs = Number(nhData?.updatedAt || 0);
-      if (
-        nhData &&
-        incomingClosedTs > 0 &&
-        lastNhAppliedRef.current.roomId &&
-        incomingClosedTs < lastNhAppliedRef.current.updatedAt
-      ) {
-        return;
+      const explicitHostClose = Boolean(nhData?.closedByHost);
+      const hasActiveRoom = Boolean(lastNhAppliedRef.current.roomId);
+      if (explicitHostClose) {
+        if (hasActiveRoom && incomingClosedTs > 0 && incomingClosedTs < lastNhAppliedRef.current.updatedAt) {
+          return;
+        }
+        nhInactiveStreakRef.current = 0;
+      } else if (hasActiveRoom) {
+        if (incomingClosedTs === 0 || incomingClosedTs < lastNhAppliedRef.current.updatedAt) {
+          return;
+        }
+        nhInactiveStreakRef.current += 1;
+        if (nhInactiveStreakRef.current < 3) {
+          return;
+        }
+        nhInactiveStreakRef.current = 0;
+      } else {
+        nhInactiveStreakRef.current = 0;
       }
-      lastNhAppliedRef.current = { roomId: '', updatedAt: incomingClosedTs, chimedRoomId: '', stage: 'lobby', questionIndex: 0, questionEpoch: 0 };
+      lastNhAppliedRef.current = {
+        roomId: '',
+        updatedAt: Math.max(incomingClosedTs, lastNhAppliedRef.current.updatedAt),
+        chimedRoomId: '',
+        stage: 'lobby',
+        questionIndex: 0,
+        questionEpoch: 0
+      };
       setNagahHootState(nhData || null);
       setIsNagahHootOpen(false);
       nagahHootDismissedRoomRef.current = '';
       setNagahHootDismissedRoomId('');
       return;
     }
+    nhInactiveStreakRef.current = 0;
     const nextRoomId = String(nhData.roomId || '');
     const nextUpdatedAt = Number(nhData.updatedAt || 0);
     if (
@@ -553,21 +574,28 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         const json = await res.json();
         if (isMounted) {
           const labIsOpen = json?.labStatus?.isOpen;
-          const ext = json?.externalActivity;
-          if (
-            isLoggedIn &&
-            isStudentBroadcastFresh(ext, labIsOpen) &&
-            doesBroadcastTargetMatchStudent(ext, studentScopeMemo)
-          ) {
-            setActiveExternalBroadcast(ext);
-          } else {
-            setActiveExternalBroadcast(null);
+          const hydrationPending = Boolean(json?.hydrationPending);
+          if (!hydrationPending && json && 'externalActivity' in json) {
+            const ext = json.externalActivity;
+            if (
+              isLoggedIn &&
+              isStudentBroadcastFresh(ext, labIsOpen) &&
+              doesBroadcastTargetMatchStudent(ext, studentScopeMemo)
+            ) {
+              extNullStreakRef.current = 0;
+              setActiveExternalBroadcast(ext);
+            } else {
+              extNullStreakRef.current += 1;
+              if (extNullStreakRef.current >= 2 || !isLoggedIn) {
+                setActiveExternalBroadcast(null);
+              }
+            }
           }
           if (labIsOpen === false) {
             setLiveLecture((prev: any) => (prev?.isLive ? { ...prev, isLive: false } : prev));
           }
 
-          if (json && 'nagahhootState' in json) {
+          if (!hydrationPending && json && 'nagahhootState' in json) {
             applyNagahHootState(json.nagahhootState);
           }
 
@@ -5857,7 +5885,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
       {/* Fullscreen Live Interactive Exam Overlay */}
       {activeExamOverlayId && (
-        <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto">
+        <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto overflow-x-hidden overscroll-y-auto touch-pan-y">
           <PublicInteractiveExamView
             directExamId={activeExamOverlayId}
             initialStudentCode={student?.code || ''}

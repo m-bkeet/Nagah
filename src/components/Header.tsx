@@ -102,7 +102,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     if (isFlushingOutbox) return;
     setIsFlushingOutbox(true);
     try {
-      const res = await offlineSyncQueue.flushOutbox(true);
+      const res = await offlineSyncQueue.flushOutbox(undefined, { forceRetryAll: true });
       if (res.synced > 0) {
         showToast(`تمت مزامنة ${res.synced} عملية معلّقة مع الخادم بنجاح`, 'success');
       } else if (res.failed > 0) {

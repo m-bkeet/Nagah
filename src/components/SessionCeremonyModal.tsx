@@ -658,10 +658,10 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
   return (
     <div
       data-no-autofit="true"
-      className="fixed inset-0 z-[200] h-[100dvh] w-[100vw] flex items-center justify-center bg-slate-900/65 dark:bg-slate-950/95 backdrop-blur-md overflow-hidden p-0 sm:p-2 lg:p-3"
+      className="fixed inset-0 z-[200] h-[100dvh] w-[100vw] flex items-stretch justify-stretch bg-slate-900/65 dark:bg-slate-950/95 overflow-hidden p-0"
       dir="rtl"
     >
-      <div className="bg-white dark:bg-slate-900 border-0 sm:border border-amber-300/80 dark:border-amber-500/50 rounded-none sm:rounded-3xl shadow-2xl w-full h-full max-w-[1440px] max-h-full flex flex-col text-slate-900 dark:text-slate-100 relative overflow-hidden transition-colors">
+      <div className="bg-white dark:bg-slate-900 border-0 rounded-none shadow-2xl w-full h-full max-w-none max-h-full flex flex-col text-slate-900 dark:text-slate-100 relative overflow-hidden transition-colors">
         
         {/* Ambient Subtle Shimmers */}
         <div className="absolute -top-24 -right-24 w-72 h-72 bg-amber-400/15 dark:bg-amber-500/20 rounded-full blur-3xl pointer-events-none" />
@@ -752,12 +752,12 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
           </div>
         )}
 
-        {/* Modal Body — Zero-scroll Full-Fit Stage when celebrating, Clean Responsive Setup before starting */}
+        {/* Modal Body — Fullscreen Scroll-Safe Stage (always scrollable on short screens so nothing is ever clipped) */}
         <div
-          className={`flex-1 min-h-0 relative z-10 ${
+          className={`flex-1 min-h-0 relative z-10 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y custom-scrollbar ${
             ceremonyStep > 0
-              ? 'overflow-hidden p-2 sm:p-3 lg:p-4 flex flex-col'
-              : 'overflow-y-auto overflow-x-hidden p-3 sm:p-5 custom-scrollbar'
+              ? 'p-2 sm:p-3 lg:p-4 flex flex-col'
+              : 'p-3 sm:p-5'
           }`}
         >
           {ceremonyStep === 0 && (
@@ -970,23 +970,23 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
             </div>
           )}
 
-          {/* Active Podium Stages (Steps 1, 2, 3, 4) — 100% Viewport Zero-Scroll Podium */}
+          {/* Active Podium Stages (Steps 1, 2, 3, 4) — Scroll-Safe & Fits Full Screen */}
           {ceremonyStep > 0 && (
-            <div className="flex-1 min-h-0 flex flex-col">
-              {/* Podium Canvas for HTML2CANVAS Capture (Fits 14" Laptop, Desktop & Mobile with ZERO scroll) */}
+            <div className="flex-1 min-h-0 flex flex-col justify-center">
+              {/* Podium Canvas for HTML2CANVAS Capture (overflow-visible so crowns, points & buttons are never clipped!) */}
               <div
                 ref={podiumCardRef}
                 id="podium-capture-card"
-                className="flex-1 min-h-0 flex flex-col justify-between bg-gradient-to-b from-amber-50/75 via-white to-amber-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950 px-3 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-5 rounded-2xl sm:rounded-3xl border-2 border-amber-300/80 dark:border-slate-800 shadow-md transition-colors relative overflow-hidden"
+                className="w-full shrink-0 my-auto flex flex-col justify-between gap-2 sm:gap-3 bg-gradient-to-b from-amber-50/75 via-white to-amber-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950 px-3 py-2.5 sm:px-6 sm:py-3.5 lg:px-8 lg:py-4 rounded-2xl sm:rounded-3xl border-2 border-amber-300/80 dark:border-slate-800 shadow-md transition-colors relative overflow-visible"
               >
                 {/* Header in Snapshot */}
-                <div className="shrink-0 text-center space-y-1 pb-2 border-b border-amber-200/70 dark:border-slate-800">
+                <div className="shrink-0 text-center space-y-0.5 pb-1.5 border-b border-amber-200/70 dark:border-slate-800">
                   <div className="flex items-center justify-center gap-2 text-amber-700 dark:text-amber-400">
-                    <Trophy className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
+                    <Trophy className="w-4 h-4 fill-current" />
                     <span className="font-black text-xs sm:text-sm uppercase tracking-wider">لوحة الشرف والتتويج الرسمية</span>
-                    <Trophy className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
+                    <Trophy className="w-4 h-4 fill-current" />
                   </div>
-                  <h2 className="text-base sm:text-xl lg:text-2xl font-black text-slate-900 dark:text-white truncate">
+                  <h2 className="text-base sm:text-lg lg:text-2xl font-black text-slate-900 dark:text-white truncate">
                     {sessionName}
                   </h2>
                   <div className="flex items-center justify-center gap-2 sm:gap-3 text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 flex-wrap">
@@ -996,8 +996,8 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                   </div>
                 </div>
 
-                {/* Podium Stage Grid — Always 3 Columns Side-by-Side Fitting 100% of Remaining Height */}
-                <div className="flex-1 min-h-0 grid grid-cols-3 gap-2 sm:gap-4 lg:gap-6 items-end pt-5 sm:pt-7 pb-1 max-w-5xl w-full mx-auto">
+                {/* Podium Stage Grid — Always 3 Columns Side-by-Side Fitting Cleanly */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-4 lg:gap-6 items-end pt-7 sm:pt-8 pb-2 max-w-6xl w-full mx-auto">
                   {/* 2nd Place (Silver) */}
                   <div className={`transition-all duration-700 transform min-w-0 ${
                     (isCapturing || ceremonyStep === 0 || ceremonyStep >= 2) ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10 pointer-events-none'

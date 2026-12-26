@@ -1353,9 +1353,9 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div data-no-autofit="true" className={`fixed inset-0 z-[9998] flex flex-col dir-rtl select-none ${isFullscreen ? 'p-0' : 'p-2 sm:p-4'}`}>
+    <div data-no-autofit="true" className={`fixed inset-0 z-[9998] flex flex-col dir-rtl select-none ${isFullscreen ? 'p-0' : 'p-0 sm:p-2'}`}>
       {/* Container Card */}
-      <div className="w-full h-full bg-slate-950/98 rounded-2xl sm:rounded-3xl border border-slate-800 shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl">
+      <div className={`w-full h-full bg-slate-950/98 border-slate-800 shadow-2xl flex flex-col overflow-hidden ${isFullscreen ? 'rounded-none border-0' : 'rounded-none sm:rounded-2xl border-0 sm:border'}`}>
         
         {/* ========================================================= */}
         {/* TOP HEADER TOOLBAR */}

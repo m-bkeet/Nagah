@@ -708,6 +708,23 @@ export function isFirestoreWriteBlocked(): boolean {
   return false;
 }
 
+export function getCloudQuotaStatus(): {
+  readBlocked: boolean;
+  writeBlocked: boolean;
+  resetAtIso: string | null;
+  reason: string | null;
+} {
+  const readBlocked = isFirestoreReadBlocked();
+  const writeBlocked = isFirestoreWriteBlocked();
+  const resetMs = readQuotaResetUntilMs || writeQuotaResetUntilMs || quotaResetUntilMs || 0;
+  return {
+    readBlocked,
+    writeBlocked,
+    resetAtIso: resetMs > 0 ? new Date(resetMs).toISOString() : null,
+    reason: readBlocked || writeBlocked ? (lastQuotaErrorMessage || 'تم الوصول للحد اليومي المجاني لقراءة/كتابة قاعدة البيانات السحابية') : null
+  };
+}
+
 export function isFirestoreBlocked(): boolean {
   checkDateRollover();
   const now = Date.now();
@@ -3862,10 +3879,18 @@ function compactExternalActivityForLabCloud(act: any): any | null {
 function compactNagahHootForLabCloud(nh: any): any | null {
   if (!nh || typeof nh !== 'object') return null;
   if (!nh.isActive) {
-    return nh.updatedAt ? { isActive: false, roomId: nh.roomId || '', updatedAt: Number(nh.updatedAt || 0) } : null;
+    return nh.updatedAt
+      ? {
+          isActive: false,
+          roomId: nh.roomId || '',
+          closedByHost: Boolean(nh.closedByHost),
+          updatedAt: Number(nh.updatedAt || 0)
+        }
+      : null;
   }
   return {
     ...nh,
+    closedByHost: false,
     questions: Array.isArray(nh.questions) ? nh.questions.slice(0, 60) : [],
     players: nh.players && typeof nh.players === 'object' ? nh.players : {},
     answeredThisQuestion: nh.answeredThisQuestion && typeof nh.answeredThisQuestion === 'object' ? nh.answeredThisQuestion : {}
@@ -4071,7 +4096,10 @@ export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ
     return cachedLabCloudState;
   }
   try {
-    const res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
+    let res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
+    if (res.status !== 'ok' && res.status !== 'not_found' && !cachedLabCloudState && !isFirestoreReadBlocked()) {
+      res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
+    }
     lastLabCloudReadAt = Date.now();
     if (res.status === 'ok') {
       cachedLabCloudState = normalizeLabCloudPayload(res.data);
@@ -4098,19 +4126,31 @@ export async function patchLabCloudState(
 ): Promise<boolean> {
   if (!shouldSyncLabToCloud()) return false;
   // Strictly block all periodic heartbeats to preserve 0% Lab heartbeat cloud quota;
-  // allow explicit forceWrite events AND throttled live student screen frames (screen:*)
-  const isThrottledScreenWrite = Boolean(opts?.throttleKey?.startsWith('screen:'));
-  if (opts?.throttleKey?.startsWith('hb:') || (!opts?.forceWrite && !isThrottledScreenWrite)) {
+  // allow explicit forceWrite events AND throttled live student screen frames (screen:*),
+  // live exam progress checkpoints (prog:*), and self-healed kiosk login/ACK syncs (kiosk_ack_*).
+  const tk = String(opts?.throttleKey || '');
+  const isThrottledScreenWrite = tk.startsWith('screen:');
+  const isThrottledProgressWrite = tk.startsWith('prog:');
+  const isThrottledKioskAckWrite = tk.startsWith('kiosk_ack_');
+  const isAllowedThrottledWrite = isThrottledScreenWrite || isThrottledProgressWrite || isThrottledKioskAckWrite;
+  if (tk.startsWith('hb:') || (!opts?.forceWrite && !isAllowedThrottledWrite)) {
     return false;
   }
   if (isFirestoreWriteBlocked()) return false;
 
   const now = Date.now();
+  const defaultMinInterval = isThrottledScreenWrite
+    ? 3000
+    : isThrottledProgressWrite
+    ? 8000
+    : isThrottledKioskAckWrite
+    ? 3000
+    : 0;
   const minInterval = opts?.forceWrite
     ? 0
-    : Math.max(isThrottledScreenWrite ? 3000 : 0, Number(opts?.minWriteIntervalMs || 0));
-  const throttleKey = opts?.throttleKey || '__global';
-  const lastWriteForKey = opts?.throttleKey
+    : Math.max(defaultMinInterval, Number(opts?.minWriteIntervalMs || 0));
+  const throttleKey = tk || '__global';
+  const lastWriteForKey = tk
     ? (lastLabCloudWriteByKey[throttleKey] || 0)
     : lastLabCloudWriteAt;
 
@@ -4118,15 +4158,26 @@ export async function patchLabCloudState(
     return false;
   }
 
+  // SAFETY: Never overwrite nagah_store/devices with an empty doc when read quota is exhausted
+  // on a cold Lambda that has no cached state — doing so would wipe active students, exams, and NagahHoot!
+  if (isFirestoreReadBlocked() && !cachedLabCloudState) {
+    return false;
+  }
+
   // On forceWrite (logins, launches, answers, ACKs), refresh latest doc from Firestore
   // so concurrent Vercel Lambda invocations never overwrite each other's changes.
   const mustPullFresh =
-    Boolean(opts?.forceWrite) ||
-    !cachedLabCloudState ||
-    now - lastLabCloudReadAt > LAB_CLOUD_PREWRITE_REFRESH_MS;
-  const current =
-    (await loadLabCloudState(mustPullFresh, opts?.forceWrite ? 0 : LAB_CLOUD_PREWRITE_REFRESH_MS)) ||
-    createEmptyLabCloudState();
+    !isFirestoreReadBlocked() &&
+    (Boolean(opts?.forceWrite) ||
+      !cachedLabCloudState ||
+      now - lastLabCloudReadAt > LAB_CLOUD_PREWRITE_REFRESH_MS);
+  const loaded = mustPullFresh
+    ? await loadLabCloudState(true, opts?.forceWrite ? 0 : LAB_CLOUD_PREWRITE_REFRESH_MS)
+    : cachedLabCloudState;
+  if (!loaded && isFirestoreReadBlocked()) {
+    return false;
+  }
+  const current = loaded || createEmptyLabCloudState();
 
   const draft: LabCloudState = {
     __nagahLabCloud: 1,
@@ -4257,14 +4308,33 @@ export async function patchLabCloudState(
     draft.activeUrl = null;
   }
 
-  // Prune exam progress entries older than 6 hours and cap per exam
+  // Prune exam progress entries older than 6 hours, compact answersSnapshot safely, and cap per exam
+  // so the trainer can always inspect each student's live question paper without exceeding Firestore 1MB cap.
   const cleanProgress: Record<string, Record<string, any>> = {};
   for (const [examId, mapObj] of Object.entries(draft.labExamProgress || {})) {
     if (!mapObj || typeof mapObj !== 'object') continue;
     const entries = Object.entries(mapObj)
       .filter(([, v]: [string, any]) => v && Number(v.updatedAt || 0) >= pruneNow - 6 * 3600 * 1000)
       .sort((a: any, b: any) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
-      .slice(0, 40);
+      .slice(0, 40)
+      .map(([k, v]: [string, any]) => {
+        let compactAnswers: Record<string, string> | undefined = undefined;
+        if (v.answersSnapshot && typeof v.answersSnapshot === 'object') {
+          const pairs = Object.entries(v.answersSnapshot).slice(0, 60);
+          compactAnswers = {};
+          for (const [qk, qv] of pairs) {
+            if (qv === undefined || qv === null) continue;
+            compactAnswers[String(qk).slice(0, 80)] = String(qv).slice(0, 260);
+          }
+        }
+        return [
+          k,
+          {
+            ...v,
+            ...(compactAnswers ? { answersSnapshot: compactAnswers } : {})
+          }
+        ];
+      });
     if (entries.length > 0) {
       cleanProgress[examId] = Object.fromEntries(entries);
     }

@@ -979,6 +979,17 @@ export function translateStudentAnswersForLang(
  * Maps student's answers back to the exam's stored canonical language before server grading,
  * so whether the student answered in EN or AR on a bilingual paper, grading is 100% accurate.
  */
+function stripGlossaryArPrefix(val: string): string {
+  const s = String(val || '').trim();
+  const parts = s.split(/\s+[—–]\s+/);
+  if (parts.length === 2) {
+    const leftHasAr = /[\u0600-\u06FF]/.test(parts[0]);
+    const rightHasEn = /[A-Za-z]{2,}/.test(parts[1]);
+    if (leftHasAr && rightHasEn) return parts[1].trim();
+  }
+  return s;
+}
+
 export function mapAnswersToServerCanonical(
   answers: Record<string, string>,
   originalQuestions: any[]
@@ -993,6 +1004,10 @@ export function mapAnswersToServerCanonical(
       continue;
     }
 
+    const strippedVal = stripGlossaryArPrefix(val);
+    const valLow = val.toLowerCase();
+    const strippedLow = strippedVal.toLowerCase();
+
     const pair = BILINGUAL_QUESTION_BANK[qId];
     const origQ = qById.get(qId);
     const origIsAr = origQ ? /[\u0600-\u06FF]/.test(String(origQ.questionText || '')) : false;
@@ -1000,29 +1015,86 @@ export function mapAnswersToServerCanonical(
     if (pair) {
       const targetIsAr = origIsAr || String(qId).startsWith('q-1787') || String(qId).startsWith('q-pre-');
       if (targetIsAr && pair.optionsEn && pair.optionsAr) {
-        const idx = pair.optionsEn.findIndex(o => o.trim().toLowerCase() === val.toLowerCase());
+        const idx = pair.optionsEn.findIndex(o => {
+          const ol = o.trim().toLowerCase();
+          return ol === valLow || ol === strippedLow;
+        });
         if (idx >= 0 && pair.optionsAr[idx]) {
           mapped[qId] = pair.optionsAr[idx];
           continue;
         }
       } else if (!targetIsAr && pair.optionsAr && pair.optionsEn) {
-        const idx = pair.optionsAr.findIndex(o => o.trim().toLowerCase() === val.toLowerCase());
+        const idx = pair.optionsAr.findIndex(o => {
+          const ol = o.trim().toLowerCase();
+          return ol === valLow || ol === strippedLow;
+        });
         if (idx >= 0 && pair.optionsEn[idx]) {
           mapped[qId] = pair.optionsEn[idx];
           continue;
         }
       }
-      if (targetIsAr && pair.correctAnswerEn && pair.correctAnswerAr && pair.correctAnswerEn.toLowerCase() === val.toLowerCase()) {
-        mapped[qId] = pair.correctAnswerAr;
-        continue;
+      if (targetIsAr && pair.correctAnswerEn && pair.correctAnswerAr) {
+        const ce = pair.correctAnswerEn.trim().toLowerCase();
+        if (ce === valLow || ce === strippedLow) {
+          mapped[qId] = pair.correctAnswerAr;
+          continue;
+        }
       }
-      if (!targetIsAr && pair.correctAnswerAr && pair.correctAnswerEn && pair.correctAnswerAr.toLowerCase() === val.toLowerCase()) {
-        mapped[qId] = pair.correctAnswerEn;
-        continue;
+      if (!targetIsAr && pair.correctAnswerAr && pair.correctAnswerEn) {
+        const ca = pair.correctAnswerAr.trim().toLowerCase();
+        if (ca === valLow || ca === strippedLow) {
+          mapped[qId] = pair.correctAnswerEn;
+          continue;
+        }
       }
     }
 
-    mapped[qId] = val;
+    // Fallback for custom bilingual questions not in BILINGUAL_QUESTION_BANK
+    if (origQ && Array.isArray(origQ.options) && origQ.options.length > 0) {
+      // Check exact match to original option after stripping glossary prefix
+      const exactOrig = origQ.options.find((o: any) => {
+        const ol = String(o || '').trim().toLowerCase();
+        return ol === valLow || ol === strippedLow;
+      });
+      if (exactOrig !== undefined) {
+        mapped[qId] = String(exactOrig).trim();
+        continue;
+      }
+
+      // Check glossary-translated original options
+      const byGlossary = origQ.options.find((o: any) => {
+        const tr = translateTechnicalEnglishToArabic(String(o || '')).trim().toLowerCase();
+        return tr === valLow;
+      });
+      if (byGlossary !== undefined) {
+        mapped[qId] = String(byGlossary).trim();
+        continue;
+      }
+
+      // Check optionsAr / optionsEn cross-index mapping
+      if (Array.isArray(origQ.optionsAr) && origQ.optionsAr.length === origQ.options.length) {
+        const arIdx = origQ.optionsAr.findIndex((o: any) => {
+          const ol = String(o || '').trim().toLowerCase();
+          return ol === valLow || ol === strippedLow;
+        });
+        if (arIdx >= 0) {
+          mapped[qId] = String(origQ.options[arIdx]).trim();
+          continue;
+        }
+      }
+      if (Array.isArray(origQ.optionsEn) && origQ.optionsEn.length === origQ.options.length) {
+        const enIdx = origQ.optionsEn.findIndex((o: any) => {
+          const ol = String(o || '').trim().toLowerCase();
+          return ol === valLow || ol === strippedLow;
+        });
+        if (enIdx >= 0) {
+          mapped[qId] = String(origQ.options[enIdx]).trim();
+          continue;
+        }
+      }
+    }
+
+    mapped[qId] = strippedVal || val;
   }
 
   return mapped;

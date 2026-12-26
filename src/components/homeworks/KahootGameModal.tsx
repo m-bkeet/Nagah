@@ -351,8 +351,8 @@ export const KahootGameModal: React.FC<KahootGameModalProps> = ({
   };
 
   return (
-    <div data-no-autofit="true" className="fixed inset-0 z-[120] flex items-center justify-center p-1.5 sm:p-2.5 bg-slate-950/92 h-[100dvh] w-screen overflow-hidden animate-fade-in" dir="rtl">
-      <div data-no-autofit="true" className="bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border-2 border-slate-700/80 rounded-3xl shadow-2xl max-w-[99vw] w-full h-[97dvh] flex flex-col overflow-hidden text-slate-100">
+    <div data-no-autofit="true" className="fixed inset-0 z-[120] flex items-stretch justify-stretch p-0 bg-slate-950/92 h-[100dvh] w-screen overflow-hidden animate-fade-in" dir="rtl">
+      <div data-no-autofit="true" className="bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border-0 rounded-none shadow-2xl max-w-none w-full h-[100dvh] flex flex-col overflow-hidden text-slate-100">
         
         {/* Header Bar */}
         <div className="flex items-center justify-between px-5 sm:px-7 py-4 border-b border-slate-800 bg-slate-900/90 shrink-0">

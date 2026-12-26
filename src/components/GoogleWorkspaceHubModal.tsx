@@ -231,7 +231,7 @@ export const GoogleWorkspaceHubModal: React.FC<GoogleWorkspaceHubModalProps> = (
             </button>
           </div>
         ) : (
-          <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden overscroll-y-contain touch-pan-y">
             
             {/* Sidebar Tabs */}
             <div className="w-full md:w-64 border-b md:border-b-0 md:border-l border-slate-800 bg-slate-950/40 p-3 flex md:flex-col gap-2 overflow-x-auto md:overflow-y-auto">

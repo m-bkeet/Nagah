@@ -446,7 +446,7 @@ export const CertificateTemplateBuilderModal: React.FC<CertificateTemplateBuilde
         </div>
 
         {/* Main Workspace Grid */}
-        <div className="flex flex-1 overflow-hidden min-h-0">
+        <div className="flex flex-1 min-h-0 overflow-x-auto overflow-y-auto lg:overflow-hidden overscroll-contain">
           
           {/* Properties Sidebar (Right) */}
           <div className="w-80 border-l border-slate-800 bg-slate-900/60 overflow-y-auto p-4 space-y-5 flex flex-col shrink-0">

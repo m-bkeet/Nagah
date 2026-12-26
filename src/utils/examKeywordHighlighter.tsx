@@ -915,6 +915,8 @@ export const SmartQuestionTranslationBox: React.FC<{
     inFlightKeyRef.current = cacheKey;
     setLoading(true);
     setFetchError(null);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 14000);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       try {
@@ -925,6 +927,7 @@ export const SmartQuestionTranslationBox: React.FC<{
       const resp = await fetch('/api/exams/explain-question', {
         method: 'POST',
         headers,
+        signal: controller.signal,
         body: JSON.stringify({
           questionText: qText,
           options: question?.options || [],
@@ -940,13 +943,20 @@ export const SmartQuestionTranslationBox: React.FC<{
           keywords: Array.isArray(data.keywords) ? data.keywords : []
         };
         setFetched(entry);
-        writeLocalExplainCache(cacheKey, entry);
+        if (entry.translationAr || entry.explanationAr.length > 12) {
+          writeLocalExplainCache(cacheKey, entry);
+        }
       } else {
         setFetchError(data?.error || 'تعذر جلب الترجمة الكاملة حالياً');
       }
-    } catch {
-      setFetchError('لا يوجد اتصال بخدمة الترجمة حالياً');
+    } catch (err: any) {
+      setFetchError(
+        err?.name === 'AbortError'
+          ? 'انتهت مهلة خدمة الترجمة — اضغط «تحديث الشرح» لإعادة المحاولة'
+          : 'لا يوجد اتصال بخدمة الترجمة حالياً'
+      );
     } finally {
+      window.clearTimeout(timeoutId);
       if (inFlightKeyRef.current === cacheKey) {
         inFlightKeyRef.current = null;
       }
@@ -955,12 +965,16 @@ export const SmartQuestionTranslationBox: React.FC<{
   }, [qText, cacheKey, question?.options, question?.correctAnswer, showAnswer]);
 
   React.useEffect(() => {
-    const cached = readLocalExplainCache(cacheKey);
-    setFetched(cached);
+    const rawCached = readLocalExplainCache(cacheKey);
+    const validCached =
+      rawCached && (String(rawCached.translationAr || '').trim() || String(rawCached.explanationAr || '').trim())
+        ? rawCached
+        : null;
+    setFetched(validCached);
     setFetchError(null);
     // Automatically ensure BOTH translation + explanation exist when missing!
-    const missingTranslation = isMostlyEnglish && !storedTrans && !cached?.translationAr;
-    const missingExplanation = !hasRichStoredArabic && isGenericOrEmpty && !cached?.explanationAr;
+    const missingTranslation = isMostlyEnglish && !storedTrans && !validCached?.translationAr;
+    const missingExplanation = !hasRichStoredArabic && isGenericOrEmpty && !validCached?.explanationAr;
     if (autoFetch && qText && (missingTranslation || missingExplanation)) {
       runFetch(false);
     }
@@ -989,7 +1003,7 @@ export const SmartQuestionTranslationBox: React.FC<{
         <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
           <span>💡 {isMostlyEnglish ? 'الترجمة الكاملة والشرح والتوضيح' : 'تبسيط وشرح السؤال'}</span>
         </span>
-        {(fetchError || (!loading && !finalExplanation && !finalTranslation)) && (
+        {(fetchError || (!loading && (!finalExplanation || (isMostlyEnglish && !finalTranslation)))) && (
           <button
             type="button"
             disabled={loading}

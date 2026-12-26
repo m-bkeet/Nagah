@@ -229,6 +229,7 @@ interface NagahHootRoom {
   laserPos: { x: number; y: number } | null;
   showLiveScoresDuringQuestion?: boolean;
   kickedPlayerIds?: string[];
+  closedByHost?: boolean;
   stageStartedAt: number;
   updatedAt: number;
 }
@@ -1056,7 +1057,14 @@ function getCatalogForCup() {
 
 function sanitizeNagahHootState(role: 'trainer' | 'student') {
   const r = nagahHootRoom;
-  if (!r.isActive) return { isActive: false };
+  if (!r.isActive) {
+    return {
+      isActive: false,
+      roomId: r.roomId || '',
+      closedByHost: Boolean(r.closedByHost),
+      updatedAt: Number(r.updatedAt || 0)
+    };
+  }
 
   const currentQ = r.questions[r.currentQuestionIndex] || null;
   const isRevealedOrBeyond = r.stage === 'reveal_answer' || r.stage === 'leaderboard' || r.stage === 'podium';
@@ -1287,6 +1295,7 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
     laserPos: r.laserPos || null,
     showLiveScoresDuringQuestion: showLiveScores,
     kickedPlayerIds: Array.isArray(r.kickedPlayerIds) ? r.kickedPlayerIds : [],
+    closedByHost: Boolean(r.closedByHost),
     updatedAt: r.updatedAt
   };
 }
@@ -1459,7 +1468,9 @@ function openAnswerPhaseServer(qIndex: number) {
         clearNagahHootTimers();
         return;
       }
-      r.timerSeconds = Math.max(0, r.timerSeconds - 1);
+      const durMs = Math.max(1000, limit * 1000);
+      const elapsedMs = Math.max(0, Date.now() - nowTs);
+      r.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1000));
       touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         triggerRevealAnswerServer();
@@ -1503,7 +1514,9 @@ function startReadOptionsPhaseServer(qIndex: number) {
         clearNagahHootTimers();
         return;
       }
-      r.timerSeconds = Math.max(0, r.timerSeconds - 1);
+      const durMs = Math.max(1000, readOptsSec * 1000);
+      const elapsedMs = Math.max(0, Date.now() - nowTs);
+      r.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1000));
       touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         openAnswerPhaseServer(qIndex);
@@ -1567,7 +1580,9 @@ function startQuestionServer(qIndex: number) {
         clearNagahHootTimers();
         return;
       }
-      r.timerSeconds = Math.max(0, r.timerSeconds - 1);
+      const durMs = Math.max(1000, readQSec * 1000);
+      const elapsedMs = Math.max(0, Date.now() - nowTs);
+      r.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1000));
       touchNagahHootUpdatedAt();
       if (r.timerSeconds <= 0) {
         const nextReadOpts = Number(r.phaseDurations?.readOptions ?? 0);
@@ -1681,7 +1696,7 @@ function applyPlayerAnswerServer(
   const inGraceRevealWindow =
     r.stage === 'reveal_answer' &&
     r.answeredThisQuestion[playerKey] === undefined &&
-    Date.now() - Number(r.stageStartedAt || 0) <= 1000;
+    Date.now() - Number(r.stageStartedAt || 0) <= 2500;
   // Reject answers before Go signal (read_question / read_options) or after close/grace window
   if (r.stage !== 'question' && !inGraceRevealWindow) return false;
 
@@ -2165,7 +2180,9 @@ export function syncNagahHootClockIfNeeded(nowMs = Date.now()): boolean {
 export function exportNagahHootSnapshot() {
   const r = nagahHootRoom;
   if (!r.isActive) {
-    return r.updatedAt ? { isActive: false, roomId: r.roomId || '', updatedAt: r.updatedAt } : null;
+    return r.updatedAt
+      ? { isActive: false, roomId: r.roomId || '', closedByHost: Boolean(r.closedByHost), updatedAt: r.updatedAt }
+      : null;
   }
   return {
     isActive: true,
@@ -2229,16 +2246,28 @@ export function importNagahHootSnapshot(snap: any): boolean {
   }
 
   if (!snap.isActive) {
-    if (nagahHootRoom.isActive || remoteUpdated > localUpdated) {
+    // NEVER close an active room due to a cold/empty/transient cloud snapshot (updatedAt === 0 or no explicit host close)
+    const explicitHostClose = Boolean(snap.closedByHost);
+    if (nagahHootRoom.isActive) {
+      if (remoteUpdated === 0) return false;
+      if (!explicitHostClose && remoteUpdated <= localUpdated) return false;
+      if (!explicitHostClose && !snap.roomId && remoteUpdated - localUpdated < 500) return false;
+    } else if (remoteUpdated === 0 && !explicitHostClose) {
+      return false;
+    }
+    if (nagahHootRoom.isActive || remoteUpdated > localUpdated || explicitHostClose) {
       const wasActive = nagahHootRoom.isActive;
       clearNagahHootTimers();
       nagahHootRoom.isActive = false;
+      nagahHootRoom.closedByHost = explicitHostClose || Boolean(nagahHootRoom.closedByHost);
       nagahHootRoom.stage = 'lobby';
       nagahHootRoom.roomId = '';
       nagahHootRoom.players = {};
       nagahHootRoom.kickedPlayerIds = [];
       nagahHootRoom.answeredThisQuestion = {};
       nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
+      nagahHootRoom.laserPos = null;
+      nagahHootRoom.highlightedWordIndices = [];
       nagahHootRoom.stageStartedAt = 0;
       nagahHootRoom.updatedAt = remoteUpdated || Date.now();
       if (wasActive) {
@@ -2320,11 +2349,17 @@ export function importNagahHootSnapshot(snap: any): boolean {
     activeStageDurationSec: snap.activeStageDurationSec ? Number(snap.activeStageDurationSec) : undefined,
     questionStartedAt: Number(snap.questionStartedAt) || 0,
     stageStartedAt: Number(snap.stageStartedAt) || Number(snap.questionStartedAt) || remoteUpdated,
-    questions: Array.isArray(snap.questions) ? snap.questions : [],
+    questions:
+      Array.isArray(snap.questions) && snap.questions.length > 0
+        ? snap.questions
+        : sameRoom && Array.isArray(nagahHootRoom.questions)
+        ? nagahHootRoom.questions
+        : [],
     questionStats: snap.questionStats && typeof snap.questionStats === 'object' ? snap.questionStats : {},
     masteryRoundCount: Number(snap.masteryRoundCount) || 0,
     players: mergedPlayers,
     kickedPlayerIds: mergedKicked,
+    closedByHost: false,
     showLiveScoresDuringQuestion:
       typeof snap.showLiveScoresDuringQuestion === 'boolean'
         ? snap.showLiveScoresDuringQuestion
@@ -2470,7 +2505,7 @@ export function handleNagahHootPlayerAnswer(
 
   const inGraceRevealWindow =
     r.stage === 'reveal_answer' &&
-    Date.now() - Number(r.stageStartedAt || 0) <= 1000;
+    Date.now() - Number(r.stageStartedAt || 0) <= 2500;
   if (r.stage !== 'question' && !inGraceRevealWindow) return false;
 
   let resolvedKey = '';
@@ -2682,6 +2717,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
           ? d.showLiveScoresDuringQuestion
           : Boolean(nagahHootRoom.showLiveScoresDuringQuestion),
       kickedPlayerIds: [],
+      closedByHost: false,
       matchRecorded: false,
       endedEarly: false,
       questionsPlayed: 0,
@@ -3186,6 +3222,7 @@ export function closeNagahHootRoom(): boolean {
   currQuestionSlotMap.clear();
   playerAnswerFlipCounts.clear();
   nagahHootRoom.isActive = false;
+  nagahHootRoom.closedByHost = true;
   nagahHootRoom.stage = 'lobby';
   nagahHootRoom.roomId = '';
   nagahHootRoom.players = {};

@@ -85,9 +85,24 @@ export const ModalAutoFitController: React.FC = () => {
     return null;
   };
 
-  const hasScrollableDescendant = (dialog: HTMLElement): boolean => {
-    const candidates = dialog.querySelectorAll('.overflow-y-auto, .overflow-auto, [class*="overflow-y-auto"], [class*="overflow-auto"]');
-    return candidates.length > 0;
+  const hasDirectFlexScrollBody = (dialog: HTMLElement): boolean => {
+    const checkChild = (el: Element): boolean => {
+      const cls = typeof (el as HTMLElement).className === 'string' ? (el as HTMLElement).className : '';
+      const hasScroll = cls.includes('overflow-y-auto') || cls.includes('overflow-auto');
+      const isFlexBody = cls.includes('flex-1');
+      if (hasScroll && isFlexBody) return true;
+      return false;
+    };
+    const directChildren = Array.from(dialog.children);
+    for (const child of directChildren) {
+      if (checkChild(child)) return true;
+      // Also check depth 2 (e.g. form wrapper containing header + flex-1 overflow-y-auto body + footer)
+      const grandChildren = Array.from(child.children);
+      for (const gc of grandChildren) {
+        if (checkChild(gc)) return true;
+      }
+    }
+    return false;
   };
 
   const clearAutofitFromElement = (backdrop: HTMLElement | null, dialog: HTMLElement | null) => {
@@ -217,7 +232,7 @@ export const ModalAutoFitController: React.FC = () => {
 
       const computed = window.getComputedStyle(topDialog);
       const isFlexCol = computed.display === 'flex' && computed.flexDirection === 'column';
-      const hasInnerScroll = hasScrollableDescendant(topDialog);
+      const hasInnerScroll = hasDirectFlexScrollBody(topDialog);
 
       if (isFlexCol && hasInnerScroll) {
         topDialog.classList.add('nagah-autofit-flex-card');

@@ -985,7 +985,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
         </header>
 
         {/* MAIN TWO-ZONE BODY */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden overscroll-y-contain touch-pan-y">
           {/* ZONE 1: HUGE INTERACTIVE WHEEL STAGE (8 cols on desktop) */}
           <section className="lg:col-span-8 relative flex flex-col items-center justify-center p-4 sm:p-6 bg-slate-50 dark:bg-slate-950 overflow-y-auto">
             {/* Linked Contestant Banner when spinning a Question for a chosen student */}

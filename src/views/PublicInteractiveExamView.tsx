@@ -795,13 +795,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       .catch(() => {});
   }, [isPreviewMode, examId, draftStorageKey, questions.length, phase, studentCodeInput, matchedStudent?.code]);
 
-  // Auto-save local draft while solving to sessionStorage + localStorage (0 Firestore quota!)
+  // Auto-save local draft while solving to sessionStorage + localStorage (throttled so 1s timer ticks never stutter!)
+  const draftSaveTimerRef = useRef<number>(0);
   useEffect(() => {
     if (isPreviewMode || !draftStorageKey || phase !== 'testing') return;
     try {
       const payloadStr = JSON.stringify({
         answers: studentAnswers,
-        timeLeftSeconds,
+        timeLeftSeconds: timeLeftRef.current,
         currentIndex,
         examViewMode,
         startTime,
@@ -810,7 +811,26 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       sessionStorage.setItem(draftStorageKey, payloadStr);
       localStorage.setItem(draftStorageKey, payloadStr);
     } catch {}
-  }, [isPreviewMode, draftStorageKey, phase, studentAnswers, timeLeftSeconds, currentIndex, examViewMode, startTime]);
+  }, [isPreviewMode, draftStorageKey, phase, studentAnswers, currentIndex, examViewMode, startTime]);
+
+  useEffect(() => {
+    if (isPreviewMode || !draftStorageKey || phase !== 'testing') return;
+    const now = Date.now();
+    if (now - draftSaveTimerRef.current < 5000) return;
+    draftSaveTimerRef.current = now;
+    try {
+      const payloadStr = JSON.stringify({
+        answers: studentAnswers,
+        timeLeftSeconds,
+        currentIndex,
+        examViewMode,
+        startTime,
+        savedAt: now
+      });
+      sessionStorage.setItem(draftStorageKey, payloadStr);
+      localStorage.setItem(draftStorageKey, payloadStr);
+    } catch {}
+  }, [isPreviewMode, draftStorageKey, phase, timeLeftSeconds]);
 
   // Throttled live progress report to trainer + auto-save checkpoint on server
   useEffect(() => {
@@ -853,14 +873,16 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     };
   }, [isPreviewMode, examId, phase, buildLiveProgressPayload]);
 
-  // Periodic lightweight LAN heartbeat every 15s while solving (disabled on Vercel remote hosts to save quota)
+  // Periodic lightweight heartbeat while solving (15s on LAN / 25s on Vercel so trainer always sees live question progress)
   useEffect(() => {
+    if (isPreviewMode || !examId || phase !== 'testing') return;
     const isVercelHost =
       typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
-    if (isVercelHost || isPreviewMode || !examId || phase !== 'testing') return;
+    const intervalMs = isVercelHost ? 25000 : 15000;
     const hb = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       reportLiveProgress({ status: 'in_progress' });
-    }, 15000);
+    }, intervalMs);
     return () => clearInterval(hb);
   }, [isPreviewMode, examId, phase, reportLiveProgress]);
 
@@ -896,9 +918,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       localStorage.setItem('student_session_code', code);
     }
 
-    const policy = examData?.policy || { shuffleQuestions: true, shuffleOptions: true };
-    const shouldShuffleQuestions = policy.shuffleQuestions !== false;
-    const shouldShuffleOptions = policy.shuffleOptions !== false;
+    const policy = examData?.policy || { shuffleQuestions: false, shuffleOptions: false };
+    const shouldShuffleQuestions = policy.shuffleQuestions === true;
+    const shouldShuffleOptions = policy.shuffleOptions === true;
 
     if ((shouldShuffleQuestions || shouldShuffleOptions) && !isPreviewMode && questions.length > 0) {
       let sessionEntropy = '';
@@ -1025,6 +1047,22 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     flushCurrentQuestionTiming();
     const timeSpent = Math.max(1, Math.round((Date.now() - startTime) / 1000));
     const canonicalAnswers = mapAnswersToServerCanonical(studentAnswers, questions);
+    const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
+    const answersByIndex: Record<string, string> = {};
+    const answersByText: Record<string, string> = {};
+    const selectedOptionIndices: Record<string, number> = {};
+    questions.forEach((q, idx) => {
+      const val = String(canonicalAnswers[q.id] || studentAnswers[q.id] || '').trim();
+      if (!val) return;
+      answersByIndex[String(idx)] = val;
+      const tk = normKeyText(q?.questionText);
+      if (tk) answersByText[tk] = val;
+      if (Array.isArray(q?.options) && q.options.length > 0) {
+        const valLow = val.toLowerCase();
+        const oIdx = q.options.findIndex((o: any) => String(o || '').trim().toLowerCase() === valLow);
+        if (oIdx >= 0) selectedOptionIndices[String(q.id)] = oIdx;
+      }
+    });
 
     // In Preview Mode, always grade against server Answer Keys when public payload stripped correctAnswers!
     if (isPreviewMode) {
@@ -1033,6 +1071,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         try {
           const srvPreview = await api.previewPublicExam(examId, {
             answers: canonicalAnswers,
+            rawAnswers: studentAnswers,
+            answersByIndex,
+            answersByText,
+            selectedOptionIndices,
             timeSpentSeconds: timeSpent,
             passingMarks: Number(examData?.passingMarks) || undefined,
             questionsFallback: questions
@@ -1153,6 +1195,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
       traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
       answers: canonicalAnswers,
+      rawAnswers: studentAnswers,
+      answersByIndex,
+      answersByText,
+      selectedOptionIndices,
       timeSpentSeconds: timeSpent,
       cheatWarningsCount,
       questionTimings: questionTimingsRef.current,
@@ -1950,12 +1996,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           </div>
         )}
 
-        {/* Zoom Scale Wrapper */}
-        <div className="flex-1 flex flex-col w-full overflow-auto">
-        <div className="flex-1 flex flex-col w-full" style={{ zoom: examZoomScale }}>
+        {/* Zoom Scale Wrapper — avoid nested overflow-auto inside outer modal scroller */}
+        <div className="w-full overflow-x-clip">
+        <div className="w-full" style={{ zoom: examZoomScale }}>
         {/* Question Area */}
         {examViewMode === 'paper' ? (
-          <main className="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-5 pb-16 space-y-3">
+          <main className="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-5 pb-28 space-y-3">
             {/* Mobile / Tablet Sticky Horizontal Question Circles Strip */}
             <div className="lg:hidden sticky top-16 z-30 p-3 rounded-2xl border bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
               <div className="flex items-center justify-between text-xs font-bold">

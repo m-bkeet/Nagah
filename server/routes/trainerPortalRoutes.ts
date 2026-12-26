@@ -576,7 +576,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         return res.status(404).json({ success: false, error: 'الحساب غير موجود بالنظام' });
       }
 
-      const [allGroups, allCourses, allPrograms, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches] = await Promise.all([
+      const [allGroups, allCourses, allPrograms, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches, allTrainers] = await Promise.all([
         GroupRepo.getAll().catch(() => []),
         CourseRepo.getAll().catch(() => []),
         ProgramRepo.getAll().catch(() => []),
@@ -585,7 +585,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         ExamRepo.getAll().catch(() => []),
         PaymentRepo.getAll().catch(() => []),
         SettingRepo.get().catch(() => ({})),
-        BranchRepo.getAll().catch(() => db.getData().branches || [])
+        BranchRepo.getAll().catch(() => db.getData().branches || []),
+        TrainerRepo.getAll().catch(() => db.getData().trainers || [])
       ]);
       const allCoursesCatalog = (allCourses || []).map((c: any) => ({
         id: c.id,

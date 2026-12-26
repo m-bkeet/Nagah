@@ -753,7 +753,15 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
     min-height: 0 !important;
     overflow-x: hidden;
     overscroll-behavior: contain;
+    touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
+  }
+
+  /* Make scrollbars clearly visible inside modals & student arenas on desktop/laptops */
+  .fixed.inset-0 .overflow-y-auto::-webkit-scrollbar,
+  .nagah-autofit-dialog::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
   }
 
   /* True edge-to-edge Fullscreen for ANY modal on Mobile, Laptop & Desktop */

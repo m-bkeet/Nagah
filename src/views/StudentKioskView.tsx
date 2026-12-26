@@ -968,21 +968,38 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     questionIndex: 0,
     questionEpoch: 0
   });
+  const nhInactiveStreakRef = useRef<number>(0);
+  const extNullStreakRef = useRef<number>(0);
 
   const applyNagahHootState = useCallback((nhData: any) => {
     if (!nhData || !nhData.isActive) {
       const incomingClosedTs = Number(nhData?.updatedAt || 0);
-      if (
-        nhData &&
-        incomingClosedTs > 0 &&
-        lastNagahHootAppliedRef.current.roomId &&
-        incomingClosedTs < lastNagahHootAppliedRef.current.updatedAt
-      ) {
-        return;
+      const explicitHostClose = Boolean(nhData?.closedByHost);
+      const hasActiveRoom = Boolean(lastNagahHootAppliedRef.current.roomId);
+
+      // Explicit host close: honor immediately unless strictly older than our active room state
+      if (explicitHostClose) {
+        if (hasActiveRoom && incomingClosedTs > 0 && incomingClosedTs < lastNagahHootAppliedRef.current.updatedAt) {
+          return;
+        }
+        nhInactiveStreakRef.current = 0;
+      } else if (hasActiveRoom) {
+        // NEVER close an active NagahHoot room from a single cold/unhydrated Lambda response (updatedAt === 0 or stale/null)
+        if (incomingClosedTs === 0 || incomingClosedTs < lastNagahHootAppliedRef.current.updatedAt) {
+          return;
+        }
+        nhInactiveStreakRef.current += 1;
+        if (nhInactiveStreakRef.current < 3) {
+          return;
+        }
+        nhInactiveStreakRef.current = 0;
+      } else {
+        nhInactiveStreakRef.current = 0;
       }
+
       lastNagahHootAppliedRef.current = {
         roomId: '',
-        updatedAt: incomingClosedTs,
+        updatedAt: Math.max(incomingClosedTs, lastNagahHootAppliedRef.current.updatedAt),
         chimedRoomId: '',
         masteryRoundCount: 0,
         questionEpoch: 0,
@@ -995,6 +1012,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       setNagahHootDismissedRoomId('');
       return;
     }
+    nhInactiveStreakRef.current = 0;
 
     const nextRoomId = String(nhData.roomId || '');
     const nextUpdatedAt = Number(nhData.updatedAt || 0);
@@ -1634,53 +1652,61 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         }
       }
 
+      const hydrationPending = Boolean(json.hydrationPending);
       const rawPulseExt = json.externalActivity;
       const extMatchesMe = Boolean(
         rawPulseExt &&
         (rawPulseExt.gamePin || rawPulseExt.examId || rawPulseExt.title) &&
         doesBroadcastTargetMatchStudent(rawPulseExt, pulseScope)
       );
-      if (extMatchesMe) {
-        const act = rawPulseExt;
-        const actId = String(act.id || act.examId || act.gamePin || '');
-        const actVersion = Number(act.version || act.updatedAt || 0);
-        const dedupeKey = `${actId}:${actVersion}`;
-        const isNewDelivery = dedupeKey !== lastHandledActivityKeyRef.current;
-        if (isNewDelivery) {
-          lastHandledActivityKeyRef.current = dedupeKey;
+      if (!hydrationPending && 'externalActivity' in json) {
+        if (extMatchesMe) {
+          extNullStreakRef.current = 0;
+          const act = rawPulseExt;
+          const actId = String(act.id || act.examId || act.gamePin || '');
+          const actVersion = Number(act.version || act.updatedAt || 0);
+          const dedupeKey = `${actId}:${actVersion}`;
+          const isNewDelivery = dedupeKey !== lastHandledActivityKeyRef.current;
+          if (isNewDelivery) {
+            lastHandledActivityKeyRef.current = dedupeKey;
+          }
+          setActiveExternalActivity(act);
+          const plat = String(act.platform || '').toLowerCase();
+          if (act.gamePin) {
+            if (plat.includes('classpoint')) setClassPointCode(act.gamePin);
+            else setKahootPin(act.gamePin);
+          }
+          // Auto-open live NagahExam on the student screen when delivered via HTTP pulse (Vercel / Hybrid fallback)
+          if (
+            act.examId &&
+            lastAutoOpenedExamKeyRef.current !== dedupeKey &&
+            (currentTraineeRef.current || currentTrainee) &&
+            !activeLabExamIdRef.current &&
+            !isNagahHootOpenRef.current
+          ) {
+            lastAutoOpenedExamKeyRef.current = dedupeKey;
+            try { audioService.playStarSuccess(); } catch {}
+            setDirectPushNotice(`📝 بدأ الآن اختبار المعمل: ${act.title || 'اختبار تفاعلي'}`);
+            window.setTimeout(() => setDirectPushNotice(''), 6000);
+            openLabExam(String(act.examId));
+          }
+          if (
+            actId &&
+            (ackedActivityRef.current.id !== actId || ackedActivityRef.current.version < actVersion)
+          ) {
+            ackedActivityRef.current = { id: actId, version: actVersion };
+            needsFollowUpAck = true;
+          }
+        } else {
+          // Require 2 consecutive non-pending null/non-matching responses so transient cold Lambdas never flap broadcasts
+          extNullStreakRef.current += 1;
+          if (extNullStreakRef.current >= 2 || !lastHandledActivityKeyRef.current) {
+            setActiveExternalActivity(null);
+            lastHandledActivityKeyRef.current = '';
+            ackedActivityRef.current = { id: '', version: 0 };
+          }
+          // Never force-close an exam that a student is already taking; keep it open until they submit or exit
         }
-        setActiveExternalActivity(act);
-        const plat = String(act.platform || '').toLowerCase();
-        if (act.gamePin) {
-          if (plat.includes('classpoint')) setClassPointCode(act.gamePin);
-          else setKahootPin(act.gamePin);
-        }
-        // Auto-open live NagahExam on the student screen when delivered via HTTP pulse (Vercel / Hybrid fallback)
-        if (
-          act.examId &&
-          lastAutoOpenedExamKeyRef.current !== dedupeKey &&
-          (currentTraineeRef.current || currentTrainee) &&
-          !activeLabExamIdRef.current &&
-          !isNagahHootOpenRef.current
-        ) {
-          lastAutoOpenedExamKeyRef.current = dedupeKey;
-          try { audioService.playStarSuccess(); } catch {}
-          setDirectPushNotice(`📝 بدأ الآن اختبار المعمل: ${act.title || 'اختبار تفاعلي'}`);
-          window.setTimeout(() => setDirectPushNotice(''), 6000);
-          openLabExam(String(act.examId));
-        }
-        if (
-          actId &&
-          (ackedActivityRef.current.id !== actId || ackedActivityRef.current.version < actVersion)
-        ) {
-          ackedActivityRef.current = { id: actId, version: actVersion };
-          needsFollowUpAck = true;
-        }
-      } else {
-        setActiveExternalActivity(null);
-        lastHandledActivityKeyRef.current = '';
-        ackedActivityRef.current = { id: '', version: 0 };
-        // Never force-close an exam that a student is already taking; keep it open until they submit or exit
       }
 
       if (json.pushedFile) {
@@ -1760,13 +1786,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           }
         }
       }
-      if ('nagahhootState' in json) {
+      if (!hydrationPending && 'nagahhootState' in json) {
         applyNagahHootState(json.nagahhootState);
         const roomId = json.nagahhootState?.isActive ? String(json.nagahhootState?.roomId || '') : '';
         if (roomId && ackedHootRoomIdRef.current !== roomId) {
           ackedHootRoomIdRef.current = roomId;
           needsFollowUpAck = true;
-        } else if (!roomId) {
+        } else if (!roomId && json.nagahhootState?.closedByHost) {
           ackedHootRoomIdRef.current = '';
         }
       }
@@ -2356,11 +2382,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         if (!res.ok || cancelled) return;
         const json = await res.json().catch(() => null);
         if (cancelled) return;
-        if (!json?.state || !json.state.isActive) {
-          applyNagahHootState(null);
-        } else {
-          applyNagahHootState(json.state);
-        }
+        if (!json?.success || json?.retryable || !('state' in json)) return;
+        applyNagahHootState(json.state || null);
       } catch {}
     };
     const id = window.setInterval(verifyActive, 4500);
@@ -4123,7 +4146,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       })()}
 
       <main
-        className={`flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 pb-4 space-y-3 ${
+        className={`flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 pb-20 space-y-3 ${
           (nagahHootState?.isActive && !isNagahHootOpen) ||
           activeExternalActivity ||
           (!nagahHootState?.isActive && activeQuestion && !activeQuestion.closed) ||
@@ -4751,8 +4774,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           : (activeExternalActivity.url || (activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://www.classpoint.app'));
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
-            <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-stretch justify-stretch p-0">
+            <div className="bg-slate-900 border-0 rounded-none w-full max-w-none h-[100dvh] flex flex-col shadow-2xl overflow-hidden">
               <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
                   <h3 className="text-white font-bold text-sm truncate">
@@ -4830,7 +4853,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
       {/* Fullscreen Interactive Lab Exam Overlay */}
       {activeLabExamId && (
-        <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto">
+        <div className="fixed inset-0 z-[90] bg-slate-950 overflow-y-auto overflow-x-hidden overscroll-y-auto touch-pan-y">
           {!examOverlayNoticeDismissed &&
             sessionNotice &&
             (sessionNotice.action === 'overtime_exam' ||

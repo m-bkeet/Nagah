@@ -1632,9 +1632,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       data-no-autofit="true"
       className={`flex flex-col gap-2.5 ${
         isExpandedWorkspace && !isFullscreen
-          ? 'fixed inset-0 z-[220] h-[100dvh] w-screen bg-slate-950 p-3 sm:p-5 overflow-hidden'
+          ? 'fixed inset-0 z-[220] h-[100dvh] w-screen bg-slate-950 p-0 sm:p-1.5 overflow-hidden'
           : isFullscreen
-          ? 'h-screen w-screen bg-slate-950 p-3 sm:p-5 overflow-hidden'
+          ? 'h-[100dvh] w-screen bg-slate-950 p-0 sm:p-1.5 overflow-hidden'
           : embeddedMode
           ? 'h-full min-h-0 w-full'
           : 'h-full min-h-0 w-full'

@@ -33,7 +33,7 @@ import {
   findActiveTempAccessByPhone,
   recordSandboxActivity
 } from './branchGatewayAndTestStore';
-const aiExplainRateLimiter = createRateLimiter(25, 5 * 60 * 1000);
+const aiExplainRateLimiter = createRateLimiter(180, 5 * 60 * 1000);
 const traineeWriteIdempotency = createIdempotencyGuard({ scope: 'trainees_write' });
 const attendanceWriteIdempotency = createIdempotencyGuard({ scope: 'attendance_write' });
 const expenseWriteIdempotency = createIdempotencyGuard({ scope: 'expenses_write' });
@@ -154,7 +154,8 @@ import {
   recordRoleQuotaWrite,
   loadLabCloudState,
   patchLabCloudState,
-  saveCollectionToFirestore
+  saveCollectionToFirestore,
+  getCloudQuotaStatus
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
@@ -10483,20 +10484,65 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
 });
 
 // Public Exam Data Endpoint (for Student interactive test-taking)
+async function fetchAuthoritativeExamQuestionsServer(examId: string, altId?: string): Promise<any[]> {
+  const targetIds = new Set([String(examId || '').trim(), String(altId || '').trim()].filter(Boolean));
+  const matchExam = (q: any) => q && targetIds.has(String(q.examId || '').trim());
+  const hasAnyKey = (list: any[]) => list.some((q: any) => extractAllAnswerKeys(q).length > 0);
+
+  let questions: any[] = (Array.isArray(db.getData().questions) ? db.getData().questions : []).filter(matchExam);
+  if (questions.length === 0 || !hasAnyKey(questions)) {
+    // Warm Vercel Lambdas can hold stale hydrated RAM; pull fresh 'questions' doc directly from Firestore!
+    try {
+      const freshQuestions = await Promise.race([
+        loadCollectionFromFirestore('questions', true),
+        new Promise<any[] | null>((resolve) => setTimeout(() => resolve(null), 6000))
+      ]);
+      if (Array.isArray(freshQuestions) && freshQuestions.length > 0) {
+        db.getData().questions = freshQuestions;
+        questions = freshQuestions.filter(matchExam);
+      }
+    } catch {}
+  }
+  if (questions.length === 0) {
+    try {
+      questions = await Promise.race([
+        ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: examId }]),
+        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3000))
+      ]);
+    } catch {}
+  }
+  return questions;
+}
+
 apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, res: Response) => {
   try {
+    await hydrateLocalLabFromCloud().catch(() => false);
     let rawId = String(req.params.id || '').trim();
     try {
       rawId = decodeURIComponent(rawId).trim();
     } catch {}
     const idLower = rawId.toLowerCase();
+    const findInExams = (arr: any[]) =>
+      arr.find((e: any) =>
+        String(e?.id || '') === rawId ||
+        (e?.examCode && String(e.examCode).trim().toLowerCase() === idLower) ||
+        (e?.pin && String(e.pin).trim().toLowerCase() === idLower) ||
+        (e?.shortCode && String(e.shortCode).trim().toLowerCase() === idLower)
+      );
     const examsArr = Array.isArray(db.getData().exams) ? db.getData().exams : [];
-    let exam: any = examsArr.find((e: any) =>
-      String(e?.id || '') === rawId ||
-      (e?.examCode && String(e.examCode).trim().toLowerCase() === idLower) ||
-      (e?.pin && String(e.pin).trim().toLowerCase() === idLower) ||
-      (e?.shortCode && String(e.shortCode).trim().toLowerCase() === idLower)
-    );
+    let exam: any = findInExams(examsArr);
+    if (!exam && rawId) {
+      try {
+        const freshExams = await Promise.race([
+          loadCollectionFromFirestore('exams', true),
+          new Promise<any[] | null>((resolve) => setTimeout(() => resolve(null), 5000))
+        ]);
+        if (Array.isArray(freshExams) && freshExams.length > 0) {
+          db.getData().exams = freshExams;
+          exam = findInExams(freshExams);
+        }
+      } catch {}
+    }
     if (!exam && rawId) {
       try {
         exam = await ExamRepo.getById(rawId);
@@ -10523,8 +10569,8 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         status: 'published',
         instructions: 'يرجى الإجابة عن كافة الأسئلة بدقة قبل انتهاء الوقت.',
         policy: {
-          shuffleQuestions: activeLabExternalActivity.shuffleQuestions !== false,
-          shuffleOptions: activeLabExternalActivity.shuffleOptions !== false,
+          shuffleQuestions: activeLabExternalActivity.shuffleQuestions === true,
+          shuffleOptions: activeLabExternalActivity.shuffleOptions === true,
           practiceMode: Boolean(activeLabExternalActivity.practiceMode),
           instantResults: true,
           issueCertificateOnPass: true
@@ -10536,17 +10582,8 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
     }
 
     const effectiveExamId = String(exam.id || rawId);
-    // Get questions
-    let questions: any[] = (Array.isArray(db.getData().questions) ? db.getData().questions : []).filter(
-      (q: any) => String(q?.examId || '') === effectiveExamId || String(q?.examId || '') === rawId
-    );
-    if (questions.length === 0) {
-      try {
-        questions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: effectiveExamId }]);
-      } catch {
-        // fallback
-      }
-    }
+    // Get authoritative questions (refreshes from Firestore on stale/cold Vercel Lambdas)
+    let questions: any[] = await fetchAuthoritativeExamQuestionsServer(effectiveExamId, rawId);
     if (questions.length === 0 && Array.isArray(activeSnap?.questions) && activeSnap.questions.length > 0) {
       questions = activeSnap.questions;
     }
@@ -10669,11 +10706,15 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         practiceMode: effectivePracticeMode,
         policy: {
           ...(exam.policy || {
-            shuffleQuestions: true,
-            shuffleOptions: true,
             instantResults: true,
             issueCertificateOnPass: true
           }),
+          shuffleQuestions: isActiveBroadcastForThis
+            ? activeLabExternalActivity?.shuffleQuestions === true
+            : exam.policy?.shuffleQuestions === true,
+          shuffleOptions: isActiveBroadcastForThis
+            ? activeLabExternalActivity?.shuffleOptions === true
+            : exam.policy?.shuffleOptions === true,
           practiceMode: effectivePracticeMode
         }
       },
@@ -10684,46 +10725,255 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
   }
 });
 
-function evaluateSingleQuestionDeterministic(q: any, rawStudentAns: string, defaultMarks = 10) {
-  const studentAns = String(rawStudentAns ?? '').trim();
-  const correctAns = String(
-    q?.correctAnswer ?? q?.modelAnswer ?? q?.answer ?? q?.correctOption ?? q?.expectedAnswer ?? ''
-  ).trim();
-  const qMarks = Number(q?.marks) || defaultMarks;
-  const qType = String(q?.questionType || '').toLowerCase();
+function extractAllAnswerKeys(q: any): string[] {
+  const candidates: string[] = [];
+  const push = (v: any) => {
+    const s = String(v ?? '').trim();
+    if (s && !candidates.includes(s)) candidates.push(s);
+  };
+  push(q?.correctAnswer);
+  push(q?.modelAnswer);
+  push(q?.answer);
+  push(q?.correctOption);
+  push(q?.expectedAnswer);
+  push(q?.correctAnswerAr);
+  push(q?.correctAnswerEn);
 
-  const normalizeTF = (val: string) => {
-    const v = val.toLowerCase().replace(/[\s\-_✓✗().]/g, '');
-    if (['true', 't', 'yes', 'صح', 'صحيح', 'صواب', '1'].includes(v)) return 'true';
-    if (['false', 'f', 'no', 'خطأ', 'خطا', 'غلط', '0'].includes(v)) return 'false';
-    return v;
+  const opts = Array.isArray(q?.options) ? q.options : [];
+  const rawIdx = q?.correctAnswerIndex ?? q?.correctIndex ?? q?.answerIndex;
+  if (rawIdx !== undefined && rawIdx !== null && String(rawIdx).trim() !== '' && opts.length > 0) {
+    const n = Number(rawIdx);
+    if (Number.isInteger(n) && n >= 0 && n < opts.length) {
+      push(opts[n]);
+    }
+  }
+  return candidates;
+}
+
+function stripGlossaryPrefixServer(val: string): string {
+  const s = String(val || '').trim();
+  const parts = s.split(/\s+[—–]\s+/);
+  if (parts.length === 2) {
+    const leftHasAr = /[\u0600-\u06FF]/.test(parts[0]);
+    const rightHasEn = /[A-Za-z]{2,}/.test(parts[1]);
+    if (leftHasAr && rightHasEn) return parts[1].trim();
+  }
+  return s;
+}
+
+function stripOptionLabelPrefix(val: string): string {
+  return String(val || '')
+    .trim()
+    .replace(/^(?:\(?[A-Fa-fأ-و]\)?|[0-9]+)\s*[\)\.\-:\]]\s*/, '')
+    .trim();
+}
+
+function normalizeExamOptionText(val: string): string {
+  return stripOptionLabelPrefix(stripGlossaryPrefixServer(val))
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[\u064B-\u065F]/g, '')
+    .replace(/[\s\-_.,:;()'"`?؟!]/g, '');
+}
+
+function resolveOptionIndexFromKey(rawVal: string, options: any[]): number {
+  if (!Array.isArray(options) || options.length === 0) return -1;
+  const trimmed = String(rawVal || '').trim();
+  if (!trimmed) return -1;
+
+  // 1. Direct normalized text match (also handles "AR — EN" and "A) text")
+  const norm = normalizeExamOptionText(trimmed);
+  if (norm) {
+    const exactIdx = options.findIndex((o) => normalizeExamOptionText(String(o ?? '')) === norm);
+    if (exactIdx >= 0) return exactIdx;
+  }
+
+  // 2. Option letter match: "A", "B", "C", "D", "a)", "أ", "ب", "ج", "د"
+  const compact = trimmed.toLowerCase().replace(/[\(\)\.\-\:\s]/g, '');
+  const letterMap: Record<string, number> = {
+    a: 0, b: 1, c: 2, d: 3, e: 4, f: 5,
+    'أ': 0, 'ا': 0, 'ب': 1, 'ج': 2, 'د': 3, 'ه': 4, 'هـ': 4, 'و': 5
+  };
+  if (compact in letterMap && letterMap[compact] < options.length) {
+    return letterMap[compact];
+  }
+
+  // 3. Leading letter prefix match: "B) Router"
+  const leadLetter = trimmed.match(/^\(?([A-Fa-fأابجدهو])\)?[\)\.\-:\]]\s+/);
+  if (leadLetter) {
+    const k = leadLetter[1].toLowerCase();
+    if (k in letterMap && letterMap[k] < options.length) return letterMap[k];
+  }
+
+  // 4. Numeric index match (0-based or 1-based when unambiguous)
+  if (/^[0-9]+$/.test(compact)) {
+    const n = Number(compact);
+    if (n === 0 && options.length > 0) return 0;
+    if (n >= 1 && n <= options.length) {
+      // Check if options literally contain that number before treating as index
+      const literalMatch = options.findIndex((o) => String(o ?? '').trim() === compact);
+      if (literalMatch >= 0) return literalMatch;
+      return n - 1 >= 0 && n < options.length ? n : n - 1;
+    }
+  }
+
+  return -1;
+}
+
+function resolveCanonicalQuestionType(q: any): 'true_false' | 'mcq' | 'fill_blanks' | 'short_answer' {
+  const raw = String(q?.questionType || '').toLowerCase().trim().replace(/[\s\-]+/g, '_');
+  if (['true_false', 'tf', 'boolean', 'bool', 'truefalse', 'صح_وخطأ', 'صح_او_خطأ'].includes(raw)) {
+    return 'true_false';
+  }
+  if (['mcq', 'multiple_choice', 'multiplechoice', 'choose', 'choice', 'single_choice', 'اختيار', 'اختيار_من_متعدد'].includes(raw)) {
+    return 'mcq';
+  }
+  if (['fill_blanks', 'fill_in_blanks', 'fill_in_blank', 'fill_in_the_blanks', 'fill', 'complete', 'word_bank', 'blank', 'اكمل', 'أكمل'].includes(raw)) {
+    return 'fill_blanks';
+  }
+  // If options look like True/False pair, treat as true_false
+  const opts = Array.isArray(q?.options) ? q.options : [];
+  if (opts.length === 2) {
+    const set = new Set(opts.map((o: any) => String(o || '').trim().toLowerCase()));
+    if ((set.has('true') && set.has('false')) || (set.has('صح') && (set.has('خطأ') || set.has('خطا')))) {
+      return 'true_false';
+    }
+  }
+  if (opts.length >= 2 && !raw) return 'mcq';
+  return 'short_answer';
+}
+
+function normalizeTFServer(val: string): string {
+  const v = String(val || '')
+    .toLowerCase()
+    .replace(/[\s\-_✓✗().!]/g, '');
+  if (['true', 't', 'yes', 'y', 'صح', 'صحيح', 'صواب', 'صحtrue', '1', '✓'].includes(v) || /\(true\)/i.test(val)) return 'true';
+  if (['false', 'f', 'no', 'n', 'خطأ', 'خطا', 'غلط', 'خطأfalse', '0', '✗'].includes(v) || /\(false\)/i.test(val)) return 'false';
+  return v;
+}
+
+function resolveSubmittedAnswerForQuestion(
+  q: any,
+  idx: number,
+  submittedAnswers: Record<string, any>,
+  opts?: {
+    answersByIndex?: Record<string, any>;
+    answersByText?: Record<string, any>;
+    rawAnswers?: Record<string, any>;
+    fallbackQuestionId?: string;
+    selectedOptionIndices?: Record<string, any>;
+  }
+): { value: string; selectedOptionIndex: number | null } {
+  const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
+  const pick = (obj: Record<string, any> | undefined, key: any): string => {
+    if (!obj || key === undefined || key === null) return '';
+    const v = obj[String(key)];
+    return v === undefined || v === null ? '' : String(v).trim();
   };
 
-  const normalizeMcq = (val: string) =>
-    val
-      .toLowerCase()
-      .replace(/[أإآ]/g, 'ا')
-      .replace(/ة/g, 'ه')
-      .replace(/ى/g, 'ي')
-      .replace(/[\s\-_.,:;()'"`]/g, '');
+  let value =
+    pick(submittedAnswers, q?.id) ||
+    pick(opts?.rawAnswers, q?.id) ||
+    (opts?.fallbackQuestionId ? pick(submittedAnswers, opts.fallbackQuestionId) || pick(opts?.rawAnswers, opts.fallbackQuestionId) : '') ||
+    pick(opts?.answersByText, normKeyText(q?.questionText)) ||
+    pick(opts?.answersByIndex, idx);
+
+  let selectedOptionIndex: number | null = null;
+  const idxMap = opts?.selectedOptionIndices;
+  if (idxMap && typeof idxMap === 'object') {
+    const rawIdx =
+      idxMap[String(q?.id)] ??
+      (opts?.fallbackQuestionId ? idxMap[String(opts.fallbackQuestionId)] : undefined) ??
+      idxMap[String(idx)];
+    if (rawIdx !== undefined && rawIdx !== null && rawIdx !== '') {
+      const parsed = Number(rawIdx);
+      if (Number.isInteger(parsed) && parsed >= 0) selectedOptionIndex = parsed;
+    }
+  }
+
+  return { value, selectedOptionIndex };
+}
+
+function evaluateSingleQuestionDeterministic(
+  q: any,
+  rawStudentAns: string,
+  defaultMarks = 10,
+  selectedOptionIndex: number | null = null
+) {
+  const studentAns = String(rawStudentAns ?? '').trim();
+  const allKeys = extractAllAnswerKeys(q);
+  const correctAns = allKeys[0] || '';
+  const qMarks = Number(q?.marks) || defaultMarks;
+  const qType = resolveCanonicalQuestionType(q);
+  const opts = Array.isArray(q?.options) ? q.options : [];
+  const optsAr = Array.isArray(q?.optionsAr) ? q.optionsAr : [];
+  const optsEn = Array.isArray(q?.optionsEn) ? q.optionsEn : [];
 
   let isCorrect = false;
   let marksEarned = 0;
   let feedback = '';
 
   if (qType === 'true_false') {
-    isCorrect = studentAns.length > 0 && normalizeTF(studentAns) === normalizeTF(correctAns);
+    const sNorm = normalizeTFServer(studentAns);
+    if (sNorm === 'true' || sNorm === 'false') {
+      isCorrect = allKeys.some((k) => {
+        const kNorm = normalizeTFServer(k);
+        if (kNorm === 'true' || kNorm === 'false') return sNorm === kNorm;
+        const kIdx = resolveOptionIndexFromKey(k, opts);
+        if (kIdx >= 0 && opts[kIdx]) {
+          return normalizeTFServer(String(opts[kIdx])) === sNorm;
+        }
+        return false;
+      });
+    }
     marksEarned = isCorrect ? qMarks : 0;
   } else if (qType === 'mcq') {
-    const normStudent = normalizeMcq(studentAns);
-    const normCorrect = normalizeMcq(correctAns);
-    isCorrect = normStudent.length > 0 && normStudent === normCorrect;
+    const normStudent = normalizeExamOptionText(studentAns);
+    const hasStudent = normStudent.length > 0 || (selectedOptionIndex !== null && selectedOptionIndex >= 0);
+
+    if (hasStudent && allKeys.length > 0) {
+      // 1. Check direct normalized match against any answer key (supports "AR — EN", "A) ...", punctuation, Arabic alef/ta-marbuta)
+      isCorrect = allKeys.some((k) => {
+        const nk = normalizeExamOptionText(k);
+        return nk.length > 0 && normStudent.length > 0 && nk === normStudent;
+      });
+
+      // 2. Check option index resolution (handles letter keys "A"-"D", numeric keys "0"-"3"/"1"-"4", and EN<->AR option arrays!)
+      if (!isCorrect && opts.length > 0) {
+        const studentIdxFromText =
+          selectedOptionIndex !== null && selectedOptionIndex >= 0 && selectedOptionIndex < opts.length
+            ? selectedOptionIndex
+            : (() => {
+                const i1 = resolveOptionIndexFromKey(studentAns, opts);
+                if (i1 >= 0) return i1;
+                const i2 = resolveOptionIndexFromKey(studentAns, optsAr);
+                if (i2 >= 0) return i2;
+                const i3 = resolveOptionIndexFromKey(studentAns, optsEn);
+                if (i3 >= 0) return i3;
+                return -1;
+              })();
+
+        if (studentIdxFromText >= 0) {
+          isCorrect = allKeys.some((k) => {
+            const keyIdx =
+              resolveOptionIndexFromKey(k, opts) >= 0
+                ? resolveOptionIndexFromKey(k, opts)
+                : resolveOptionIndexFromKey(k, optsAr) >= 0
+                ? resolveOptionIndexFromKey(k, optsAr)
+                : resolveOptionIndexFromKey(k, optsEn);
+            return keyIdx >= 0 && keyIdx === studentIdxFromText;
+          });
+        }
+      }
+    }
     marksEarned = isCorrect ? qMarks : 0;
   } else {
     const kwEval = evaluateAnswerByKeywords(
       {
         id: q?.id,
-        questionType: q?.questionType || 'short_answer',
+        questionType: qType === 'fill_blanks' ? 'fill_blanks' : (q?.questionType || 'short_answer'),
         correctAnswer: correctAns,
         keywords: Array.isArray(q?.keywords) ? q.keywords : undefined,
         marks: qMarks
@@ -10733,6 +10983,25 @@ function evaluateSingleQuestionDeterministic(q: any, rawStudentAns: string, defa
     isCorrect = kwEval.isCorrect;
     marksEarned = Math.min(qMarks, kwEval.marksEarned);
     feedback = kwEval.feedback || '';
+    if (!isCorrect && allKeys.length > 1) {
+      for (let ki = 1; ki < allKeys.length; ki++) {
+        const altEval = evaluateAnswerByKeywords(
+          {
+            id: q?.id,
+            questionType: qType === 'fill_blanks' ? 'fill_blanks' : (q?.questionType || 'short_answer'),
+            correctAnswer: allKeys[ki],
+            keywords: Array.isArray(q?.keywords) ? q.keywords : undefined,
+            marks: qMarks
+          },
+          studentAns
+        );
+        if (altEval.marksEarned > marksEarned) {
+          isCorrect = altEval.isCorrect;
+          marksEarned = Math.min(qMarks, altEval.marksEarned);
+          feedback = altEval.feedback || feedback;
+        }
+      }
+    }
   }
 
   return {
@@ -10749,15 +11018,19 @@ function evaluateSingleQuestionDeterministic(q: any, rawStudentAns: string, defa
 apiRouter.post(['/public/exams/:id/preview-grade', '/exams/:id/preview-grade'], async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { answers, timeSpentSeconds, passingMarks: clientPassingMarks, questionsFallback } = req.body || {};
+    const {
+      answers,
+      rawAnswers,
+      answersByIndex,
+      answersByText,
+      selectedOptionIndices,
+      timeSpentSeconds,
+      passingMarks: clientPassingMarks,
+      questionsFallback
+    } = req.body || {};
 
     const exam = db.getData().exams?.find(e => e.id === id);
-    let serverQuestions = db.getData().questions?.filter(q => q.examId === id) || [];
-    if (serverQuestions.length === 0) {
-      try {
-        serverQuestions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]);
-      } catch {}
-    }
+    const serverQuestions = await fetchAuthoritativeExamQuestionsServer(id);
 
     const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
     const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
@@ -10768,9 +11041,6 @@ apiRouter.post(['/public/exams/:id/preview-grade', '/exams/:id/preview-grade'], 
       if (k) serverByText.set(k, q);
     });
 
-    const extractBestAnswerKey = (obj: any) =>
-      String(obj?.correctAnswer ?? obj?.modelAnswer ?? obj?.answer ?? obj?.correctOption ?? obj?.expectedAnswer ?? '').trim();
-
     // Preserve client presentation order if questionsFallback is provided, while merging authoritative server keys
     const questionsToGrade: any[] =
       fallbackList.length > 0
@@ -10780,22 +11050,28 @@ apiRouter.post(['/public/exams/:id/preview-grade', '/exams/:id/preview-grade'], 
               serverByText.get(normKeyText(fq?.questionText)) ||
               serverQuestions[idx];
             if (!sq) {
-              return { ...fq, correctAnswer: extractBestAnswerKey(fq) };
+              return { ...fq, _fallbackId: fq?.id, correctAnswer: extractAllAnswerKeys(fq)[0] || '' };
             }
-            const sqKey = extractBestAnswerKey(sq);
-            const fqKey = extractBestAnswerKey(fq);
+            const sqKeys = extractAllAnswerKeys(sq);
+            const fqKeys = extractAllAnswerKeys(fq);
+            const bestKey = sqKeys[0] || fqKeys[0] || '';
             return {
               ...fq,
+              ...sq,
               id: sq.id || fq.id,
+              _fallbackId: fq?.id,
               questionType: sq.questionType || fq.questionType,
               questionText: sq.questionText || fq.questionText,
-              correctAnswer: sqKey !== '' ? sqKey : fqKey,
+              options: Array.isArray(sq.options) && sq.options.length > 0 ? sq.options : fq.options,
+              optionsAr: Array.isArray(sq.optionsAr) && sq.optionsAr.length > 0 ? sq.optionsAr : fq.optionsAr,
+              optionsEn: Array.isArray(sq.optionsEn) && sq.optionsEn.length > 0 ? sq.optionsEn : fq.optionsEn,
+              correctAnswer: bestKey,
               keywords: Array.isArray(sq.keywords) && sq.keywords.length > 0 ? sq.keywords : fq.keywords,
               explanation: sq.explanation || fq.explanation || '',
               marks: Number(fq.marks) || Number(sq.marks) || 10
             };
           })
-        : serverQuestions.map((sq: any) => ({ ...sq, correctAnswer: extractBestAnswerKey(sq) }));
+        : serverQuestions.map((sq: any) => ({ ...sq, correctAnswer: extractAllAnswerKeys(sq)[0] || '' }));
 
     const submittedAnswers = (answers && typeof answers === 'object') ? answers : {};
     let earnedScore = 0;
@@ -10803,11 +11079,18 @@ apiRouter.post(['/public/exams/:id/preview-grade', '/exams/:id/preview-grade'], 
     const answerReview: any[] = [];
 
     questionsToGrade.forEach((q: any, idx: number) => {
-      const studentAns = String(submittedAnswers[q.id] ?? '').trim();
+      const resolvedAns = resolveSubmittedAnswerForQuestion(q, idx, submittedAnswers, {
+        answersByIndex,
+        answersByText,
+        rawAnswers,
+        fallbackQuestionId: q._fallbackId,
+        selectedOptionIndices
+      });
+      const studentAns = resolvedAns.value;
       const qMarks = Number(q.marks) || 10;
       totalMarks += qMarks;
 
-      const evalRes = evaluateSingleQuestionDeterministic(q, studentAns, qMarks);
+      const evalRes = evaluateSingleQuestionDeterministic(q, studentAns, qMarks, resolvedAns.selectedOptionIndex);
       earnedScore += evalRes.marksEarned;
 
       answerReview.push({
@@ -10882,6 +11165,7 @@ apiRouter.post(['/public/exams/:id/check-question', '/exams/:id/check-question']
       exam = await ExamRepo.getById(id).catch(() => undefined);
     }
 
+    await hydrateLocalLabFromCloud().catch(() => false);
     const isPracticeBroadcast = Boolean(
       activeLabExternalActivity?.examId &&
       String(activeLabExternalActivity.examId) === String(id) &&
@@ -10892,12 +11176,7 @@ apiRouter.post(['/public/exams/:id/check-question', '/exams/:id/check-question']
       return res.status(403).json({ success: false, error: 'وضع التصحيح الفوري غير مفعّل لهذا الاختبار.' });
     }
 
-    let questions = db.getData().questions?.filter(q => q.examId === id) || [];
-    if (questions.length === 0) {
-      try {
-        questions = await ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]);
-      } catch {}
-    }
+    const questions = await fetchAuthoritativeExamQuestionsServer(id);
 
     const targetQ =
       questions.find((q: any) => String(q.id) === String(questionId)) ||
@@ -10931,6 +11210,10 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       traineeCode,
       traineeName,
       answers,
+      rawAnswers,
+      answersByIndex,
+      answersByText,
+      selectedOptionIndices,
       timeSpentSeconds,
       cheatWarningsCount,
       questionTimings,
@@ -10938,7 +11221,20 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       examMetaFallback
     } = req.body || {};
 
-    let exam: any = db.getData().exams?.find(e => e.id === id);
+    await hydrateLocalLabFromCloud().catch(() => false);
+    let exam: any = db.getData().exams?.find(e => String(e.id) === String(id));
+    if (!exam) {
+      try {
+        const freshExams = await Promise.race([
+          loadCollectionFromFirestore('exams', true),
+          new Promise<any[] | null>((resolve) => setTimeout(() => resolve(null), 5000))
+        ]);
+        if (Array.isArray(freshExams) && freshExams.length > 0) {
+          db.getData().exams = freshExams;
+          exam = freshExams.find(e => String(e.id) === String(id)) || null;
+        }
+      } catch {}
+    }
     if (!exam) {
       exam = await ExamRepo.getById(id).catch(() => null);
     }
@@ -10963,19 +11259,50 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     const studentFullName = student?.fullName || traineeName || 'متدرب';
     const studentCode = student?.code || traineeCode || 'طالب';
 
-    // Retrieve full questions with correct answers (or fallback for built-in curriculum exams)
-    let questions: any[] = db.getData().questions?.filter(q => q.examId === id) || [];
-    if (questions.length === 0) {
-      try {
-        questions = await Promise.race([
-          ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: id }]),
-          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2000))
-        ]);
-      } catch {}
-    }
-    if ((!questions || questions.length === 0) && Array.isArray(questionsFallback) && questionsFallback.length > 0) {
-      questions = questionsFallback;
-    }
+    // Retrieve full authoritative questions WITH answer keys directly from Firestore if RAM is stale/empty
+    const serverQuestions: any[] = await fetchAuthoritativeExamQuestionsServer(id);
+
+    const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
+    const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
+    const serverById = new Map<string, any>(serverQuestions.map((q: any) => [String(q.id), q]));
+    const serverByText = new Map<string, any>();
+    serverQuestions.forEach((q: any) => {
+      const k = normKeyText(q?.questionText);
+      if (k) serverByText.set(k, q);
+    });
+
+    // Preserve authoritative server answer keys while matching shuffled/snapshot/fallback client questions cleanly
+    let questions: any[] =
+      serverQuestions.length > 0 && fallbackList.length > 0
+        ? fallbackList.map((fq: any, idx: number) => {
+            const sq =
+              serverById.get(String(fq?.id || '')) ||
+              serverByText.get(normKeyText(fq?.questionText)) ||
+              serverQuestions[idx];
+            if (!sq) {
+              return { ...fq, _fallbackId: fq?.id, correctAnswer: extractAllAnswerKeys(fq)[0] || '' };
+            }
+            const sqKeys = extractAllAnswerKeys(sq);
+            const fqKeys = extractAllAnswerKeys(fq);
+            return {
+              ...fq,
+              ...sq,
+              id: sq.id || fq.id,
+              _fallbackId: fq?.id,
+              questionType: sq.questionType || fq.questionType,
+              questionText: sq.questionText || fq.questionText,
+              options: Array.isArray(sq.options) && sq.options.length > 0 ? sq.options : fq.options,
+              optionsAr: Array.isArray(sq.optionsAr) && sq.optionsAr.length > 0 ? sq.optionsAr : fq.optionsAr,
+              optionsEn: Array.isArray(sq.optionsEn) && sq.optionsEn.length > 0 ? sq.optionsEn : fq.optionsEn,
+              correctAnswer: sqKeys[0] || fqKeys[0] || '',
+              keywords: Array.isArray(sq.keywords) && sq.keywords.length > 0 ? sq.keywords : fq.keywords,
+              explanation: sq.explanation || fq.explanation || '',
+              marks: Number(fq.marks) || Number(sq.marks) || 10
+            };
+          })
+        : serverQuestions.length > 0
+        ? serverQuestions.map((sq: any) => ({ ...sq, correctAnswer: extractAllAnswerKeys(sq)[0] || '' }))
+        : fallbackList.map((fq: any) => ({ ...fq, _fallbackId: fq?.id, correctAnswer: extractAllAnswerKeys(fq)[0] || '' }));
 
     let earnedScore = 0;
     let totalMarks = Number(exam.totalMarks) || 0;
@@ -10985,40 +11312,35 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     if (totalMarks === 0) totalMarks = 100;
 
     const answerReview: any[] = [];
-    const submittedAnswers = answers || {};
+    const submittedAnswers = (answers && typeof answers === 'object') ? answers : {};
+    const defaultQMarks = Math.round(totalMarks / Math.max(questions.length, 1));
 
-    const normalizeTF = (val: string) => {
-      const v = val.toLowerCase().replace(/[\s\-_✓✗().]/g, '');
-      if (['true', 't', 'yes', 'صح', 'صحيح', 'صواب', '1'].includes(v)) return 'true';
-      if (['false', 'f', 'no', 'خطأ', 'خطا', 'غلط', '0'].includes(v)) return 'false';
-      return v;
-    };
+    // Pre-resolve every student answer once so both AI evaluation and deterministic grading see the exact same value
+    const resolvedEntries = questions.map((q, idx) =>
+      resolveSubmittedAnswerForQuestion(q, idx, submittedAnswers, {
+        answersByIndex,
+        answersByText,
+        rawAnswers,
+        fallbackQuestionId: q._fallbackId,
+        selectedOptionIndices
+      })
+    );
 
-    const normalizeMcqAnswer = (val: string) =>
-      String(val || '')
-        .toLowerCase()
-        .replace(/[أإآ]/g, 'ا')
-        .replace(/ة/g, 'ه')
-        .replace(/ى/g, 'ي')
-        .replace(/[\s\-_.,:;()'"`]/g, '');
-
-    // Only invoke AI batch evaluation on NON-EMPTY short_answer items (and bound to 3.5s so classroom submissions never hang!)
+    // Only invoke AI batch evaluation on NON-EMPTY short_answer items (bounded to 3.5s so classroom submissions never hang!)
     const openEvalItems = questions
-      .map((q, idx) => ({
-        questionId: q.id || `q-${idx}`,
-        questionType: String(q.questionType || 'short_answer').toLowerCase(),
-        questionText: q.questionText,
-        modelAnswer: String(q.correctAnswer ?? '').trim(),
-        keywords: Array.isArray((q as any).keywords) ? (q as any).keywords : undefined,
-        studentAnswer: String(submittedAnswers[q.id] ?? '').trim(),
-        maxMarks: Number(q.marks) || Math.round(totalMarks / Math.max(questions.length, 1))
-      }))
-      .filter(it =>
-        it.studentAnswer.length > 0 &&
-        it.questionType !== 'mcq' &&
-        it.questionType !== 'true_false' &&
-        !['fill_blanks', 'fill_in_blanks', 'fill_in_blank', 'fill_in_the_blanks', 'fill', 'complete', 'word_bank', 'blank'].includes(it.questionType)
-      );
+      .map((q, idx) => {
+        const canonicalType = resolveCanonicalQuestionType(q);
+        return {
+          questionId: q.id || `q-${idx}`,
+          questionType: canonicalType,
+          questionText: q.questionText,
+          modelAnswer: extractAllAnswerKeys(q)[0] || '',
+          keywords: Array.isArray((q as any).keywords) ? (q as any).keywords : undefined,
+          studentAnswer: resolvedEntries[idx]?.value || '',
+          maxMarks: Number(q.marks) || defaultQMarks
+        };
+      })
+      .filter(it => it.studentAnswer.length > 0 && it.questionType === 'short_answer');
 
     const openEvalMap = openEvalItems.length > 0
       ? await Promise.race([
@@ -11028,52 +11350,29 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       : {};
 
     questions.forEach((q, idx) => {
-      const studentAns = String(submittedAnswers[q.id] ?? '').trim();
-      const correctAns = String(q.correctAnswer ?? '').trim();
-      const qMarks = Number(q.marks) || Math.round(totalMarks / Math.max(questions.length, 1));
+      const resolvedAns = resolvedEntries[idx];
+      const studentAns = resolvedAns?.value || '';
+      const qMarks = Number(q.marks) || defaultQMarks;
+      const canonicalType = resolveCanonicalQuestionType(q);
 
-      let isCorrect = false;
-      let marksEarned = 0;
-      let aiFeedback = '';
+      const detEval = evaluateSingleQuestionDeterministic(q, studentAns, qMarks, resolvedAns?.selectedOptionIndex ?? null);
+      let isCorrect = detEval.isCorrect;
+      let marksEarned = detEval.marksEarned;
+      let aiFeedback = detEval.feedback || '';
+      const correctAns = detEval.correctAnswer;
 
-      if (q.questionType === 'true_false') {
-        isCorrect = studentAns.length > 0 && normalizeTF(studentAns) === normalizeTF(correctAns);
-        marksEarned = isCorrect ? qMarks : 0;
-      } else if (q.questionType === 'mcq') {
-        const normStudent = normalizeMcqAnswer(studentAns);
-        const normCorrect = normalizeMcqAnswer(correctAns);
-        isCorrect = normStudent.length > 0 && normStudent === normCorrect;
-        marksEarned = isCorrect ? qMarks : 0;
-      } else {
-        // Always compute typo-tolerant keyword/stem evaluation (ignores minor spelling & grammar mistakes)
-        const kwEval = evaluateAnswerByKeywords(
-          {
-            id: q.id,
-            questionType: q.questionType || 'short_answer',
-            correctAnswer: correctAns,
-            keywords: Array.isArray((q as any).keywords) ? (q as any).keywords : undefined,
-            marks: qMarks
-          },
-          studentAns
-        );
-
+      if (canonicalType === 'short_answer') {
         const evaluated = openEvalMap[q.id];
         if (evaluated) {
           const aiMarks = Number(evaluated.marksEarned) || 0;
-          // Never penalize a student for minor spelling/grammar errors if the keyword evaluator already accepted the core concept
-          if (kwEval.marksEarned > aiMarks) {
-            isCorrect = kwEval.isCorrect;
-            marksEarned = Math.min(qMarks, kwEval.marksEarned);
-            aiFeedback = kwEval.feedback || evaluated.feedback || '';
-          } else {
-            isCorrect = Boolean(evaluated.isCorrect) || kwEval.isCorrect;
+          if (aiMarks > marksEarned) {
+            isCorrect = Boolean(evaluated.isCorrect) || isCorrect;
             marksEarned = Math.min(qMarks, aiMarks);
-            aiFeedback = evaluated.feedback || kwEval.feedback || '';
+            aiFeedback = evaluated.feedback || aiFeedback;
+          } else {
+            isCorrect = isCorrect || Boolean(evaluated.isCorrect);
+            aiFeedback = aiFeedback || evaluated.feedback || '';
           }
-        } else {
-          isCorrect = kwEval.isCorrect;
-          marksEarned = Math.min(qMarks, kwEval.marksEarned);
-          aiFeedback = kwEval.feedback || '';
         }
       }
 
@@ -11083,7 +11382,7 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         questionId: q.id,
         questionNumber: idx + 1,
         questionText: q.questionText,
-        questionType: q.questionType,
+        questionType: canonicalType,
         studentAnswer: studentAns || 'لم تتم الإجابة',
         correctAnswer: correctAns,
         keywords: Array.isArray((q as any).keywords) ? (q as any).keywords : undefined,
@@ -11203,10 +11502,13 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     );
     db.getData().examResults.unshift(newResult);
 
-    // Save locally immediately; run Firestore persistence safely without stalling the student response
-    ExamResultRepo.create(newResult.id, newResult).catch((e) => {
-      console.warn('ExamResultRepo.create fallback to local:', e);
-    });
+    // Save locally immediately and await Firestore persistence (bounded to 4.5s) so Vercel never kills the write
+    await Promise.race([
+      ExamResultRepo.create(newResult.id, newResult).catch((e) => {
+        console.warn('ExamResultRepo.create fallback to local:', e);
+      }),
+      new Promise<void>((resolve) => setTimeout(resolve, 4500))
+    ]);
 
     // Award bonus points, stars, and auto-append behavioral analysis to Student Confidential Care Vault
     if (student?.id) {
@@ -14508,6 +14810,14 @@ function isStudentCurrentlyInAssessment(traineeId?: string, studentCode?: string
     return true;
   }
 
+  // 4. Active live external exam broadcast in the lab (never kick students mid-exam broadcast)
+  try {
+    const ext = getActiveExternalActivityIfFresh();
+    if (ext && ext.examId && String(ext.mode || 'live') === 'live') {
+      return true;
+    }
+  } catch {}
+
   return false;
 }
 
@@ -14743,11 +15053,11 @@ function isStudentLeftOrResetLocal(codeUpper: string, refTimestampMs: number): b
   return false;
 }
 
-async function hydrateLocalLabFromCloud(force = false): Promise<void> {
-  if (!shouldSyncLabToCloud()) return;
+async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
+  if (!shouldSyncLabToCloud()) return true;
   try {
     const cloud = await loadLabCloudState(force);
-    if (!cloud) return;
+    if (!cloud) return false;
     const dbData = db.getData();
     const lastResetAt = Number(cloud.lastResetAt || 0);
     if (lastResetAt > labCloudLastResetAt) {
@@ -14851,7 +15161,7 @@ async function hydrateLocalLabFromCloud(force = false): Promise<void> {
         Number((activeLabQuickQuestion as any)?.updatedAt || activeLabQuickQuestion?.createdAt || 0),
         labCloudLocalQuestionClearedAt
       );
-      if (rQTs >= lQTs) {
+      if (rQTs > lQTs || (cloud.quickQuestion && rQTs >= lQTs) || (!activeLabQuickQuestion && !cloud.quickQuestion)) {
         activeLabQuickQuestion = cloud.quickQuestion || null;
       }
     }
@@ -14862,7 +15172,12 @@ async function hydrateLocalLabFromCloud(force = false): Promise<void> {
         Number(activeLabExternalActivity?.updatedAt || 0),
         labCloudLocalExternalClearedAt
       );
-      if (rActTs >= lActTs) {
+      // Never wipe an active external activity with a null/zero-timestamp cold read
+      const shouldApplyExt =
+        cloud.externalActivity
+          ? rActTs >= lActTs
+          : (rActTs > lActTs && rActTs > 0) || !activeLabExternalActivity;
+      if (shouldApplyExt) {
         const prevActKey = `${activeLabExternalActivity?.id || ''}:${activeLabExternalActivity?.updatedAt || 0}`;
         const nextExt = cloud.externalActivity && isExternalActivityFresh(cloud.externalActivity)
           ? cloud.externalActivity
@@ -14899,11 +15214,12 @@ async function hydrateLocalLabFromCloud(force = false): Promise<void> {
     if (!isNagahHootTimerRunningLocally()) {
       if (cloud.nagahHoot) {
         importNagahHootSnapshot(cloud.nagahHoot);
-      } else if (cloud.nagahHootUpdatedAt) {
+      } else if (Number(cloud.nagahHootUpdatedAt || 0) > 0) {
         importNagahHootSnapshot({
           isActive: false,
           roomId: '',
           stage: 'lobby',
+          closedByHost: true,
           updatedAt: Number(cloud.nagahHootUpdatedAt)
         });
       }
@@ -18988,7 +19304,8 @@ let activeLabStatus: Record<string, LabStatusState> = {
 
 // Unified Zero-Quota Kiosk Pulse Endpoint (In-Memory locally; 2.5s-cached compact Firestore sync on Vercel)
 apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) => {
-  await hydrateLocalLabFromCloud();
+  const cloudHydrated = await hydrateLocalLabFromCloud();
+  const hydrationPending = !cloudHydrated && shouldSyncLabToCloud();
   const branchId = (req.query.branchId as string) || 'global';
   const qDeviceId = String(req.query.deviceId || '').trim();
   const qStudentCode = String(req.query.studentCode || '').trim().toUpperCase();
@@ -19152,7 +19469,7 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
               if (idx >= 0) state.devices[idx] = { ...state.devices[idx], ...devSnapshot };
               else state.devices.push(devSnapshot);
             },
-            { throttleKey: `kiosk_ack_${devSnapshot.deviceId || devSnapshot.id || qStudentCode}`, minIntervalMs: 3000 }
+            { throttleKey: `kiosk_ack_${devSnapshot.deviceId || devSnapshot.id || qStudentCode}`, minWriteIntervalMs: 3000 }
           ).catch(() => {});
         }
         void shouldSyncLabPresenceToCloud();
@@ -19287,13 +19604,12 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
       ? { isSharing: false, sourceType: null, title: '', trainerName: '', updatedAt: rawScreenState.updatedAt || 0 }
       : rawScreenState;
 
-  res.json({
+  const pulsePayload: Record<string, any> = {
     success: true,
+    hydrationPending,
     sessionExpired,
     sessionNotice,
     labStatus,
-    quickQuestion,
-    externalActivity,
     assignments: activeAssignments,
     activeCeremony,
     studentPoints,
@@ -19305,12 +19621,18 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
     screenState: scopedScreenState,
     latestFrame: scopedScreenState.isSharing ? (getLabLatestScreenFrame() || masterBroadcast.streamFrame || '') : '',
     browseControl: getLabBrowseControl(),
-    nagahhootState: getNagahHootStateForRole(isTeacher ? 'trainer' : 'student'),
     handRaised: qStudentCode ? isStudentHandRaised(qStudentCode) : false,
     labMessages: qStudentCode ? getLabEphemeralMessages(qStudentCode) : [],
     screenShareRequestedBy: qStudentCode ? (getPendingScreenRequest(qStudentCode)?.trainerName || null) : null,
     timestamp: Date.now()
-  });
+  };
+  // Omit volatile live broadcast states on transient cold-Lambda hydration failure so clients never flap shut!
+  if (!hydrationPending) {
+    pulsePayload.quickQuestion = quickQuestion;
+    pulsePayload.externalActivity = externalActivity;
+    pulsePayload.nagahhootState = getNagahHootStateForRole(isTeacher ? 'trainer' : 'student');
+  }
+  res.json(pulsePayload);
 });
 
 // Register zero-quota in-memory provider so new WebSocket connections get instant snapshot
@@ -19957,7 +20279,7 @@ async function closeNagahHootForSwitch(reasonTs = Date.now()) {
     handleNagahHootHostCommand('nagahhoot:close', {});
   } catch {}
   const closeTs = Math.max(reasonTs, Number(prevState?.updatedAt || 0) + 1);
-  const closedSnap = { isActive: false, roomId: '', stage: 'lobby', updatedAt: closeTs };
+  const closedSnap = { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: closeTs };
   broadcastLabEvent('nagahhoot:state', closedSnap);
   if (shouldSyncLabToCloud()) {
     await patchLabCloudState((state) => {
@@ -20494,8 +20816,8 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     timeSyncDeltaMinutes: sameExamActive ? activeLabExternalActivity?.timeSyncDeltaMinutes : undefined,
     timeSyncAt: sameExamActive ? activeLabExternalActivity?.timeSyncAt : undefined,
     pushedToStudents: sameExamActive && activeLabExternalActivity?.pushedToStudents ? activeLabExternalActivity.pushedToStudents : {},
-    shuffleQuestions: shuffleQuestions !== false,
-    shuffleOptions: shuffleOptions !== false,
+    shuffleQuestions: shuffleQuestions === true,
+    shuffleOptions: shuffleOptions === true,
     examSnapshot: safeExamSnapshot || (sameExamActive ? (activeLabExternalActivity as any)?.examSnapshot : undefined),
     updatedAt: nowTs
   };
@@ -20575,8 +20897,8 @@ apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATION
       participants: [],
       timeAdjustmentMinutes: 0,
       pushedToStudents: { [cleanCode || cleanId]: now },
-      shuffleQuestions: shuffleQuestions !== false,
-      shuffleOptions: shuffleOptions !== false,
+      shuffleQuestions: shuffleQuestions === true,
+      shuffleOptions: shuffleOptions === true,
       updatedAt: now
     } as any;
   } else {
@@ -20722,12 +21044,29 @@ apiRouter.post('/lab/exam-progress', async (req: Request, res: Response) => {
   if (shouldSyncLabToCloud() && entry?.examId && entry?.studentCode) {
     const eId = String(entry.examId);
     const sCode = String(entry.studentCode).trim().toUpperCase();
-    const { answersSnapshot: _omit, ...cloudSafeEntry } = entry;
+    // Keep a compact answersSnapshot in cloud so BOTH student draft recovery AND trainer live question paper work across Vercel Lambdas
+    let compactAnswers: Record<string, string> | undefined = undefined;
+    if (entry.answersSnapshot && typeof entry.answersSnapshot === 'object') {
+      compactAnswers = {};
+      for (const [qk, qv] of Object.entries(entry.answersSnapshot).slice(0, 60)) {
+        if (qv === undefined || qv === null) continue;
+        compactAnswers[String(qk).slice(0, 80)] = String(qv).slice(0, 260);
+      }
+    }
+    const cloudSafeEntry = {
+      ...entry,
+      ...(compactAnswers ? { answersSnapshot: compactAnswers } : {})
+    };
+    const isSubmitted = entry.status === 'submitted';
     await patchLabCloudState((state) => {
       if (!state.labExamProgress || typeof state.labExamProgress !== 'object') state.labExamProgress = {};
       if (!state.labExamProgress[eId]) state.labExamProgress[eId] = {};
       state.labExamProgress[eId][sCode] = cloudSafeEntry;
-    }, { minWriteIntervalMs: entry.status === 'submitted' ? 0 : 12000, throttleKey: `prog:${eId}:${sCode}` }).catch(() => {});
+    }, {
+      forceWrite: isSubmitted,
+      minWriteIntervalMs: isSubmitted ? 0 : 10000,
+      throttleKey: `prog:${eId}:${sCode}`
+    }).catch(() => {});
   }
   const safeResponseEntry = entry
     ? {
@@ -20744,14 +21083,19 @@ apiRouter.post('/lab/exam-progress', async (req: Request, res: Response) => {
 });
 
 // Safe student draft/checkpoint restoration endpoint (never exposes answer keys/scores; restores answers & timer after power loss)
-apiRouter.get('/lab/exam-progress/restore', (req: Request, res: Response) => {
+apiRouter.get('/lab/exam-progress/restore', async (req: Request, res: Response) => {
   const examId = String(req.query.examId || '').trim();
   const codeUpper = String(req.query.studentCode || '').trim().toUpperCase();
   if (!examId || !codeUpper) {
     return res.status(400).json({ success: false, error: 'examId and studentCode required' });
   }
-  const bucket = labExamLiveProgress[examId] || {};
+  let bucket = labExamLiveProgress[examId] || {};
   let matched: LiveExamProgressEntry | null = bucket[codeUpper] || null;
+  if (!matched && shouldSyncLabToCloud()) {
+    await hydrateLocalLabFromCloud().catch(() => {});
+    bucket = labExamLiveProgress[examId] || {};
+    matched = bucket[codeUpper] || null;
+  }
   if (!matched) {
     for (const candidate of Object.values(bucket)) {
       if (
@@ -20785,7 +21129,7 @@ apiRouter.get('/lab/exam-progress/restore', (req: Request, res: Response) => {
   });
 });
 
-// Zero-quota LAN live monitor snapshot for trainer refresh button (cloud-synced on Vercel)
+// Zero-quota LAN live monitor snapshot for trainer refresh button (cloud-synced on Vercel; trainer-only includes answersSnapshot for live paper review)
 apiRouter.get('/lab/active-activity/live-monitor', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
   const examId = String(req.query.examId || activeLabExternalActivity?.examId || '').trim();
@@ -20798,17 +21142,23 @@ apiRouter.get('/lab/active-activity/live-monitor', requireRole(LAB_OPERATIONAL_R
     ...(activeExamId && labExamLiveProgress[activeExamId] ? labExamLiveProgress[activeExamId] : {}),
     ...(examId && labExamLiveProgress[examId] ? labExamLiveProgress[examId] : {})
   };
-  const mergedProgress: Record<string, Omit<LiveExamProgressEntry, 'answersSnapshot'>> = {};
+  const mergedProgress: Record<string, LiveExamProgressEntry> = {};
   for (const [k, v] of Object.entries(rawMerged)) {
     if (!v) continue;
-    const { answersSnapshot: _omit, ...summary } = v;
-    mergedProgress[k] = summary;
+    mergedProgress[k] = v;
   }
+  const savedCheckpoints = examId
+    ? ((db.getData().examResults || []) as any[])
+        .filter((r) => r && String(r.examId) === examId && Boolean(r.isAutoSavedProgress))
+        .slice(0, 80)
+    : [];
   res.json({
     success: true,
     activity: activeLabExternalActivity || masterBroadcast.activeExternalSession || null,
     connectedStudents: getAllConnectedLabStudentsEnriched(requestedBranchId || undefined),
     liveProgress: mergedProgress,
+    savedCheckpoints,
+    cloudQuota: getCloudQuotaStatus(),
     serverTime: Date.now()
   });
 });
@@ -23612,15 +23962,20 @@ apiRouter.get('/nagahhoot/cup-standings', (_req: Request, res: Response) => {
 });
 
 apiRouter.get('/nagahhoot/state', async (req: AuthenticatedRequest, res: Response) => {
+  let cloudHydrated = true;
   if (!isNagahHootTimerRunningLocally()) {
-    await hydrateLocalLabFromCloud();
+    cloudHydrated = await hydrateLocalLabFromCloud();
   }
   syncNagahHootClockIfNeeded();
   const isTrainer =
     req.query.role === 'trainer' && (isStaffUser(req) || req.user?.role === 'trainer');
   const role: 'trainer' | 'student' =
     req.query.role === 'student' ? 'student' : isTrainer || isStaffUser(req) || req.user?.role === 'trainer' ? 'trainer' : 'student';
-  res.json({ success: true, state: getNagahHootStateForRole(role) });
+  const state = getNagahHootStateForRole(role);
+  if (!cloudHydrated && shouldSyncLabToCloud() && !state?.isActive) {
+    return res.json({ success: false, retryable: true });
+  }
+  res.json({ success: true, state });
 });
 
 // Zero-Quota LAN HTTP Host Command Endpoint (guarantees delivery & cloud-synced across Vercel Lambdas)
@@ -23664,11 +24019,12 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
     }
     if (event === 'nagahhoot:close') {
       const curState = getNagahHootStateForRole('trainer');
-      const closeTs = Math.max(Date.now(), Number(curState?.updatedAt || 0));
+      const closeTs = Math.max(Date.now(), Number(curState?.updatedAt || 0) + 1);
       broadcastLabEvent('nagahhoot:state', {
         isActive: false,
         roomId: '',
         stage: 'lobby',
+        closedByHost: true,
         updatedAt: closeTs
       });
     }
@@ -23676,11 +24032,11 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
       const curState = getNagahHootStateForRole('trainer');
       const nhSnap =
         event === 'nagahhoot:close'
-          ? { isActive: false, roomId: '', stage: 'lobby', updatedAt: Math.max(Date.now(), Number(curState?.updatedAt || 0)) }
+          ? { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: Math.max(Date.now(), Number(curState?.updatedAt || 0) + 1) }
           : exportNagahHootSnapshot();
       await patchLabCloudState((state) => {
         const syncTs = Math.max(Date.now(), Number(state.nagahHoot?.updatedAt || state.nagahHootUpdatedAt || 0) + 1, Number(nhSnap?.updatedAt || 0));
-        state.nagahHoot = event === 'nagahhoot:close' ? { isActive: false, roomId: '', stage: 'lobby', updatedAt: syncTs } : nhSnap;
+        state.nagahHoot = event === 'nagahhoot:close' ? { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: syncTs } : nhSnap;
         state.nagahHootUpdatedAt = syncTs;
       }, { forceWrite: true }).catch(() => {});
     }
@@ -23762,10 +24118,17 @@ apiRouter.post('/lab/nagahhoot/answer', async (req: Request, res: Response) => {
       const snap = exportNagahHootSnapshot();
       await patchLabCloudState((state) => {
         if (state.nagahHoot?.isActive && snap && state.nagahHoot.roomId === snap.roomId) {
-          const upperKey = state.nagahHoot.players?.[playerKey] ? playerKey : playerKey.toUpperCase();
-          if (snap.players?.[upperKey]) {
+          const snapPlayerKeys = Object.keys(snap.players || {});
+          const matchedSnapKey =
+            snapPlayerKeys.find((k) => k === playerKey) ||
+            snapPlayerKeys.find((k) => k.toUpperCase() === playerKey.toUpperCase()) ||
+            (body.traineeCode
+              ? snapPlayerKeys.find((k) => k.toUpperCase() === String(body.traineeCode).trim().toUpperCase())
+              : undefined) ||
+            playerKey.toUpperCase();
+          if (snap.players?.[matchedSnapKey]) {
             if (!state.nagahHoot.players) state.nagahHoot.players = {};
-            state.nagahHoot.players[upperKey] = snap.players[upperKey];
+            state.nagahHoot.players[matchedSnapKey] = snap.players[matchedSnapKey];
           }
           const cloudQIdx = Number(state.nagahHoot.currentQuestionIndex || 0);
           const snapQIdx = Number(snap.currentQuestionIndex || 0);
@@ -23777,11 +24140,21 @@ apiRouter.post('/lab/nagahhoot/answer', async (req: Request, res: Response) => {
               players: { ...(state.nagahHoot.players || {}), ...(snap.players || {}) }
             };
           } else if (cloudQIdx === snapQIdx) {
-            if (snap.answeredThisQuestion?.[upperKey] !== undefined) {
-              if (!state.nagahHoot.answeredThisQuestion) state.nagahHoot.answeredThisQuestion = {};
-              state.nagahHoot.answeredThisQuestion[upperKey] = snap.answeredThisQuestion[upperKey];
-              state.nagahHoot.answerBreakdown = snap.answerBreakdown;
+            const ansMap = state.nagahHoot.answeredThisQuestion && typeof state.nagahHoot.answeredThisQuestion === 'object'
+              ? state.nagahHoot.answeredThisQuestion
+              : {};
+            if (snap.answeredThisQuestion?.[matchedSnapKey] !== undefined) {
+              ansMap[matchedSnapKey] = snap.answeredThisQuestion[matchedSnapKey];
             }
+            state.nagahHoot.answeredThisQuestion = ansMap;
+            const breakdown = [0, 0, 0, 0];
+            for (const v of Object.values(ansMap)) {
+              const idxVal = Number(v);
+              if (Number.isInteger(idxVal) && idxVal >= 0) {
+                breakdown[idxVal % 4] = (breakdown[idxVal % 4] || 0) + 1;
+              }
+            }
+            state.nagahHoot.answerBreakdown = breakdown;
             if (state.nagahHoot.stage === 'question' && snap.stage === 'reveal_answer') {
               state.nagahHoot.stage = snap.stage;
               state.nagahHoot.stageStartedAt = snap.stageStartedAt;
@@ -25539,32 +25912,67 @@ ${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لما�
 - explanationAr: شرح وتوضيح علمي مبسط لفكرة السؤال (2-3 جمل واضحة${showAnswer ? ' مع توضيح سبب صحة الإجابة' : ''}).
 - keywords: مصفوفة من 2 إلى 5 كلمات أو مصطلحات مفتاحية هامة من السؤال لتلوينها وتمييزها.`;
 
-        const modelChain: Array<{ name: string; thinkingLevel: 'minimal' | 'low' }> = [
-          { name: 'gemini-helium', thinkingLevel: 'minimal' },
-          { name: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' },
-          { name: 'gemini-4-hydrogen', thinkingLevel: 'low' }
-        ];
-        for (const m of modelChain) {
-          try {
-            const interaction: any = await ai.interactions.create({
-              model: m.name,
-              input: [{ type: 'text', text: prompt }],
-              generation_config: { thinking_level: m.thinkingLevel },
-              response_format: { type: 'text', mime_type: 'application/json', schema },
-              store: false
-            });
-            const raw = String(interaction?.output_text || '').trim();
-            if (!raw) continue;
-            const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
-            if (parsed?.translationAr) translationAr = String(parsed.translationAr).trim();
-            if (parsed?.explanationAr) explanationAr = String(parsed.explanationAr).trim();
-            if (Array.isArray(parsed?.keywords)) {
-              keywords = parsed.keywords.map((k: any) => String(k || '').trim()).filter((k: string) => k.length >= 2).slice(0, 6);
+        const gtxFallbackPromise = isMostlyEnglish
+          ? fetch(
+              `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=${encodeURIComponent(questionText.slice(0, 480))}`,
+              { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(4000) }
+            )
+              .then((r) => r.json())
+              .then((gData: any) =>
+                Array.isArray(gData?.[0])
+                  ? gData[0].map((seg: any) => String(seg?.[0] || '')).join('').trim()
+                  : ''
+              )
+              .then((s) => (s && /[\u0600-\u06FF]/.test(s) ? s : ''))
+              .catch(() => '')
+          : Promise.resolve('');
+
+        const geminiPromise = (async () => {
+          const modelChain: Array<{ name: string; thinkingLevel: 'minimal' | 'low'; timeoutMs: number }> = [
+            { name: 'gemini-helium', thinkingLevel: 'minimal', timeoutMs: 7000 },
+            { name: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal', timeoutMs: 5000 }
+          ];
+          for (const m of modelChain) {
+            try {
+              const interaction: any = await Promise.race([
+                ai.interactions.create({
+                  model: m.name,
+                  input: [{ type: 'text', text: prompt }],
+                  generation_config: { thinking_level: m.thinkingLevel },
+                  response_format: { type: 'text', mime_type: 'application/json', schema },
+                  store: false
+                }),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), m.timeoutMs))
+              ]);
+              if (!interaction) continue;
+              const raw = String(interaction?.output_text || '').trim();
+              if (!raw) continue;
+              const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
+              const tAr = parsed?.translationAr ? String(parsed.translationAr).trim() : '';
+              const eAr = parsed?.explanationAr ? String(parsed.explanationAr).trim() : '';
+              const kw = Array.isArray(parsed?.keywords)
+                ? parsed.keywords.map((k: any) => String(k || '').trim()).filter((k: string) => k.length >= 2).slice(0, 6)
+                : [];
+              if (tAr || eAr) return { translationAr: tAr, explanationAr: eAr, keywords: kw };
+            } catch {
+              // try next model
             }
-            if (translationAr || explanationAr) break;
-          } catch {
-            // try next model
           }
+          return null;
+        })();
+
+        const [aiRes, gtxRes] = await Promise.all([
+          Promise.race([geminiPromise, new Promise<null>((resolve) => setTimeout(() => resolve(null), 9500))]),
+          gtxFallbackPromise
+        ]);
+
+        if (aiRes) {
+          if (aiRes.translationAr) translationAr = aiRes.translationAr;
+          if (aiRes.explanationAr) explanationAr = aiRes.explanationAr;
+          if (aiRes.keywords.length > 0) keywords = aiRes.keywords;
+        }
+        if (!translationAr && gtxRes) {
+          translationAr = gtxRes;
         }
       } catch {
         // fallback below
@@ -25574,25 +25982,9 @@ ${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لما�
     // Free full-sentence translation fallback when Gemini key isn't set or unavailable
     if (!translationAr && isMostlyEnglish) {
       try {
-        const resp = await fetch(
-          `https://api.mymemory.translated.net/get?q=${encodeURIComponent(questionText.slice(0, 480))}&langpair=en|ar`,
-          { signal: AbortSignal.timeout(4500) }
-        );
-        const data: any = await resp.json().catch(() => null);
-        const translated = String(data?.responseData?.translatedText || '').trim();
-        if (translated && /[\u0600-\u06FF]/.test(translated) && !/MYMEMORY WARNING/i.test(translated)) {
-          translationAr = translated;
-        }
-      } catch {
-        // try secondary translation endpoint
-      }
-    }
-
-    if (!translationAr && isMostlyEnglish) {
-      try {
         const gResp = await fetch(
           `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=${encodeURIComponent(questionText.slice(0, 480))}`,
-          { signal: AbortSignal.timeout(4500) }
+          { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(3500) }
         );
         const gData: any = await gResp.json().catch(() => null);
         if (Array.isArray(gData?.[0])) {
@@ -25601,16 +25993,81 @@ ${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لما�
             translationAr = joined;
           }
         }
-      } catch {
-        // ignore network timeout
+      } catch {}
+    }
+
+    if (!translationAr && isMostlyEnglish) {
+      try {
+        const resp = await fetch(
+          `https://api.mymemory.translated.net/get?q=${encodeURIComponent(questionText.slice(0, 480))}&langpair=en|ar`,
+          { signal: AbortSignal.timeout(3500) }
+        );
+        const data: any = await resp.json().catch(() => null);
+        const translated = String(data?.responseData?.translatedText || '').trim();
+        if (translated && /[\u0600-\u06FF]/.test(translated) && !/MYMEMORY WARNING/i.test(translated)) {
+          translationAr = translated;
+        }
+      } catch {}
+    }
+
+    // Built-in bilingual ICT/classroom concept fallback so the box is NEVER empty even offline
+    if (!translationAr && isMostlyEnglish) {
+      const termHints: Array<[RegExp, string]> = [
+        [/\brouter\b/i, 'راوتر (توجيه الحزم بين الشبكات)'],
+        [/\bswitch\b/i, 'سويتش (مبدّل داخل الشبكة المحلية)'],
+        [/\bhub\b/i, 'هاب (موزّع إشارة)'],
+        [/\bfirewall\b/i, 'جدار حماية للشبكة'],
+        [/\bip address(?:es)?\b/i, 'عناوين IP'],
+        [/\bpackets?\b/i, 'حزم البيانات'],
+        [/\bnetworks?\b/i, 'الشبكات'],
+        [/\bconnects?\b/i, 'يربط بين'],
+        [/\bforwards?\b/i, 'يوجّه / يرسل'],
+        [/\bdevices?\b/i, 'جهاز'],
+        [/\bphishing\b/i, 'التصيّد الإلكتروني'],
+        [/\bmalware\b/i, 'البرمجيات الخبيثة'],
+        [/\bpasswords?\b/i, 'كلمة المرور'],
+        [/\bencryption\b/i, 'التشفير'],
+        [/\bcpu\b/i, 'وحدة المعالجة المركزية (CPU)'],
+        [/\bram\b/i, 'الذاكرة العشوائية (RAM)'],
+        [/\brom\b/i, 'ذاكرة القراءة فقط (ROM)'],
+        [/\bdatabase\b/i, 'قاعدة بيانات'],
+        [/\balgorithm\b/i, 'خوارزمية'],
+        [/\bvariables?\b/i, 'متغير'],
+        [/\bloops?\b/i, 'حلقة تكرار'],
+        [/\bfunctions?\b/i, 'دالة'],
+        [/\bbrowser\b/i, 'متصفح إنترنت'],
+        [/\boperating system\b/i, 'نظام التشغيل'],
+        [/\bsoftware\b/i, 'البرمجيات'],
+        [/\bhardware\b/i, 'المكونات المادية'],
+        [/\bstorage\b/i, 'التخزين'],
+        [/\binput\b/i, 'الإدخال'],
+        [/\boutput\b/i, 'الإخراج'],
+        [/\bcloud\b/i, 'الحوسبة السحابية'],
+        [/\bserver\b/i, 'خادم (Server)'],
+        [/\bclient\b/i, 'عميل (Client)'],
+        [/\bprotocol\b/i, 'بروتوكول'],
+        [/\bsecurity\b/i, 'الأمن والحماية']
+      ];
+      const matchedLabels: string[] = [];
+      for (const [re, ar] of termHints) {
+        if (re.test(questionText)) {
+          matchedLabels.push(ar);
+          const m = questionText.match(re)?.[0];
+          if (m && keywords.length < 5 && !keywords.includes(m)) keywords.push(m);
+        }
+      }
+      if (matchedLabels.length > 0) {
+        translationAr = `المصطلحات الأساسية في السؤال: ${matchedLabels.slice(0, 6).join(' • ')}`;
       }
     }
 
     if (!explanationAr && translationAr) {
       explanationAr = showAnswer && correctAnswer
         ? `المقصود بالسؤال: ${translationAr} — الإجابة الصحيحة هي «${correctAnswer}» لأنها تحقق المطلوب في السؤال مباشرة.`
-        : `المقصود بالسؤال كما في الترجمة أعلاه؛ ركّز على المصطلح الرئيسي في الجملة وقارن بين الاختيارات لتحديد الإجابة الأدق.`;
-    } else if (!explanationAr && !isMostlyEnglish) {
+        : isMostlyEnglish
+        ? `اقرأ فكرة السؤال باستخدام الترجمة والمصطلحات الموضحة أعلاه، ثم قارن بين الاختيارات لتحديد المصطلح الذي يحقق الوظيفة المطلوبة بدقة.`
+        : `المقصود بالسؤال كما في التبسيط أعلاه؛ ركّز على المصطلح الرئيسي في الجملة وقارن بين الاختيارات لتحديد الإجابة الأدق.`;
+    } else if (!explanationAr) {
       explanationAr = showAnswer && correctAnswer
         ? `اقرأ نص السؤال بدقة ولاحظ الكلمات المفتاحية؛ الإجابة الصحيحة هي «${correctAnswer}».`
         : `اقرأ عبارة السؤال بهدوء وحدّد الكلمة المفتاحية الأساسية فيها ثم استبعد الاختيارات غير المناسبة.`;
@@ -25618,14 +26075,17 @@ ${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لما�
 
     const result = { translationAr, explanationAr, keywords, cachedAt: Date.now() };
     if (translationAr || explanationAr) {
-      if (questionExplainCache.size > 600) {
-        const oldestKey = questionExplainCache.keys().next().value;
-        if (oldestKey) questionExplainCache.delete(oldestKey);
+      // Only cache real full-sentence translations in server cache for 24h (don't freeze offline term hints)
+      if (!translationAr.startsWith('المصطلحات الأساسية في السؤال:')) {
+        if (questionExplainCache.size > 600) {
+          const oldestKey = questionExplainCache.keys().next().value;
+          if (oldestKey) questionExplainCache.delete(oldestKey);
+        }
+        questionExplainCache.set(cacheKey, result);
       }
-      questionExplainCache.set(cacheKey, result);
     }
 
-    return res.json({ success: true, translationAr, explanationAr, keywords });
+    return res.json({ success: Boolean(translationAr || explanationAr), translationAr, explanationAr, keywords });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'Explain failed' });
   }
@@ -25660,13 +26120,16 @@ apiRouter.post('/exams/translate-hover', aiExplainRateLimiter, async (req: Reque
           targetLang === 'ar'
             ? `ترجم الكلمة أو العبارة التالية إلى العربية بوضوح واختصار ودقة تعليمية (أعد الترجمة العربية فقط دون مقدمات):\nالنص: "${text}"${context ? `\nسياق الجملة: "${context}"` : ''}`
             : `Translate the following Arabic text into clear, accurate classroom English (return only the English translation without extra commentary):\nText: "${text}"${context ? `\nContext: "${context}"` : ''}`;
-        const interaction: any = await ai.interactions.create({
-          model: 'gemini-helium',
-          input: [{ type: 'text', text: prompt }],
-          generation_config: { thinking_level: 'minimal' },
-          store: false
-        });
-        const raw = String(interaction?.output_text || '').trim().replace(/^["«]|["»]$/g, '').trim();
+        const interaction: any = await Promise.race([
+          ai.interactions.create({
+            model: 'gemini-helium',
+            input: [{ type: 'text', text: prompt }],
+            generation_config: { thinking_level: 'minimal' },
+            store: false
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500))
+        ]);
+        const raw = interaction ? String(interaction?.output_text || '').trim().replace(/^["«]|["»]$/g, '').trim() : '';
         if (raw) translation = raw;
       } catch {
         // fallback below
@@ -25678,7 +26141,10 @@ apiRouter.post('/exams/translate-hover', aiExplainRateLimiter, async (req: Reque
         const sl = targetLang === 'ar' ? 'en' : 'ar';
         const gResp = await fetch(
           `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`,
-          { signal: AbortSignal.timeout(3500) }
+          {
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(4000)
+          }
         );
         const gData: any = await gResp.json().catch(() => null);
         if (Array.isArray(gData?.[0])) {
@@ -25693,12 +26159,80 @@ apiRouter.post('/exams/translate-hover', aiExplainRateLimiter, async (req: Reque
         const lp = targetLang === 'ar' ? 'en|ar' : 'ar|en';
         const mResp = await fetch(
           `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${lp}`,
-          { signal: AbortSignal.timeout(3500) }
+          { signal: AbortSignal.timeout(4000) }
         );
         const mData: any = await mResp.json().catch(() => null);
         const tr = String(mData?.responseData?.translatedText || '').trim();
         if (tr && !/MYMEMORY WARNING/i.test(tr)) translation = tr;
       } catch {}
+    }
+
+    // Built-in offline ICT & classroom term fallback so hover translation never fails completely
+    if (!translation && targetLang === 'ar') {
+      const quickDict: Record<string, string> = {
+        network: 'شبكة',
+        networks: 'شبكات',
+        router: 'جهاز توجيه (راوتر)',
+        switch: 'مبدّل شبكة (سويتش)',
+        hub: 'موزّع شبكة (هاب)',
+        firewall: 'جدار حماية',
+        server: 'خادم',
+        client: 'عميل / جهاز مستخدم',
+        protocol: 'بروتوكول',
+        packets: 'حزم البيانات',
+        packet: 'حزمة بيانات',
+        password: 'كلمة مرور',
+        phishing: 'تصيّد إلكتروني',
+        malware: 'برمجيات خبيثة',
+        software: 'برمجيات',
+        hardware: 'مكونات مادية',
+        memory: 'ذاكرة',
+        ram: 'ذاكرة الوصول العشوائي (RAM)',
+        rom: 'ذاكرة القراءة فقط (ROM)',
+        cpu: 'وحدة المعالجة المركزية (CPU)',
+        database: 'قاعدة بيانات',
+        algorithm: 'خوارزمية',
+        variable: 'متغير',
+        loop: 'حلقة تكرار',
+        function: 'دالة',
+        browser: 'متصفح إنترنت',
+        internet: 'الإنترنت',
+        encryption: 'تشفير',
+        cloud: 'الحوسبة السحابية',
+        device: 'جهاز',
+        connects: 'يربط',
+        multiple: 'متعددة',
+        together: 'معاً',
+        forwards: 'يوجّه / يرسل',
+        based: 'بناءً على',
+        address: 'عنوان',
+        addresses: 'عناوين',
+        data: 'بيانات',
+        information: 'معلومات',
+        security: 'أمن / حماية',
+        operating: 'تشغيل',
+        system: 'نظام',
+        input: 'إدخال',
+        output: 'إخراج',
+        storage: 'تخزين',
+        binary: 'ثنائي',
+        code: 'كود / شيفرة',
+        file: 'ملف',
+        folder: 'مجلد',
+        screen: 'شاشة',
+        keyboard: 'لوحة مفاتيح',
+        mouse: 'فأرة'
+      };
+      const lowerText = text.toLowerCase().replace(/[?.!,;:()]/g, '').trim();
+      if (quickDict[lowerText]) {
+        translation = quickDict[lowerText];
+      } else {
+        const words = lowerText.split(/\s+/).filter(Boolean);
+        const mappedWords = words.map((w) => quickDict[w]).filter(Boolean);
+        if (mappedWords.length >= Math.max(1, Math.ceil(words.length * 0.5))) {
+          translation = mappedWords.join(' ');
+        }
+      }
     }
 
     if (translation) {

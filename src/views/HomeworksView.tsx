@@ -2400,14 +2400,14 @@ export const HomeworksView: React.FC = () => {
       {isLiveKahootStudioOpen && (
         <div
           data-no-autofit="true"
-          className="fixed inset-0 z-[110] flex items-center justify-center p-1.5 sm:p-2.5 bg-slate-950/92 h-[100dvh] w-screen overflow-hidden"
+          className="fixed inset-0 z-[110] flex items-stretch justify-stretch p-0 bg-slate-950/92 h-[100dvh] w-screen overflow-hidden"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsLiveKahootStudioOpen(false);
           }}
         >
           <div
             data-no-autofit="true"
-            className="w-full max-w-[99vw] h-[97dvh] min-h-0 overflow-hidden flex flex-col"
+            className="w-full max-w-none h-[100dvh] min-h-0 overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <KahootStudio
@@ -2469,8 +2469,7 @@ export const HomeworksView: React.FC = () => {
               'الدرجة الكلية': r.maxGrade,
               'تاريخ التسليم': r.submittedAt
             })),
-            `تقرير_${reportAssignment.title || 'الواجب'}`,
-            'تقرير الإنجاز'
+            `تقرير_${reportAssignment.title || 'الواجب'}`
           );
           showToast('تم تصدير تقرير إنجاز المجموعة بصيغة Excel بنجاح', 'success');
         };

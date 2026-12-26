@@ -354,6 +354,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     wrongCount?: number;
     liveAccuracyPct?: number;
     questionStatuses?: Array<{ qNum: number; qId: string; answered: boolean; isCorrect: boolean | null }>;
+    answersSnapshot?: Record<string, string>;
     score?: number;
     totalMarks?: number;
     percentage?: number;
@@ -361,6 +362,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     lastCheatWarningAt?: number;
     updatedAt: number;
   }>>({});
+  const [cloudQuotaStatus, setCloudQuotaStatus] = useState<{
+    readBlocked: boolean;
+    writeBlocked: boolean;
+    resetAtIso: string | null;
+    reason: string | null;
+  } | null>(null);
+  const [inlineAutosaveState, setInlineAutosaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [inlineAutosaveTime, setInlineAutosaveTime] = useState<string>('');
+  const inlineAutosaveTimerRef = useRef<any>(null);
   const [practiceModeBroadcast, setPracticeModeBroadcast] = useState<boolean>(false);
   const [showLiveAnswersMatrix, setShowLiveAnswersMatrix] = useState<boolean>(true);
   const [liveMonitorLastSync, setLiveMonitorLastSync] = useState<string>('');
@@ -3048,8 +3058,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           mode: isMakeup ? 'makeup' : 'live',
           practiceMode: usePractice,
           targetStudentIds: isMakeup ? pendingTraineeIds : undefined,
-          shuffleQuestions: examToBroadcast.policy?.shuffleQuestions !== false,
-          shuffleOptions: examToBroadcast.policy?.shuffleOptions !== false,
+          shuffleQuestions: examToBroadcast.policy?.shuffleQuestions === true,
+          shuffleOptions: examToBroadcast.policy?.shuffleOptions === true,
           examSnapshot
         })
       });
@@ -3066,7 +3076,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للطلاب الغائبين والمتبقين في ${scopeLabel} (${pendingTraineeIds.length} طالب)!`
             : usePractice
             ? `🎓 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} بوضع التدريب التفاعلي!`
-            : `🚀 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} فقط (نماذج عشوائية مؤمّنة)!`,
+            : `🚀 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} (${examToBroadcast.policy?.shuffleQuestions === true || examToBroadcast.policy?.shuffleOptions === true ? 'مع خلط الأسئلة' : 'نموذج موحّد وثابت للجميع'})!`,
           'success'
         );
       } else {
@@ -3091,10 +3101,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
       const data = await res.json();
       if (data?.success) {
+        if (data.cloudQuota && typeof data.cloudQuota === 'object') {
+          setCloudQuotaStatus(data.cloudQuota);
+        }
         const nextSig = JSON.stringify({
           a: data.activity !== undefined ? data.activity : null,
           c: Array.isArray(data.connectedStudents) ? data.connectedStudents : [],
-          p: data.liveProgress && typeof data.liveProgress === 'object' ? data.liveProgress : {}
+          p: data.liveProgress && typeof data.liveProgress === 'object' ? data.liveProgress : {},
+          cp: Array.isArray(data.savedCheckpoints) ? data.savedCheckpoints.map((x: any) => `${x.id}:${x.score}:${x.updatedAt}`) : []
         });
         const changed = nextSig !== lastLiveMonitorSigRef.current;
         if (changed) {
@@ -3103,6 +3117,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           if (Array.isArray(data.connectedStudents)) setLiveConnectedStudents(data.connectedStudents);
           if (data.liveProgress && typeof data.liveProgress === 'object') {
             setLiveExamProgressMap(data.liveProgress);
+          }
+          if (Array.isArray(data.savedCheckpoints) && data.savedCheckpoints.length > 0) {
+            setSelectedExamResults((prev) => {
+              const next = [...prev];
+              data.savedCheckpoints.forEach((cp: any) => {
+                if (!cp?.traineeId && !cp?.traineeCode) return;
+                const cpCode = String(cp.traineeCode || '').trim().toUpperCase();
+                const idx = next.findIndex(
+                  (r) =>
+                    String(r.traineeId) === String(cp.traineeId) ||
+                    (cpCode && String((r as any).traineeCode || '').trim().toUpperCase() === cpCode)
+                );
+                if (idx >= 0) {
+                  const existing = next[idx] as any;
+                  if (existing.isAutoSavedProgress && !existing.updatedByTrainer) {
+                    next[idx] = { ...existing, ...cp };
+                  }
+                } else {
+                  next.unshift(cp as RichExamResult);
+                }
+              });
+              return next;
+            });
           }
         }
         if (changed || !silentOnly) {
@@ -3157,8 +3194,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           studentCode: trainee.code || (trainee as any).studentCode || '',
           studentName: trainee.fullName || trainee.name || '',
           practiceMode: practiceModeBroadcast || Boolean(selectedExamObj.policy?.practiceMode) || Boolean(activeBroadcast?.practiceMode),
-          shuffleQuestions: selectedExamObj.policy?.shuffleQuestions !== false,
-          shuffleOptions: selectedExamObj.policy?.shuffleOptions !== false
+          shuffleQuestions: selectedExamObj.policy?.shuffleQuestions === true,
+          shuffleOptions: selectedExamObj.policy?.shuffleOptions === true
         })
       });
       const data = await res.json();
@@ -3350,11 +3387,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     return { online, targeted, inProgress, submitted, offline, cheatWarnings };
   }, [examRosterRows, getStudentLiveState]);
 
-  const handleSaveInlineExamGrades = async () => {
+  const handleSaveInlineExamGrades = useCallback(async (opts?: { silent?: boolean }) => {
+    const isSilent = Boolean(opts?.silent);
     if (!selectedExamObj) return;
     const totalMarks = Number(selectedExamObj.totalMarks) || 100;
+    const dirtyIds = dirtyInlineTraineeIdsRef.current;
     const payloadResults = examRosterRows
       .map(({ trainee }) => {
+        if (isSilent && !dirtyIds.has(trainee.id)) return null;
         const draft = inlineDraftScores[trainee.id];
         if (!draft) return null;
         const isAbsent = draft.attendanceStatus === 'absent';
@@ -3373,31 +3413,59 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       .filter(Boolean);
 
     if (payloadResults.length === 0) {
-      showToast('يرجى إدخال درجة طالب واحد على الأقل قبل الحفظ', 'warning');
+      if (!isSilent) {
+        showToast('يرجى إدخال درجة طالب واحد على الأقل قبل الحفظ', 'warning');
+      }
       return;
     }
 
-    setIsSavingInlineGrades(true);
+    if (isSilent) setInlineAutosaveState('saving');
+    else setIsSavingInlineGrades(true);
     try {
       await api.saveExamResultsBatch(selectedExamObj.id, {
         results: payloadResults,
         totalMarks
       });
-      dirtyInlineTraineeIdsRef.current.clear();
-      await loadSelectedExamResults(selectedExamObj.id);
-      if (isTrainerScoped) {
-        onRefreshTrainerDataRef.current?.();
-      } else if (refreshCoreData) {
-        refreshCoreData();
+      if (isSilent) {
+        payloadResults.forEach((p: any) => dirtyInlineTraineeIdsRef.current.delete(p.traineeId));
+        setInlineAutosaveState('saved');
+        setInlineAutosaveTime(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      } else {
+        dirtyInlineTraineeIdsRef.current.clear();
+        await loadSelectedExamResults(selectedExamObj.id);
+        if (isTrainerScoped) {
+          onRefreshTrainerDataRef.current?.();
+        } else if (refreshCoreData) {
+          refreshCoreData();
+        }
+        setInlineAutosaveState('saved');
+        setInlineAutosaveTime(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        audioService.playStarSuccess();
+        showToast(`تم حفظ ومزامنة درجات ${payloadResults.length} متدرب في "${selectedExamObj.title}" بنجاح! وتم إرسال الدرجات المحدثة للطلاب فوراً ✅`, 'success');
       }
-      audioService.playStarSuccess();
-      showToast(`تم حفظ ومزامنة درجات ${payloadResults.length} متدرب في "${selectedExamObj.title}" بنجاح! وتم إرسال الدرجات المحدثة للطلاب فوراً ✅`, 'success');
     } catch (err: any) {
-      showToast(err?.message || 'حدث خطأ أثناء حفظ الدرجات', 'error');
+      if (isSilent) {
+        setInlineAutosaveState('error');
+      } else {
+        showToast(err?.message || 'حدث خطأ أثناء حفظ الدرجات', 'error');
+      }
     } finally {
-      setIsSavingInlineGrades(false);
+      if (!isSilent) setIsSavingInlineGrades(false);
     }
-  };
+  }, [selectedExamObj, examRosterRows, inlineDraftScores, loadSelectedExamResults, isTrainerScoped, refreshCoreData, showToast]);
+
+  // Debounced autosave for trainer manual inline grade/note edits so no entered grade is ever lost
+  useEffect(() => {
+    if (!selectedExamObj?.id) return;
+    if (dirtyInlineTraineeIdsRef.current.size === 0) return;
+    if (inlineAutosaveTimerRef.current) clearTimeout(inlineAutosaveTimerRef.current);
+    inlineAutosaveTimerRef.current = setTimeout(() => {
+      handleSaveInlineExamGrades({ silent: true });
+    }, 2200);
+    return () => {
+      if (inlineAutosaveTimerRef.current) clearTimeout(inlineAutosaveTimerRef.current);
+    };
+  }, [inlineDraftScores, selectedExamObj?.id, handleSaveInlineExamGrades]);
 
   const handleBatchPrintInlineExamCertificates = (mode: 'top_only' | 'top_three' | 'all_passed') => {
     if (!selectedExamObj) return;
@@ -7412,6 +7480,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   {/* 2. Incremental Grading Roster Table */}
                   {examMainViewTab === 'roster' && (
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden">
+                      {cloudQuotaStatus?.readBlocked && (
+                        <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-500/15 border-b border-amber-200 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-100">
+                          <div className="font-bold">
+                            تم الوصول للحد اليومي المجاني للسحابة (Firestore) — المتابعة والبث والتصحيح مستمران من ذاكرة السيرفر المحلي والشبكة المحلية بدون انقطاع
+                            {cloudQuotaStatus.resetAtIso ? ` (يعود التحديث السحابي: ${new Date(cloudQuotaStatus.resetAtIso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})` : ''}.
+                          </div>
+                        </div>
+                      )}
                       <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="text-sm font-black text-slate-900 dark:text-white">
@@ -7792,28 +7868,80 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             onClick={() => {
                                               const scoreNum = Number(draft.score);
                                               const hasDraftScore = draft.score !== '' && !isNaN(scoreNum);
+                                              const existingRev = Array.isArray((savedResult as any)?.answerReview)
+                                                ? (savedResult as any).answerReview
+                                                : [];
+                                              // Synthesize live question paper from answersSnapshot when student hasn't submitted yet
+                                              const liveSnap = liveSt.progress?.answersSnapshot || {};
+                                              const liveStatuses = liveSt.progress?.questionStatuses || [];
+                                              const perQDefault = Math.round(
+                                                (Number(selectedExamObj.totalMarks) || 100) / Math.max(selectedExamQuestions.length, 1)
+                                              );
+                                              const synthesizedReview =
+                                                existingRev.length > 0
+                                                  ? existingRev
+                                                  : selectedExamQuestions.length > 0
+                                                  ? selectedExamQuestions.map((q, qIdx) => {
+                                                      const ansVal = String(liveSnap[String(q.id)] ?? '').trim();
+                                                      const st = liveStatuses.find((s) => s.qId === q.id || s.qNum === qIdx + 1);
+                                                      const qMarks = Number((q as any).marks) || perQDefault || 1;
+                                                      const isRight = st?.isCorrect === true;
+                                                      return {
+                                                        questionId: q.id,
+                                                        questionNumber: qIdx + 1,
+                                                        questionText: q.questionText,
+                                                        questionType: q.questionType,
+                                                        studentAnswer: ansVal || 'لم تتم الإجابة بعد',
+                                                        correctAnswer: String((q as any).correctAnswer ?? ''),
+                                                        explanation: String((q as any).explanation || ''),
+                                                        isCorrect: isRight,
+                                                        marksEarned: ansVal && isRight ? qMarks : 0,
+                                                        marksTotal: qMarks
+                                                      };
+                                                    })
+                                                  : [];
+                                              const fallbackScore =
+                                                draft.attendanceStatus === 'absent'
+                                                  ? 0
+                                                  : hasDraftScore
+                                                  ? scoreNum
+                                                  : Number(liveSt.progress?.score ?? 0);
                                               const targetResult: RichExamResult = savedResult
-                                                ? savedResult
+                                                ? ({
+                                                    ...savedResult,
+                                                    answerReview:
+                                                      existingRev.length > 0 ? existingRev : synthesizedReview
+                                                  } as RichExamResult)
                                                 : ({
                                                     id: `new-${trainee.id}`,
                                                     examId: selectedExamObj.id,
                                                     traineeId: trainee.id,
                                                     traineeName: trainee.fullName || trainee.name,
                                                     traineeCode: trainee.code || (trainee as any).studentCode || '',
-                                                    score: draft.attendanceStatus === 'absent' ? 0 : hasDraftScore ? scoreNum : 0,
+                                                    score: fallbackScore,
                                                     totalMarks,
-                                                    percentage: hasDraftScore ? pct : 0,
-                                                    rating: draft.attendanceStatus === 'absent' ? 'غائب' : 'لم يُرصد',
-                                                    notes: draft.notes || '',
-                                                    attendanceStatus: draft.attendanceStatus
+                                                    percentage: Math.round((fallbackScore / Math.max(totalMarks, 1)) * 100),
+                                                    rating:
+                                                      draft.attendanceStatus === 'absent'
+                                                        ? 'غائب'
+                                                        : liveSt.progress?.status === 'in_progress'
+                                                        ? 'جاري الحل'
+                                                        : 'لم يُرصد',
+                                                    notes:
+                                                      draft.notes ||
+                                                      (liveSt.progress?.currentQuestion
+                                                        ? `وصل للسؤال ${liveSt.progress.currentQuestion} من ${liveSt.progress.totalQuestions || selectedExamQuestions.length}`
+                                                        : ''),
+                                                    attendanceStatus: draft.attendanceStatus,
+                                                    answerReview: synthesizedReview
                                                   } as RichExamResult);
                                               setModalReviewTarget({ result: targetResult, trainee });
                                             }}
                                             className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer shadow-xs"
-                                            title="تصحيح كل سؤال على حدة، تعديل الدرجة أو إضافة بونص وإرسال التحديث للطالب"
+                                            title="عرض ورقة الأسئلة الحية بإجابات الطالب الحالية، وتصحيحها أو تعديل الدرجة"
                                           >
                                             <FileText className="w-3 h-3" />
-                                            <span>تصحيح الورقة</span>
+                                            <span>{hasReview || liveSt.progress?.answeredCount ? 'ورقة الأسئلة' : 'تصحيح الورقة'}</span>
                                           </button>
                                           {hasReview && (
                                             <button
@@ -8116,10 +8244,25 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <FileText className="w-3.5 h-3.5" />
                           <span>كشف الناجحين والتقييمات 📋</span>
                         </button>
+                        {inlineAutosaveState === 'saving' && (
+                          <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                            جاري الحفظ التلقائي...
+                          </span>
+                        )}
+                        {inlineAutosaveState === 'saved' && (
+                          <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                            تم الحفظ تلقائياً ✓{inlineAutosaveTime ? ` (${inlineAutosaveTime})` : ''}
+                          </span>
+                        )}
+                        {inlineAutosaveState === 'error' && (
+                          <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                            تعذر الحفظ التلقائي — اضغط حفظ
+                          </span>
+                        )}
                         <button
                           type="button"
                           disabled={isSavingInlineGrades}
-                          onClick={handleSaveInlineExamGrades}
+                          onClick={() => handleSaveInlineExamGrades({ silent: false })}
                           className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                         >
                           <Save className="w-4 h-4" />
@@ -8564,7 +8707,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         return (
           <div
             data-no-autofit="true"
-            className="fixed inset-0 z-[95] bg-slate-950/92 h-[100dvh] w-screen overflow-hidden p-1.5 sm:p-2.5 flex items-center justify-center"
+            className="fixed inset-0 z-[95] bg-slate-950/92 h-[100dvh] w-screen overflow-hidden p-0 flex items-stretch justify-stretch"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 closeNagahHootSilently();
@@ -8575,7 +8718,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           >
             <div
               data-no-autofit="true"
-              className="w-full max-w-[99vw] h-[97dvh] min-h-0 overflow-hidden flex flex-col"
+              className="w-full max-w-none h-[100dvh] min-h-0 overflow-hidden flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
               <KahootStudio

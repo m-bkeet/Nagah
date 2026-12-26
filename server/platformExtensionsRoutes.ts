@@ -513,7 +513,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   });
 
   // Zero-touch automatic enrollment for Windows Lab PCs (registers ONCE permanently by MAC/hostname)
-  const autoEnrollLimiter = createRateLimiter({ windowMs: 60_000, max: 30, name: 'agent_auto_enroll' });
+  const autoEnrollLimiter = createRateLimiter(30, 60_000);
   apiRouter.post('/lab-agents/agent/auto-enroll', autoEnrollLimiter, async (req: Request, res: Response) => {
     try {
       const { deviceId, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
@@ -681,7 +681,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   });
 
   // Live Lab Agent screen frame relay (LAN-first when agent points to local server; cloud fallback when remote)
-  const screenFrameLimiter = createRateLimiter({ windowMs: 10_000, max: 60, name: 'agent_screen_frame' });
+  const screenFrameLimiter = createRateLimiter(60, 10_000);
   apiRouter.post('/lab-agents/agent/screen-frame', screenFrameLimiter, (req: Request, res: Response) => {
     const deviceId = String(req.headers['x-lab-device-id'] || req.body?.deviceId || '').trim();
     const authHeader = String(req.headers.authorization || '');
@@ -1128,7 +1128,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   });
 
   // Unified Lab Device Unlock Verification (Student Code | Quick Visitor Code | Active Temp Code | Trainer | Silent Admin/Maintenance)
-  const labUnlockLimiter = createRateLimiter({ windowMs: 60_000, max: 40, name: 'lab_device_unlock' });
+  const labUnlockLimiter = createRateLimiter(40, 60_000);
   apiRouter.post('/temp-access/verify-unlock', labUnlockLimiter, async (req: Request, res: Response) => {
     try {
       const normalizeDigits = (val: string) =>
