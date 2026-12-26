@@ -38,7 +38,8 @@ import {
   RotateCw,
   Presentation,
   Layers,
-  Crosshair
+  Crosshair,
+  StopCircle
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { audioService } from '../../services/audioService';
