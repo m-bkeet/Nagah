@@ -1,8 +1,9 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog, session, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog, session, nativeImage, screen, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
+const https = require('https');
 const { spawn } = require('child_process');
 
 let autoUpdater = null;
@@ -15,7 +16,43 @@ try {
 const DEFAULT_PORT = 3000;
 const DEFAULT_CLOUD_URL = 'https://ngah.vercel.app';
 const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-config.json');
+const HUB_STATE_FILE = () => path.join(app.getPath('userData'), 'hub-state.json');
 const DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
+
+function isDeadEphemeralUrl(url) {
+  const s = String(url || '').toLowerCase();
+  return s.includes('ais-pre-') || s.includes('ais-dev-');
+}
+
+function readHubState() {
+  try {
+    const file = HUB_STATE_FILE();
+    if (fs.existsSync(file)) {
+      return JSON.parse(fs.readFileSync(file, 'utf8')) || {};
+    }
+  } catch {}
+  return {};
+}
+
+function writeHubState(patch) {
+  const next = {
+    ...readHubState(),
+    ...(patch || {}),
+    updatedAt: new Date().toISOString()
+  };
+  const target = HUB_STATE_FILE();
+  const tmp = `${target}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+    fs.renameSync(tmp, target);
+  } catch {
+    try {
+      fs.writeFileSync(target, JSON.stringify(next, null, 2), 'utf8');
+    } catch {}
+  }
+  return next;
+}
 
 function getAppIconPath() {
   const unpackedDir = __dirname.includes('app.asar')
@@ -92,6 +129,10 @@ function showSplashScreen(statusText = 'جاري تشغيل منصة النجا�
 
 let mainWindow = null;
 let settingsWindow = null;
+let bubbleWindow = null;
+let overlayWindow = null;
+let activeOverlayMode = 'none';
+let laserPollTimer = null;
 let serverProcess = null;
 let serverReady = false;
 let lastServerError = '';
@@ -185,11 +226,21 @@ function getRuntimeDir() {
   return null;
 }
 
-function checkHealth(port) {
+function probeUrlHealth(baseUrl, timeoutMs = 2000) {
   return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}/api/health`, { timeout: 2000 }, (res) => {
+    const clean = String(baseUrl || '').trim().replace(/\/+$/, '');
+    if (!clean || isDeadEphemeralUrl(clean)) return resolve(false);
+    let parsed;
+    try {
+      parsed = new URL(`${clean}/api/health`);
+    } catch {
+      return resolve(false);
+    }
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.get(parsed, { timeout: timeoutMs }, (res) => {
       res.resume();
-      resolve(res.statusCode >= 200 && res.statusCode < 500);
+      // Treat 404 and 5xx as dead/unreachable so dead cloud URLs trigger instant LAN fallback
+      resolve(res.statusCode >= 200 && res.statusCode < 400);
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => {
@@ -197,6 +248,36 @@ function checkHealth(port) {
       resolve(false);
     });
   });
+}
+
+function checkHealth(port) {
+  return probeUrlHealth(`http://127.0.0.1:${port}`, 1500);
+}
+
+async function discoverExistingLocalOrLanServer(port) {
+  const hubState = readHubState();
+  const candidates = [];
+  const seen = new Set();
+  const add = (u) => {
+    const clean = String(u || '').trim().replace(/\/+$/, '');
+    if (!clean || seen.has(clean) || isDeadEphemeralUrl(clean)) return;
+    seen.add(clean);
+    candidates.push(clean);
+  };
+  if (hubState.lastWorkingServerUrl && !hubState.lastWorkingServerUrl.startsWith('https://')) {
+    add(hubState.lastWorkingServerUrl);
+  }
+  add(`http://localhost:${port}`);
+  add(`http://127.0.0.1:${port}`);
+  for (const ip of getLanIps()) {
+    add(`http://${ip}:${port}`);
+  }
+  for (const url of candidates) {
+    if (await probeUrlHealth(url, 1200)) {
+      return url;
+    }
+  }
+  return null;
 }
 
 async function waitForServer(port, timeoutMs = 60000) {
@@ -320,21 +401,37 @@ function buildViewUrl(baseUrl, defaultView) {
 async function navigateToActiveMode() {
   if (!mainWindow) return;
   const cfg = readConfig();
-  const cloudTarget = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL);
+  const rawCloud = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL);
+  const cloudTarget = isDeadEphemeralUrl(rawCloud) ? DEFAULT_CLOUD_URL : rawCloud;
   const port = cfg.port || DEFAULT_PORT;
 
   if (cfg.mode === 'cloud') {
-    // Also ensure local LAN server starts silently in the background so lab PCs on http://<LAN_IP>:3000/lab never hit ERR_CONNECTION_REFUSED
+    // Start local LAN server silently in background so lab PCs on http://<LAN_IP>:3000/lab work zero-touch
     startLocalServer(port).catch(() => {});
-    showSplashScreen('جاري الاتصال بالمنصة السحابية (Vercel)...');
-    await mainWindow.loadURL(buildViewUrl(cloudTarget, cfg.defaultView));
-    return;
+    showSplashScreen('جاري التحقق السريع من المنصة السحابية...');
+    // Fast 2-second probe: if cloud returns 404 or times out, fall back silently and immediately to local LAN
+    const cloudReachable = await probeUrlHealth(cloudTarget, 2000);
+    if (cloudReachable) {
+      writeHubState({ lastWorkingServerUrl: cloudTarget, lastWorkingChannel: 'cloud' });
+      await mainWindow.loadURL(buildViewUrl(cloudTarget, cfg.defaultView));
+      return;
+    }
+    // Silent fallback to local LAN server
+    const existingLan = await discoverExistingLocalOrLanServer(port);
+    if (existingLan) {
+      serverReady = true;
+      writeHubState({ lastWorkingServerUrl: existingLan, lastWorkingChannel: 'local' });
+      await mainWindow.loadURL(buildViewUrl(existingLan, cfg.defaultView));
+      return;
+    }
   }
 
-  // If the local server is already healthy, navigate immediately without flicker or splash
-  if (await checkHealth(port)) {
+  // If the local or LAN server is already healthy, navigate immediately without flicker or splash
+  const existingLocal = await discoverExistingLocalOrLanServer(port);
+  if (existingLocal) {
     serverReady = true;
-    await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView));
+    writeHubState({ lastWorkingServerUrl: existingLocal, lastWorkingChannel: 'local' });
+    await mainWindow.loadURL(buildViewUrl(existingLocal, cfg.defaultView));
     return;
   }
 
@@ -347,7 +444,9 @@ async function navigateToActiveMode() {
   const res = await startLocalServer(port);
   if (res.ok || (await checkHealth(port))) {
     serverReady = true;
-    await mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView));
+    const localBase = `http://127.0.0.1:${port}`;
+    writeHubState({ lastWorkingServerUrl: localBase, lastWorkingChannel: 'local' });
+    await mainWindow.loadURL(buildViewUrl(localBase, cfg.defaultView));
     return;
   }
 
@@ -562,34 +661,131 @@ function saveRollbackSnapshot(reason = 'pre-update') {
   }
 }
 
+let lastUpdateProgress = {
+  updatePhase: 'idle',
+  downloadProgressPct: 0,
+  stagedVersion: null,
+  tooltipText: '',
+  bannerVisible: false
+};
+
+function emitUpdateProgress(patch) {
+  lastUpdateProgress = {
+    ...lastUpdateProgress,
+    ...(patch || {})
+  };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send('nagah:update-progress', lastUpdateProgress);
+    } catch {}
+    try {
+      const serialized = JSON.stringify(lastUpdateProgress);
+      mainWindow.webContents
+        .executeJavaScript(
+          `window.dispatchEvent(new CustomEvent('nagah-update-progress', { detail: ${serialized} }));`
+        )
+        .catch(() => {});
+    } catch {}
+  }
+  if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+    try {
+      bubbleWindow.webContents.send('nagah:update-progress', lastUpdateProgress);
+    } catch {}
+  }
+}
+
+function compareSemverStr(a, b) {
+  const pa = String(a || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+async function fetchFallbackManifestStatus() {
+  try {
+    const cfg = readConfig();
+    const rawBase = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL || 'https://ngah.vercel.app').replace(/\/$/, '');
+    const base = isDeadEphemeralUrl(rawBase) ? DEFAULT_CLOUD_URL : rawBase;
+    const resp = await fetch(`${base}/api/lab-agents/manifest?app=nagah`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(2000)
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    if (!data?.manifest?.version) return null;
+    return data.manifest;
+  } catch {
+    return null;
+  }
+}
+
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
-  autoUpdater.autoDownload = false;
+  autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.disableDifferentialDownload = false; // Fast blockmap delta updates (only changed bytes!)
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.fullChangelog = false;
 
-  autoUpdater.on('update-available', async (info) => {
-    const res = await dialog.showMessageBox({
-      type: 'info',
-      title: 'تحديث جديد متاح',
-      message: `يتوفر إصدار جديد (${info.version}) من تطبيق منصة النجاح.`,
-      detail: 'هل تريد تنزيل التحديث الآن؟ سيتم حفظ نسخة احتياطية لإعداداتك قبل التثبيت.',
-      buttons: ['تنزيل التحديث', 'لاحقاً'],
-      defaultId: 0
+  autoUpdater.on('checking-for-update', () => {
+    emitUpdateProgress({
+      updatePhase: 'verifying',
+      downloadProgressPct: 8,
+      tooltipText: 'جارٍ التحقق من وجود تحديث تفاضلي سريع...',
+      bannerVisible: true
     });
-    if (res.response === 0) {
-      saveRollbackSnapshot('before-download');
-      autoUpdater.downloadUpdate();
-    }
   });
 
-  autoUpdater.on('update-downloaded', async () => {
+  autoUpdater.on('update-available', (info) => {
+    saveRollbackSnapshot('before-download');
+    emitUpdateProgress({
+      updatePhase: 'downloading',
+      downloadProgressPct: 12,
+      stagedVersion: info?.version || null,
+      tooltipText: `جارٍ تنزيل التحديث التفاضلي السريع (${info?.version || 'جديد'})...`,
+      bannerVisible: true
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    emitUpdateProgress({
+      updatePhase: 'idle',
+      downloadProgressPct: 100,
+      stagedVersion: null,
+      tooltipText: `الإصدار الحالي (${app.getVersion()}) محدّث بالكامل`,
+      bannerVisible: false
+    });
+  });
+
+  autoUpdater.on('download-progress', (progressObj) => {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(progressObj?.percent) || 0)));
+    const kbps = progressObj?.bytesPerSecond ? Math.round(Number(progressObj.bytesPerSecond) / 1024) : 0;
+    const speedSuffix = kbps > 0 ? ` (${kbps >= 1024 ? (kbps / 1024).toFixed(1) + ' MB/s' : kbps + ' KB/s'})` : '';
+    emitUpdateProgress({
+      updatePhase: 'downloading',
+      downloadProgressPct: pct,
+      tooltipText: `تحديث تفاضلي سريع ${pct}%${speedSuffix}`,
+      bannerVisible: true
+    });
+  });
+
+  autoUpdater.on('update-downloaded', async (info) => {
     saveRollbackSnapshot('before-install');
+    emitUpdateProgress({
+      updatePhase: 'installed',
+      downloadProgressPct: 100,
+      stagedVersion: info?.version || null,
+      tooltipText: `اكتمل التحديث (${info?.version || ''}) — جاهز لإعادة التشغيل`,
+      bannerVisible: true
+    });
     const res = await dialog.showMessageBox({
       type: 'info',
       title: 'التحديث جاهز للتثبيت',
-      message: 'تم تنزيل التحديث بنجاح.',
-      detail: 'أعد تشغيل التطبيق لتثبيت الإصدار الجديد مع الحفاظ على قاعدة البيانات المحلية.',
-      buttons: ['إعادة التشغيل الآن', 'عند الإغلاق'],
+      message: `تم تنزيل الإصدار الجديد (${info?.version || ''}) بنجاح.`,
+      detail: 'اختر إعادة التشغيل الآن لتثبيت التحديث، أو استمر في العمل وسيتم التثبيت تلقائياً عند إغلاق التطبيق.',
+      buttons: ['إعادة التشغيل الآن', 'لاحقاً (عند الإغلاق)'],
       defaultId: 0
     });
     if (res.response === 0) {
@@ -599,17 +795,51 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('error', (err) => {
-    console.warn('[AutoUpdater]', err?.message || err);
+    const msg = String(err?.message || err);
+    console.warn('[AutoUpdater]', msg);
+    emitUpdateProgress({
+      updatePhase: 'failed',
+      downloadProgressPct: 0,
+      tooltipText: `تعذر التحديث: ${msg.slice(0, 80)}`,
+      bannerVisible: false
+    });
   });
 }
 
 async function triggerUpdateCheck(manual = false) {
+  // Zero-cloud-quota policy: silent startup checks talk ONLY to GitHub Releases via electron-updater (0% Vercel/Firestore quota).
+  if (!manual && (!autoUpdater || !app.isPackaged)) return;
   if (!autoUpdater || !app.isPackaged) {
+    const manifest = await fetchFallbackManifestStatus();
+    if (manifest && compareSemverStr(manifest.version, app.getVersion()) > 0) {
+      emitUpdateProgress({
+        updatePhase: 'verifying',
+        downloadProgressPct: 100,
+        stagedVersion: manifest.version,
+        tooltipText: `يتوفر إصدار جديد (${manifest.version})`,
+        bannerVisible: true
+      });
+      if (manual && mainWindow) {
+        dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          title: 'تحديث جديد متاح',
+          message: `يتوفر إصدار جديد (${manifest.version}) مقارنة بإصدارك الحالي (${app.getVersion()}).`,
+          detail: 'التثبيت التلقائي يعمل بعد تشغيل نسخة الـ .exe المثبتة.'
+        });
+      }
+      return;
+    }
     if (manual && mainWindow) {
+      emitUpdateProgress({
+        updatePhase: 'idle',
+        downloadProgressPct: 100,
+        tooltipText: `الإصدار ${app.getVersion()} محدّث`,
+        bannerVisible: false
+      });
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'التحديث التلقائي',
-        message: 'يعمل التحديث التلقائي عبر GitHub Releases بعد تثبيت نسخة الـ .exe المبنية على GitHub.'
+        message: `أنت على أحدث إصدار متاح (${app.getVersion()}). يعمل التحديث التلقائي الصامت عبر GitHub Releases في نسخة الـ .exe المثبتة.`
       });
     }
     return;
@@ -617,21 +847,49 @@ async function triggerUpdateCheck(manual = false) {
   try {
     const result = await autoUpdater.checkForUpdates();
     if (manual && mainWindow && (!result || result.updateInfo?.version === app.getVersion())) {
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'أنت على أحدث إصدار',
-        message: `لا توجد تحديثات جديدة حالياً (الإصدار ${app.getVersion()}).`
-      });
+      const manifest = await fetchFallbackManifestStatus();
+      if (manifest && compareSemverStr(manifest.version, app.getVersion()) > 0) {
+        dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          title: 'إصدار جديد قيد النشر',
+          message: `المنصة تعلن عن الإصدار (${manifest.version}) لكن ملف التحديث (latest.yml) لم يكتمل رفعه على GitHub Releases بعد.`
+        });
+      } else {
+        dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          title: 'أنت على أحدث إصدار',
+          message: `لا توجد تحديثات جديدة حالياً (الإصدار ${app.getVersion()}).`
+        });
+      }
     }
   } catch (err) {
+    const errMsg = String(err?.message || err);
+    const is404 = errMsg.includes('404') || errMsg.includes('latest.yml');
+    const manifest = is404 ? await fetchFallbackManifestStatus() : null;
+    if (manifest && compareSemverStr(manifest.version, app.getVersion()) > 0) {
+      emitUpdateProgress({
+        updatePhase: 'failed',
+        downloadProgressPct: 0,
+        stagedVersion: manifest.version,
+        tooltipText: `الإصدار ${manifest.version} بانتظار رفع حزمة GitHub Releases`,
+        bannerVisible: false
+      });
+    } else {
+      emitUpdateProgress({
+        updatePhase: 'failed',
+        downloadProgressPct: 0,
+        tooltipText: is404 ? 'لا يوجد ملف إصدار latest.yml بعد' : 'تعذر التحقق من التحديثات',
+        bannerVisible: false
+      });
+    }
     if (manual && mainWindow) {
-      const errMsg = String(err?.message || err);
-      const is404 = errMsg.includes('404') || errMsg.includes('latest.yml');
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'التحقق من التحديثات',
         message: is404
-          ? 'لم يتم العثور على ملف التحديث (latest.yml) في إصدارات GitHub Releases بعد.\n\nبمجرد نشر إصدار (Release) جديد على GitHub، سيتمكن التطبيق من تحديث نفسه تلقائياً.'
+          ? manifest && compareSemverStr(manifest.version, app.getVersion()) > 0
+            ? `يتوفر الإصدار (${manifest.version}) على المنصة السحابية، لكن ملف التحديث (latest.yml) لم يُنشر في GitHub Releases بعد.`
+            : 'لم يتم العثور على ملف التحديث (latest.yml) في إصدارات GitHub Releases بعد.\n\nبمجرد نشر إصدار (Release) جديد على GitHub، سيتمكن التطبيق من تحديث نفسه تلقائياً.'
           : `تعذر التحقق من التحديثات: ${errMsg}`
       });
     }
@@ -783,6 +1041,435 @@ function registerIpc() {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
     return true;
   });
+  ipcMain.handle('nagah:restore-main-window', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+    if (bubbleWindow && !bubbleWindow.isDestroyed() && !bubbleKeepVisibleOverMain) {
+      bubbleWindow.hide();
+    }
+    return true;
+  });
+  ipcMain.handle('nagah:show-bubble', () => {
+    bubbleUserDismissed = false;
+    showFloatingBubbleSafely({ force: true });
+    return true;
+  });
+  ipcMain.handle('nagah:minimize-to-floating', () => {
+    bubbleUserDismissed = false;
+    showFloatingBubbleSafely({ force: true });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.minimize();
+    }
+    setTimeout(() => showFloatingBubbleSafely({ force: true }), 180);
+    return true;
+  });
+  ipcMain.handle('nagah:set-bubble-pinned', (_evt, pinned) => {
+    bubbleKeepVisibleOverMain = Boolean(pinned);
+    if (bubbleKeepVisibleOverMain) {
+      bubbleUserDismissed = false;
+      showFloatingBubbleSafely({ force: true });
+    }
+    return { ok: true, pinned: bubbleKeepVisibleOverMain };
+  });
+  ipcMain.handle('nagah:hide-bubble', () => {
+    bubbleUserDismissed = true;
+    bubbleKeepVisibleOverMain = false;
+    stopBubbleKeepAlive();
+    if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+      bubbleWindow.hide();
+    }
+    return true;
+  });
+  ipcMain.handle('nagah:move-bubble-by', (_evt, delta) => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed()) return false;
+    const dx = Math.round(Number(delta?.dx) || 0);
+    const dy = Math.round(Number(delta?.dy) || 0);
+    if (dx === 0 && dy === 0) return true;
+    const [x, y] = bubbleWindow.getPosition();
+    bubbleWindow.setPosition(x + dx, y + dy);
+    return true;
+  });
+  ipcMain.handle('nagah:download-file', async (_evt, opts) => {
+    const rawUrl = String(opts?.url || '').trim();
+    const safeFileName = String(opts?.fileName || 'Nagah-Setup.exe')
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .slice(0, 120);
+    const saveAs = Boolean(opts?.saveAs);
+    const allowedHosts = new Set([
+      'github.com',
+      'objects.githubusercontent.com',
+      'release-assets.githubusercontent.com',
+      'github-releases.githubusercontent.com',
+      '127.0.0.1',
+      'localhost'
+    ]);
+    const isAllowed = (u) => {
+      try {
+        const parsed = new URL(u);
+        const host = parsed.hostname.toLowerCase();
+        if (!allowedHosts.has(host)) return false;
+        if (host === '127.0.0.1' || host === 'localhost') return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        return parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    };
+    if (!isAllowed(rawUrl)) {
+      return { ok: false, error: 'رابط التنزيل غير موثق.' };
+    }
+
+    const downloadsDir = app.getPath('downloads');
+    let destPath = path.join(downloadsDir, safeFileName);
+    if (saveAs) {
+      const dialogResult = await dialog.showSaveDialog(mainWindow || undefined, {
+        title: 'حفظ ملف تثبيت تطبيق النجاح',
+        defaultPath: destPath,
+        filters: [
+          { name: 'Windows Installer (.exe)', extensions: ['exe'] },
+          { name: 'All Files', extensions: ['*'] }
+        ]
+      });
+      if (dialogResult.canceled || !dialogResult.filePath) {
+        return { ok: false, canceled: true, error: 'تم إلغاء اختيار مكان الحفظ.' };
+      }
+      destPath = dialogResult.filePath;
+    }
+
+    const downloadWithRedirects = (targetUrl, hopsLeft) =>
+      new Promise((resolve, reject) => {
+        if (!isAllowed(targetUrl)) return reject(new Error('رابط غير مسموح به'));
+        const parsed = new URL(targetUrl);
+        const client = parsed.protocol === 'https:' ? https : http;
+        const req = client.get(
+          targetUrl,
+          { headers: { 'User-Agent': 'Nagah-Desktop-Downloader/1.0' } },
+          (res) => {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+              res.resume();
+              if (hopsLeft <= 0) return reject(new Error('تجاوز عدد التحويلات'));
+              const nextUrl = new URL(res.headers.location, targetUrl).toString();
+              return resolve(downloadWithRedirects(nextUrl, hopsLeft - 1));
+            }
+            if (res.statusCode !== 200) {
+              res.resume();
+              return reject(new Error(`HTTP ${res.statusCode}`));
+            }
+            const total = Number(res.headers['content-length'] || 0);
+            let received = 0;
+            const outStream = fs.createWriteStream(destPath);
+            res.on('data', (chunk) => {
+              received += chunk.length;
+              const pct = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 0;
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('nagah:download-progress', {
+                  fileName: safeFileName,
+                  received,
+                  total,
+                  pct
+                });
+              }
+            });
+            res.pipe(outStream);
+            outStream.on('finish', () => {
+              outStream.close(() => resolve({ ok: true, filePath: destPath }));
+            });
+            outStream.on('error', (err) => {
+              try { fs.unlinkSync(destPath); } catch {}
+              reject(err);
+            });
+          }
+        );
+        req.on('error', reject);
+      });
+
+    try {
+      const result = await downloadWithRedirects(rawUrl, 5);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('nagah:download-progress', {
+          fileName: safeFileName,
+          received: 1,
+          total: 1,
+          pct: 100
+        });
+      }
+      try { shell.showItemInFolder(destPath); } catch {}
+      return result;
+    } catch (err) {
+      return { ok: false, error: err?.message || 'فشل تنزيل الملف' };
+    }
+  });
+  ipcMain.handle('nagah:capture-screen-snapshot', async () => {
+    return await captureCleanDesktopSnapshot();
+  });
+  ipcMain.handle('nagah:set-overlay-mode', async (_evt, mode) => {
+    await setDesktopOverlayMode(String(mode || 'none'));
+    return { ok: true, mode: activeOverlayMode };
+  });
+  ipcMain.handle('nagah:trainer-action', (_evt, action) => {
+    if (action === 'open_magnifier') {
+      setDesktopOverlayMode('magnifier').catch(() => {});
+    } else if (mainWindow && !mainWindow.isDestroyed()) {
+      if (action === 'restore_for_action' || action === 'open_quick_stars' || action === 'open_fortune_wheel' || action === 'open_lab_hub') {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+      mainWindow.webContents.send('nagah:trainer-action', action);
+    }
+    return true;
+  });
+}
+
+function stopLaserTracking() {
+  if (laserPollTimer) {
+    clearInterval(laserPollTimer);
+    laserPollTimer = null;
+  }
+}
+
+async function captureCleanDesktopSnapshot() {
+  try {
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const { width, height } = primaryDisplay.bounds;
+    const scale = primaryDisplay.scaleFactor || 1;
+    const wasVisible = overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible();
+    if (wasVisible) {
+      overlayWindow.setOpacity(0);
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: {
+        width: Math.min(2560, Math.round(width * scale)),
+        height: Math.min(1440, Math.round(height * scale))
+      }
+    });
+    if (wasVisible && overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.setOpacity(1);
+    }
+    const primarySource =
+      sources.find((s) => String(s.display_id) === String(primaryDisplay.id)) || sources[0];
+    if (!primarySource) return { ok: false, dataUrl: '' };
+    return { ok: true, dataUrl: primarySource.thumbnail.toDataURL() };
+  } catch (err) {
+    return { ok: false, dataUrl: '', error: err?.message || 'capture_failed' };
+  }
+}
+
+function createScreenOverlayWindow() {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    return overlayWindow;
+  }
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const bounds = primaryDisplay?.bounds || { x: 0, y: 0, width: 1366, height: 768 };
+  overlayWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    focusable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    fullscreenable: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  overlayWindow.setAlwaysOnTop(true, 'floating');
+  overlayWindow.loadFile(path.join(__dirname, 'screen-overlay.html'));
+  overlayWindow.on('closed', () => {
+    stopLaserTracking();
+    overlayWindow = null;
+    activeOverlayMode = 'none';
+  });
+  return overlayWindow;
+}
+
+async function setDesktopOverlayMode(mode) {
+  const valid = ['none', 'laser', 'pen', 'highlighter', 'magnifier'];
+  const next = valid.includes(mode) ? mode : 'none';
+  activeOverlayMode = next;
+  stopLaserTracking();
+
+  if (next === 'none') {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      try { overlayWindow.webContents.send('nagah:overlay-mode-changed', { mode: 'none' }); } catch {}
+      overlayWindow.hide();
+    }
+    if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+      try { bubbleWindow.webContents.send('nagah:overlay-mode-changed', { mode: 'none' }); } catch {}
+    }
+    return;
+  }
+
+  let snapshotDataUrl = '';
+  if (next === 'magnifier') {
+    const snap = await captureCleanDesktopSnapshot();
+    snapshotDataUrl = snap?.dataUrl || '';
+  }
+
+  const win = createScreenOverlayWindow();
+  const sendPayload = () => {
+    if (!win || win.isDestroyed()) return;
+    const pt = screen.getCursorScreenPoint();
+    const bounds = screen.getPrimaryDisplay().bounds;
+    const relX = pt.x - bounds.x;
+    const relY = pt.y - bounds.y;
+    if (next === 'laser') {
+      win.setIgnoreMouseEvents(true, { forward: true });
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.showInactive();
+      laserPollTimer = setInterval(() => {
+        if (!overlayWindow || overlayWindow.isDestroyed() || activeOverlayMode !== 'laser') {
+          stopLaserTracking();
+          return;
+        }
+        try {
+          const cur = screen.getCursorScreenPoint();
+          overlayWindow.webContents.send('nagah:overlay-cursor', {
+            x: cur.x - bounds.x,
+            y: cur.y - bounds.y
+          });
+        } catch {}
+      }, 24);
+    } else {
+      win.setIgnoreMouseEvents(false);
+      win.setAlwaysOnTop(true, 'floating');
+      win.show();
+      win.focus();
+    }
+    try {
+      win.webContents.send('nagah:overlay-mode-changed', {
+        mode: next,
+        snapshotDataUrl,
+        x: relX,
+        y: relY
+      });
+    } catch {}
+    if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+      bubbleWindow.setAlwaysOnTop(true, 'screen-saver');
+      bubbleWindow.moveTop();
+      try { bubbleWindow.webContents.send('nagah:overlay-mode-changed', { mode: next }); } catch {}
+    }
+  };
+
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', sendPayload);
+  } else {
+    sendPayload();
+  }
+}
+
+let bubbleKeepAliveTimer = null;
+let bubbleUserDismissed = false;
+let bubbleKeepVisibleOverMain = false;
+
+function stopBubbleKeepAlive() {
+  if (bubbleKeepAliveTimer) {
+    clearInterval(bubbleKeepAliveTimer);
+    bubbleKeepAliveTimer = null;
+  }
+}
+
+function startBubbleKeepAlive() {
+  if (bubbleKeepAliveTimer) return;
+  bubbleKeepAliveTimer = setInterval(() => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed() || !bubbleWindow.isVisible()) {
+      stopBubbleKeepAlive();
+      return;
+    }
+    try {
+      bubbleWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+      bubbleWindow.moveTop();
+    } catch {}
+  }, 2500);
+}
+
+function createFloatingBubbleWindow(showImmediately = false) {
+  if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+    return bubbleWindow;
+  }
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const area = primaryDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
+  const bubbleWidth = 504;
+  const bubbleHeight = 62;
+
+  bubbleWindow = new BrowserWindow({
+    width: bubbleWidth,
+    height: bubbleHeight,
+    x: area.x + Math.max(16, Math.round((area.width - bubbleWidth) / 2)),
+    y: area.y + 14,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: true,
+    show: Boolean(showImmediately),
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  try {
+    bubbleWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } catch {}
+  bubbleWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+  bubbleWindow.loadFile(path.join(__dirname, 'floating-toolbar.html'));
+  bubbleWindow.webContents.on('did-finish-load', () => {
+    if (lastUpdateProgress && lastUpdateProgress.updatePhase !== 'idle') {
+      try {
+        bubbleWindow.webContents.send('nagah:update-progress', lastUpdateProgress);
+      } catch {}
+    }
+  });
+  bubbleWindow.on('closed', () => {
+    stopBubbleKeepAlive();
+    bubbleWindow = null;
+  });
+  return bubbleWindow;
+}
+
+function showFloatingBubbleSafely(opts = {}) {
+  const force = Boolean(opts.force);
+  if (!force && bubbleUserDismissed) return;
+  const bubble = createFloatingBubbleWindow(false);
+  if (!bubble || bubble.isDestroyed()) return;
+  const surfaceNow = () => {
+    if (!bubble || bubble.isDestroyed()) return;
+    try {
+      bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    } catch {}
+    try {
+      bubble.setAlwaysOnTop(true, 'screen-saver', 1);
+      bubble.showInactive();
+      bubble.moveTop();
+    } catch {
+      try { bubble.show(); } catch {}
+    }
+    startBubbleKeepAlive();
+  };
+  if (bubble.webContents.isLoading()) {
+    bubble.webContents.once('did-finish-load', surfaceNow);
+  } else {
+    surfaceNow();
+  }
+  // Re-assert z-order after Windows minimize/switch animation completes
+  setTimeout(surfaceNow, 160);
 }
 
 function createMainWindow() {
@@ -812,6 +1499,46 @@ function createMainWindow() {
 
   mainWindow.webContents.on('did-finish-load', () => {
     injectAutoHideHoverBar();
+    // Pre-warm floating toolbar hidden in background so minimize/switch surfaces it instantaneously
+    createFloatingBubbleWindow(false);
+    if (lastUpdateProgress && lastUpdateProgress.updatePhase !== 'idle') {
+      emitUpdateProgress(lastUpdateProgress);
+    }
+  });
+
+  mainWindow.on('minimize', () => {
+    bubbleUserDismissed = false;
+    showFloatingBubbleSafely({ force: true });
+  });
+
+  mainWindow.on('hide', () => {
+    bubbleUserDismissed = false;
+    showFloatingBubbleSafely({ force: true });
+  });
+
+  // When Admin/Trainer switches to another desktop app (PowerPoint, Chrome, Zoom, Word, PDF)
+  // keep the floating toolbar surfaced over Windows so teaching tools remain 1-click away!
+  mainWindow.on('blur', () => {
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isFocused()) return;
+      if (settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.isFocused()) return;
+      showFloatingBubbleSafely({ force: false });
+    }, 140);
+  });
+
+  mainWindow.on('restore', () => {
+    if (bubbleWindow && !bubbleWindow.isDestroyed() && !bubbleKeepVisibleOverMain) {
+      stopBubbleKeepAlive();
+      bubbleWindow.hide();
+    }
+  });
+
+  mainWindow.on('focus', () => {
+    if (bubbleWindow && !bubbleWindow.isDestroyed() && !bubbleKeepVisibleOverMain) {
+      stopBubbleKeepAlive();
+      bubbleWindow.hide();
+    }
   });
 
   mainWindow.webContents.on('before-input-event', (_event, input) => {
@@ -856,11 +1583,13 @@ app.whenReady().then(async () => {
   buildAppMenu();
   setupAutoUpdater();
   await navigateToActiveMode();
-
-  const cfg = readConfig();
-  if (cfg.autoCheckUpdates) {
-    setTimeout(() => triggerUpdateCheck(false), 5000);
-  }
+  // Startup + periodic fast differential update checks strictly against GitHub Releases (0% Vercel/Firestore quota)
+  setTimeout(() => {
+    triggerUpdateCheck(false).catch(() => {});
+  }, 5000);
+  setInterval(() => {
+    triggerUpdateCheck(false).catch(() => {});
+  }, 30 * 60 * 1000);
 });
 
 app.on('before-quit', () => {

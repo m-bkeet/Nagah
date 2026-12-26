@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld('nagahLabAgent', {
     });
     return res.json();
   },
+  retryConnection: async () => {
+    const res = await fetch(`${IPC_BASE}/retry-connection`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    return res.json();
+  },
   getStatus: async () => {
     const res = await fetch(`${IPC_BASE}/status`);
     return res.json();
@@ -61,6 +68,7 @@ contextBridge.exposeInMainWorld('nagahLabAgent', {
   getLockPause: () => ipcRenderer.invoke('nagah-agent:get-lock-pause'),
   setLockPause: (payload) => ipcRenderer.invoke('nagah-agent:set-lock-pause', payload),
   minimizeToBubble: (opts) => ipcRenderer.invoke('nagah-agent:minimize-to-bubble', opts),
+  toggleMaximize: () => ipcRenderer.invoke('nagah-agent:toggle-maximize'),
   hideBubble: () => ipcRenderer.invoke('nagah-agent:hide-bubble'),
   restoreFromBubble: () => ipcRenderer.invoke('nagah-agent:restore-from-bubble'),
   setBubbleExpanded: (expanded) => ipcRenderer.invoke('nagah-agent:set-bubble-expanded', Boolean(expanded)),
@@ -93,6 +101,16 @@ contextBridge.exposeInMainWorld('nagahLabAgent', {
       body: JSON.stringify(payload)
     });
     return res.json();
+  },
+  getUpdateProgress: () => ipcRenderer.invoke('nagah-agent:get-update-progress'),
+  checkDifferentialUpdate: () => ipcRenderer.invoke('nagah-agent:check-differential-update'),
+  installDownloadedUpdate: () => ipcRenderer.invoke('nagah-agent:install-downloaded-update'),
+  onUpdateProgress: (cb) => {
+    const handler = (_evt, payload) => {
+      if (typeof cb === 'function') cb(payload);
+    };
+    ipcRenderer.on('nagah-agent:update-progress', handler);
+    return () => ipcRenderer.removeListener('nagah-agent:update-progress', handler);
   },
   onOpenAdminMaintenance: (cb) => {
     ipcRenderer.on('nagah-agent:open-admin-maintenance', () => cb());

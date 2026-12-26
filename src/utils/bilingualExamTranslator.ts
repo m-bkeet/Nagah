@@ -687,6 +687,92 @@ const SEC2_CONCEPT_GLOSSARY_AR: Array<[RegExp, string]> = [
   [/Ransomware/i, 'برمجيات الفدية (Ransomware)']
 ];
 
+/**
+ * Strips any legacy prepended Arabic meta-headers or inline [Lesson ...] tags from a question stem,
+ * extracting source citation cleanly for hover-only display on the question number badge.
+ */
+export function extractQuestionSourceMeta(q: {
+  questionText?: string;
+  sourceRef?: string;
+  bookTitle?: string;
+  curriculumSource?: string;
+  lessonTitle?: string;
+  lessonId?: string;
+  unitNumber?: number | string;
+  pageNumber?: number | string;
+} | string): { cleanQuestionText: string; sourceLabel: string } {
+  const obj = typeof q === 'string' ? { questionText: q } : (q || {});
+  let text = String(obj.questionText || '').trim();
+
+  const sourceParts: string[] = [];
+  if (obj.sourceRef && String(obj.sourceRef).trim()) {
+    sourceParts.push(String(obj.sourceRef).trim());
+  } else {
+    if (obj.bookTitle) sourceParts.push(String(obj.bookTitle).trim());
+    if (obj.curriculumSource) sourceParts.push(String(obj.curriculumSource).trim());
+    if (obj.unitNumber !== undefined && obj.unitNumber !== null && String(obj.unitNumber).trim()) {
+      sourceParts.push(`الوحدة ${obj.unitNumber}`);
+    }
+    if (obj.lessonTitle) sourceParts.push(String(obj.lessonTitle).trim());
+    if (obj.pageNumber !== undefined && obj.pageNumber !== null && String(obj.pageNumber).trim()) {
+      sourceParts.push(`صفحة ${obj.pageNumber}`);
+    }
+  }
+
+  // Strip legacy prepended headers if stored or localized earlier
+  text = text
+    .replace(/^سؤال\s+منهج\s+اللغات\s*\(بالنص\s+الإنجليزي\s+المعتمد\)\s*:\s*\n?/i, '')
+    .replace(/^المفهوم\s+بالعربية\s*:[^\n]*\n?/i, '')
+    .trim();
+
+  const bracketSourceMatch = text.match(/^【([^】]+)】\s*(.*)$/s);
+  if (bracketSourceMatch) {
+    if (sourceParts.length === 0) sourceParts.push(bracketSourceMatch[1].trim());
+    text = bracketSourceMatch[2].trim();
+  }
+
+  const lessonMatch = text.match(/^\[Lesson\s+([^\]|]+)(?:\|\s*p\.?\s*([^\]]+))?\]\s*(.*)$/is);
+  if (lessonMatch) {
+    const lessonPart = `Lesson ${lessonMatch[1].trim()}`;
+    const pagePart = lessonMatch[2] ? `p. ${lessonMatch[2].trim()}` : '';
+    const combined = [lessonPart, pagePart].filter(Boolean).join(' · ');
+    if (sourceParts.length === 0) sourceParts.push(combined);
+    text = lessonMatch[3].trim();
+  }
+
+  return {
+    cleanQuestionText: text,
+    sourceLabel: sourceParts.join(' — ')
+  };
+}
+
+export function parseDualExplanation(
+  rawExplanation?: string,
+  explicitTranslation?: string
+): { translationPart: string; explanationPart: string } {
+  const exp = String(rawExplanation || '').trim();
+  let translationPart = String(explicitTranslation || '').trim();
+  let explanationPart = exp;
+
+  if (exp) {
+    // Support formats like "الترجمة الكاملة: ... | الشرح والتوضيح: ..." or multi-line labelled blocks
+    const splitMatch = exp.match(
+      /(?:الترجمة(?:\s+الكاملة)?(?:\s+للسؤال)?\s*[:：]\s*)([\s\S]+?)(?:\s*(?:\||—|\n)+\s*(?:الشرح(?:\s+والتوضيح)?|التوضيح|تفسير\s+الإجابة)\s*[:：]\s*)([\s\S]+)/i
+    );
+    if (splitMatch) {
+      if (!translationPart) translationPart = splitMatch[1].trim();
+      explanationPart = splitMatch[2].trim();
+    } else {
+      const onlyTransMatch = exp.match(/^(?:ترجمة\s+السؤال|الترجمة(?:\s+الكاملة)?)\s*[:：]\s*([\s\S]+)$/i);
+      if (onlyTransMatch && !translationPart) {
+        translationPart = onlyTransMatch[1].trim();
+      }
+    }
+  }
+
+  return { translationPart, explanationPart };
+}
+
 export function translateTechnicalEnglishToArabic(rawText?: string): string {
   const text = String(rawText || '').trim();
   if (!text) return '';
@@ -707,26 +793,8 @@ export function translateTechnicalEnglishToArabic(rawText?: string): string {
     return text;
   }
 
-  // Full English exam question stem: NEVER mangle mid-sentence into broken hybrid Arabic/English.
-  // Instead, translate the lesson tag cleanly + append clear Arabic concept guide + keep intact English stem.
-  const lessonMatch = text.match(/^\[Lesson\s+([^\]|]+)\|\s*p\.?\s*([^\]]+)\]\s*(.*)$/i);
-  const lessonPrefix = lessonMatch ? `【درس ${lessonMatch[1].trim()} · ص ${lessonMatch[2].trim()}】 ` : '';
-  const cleanStem = lessonMatch ? lessonMatch[3].trim() : text;
-
-  const matchedConcepts: string[] = [];
-  for (const [pattern, arLabel] of SEC2_CONCEPT_GLOSSARY_AR) {
-    if (pattern.test(cleanStem) && !matchedConcepts.includes(arLabel)) {
-      matchedConcepts.push(arLabel);
-      if (matchedConcepts.length >= 2) break;
-    }
-  }
-
-  const hintHeader =
-    matchedConcepts.length > 0
-      ? `المفهوم بالعربية: ${matchedConcepts.join(' • ')}`
-      : 'سؤال منهج اللغات (بالنص الإنجليزي المعتمد):';
-
-  return `${lessonPrefix}${hintHeader}\n${cleanStem}`;
+  // Keep English question stem intact, clean, and unified without injecting Arabic prefix banners
+  return extractQuestionSourceMeta(text).cleanQuestionText;
 }
 
 export function localizeSingleQuestion(q: any, targetLang: 'en' | 'ar'): any {

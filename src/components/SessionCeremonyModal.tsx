@@ -656,30 +656,71 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-4 bg-slate-900/50 dark:bg-slate-950/90 backdrop-blur-md overflow-hidden" dir="rtl">
-      <div className="bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-500/50 rounded-3xl shadow-2xl max-w-4xl w-full max-h-[94vh] flex flex-col text-slate-900 dark:text-slate-100 relative overflow-hidden transition-colors">
+    <div
+      data-no-autofit="true"
+      className="fixed inset-0 z-[200] h-[100dvh] w-[100vw] flex items-center justify-center bg-slate-900/65 dark:bg-slate-950/95 backdrop-blur-md overflow-hidden p-0 sm:p-2 lg:p-3"
+      dir="rtl"
+    >
+      <div className="bg-white dark:bg-slate-900 border-0 sm:border border-amber-300/80 dark:border-amber-500/50 rounded-none sm:rounded-3xl shadow-2xl w-full h-full max-w-[1440px] max-h-full flex flex-col text-slate-900 dark:text-slate-100 relative overflow-hidden transition-colors">
         
-        {/* Ambient Subtle Shimmers in Header */}
+        {/* Ambient Subtle Shimmers */}
         <div className="absolute -top-24 -right-24 w-72 h-72 bg-amber-400/15 dark:bg-amber-500/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -left-24 w-72 h-72 bg-orange-400/15 dark:bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
 
-        {/* Modal Header (Fixed top) */}
-        <div className="shrink-0 p-4 sm:p-5 border-b border-amber-200/80 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-amber-50/70 via-white to-amber-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 relative z-10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-md shadow-amber-500/30">
-              <Trophy className="w-5 h-5 sm:w-6 sm:h-6" />
+        {/* Modal Header (Compact Fixed Top) */}
+        <div className="shrink-0 px-3 py-2 sm:px-5 sm:py-3 border-b border-amber-200/80 dark:border-slate-800 flex items-center justify-between gap-2 bg-gradient-to-r from-amber-50/80 via-white to-amber-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 relative z-10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-md shadow-amber-500/30 shrink-0">
+              <Trophy className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-amber-900 dark:text-amber-300 flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base lg:text-lg font-black text-amber-900 dark:text-amber-300 truncate">
                 منصة تتويج نجوم الجلسة الأبطال 🏆
               </h2>
-              <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300">
-                إعلان أوائل المجموعة الحاضرين في الجلسة تصاعدياً مع نطق الأسماء والتأثيرات التفاعلية
+              <p className="hidden sm:block text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                إعلان أوائل المجموعة تصاعدياً مع نطق الأسماء والتأثيرات التفاعلية
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {ceremonyStep > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleShareToWhatsApp}
+                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                  title="مشاركة نتائج التتويج وبطاقة الأبطال على جروب الواتساب"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 fill-white" />
+                  <span className="hidden sm:inline">واتساب</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isCapturing}
+                  onClick={handleDownloadSnapshot}
+                  className="px-2.5 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                  title="تنزيل منصة التتويج كصورة PNG"
+                >
+                  <Camera className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span className="hidden md:inline">{isCapturing ? '...' : 'صورة'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isCapturing}
+                  onClick={handleCopySnapshot}
+                  className="px-2.5 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                  title="نسخ صورة منصة التتويج للحافظة"
+                >
+                  {isCopiedImage ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  )}
+                  <span className="hidden md:inline">{isCopiedImage ? 'تم' : 'نسخ'}</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setIsMuted(!isMuted)}
@@ -695,25 +736,32 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
             <button
               type="button"
               onClick={handleCloseModal}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+              className="p-2 rounded-xl bg-slate-100 hover:bg-rose-500 hover:text-white dark:bg-slate-800 dark:hover:bg-rose-600 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+              title="إغلاق"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
         </div>
 
         {/* Action Notice Bar (Toast for Capture / WhatsApp) */}
         {actionNotice && (
-          <div className="bg-emerald-500 text-white font-bold text-xs py-2 px-4 text-center flex items-center justify-center gap-2 shadow-inner transition-all animate-fadeIn">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{actionNotice}</span>
+          <div className="shrink-0 bg-emerald-500 text-white font-bold text-xs py-1.5 px-3 text-center flex items-center justify-center gap-2 shadow-inner transition-all animate-fadeIn relative z-20">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span className="truncate">{actionNotice}</span>
           </div>
         )}
 
-        {/* Scrollable Modal Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 relative z-10 custom-scrollbar">
+        {/* Modal Body — Zero-scroll Full-Fit Stage when celebrating, Clean Responsive Setup before starting */}
+        <div
+          className={`flex-1 min-h-0 relative z-10 ${
+            ceremonyStep > 0
+              ? 'overflow-hidden p-2 sm:p-3 lg:p-4 flex flex-col'
+              : 'overflow-y-auto overflow-x-hidden p-3 sm:p-5 custom-scrollbar'
+          }`}
+        >
           {ceremonyStep === 0 && (
-            <div className="space-y-5 max-w-2xl mx-auto">
+            <div className="space-y-3.5 sm:space-y-4 max-w-4xl mx-auto">
               
               {/* Scope Selector Tabs - Strict Day / Week / Month / All-time */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -922,101 +970,47 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
             </div>
           )}
 
-          {/* Active Podium Stages (Steps 1, 2, 3, 4) */}
+          {/* Active Podium Stages (Steps 1, 2, 3, 4) — 100% Viewport Zero-Scroll Podium */}
           {ceremonyStep > 0 && (
-            <div className="space-y-6">
-              
-              {/* Export & WhatsApp Quick Action Bar */}
-              <div className="flex items-center justify-between flex-wrap gap-2 p-3 bg-amber-50/80 dark:bg-slate-800/80 border border-amber-200 dark:border-slate-700 rounded-2xl shadow-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-                  <span className="text-xs font-black text-slate-800 dark:text-slate-200">
-                    مشاركة وتوثيق منصة التتويج:
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  {/* Share on WhatsApp */}
-                  <button
-                    type="button"
-                    onClick={handleShareToWhatsApp}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                    title="مشاركة نتائج التتويج وبطاقة الأبطال على جروب الواتساب"
-                  >
-                    <MessageCircle className="w-4 h-4 fill-white" />
-                    <span>واتساب</span>
-                  </button>
-
-                  {/* Download PNG Snapshot */}
-                  <button
-                    type="button"
-                    disabled={isCapturing}
-                    onClick={handleDownloadSnapshot}
-                    className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                    title="تنزيل منصة التتويج كصورة PNG"
-                  >
-                    <Camera className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                    <span>{isCapturing ? '...' : 'صورة'}</span>
-                  </button>
-
-                  {/* Copy Image to Clipboard */}
-                  <button
-                    type="button"
-                    disabled={isCapturing}
-                    onClick={handleCopySnapshot}
-                    className="px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                    title="نسخ صورة منصة التتويج للحافظة"
-                  >
-                    {isCopiedImage ? (
-                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                    )}
-                    <span>{isCopiedImage ? 'تم' : 'نسخ'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Podium Canvas for HTML2CANVAS Capture (Guaranteed 100% visible & clean when capturing) */}
-              <div 
-                ref={podiumCardRef} 
+            <div className="flex-1 min-h-0 flex flex-col">
+              {/* Podium Canvas for HTML2CANVAS Capture (Fits 14" Laptop, Desktop & Mobile with ZERO scroll) */}
+              <div
+                ref={podiumCardRef}
                 id="podium-capture-card"
-                className="bg-gradient-to-b from-amber-50/70 via-white to-amber-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950 p-5 sm:p-7 rounded-3xl border-2 border-amber-300/80 dark:border-slate-800 shadow-md transition-colors relative"
+                className="flex-1 min-h-0 flex flex-col justify-between bg-gradient-to-b from-amber-50/75 via-white to-amber-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950 px-3 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-5 rounded-2xl sm:rounded-3xl border-2 border-amber-300/80 dark:border-slate-800 shadow-md transition-colors relative overflow-hidden"
               >
-                {/* Header in Snapshot: Center Logo / Title */}
-                <div className="text-center space-y-1.5 mb-6 pb-4 border-b border-amber-200/70 dark:border-slate-800">
+                {/* Header in Snapshot */}
+                <div className="shrink-0 text-center space-y-1 pb-2 border-b border-amber-200/70 dark:border-slate-800">
                   <div className="flex items-center justify-center gap-2 text-amber-700 dark:text-amber-400">
-                    <Trophy className="w-5 h-5 fill-current" />
-                    <span className="font-black text-sm uppercase tracking-wider">لوحة الشرف والتتويج الرسمية</span>
-                    <Trophy className="w-5 h-5 fill-current" />
+                    <Trophy className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
+                    <span className="font-black text-xs sm:text-sm uppercase tracking-wider">لوحة الشرف والتتويج الرسمية</span>
+                    <Trophy className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
                   </div>
-                  <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-                    🌟 {sessionName}
+                  <h2 className="text-base sm:text-xl lg:text-2xl font-black text-slate-900 dark:text-white truncate">
+                    {sessionName}
                   </h2>
-                  <div className="flex items-center justify-center gap-3 text-xs font-bold text-slate-600 dark:text-slate-300">
+                  <div className="flex items-center justify-center gap-2 sm:gap-3 text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 flex-wrap">
                     <span>👥 المجموعة: <strong className="text-amber-800 dark:text-amber-300">{activeGroupObj?.name || 'المركز العام'}</strong></span>
                     <span>•</span>
-                    <span>📅 التاريخ: <strong className="font-mono text-slate-800 dark:text-slate-200">{new Date().toLocaleDateString('ar-EG')}</strong></span>
+                    <span>📅 <strong className="font-mono text-slate-800 dark:text-slate-200">{new Date().toLocaleDateString('ar-EG')}</strong></span>
                   </div>
                 </div>
 
-                {/* Podium Stage Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 items-end pt-6 pb-4">
-                  
+                {/* Podium Stage Grid — Always 3 Columns Side-by-Side Fitting 100% of Remaining Height */}
+                <div className="flex-1 min-h-0 grid grid-cols-3 gap-2 sm:gap-4 lg:gap-6 items-end pt-5 sm:pt-7 pb-1 max-w-5xl w-full mx-auto">
                   {/* 2nd Place (Silver) */}
-                  <div className={`order-2 sm:order-1 transition-all duration-700 transform ${
-                    (isCapturing || ceremonyStep === 0 || ceremonyStep >= 2) ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-12 pointer-events-none'
+                  <div className={`transition-all duration-700 transform min-w-0 ${
+                    (isCapturing || ceremonyStep === 0 || ceremonyStep >= 2) ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10 pointer-events-none'
                   }`}>
                     {top3[1] && (
-                      <div className="bg-gradient-to-b from-slate-50 via-sky-50 to-slate-200 dark:from-slate-200 dark:via-slate-300 dark:to-cyan-100 text-slate-950 border-2 border-slate-300 dark:border-white rounded-2xl p-4 text-center shadow-lg relative space-y-3">
-                        <div className="absolute -top-6 right-1/2 translate-x-1/2 w-11 h-11 rounded-full bg-white dark:bg-slate-950 border-2 border-slate-300 flex items-center justify-center font-black text-slate-800 dark:text-slate-100 shadow-md text-lg">
+                      <div className="bg-gradient-to-b from-slate-50 via-sky-50 to-slate-200 dark:from-slate-200 dark:via-slate-300 dark:to-cyan-100 text-slate-950 border-2 border-slate-300 dark:border-white rounded-2xl p-2 sm:p-3.5 lg:p-4 text-center shadow-lg relative space-y-1.5 sm:space-y-2.5">
+                        <div className="absolute -top-4 sm:-top-5 right-1/2 translate-x-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-slate-950 border-2 border-slate-300 flex items-center justify-center font-black text-sm sm:text-lg shadow-md">
                           🥈
                         </div>
 
-                        {/* Photo Avatar */}
-                        <div className="pt-3 flex justify-center">
-                          <div className="relative w-16 h-16 rounded-full overflow-hidden border-3 border-sky-500 dark:border-cyan-600 shadow-md bg-slate-100 dark:bg-slate-900 flex items-center justify-center">
-                            <span className="font-black text-sky-700 dark:text-cyan-400 text-lg">
+                        <div className="pt-2 sm:pt-3 flex justify-center">
+                          <div className="relative w-12 h-12 sm:w-16 sm:h-16 lg:w-20 lg:h-20 rounded-full overflow-hidden border-3 border-sky-500 dark:border-cyan-600 shadow-md bg-slate-100 dark:bg-slate-900 flex items-center justify-center">
+                            <span className="font-black text-sky-700 dark:text-cyan-400 text-base sm:text-xl">
                               {(top3[1]?.fullName || 'م').slice(0, 1)}
                             </span>
                             {getResolvedTraineePhoto(top3[1]) && (
@@ -1031,32 +1025,35 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                           </div>
                         </div>
 
-                        <div>
-                          <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider block">المركز الثاني 🥈</span>
-                          <h4 className="font-black text-xs sm:text-sm text-slate-950 mt-1 break-words font-serif leading-snug px-1 min-h-[32px] flex items-center justify-center">{top3[1]?.fullName || 'متدرب متميز'}</h4>
-                          <p className="text-[10px] text-slate-600 font-mono font-bold mt-0.5">كود: {top3[1]?.code || '---'}</p>
+                        <div className="min-w-0">
+                          <span className="text-[9px] sm:text-[11px] font-black text-slate-700 block">المركز الثاني 🥈</span>
+                          <h4 className="font-black text-[11px] sm:text-sm lg:text-base text-slate-950 mt-0.5 line-clamp-2 leading-tight">
+                            {top3[1]?.fullName || 'متدرب متميز'}
+                          </h4>
+                          <p className="hidden sm:block text-[10px] text-slate-600 font-mono font-bold mt-0.5 truncate">كود: {top3[1]?.code || '---'}</p>
                         </div>
 
-                        {/* Points Pill */}
-                        <div className="bg-white dark:bg-slate-950 text-slate-900 dark:text-cyan-300 py-1.5 px-3 rounded-xl border border-slate-300 dark:border-cyan-400/40 shadow-sm">
-                          <span className="font-black text-lg font-mono text-sky-700 dark:text-cyan-300">+{(top3[1] as any)?.periodPoints ?? top3[1]?.points ?? 0}</span>
-                          <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-bold">{(top3[1] as any)?.periodLabel || 'نجمة التميز ⭐'}</span>
-                          <span className="text-[9px] text-slate-400 dark:text-slate-500 block font-mono">الكلي: {top3[1]?.totalPoints ?? top3[1]?.points ?? 0}</span>
+                        <div className="bg-white dark:bg-slate-950 text-slate-900 dark:text-cyan-300 py-1 px-2 sm:py-1.5 sm:px-3 rounded-xl border border-slate-300 dark:border-cyan-400/40 shadow-sm">
+                          <span className="font-black text-sm sm:text-lg lg:text-xl font-mono text-sky-700 dark:text-cyan-300 tabular-nums">
+                            +{(top3[1] as any)?.periodPoints ?? top3[1]?.points ?? 0}
+                          </span>
+                          <span className="text-[9px] sm:text-[10px] text-slate-600 dark:text-slate-400 block font-bold truncate">
+                            {(top3[1] as any)?.periodLabel || 'نجمة التميز ⭐'}
+                          </span>
                         </div>
 
-                        {/* Hide buttons when capturing screenshot */}
                         {!isCapturing && (
                           <button
                             type="button"
                             disabled={bonusAwardedMap[top3[1]?.id || top3[1]?.code || '2']}
                             onClick={() => handleGiveBonus(top3[1], 15, 'المركز الثاني')}
-                            className={`w-full py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer no-capture ${
+                            className={`w-full py-1 sm:py-1.5 rounded-xl text-[10px] sm:text-xs font-black transition-all cursor-pointer no-capture ${
                               bonusAwardedMap[top3[1]?.id || top3[1]?.code || '2']
                                 ? 'bg-emerald-600 text-white'
                                 : 'bg-sky-600 hover:bg-sky-700 text-white dark:bg-slate-950 dark:hover:bg-slate-900 dark:text-cyan-300 dark:border dark:border-cyan-400/50 shadow active:scale-95'
                             }`}
                           >
-                            {bonusAwardedMap[top3[1]?.id || top3[1]?.code || '2'] ? 'تم منح المكافأة ✨' : '+15 نقطة وسام 🥈'}
+                            {bonusAwardedMap[top3[1]?.id || top3[1]?.code || '2'] ? 'تم المنح ✨' : '+15 وسام 🥈'}
                           </button>
                         )}
                       </div>
@@ -1064,19 +1061,18 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                   </div>
 
                   {/* 1st Place (Gold Champion - Center & Tallest) */}
-                  <div className={`order-1 sm:order-2 transition-all duration-700 transform ${
-                    (isCapturing || ceremonyStep === 0 || ceremonyStep >= 3) ? 'opacity-100 translate-y-0 scale-105' : 'opacity-0 translate-y-16 pointer-events-none'
+                  <div className={`transition-all duration-700 transform min-w-0 ${
+                    (isCapturing || ceremonyStep === 0 || ceremonyStep >= 3) ? 'opacity-100 translate-y-0 sm:-translate-y-2' : 'opacity-0 translate-y-12 pointer-events-none'
                   }`}>
                     {top3[0] && (
-                      <div className="bg-gradient-to-b from-amber-100 via-yellow-100 to-amber-300 dark:from-amber-400 dark:via-amber-500 dark:to-amber-600 text-slate-950 border-3 border-amber-400 dark:border-yellow-200 rounded-3xl p-5 text-center shadow-xl relative space-y-3 ring-4 ring-amber-400/30">
-                        <div className="absolute -top-7 right-1/2 translate-x-1/2 w-14 h-14 rounded-full bg-amber-500 text-white dark:bg-slate-950 dark:text-amber-400 border-2 border-white dark:border-amber-400 flex items-center justify-center font-black shadow-lg animate-bounce">
-                          <Crown className="w-8 h-8 fill-current" />
+                      <div className="bg-gradient-to-b from-amber-100 via-yellow-100 to-amber-300 dark:from-amber-400 dark:via-amber-500 dark:to-amber-600 text-slate-950 border-2 sm:border-3 border-amber-400 dark:border-yellow-200 rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 lg:p-5 text-center shadow-xl relative space-y-1.5 sm:space-y-2.5 ring-2 sm:ring-4 ring-amber-400/35">
+                        <div className="absolute -top-5 sm:-top-7 right-1/2 translate-x-1/2 w-10 h-10 sm:w-13 sm:h-13 rounded-full bg-amber-500 text-white dark:bg-slate-950 dark:text-amber-400 border-2 border-white dark:border-amber-400 flex items-center justify-center font-black shadow-lg animate-bounce">
+                          <Crown className="w-5 h-5 sm:w-7 sm:h-7 fill-current" />
                         </div>
 
-                        {/* Photo Avatar */}
-                        <div className="pt-4 flex justify-center">
-                          <div className="relative w-20 h-20 rounded-full overflow-hidden border-4 border-amber-500 dark:border-slate-950 shadow-md bg-amber-50 dark:bg-slate-950 flex items-center justify-center">
-                            <span className="font-black text-amber-700 dark:text-amber-400 text-2xl">
+                        <div className="pt-3 sm:pt-4 flex justify-center">
+                          <div className="relative w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full overflow-hidden border-3 sm:border-4 border-amber-500 dark:border-slate-950 shadow-md bg-amber-50 dark:bg-slate-950 flex items-center justify-center">
+                            <span className="font-black text-amber-700 dark:text-amber-400 text-xl sm:text-2xl">
                               {(top3[0]?.fullName || 'ب').slice(0, 1)}
                             </span>
                             {getResolvedTraineePhoto(top3[0]) && (
@@ -1091,33 +1087,36 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                           </div>
                         </div>
 
-                        <div>
-                          <span className="text-[11px] font-black text-amber-900 uppercase tracking-widest block">🥇 بطل الجلسة والتاج</span>
-                          <h3 className="font-black text-sm sm:text-base text-slate-950 mt-1 break-words font-serif leading-snug px-1 min-h-[36px] flex items-center justify-center">{top3[0]?.fullName || 'البطل الأول'}</h3>
-                          <p className="text-[11px] text-amber-900 font-mono font-bold mt-0.5">كود: {top3[0]?.code || '---'}</p>
+                        <div className="min-w-0">
+                          <span className="text-[9px] sm:text-xs font-black text-amber-900 block">🥇 بطل الجلسة والتاج</span>
+                          <h3 className="font-black text-xs sm:text-base lg:text-lg text-slate-950 mt-0.5 line-clamp-2 leading-tight">
+                            {top3[0]?.fullName || 'البطل الأول'}
+                          </h3>
+                          <p className="hidden sm:block text-[10px] text-amber-900 font-mono font-bold mt-0.5 truncate">كود: {top3[0]?.code || '---'}</p>
                         </div>
 
-                        {/* Points Pill */}
-                        <div className="bg-white dark:bg-slate-950 text-amber-950 dark:text-amber-400 py-2 px-4 rounded-2xl border border-amber-300 dark:border-amber-400/50 shadow-md">
-                          <span className="text-2xl font-black font-mono text-amber-700 dark:text-amber-400">+{(top3[0] as any)?.periodPoints ?? top3[0]?.points ?? 0}</span>
-                          <span className="text-[11px] text-amber-800 dark:text-amber-300 block font-bold">{(top3[0] as any)?.periodLabel || 'نجمة بطل الجلسة 👑'}</span>
-                          <span className="text-[10px] text-amber-700/70 dark:text-amber-400/70 block font-mono">الكلي: {top3[0]?.totalPoints ?? top3[0]?.points ?? 0}</span>
+                        <div className="bg-white dark:bg-slate-950 text-amber-950 dark:text-amber-400 py-1.5 px-2 sm:py-2 sm:px-3 rounded-xl sm:rounded-2xl border border-amber-300 dark:border-amber-400/50 shadow-md">
+                          <span className="text-base sm:text-2xl lg:text-3xl font-black font-mono text-amber-700 dark:text-amber-400 tabular-nums">
+                            +{(top3[0] as any)?.periodPoints ?? top3[0]?.points ?? 0}
+                          </span>
+                          <span className="text-[9px] sm:text-[11px] text-amber-800 dark:text-amber-300 block font-bold truncate">
+                            {(top3[0] as any)?.periodLabel || 'نجمة البطل 👑'}
+                          </span>
                         </div>
 
-                        {/* Hide buttons when capturing screenshot */}
                         {!isCapturing && (
-                          <div className="space-y-1.5 no-capture">
+                          <div className="space-y-1 no-capture">
                             <button
                               type="button"
                               disabled={bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1']}
                               onClick={() => handleGiveBonus(top3[0], 25, 'المركز الأول والبطل')}
-                              className={`w-full py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                              className={`w-full py-1.5 rounded-xl text-[10px] sm:text-xs font-black transition-all cursor-pointer ${
                                 bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1']
                                   ? 'bg-emerald-700 text-white'
                                   : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black shadow-md border border-amber-600/30 dark:bg-slate-950 dark:hover:bg-slate-900 dark:text-amber-300 dark:border-amber-400 active:scale-95'
                               }`}
                             >
-                              {bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1'] ? 'تم منح تاج التميز ⭐' : '+25 نقطة تاج البطل 👑'}
+                              {bonusAwardedMap[top3[0]?.id || top3[0]?.code || '1'] ? 'تم التاج ⭐' : '+25 تاج 👑'}
                             </button>
                             <button
                               type="button"
@@ -1142,10 +1141,10 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                                 });
                                 setIsCertModalOpen(true);
                               }}
-                              className="w-full py-2 rounded-xl text-xs font-black bg-slate-950 hover:bg-slate-900 text-amber-300 border border-amber-400/50 shadow-md flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                              className="w-full py-1.5 rounded-xl text-[10px] sm:text-xs font-black bg-slate-950 hover:bg-slate-900 text-amber-300 border border-amber-400/50 shadow-md flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
                             >
-                              <Award className="w-3.5 h-3.5 text-amber-400" />
-                              <span>منح شهادة المركز الأول 📜</span>
+                              <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              <span className="truncate">شهادة الأول 📜</span>
                             </button>
                           </div>
                         )}
@@ -1154,19 +1153,18 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                   </div>
 
                   {/* 3rd Place (Bronze) */}
-                  <div className={`order-3 sm:order-3 transition-all duration-700 transform ${
-                    (isCapturing || ceremonyStep === 0 || ceremonyStep >= 1) ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-12 pointer-events-none'
+                  <div className={`transition-all duration-700 transform min-w-0 ${
+                    (isCapturing || ceremonyStep === 0 || ceremonyStep >= 1) ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10 pointer-events-none'
                   }`}>
                     {top3[2] && (
-                      <div className="bg-gradient-to-b from-orange-100 via-amber-100 to-orange-200 dark:from-amber-700 dark:via-amber-800 dark:to-amber-900 text-slate-950 dark:text-white border-2 border-orange-300 dark:border-amber-500 rounded-2xl p-4 text-center shadow-lg relative space-y-3">
-                        <div className="absolute -top-6 right-1/2 translate-x-1/2 w-11 h-11 rounded-full bg-orange-500 text-white dark:bg-slate-950 dark:text-amber-400 border-2 border-white dark:border-amber-500 flex items-center justify-center font-black shadow-md text-lg">
+                      <div className="bg-gradient-to-b from-orange-100 via-amber-100 to-orange-200 dark:from-amber-700 dark:via-amber-800 dark:to-amber-900 text-slate-950 dark:text-white border-2 border-orange-300 dark:border-amber-500 rounded-2xl p-2 sm:p-3.5 lg:p-4 text-center shadow-lg relative space-y-1.5 sm:space-y-2.5">
+                        <div className="absolute -top-4 sm:-top-5 right-1/2 translate-x-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-orange-500 text-white dark:bg-slate-950 dark:text-amber-400 border-2 border-white dark:border-amber-500 flex items-center justify-center font-black text-sm sm:text-lg shadow-md">
                           🥉
                         </div>
 
-                        {/* Photo Avatar */}
-                        <div className="pt-3 flex justify-center">
-                          <div className="relative w-16 h-16 rounded-full overflow-hidden border-3 border-orange-400 shadow-md bg-orange-50 dark:bg-slate-950 flex items-center justify-center">
-                            <span className="font-black text-orange-700 dark:text-amber-400 text-lg">
+                        <div className="pt-2 sm:pt-3 flex justify-center">
+                          <div className="relative w-12 h-12 sm:w-16 sm:h-16 lg:w-20 lg:h-20 rounded-full overflow-hidden border-3 border-orange-400 shadow-md bg-orange-50 dark:bg-slate-950 flex items-center justify-center">
+                            <span className="font-black text-orange-700 dark:text-amber-400 text-base sm:text-xl">
                               {(top3[2]?.fullName || 'م').slice(0, 1)}
                             </span>
                             {getResolvedTraineePhoto(top3[2]) && (
@@ -1181,32 +1179,35 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                           </div>
                         </div>
 
-                        <div>
-                          <span className="text-[10px] font-black text-orange-800 dark:text-amber-300 uppercase tracking-wider block">المركز الثالث 🥉</span>
-                          <h4 className="font-black text-xs sm:text-sm text-slate-950 dark:text-white mt-1 break-words font-serif leading-snug px-1 min-h-[32px] flex items-center justify-center">{top3[2]?.fullName || 'متدرب متميز'}</h4>
-                          <p className="text-[10px] text-orange-800/80 dark:text-amber-200/80 font-mono font-bold mt-0.5">كود: {top3[2]?.code || '---'}</p>
+                        <div className="min-w-0">
+                          <span className="text-[9px] sm:text-[11px] font-black text-orange-800 dark:text-amber-300 block">المركز الثالث 🥉</span>
+                          <h4 className="font-black text-[11px] sm:text-sm lg:text-base text-slate-950 dark:text-white mt-0.5 line-clamp-2 leading-tight">
+                            {top3[2]?.fullName || 'متدرب متميز'}
+                          </h4>
+                          <p className="hidden sm:block text-[10px] text-orange-800/80 dark:text-amber-200/80 font-mono font-bold mt-0.5 truncate">كود: {top3[2]?.code || '---'}</p>
                         </div>
 
-                        {/* Points Pill */}
-                        <div className="bg-white dark:bg-slate-950 text-orange-950 dark:text-amber-300 py-1.5 px-3 rounded-xl border border-orange-300 dark:border-amber-500/40 shadow-sm">
-                          <span className="font-black text-lg font-mono text-orange-700 dark:text-amber-300">+{(top3[2] as any)?.periodPoints ?? top3[2]?.points ?? 0}</span>
-                          <span className="text-[10px] text-orange-800 dark:text-slate-400 block font-bold">{(top3[2] as any)?.periodLabel || 'نجمة التميز ⭐'}</span>
-                          <span className="text-[9px] text-slate-400 dark:text-slate-500 block font-mono">الكلي: {top3[2]?.totalPoints ?? top3[2]?.points ?? 0}</span>
+                        <div className="bg-white dark:bg-slate-950 text-orange-950 dark:text-amber-300 py-1 px-2 sm:py-1.5 sm:px-3 rounded-xl border border-orange-300 dark:border-amber-500/40 shadow-sm">
+                          <span className="font-black text-sm sm:text-lg lg:text-xl font-mono text-orange-700 dark:text-amber-300 tabular-nums">
+                            +{(top3[2] as any)?.periodPoints ?? top3[2]?.points ?? 0}
+                          </span>
+                          <span className="text-[9px] sm:text-[10px] text-orange-800 dark:text-slate-400 block font-bold truncate">
+                            {(top3[2] as any)?.periodLabel || 'نجمة التميز ⭐'}
+                          </span>
                         </div>
 
-                        {/* Hide buttons when capturing screenshot */}
                         {!isCapturing && (
                           <button
                             type="button"
                             disabled={bonusAwardedMap[top3[2]?.id || top3[2]?.code || '3']}
                             onClick={() => handleGiveBonus(top3[2], 10, 'المركز الثالث')}
-                            className={`w-full py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer no-capture ${
+                            className={`w-full py-1 sm:py-1.5 rounded-xl text-[10px] sm:text-xs font-black transition-all cursor-pointer no-capture ${
                               bonusAwardedMap[top3[2]?.id || top3[2]?.code || '3']
                                 ? 'bg-emerald-600 text-white'
                                 : 'bg-orange-600 hover:bg-orange-700 text-white font-black shadow active:scale-95'
                             }`}
                           >
-                            {bonusAwardedMap[top3[2]?.id || top3[2]?.code || '3'] ? 'تم منح المكافأة ✨' : '+10 نقاط وسام 🥉'}
+                            {bonusAwardedMap[top3[2]?.id || top3[2]?.code || '3'] ? 'تم المنح ✨' : '+10 وسام 🥉'}
                           </button>
                         )}
                       </div>
@@ -1215,7 +1216,7 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                 </div>
 
                 {/* Footer in Snapshot: Watermark & Brand */}
-                <div className="pt-3 border-t border-amber-200/60 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                <div className="shrink-0 pt-2 border-t border-amber-200/60 dark:border-slate-800 flex items-center justify-between text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
                   <span>🏢 مركز النجاح للتدريب والاستشارات</span>
                   <span>✨ منصة التتويج التفاعلية الذكية</span>
                 </div>
@@ -1224,33 +1225,23 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
           )}
         </div>
 
-        {/* Fixed Footer Actions */}
+        {/* Fixed Compact Footer Actions */}
         {ceremonyStep > 0 && (
-          <div className="shrink-0 p-4 border-t border-amber-200/80 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-amber-50/70 via-white to-amber-50/70 dark:bg-slate-900/90 relative z-10">
+          <div className="shrink-0 px-3 py-2 sm:px-5 sm:py-3 border-t border-amber-200/80 dark:border-slate-800 flex items-center justify-between gap-2 bg-gradient-to-r from-amber-50/70 via-white to-amber-50/70 dark:bg-slate-900/95 relative z-10">
             <button
               type="button"
               onClick={() => setCeremonyStep(0)}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl cursor-pointer"
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl cursor-pointer"
             >
-              تغيير المجموعة أو الفلترة ⚙️
+              تغيير المجموعة ⚙️
             </button>
 
             <div className="flex items-center gap-2">
-              {/* WhatsApp Share Button in Footer as well */}
-              <button
-                type="button"
-                onClick={handleShareToWhatsApp}
-                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-1.5 cursor-pointer"
-              >
-                <MessageCircle className="w-4 h-4 fill-white" />
-                <span>مشاركة واتساب 📲</span>
-              </button>
-
               {ceremonyStep < 3 && (
                 <button
                   type="button"
                   onClick={nextStep}
-                  className="px-6 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-md flex items-center gap-2 cursor-pointer border border-amber-400"
+                  className="px-5 py-2 sm:px-7 sm:py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-md flex items-center gap-2 cursor-pointer border border-amber-400"
                 >
                   <span>{ceremonyStep === 1 ? 'إعلان المركز الثاني 🥈' : 'إعلان البطل الأول والتاج 👑'}</span>
                 </button>
@@ -1260,7 +1251,7 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-2 cursor-pointer"
+                  className="px-5 py-2 sm:px-7 sm:py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-md flex items-center gap-2 cursor-pointer"
                 >
                   <span>إنهاء الحفل بنجاح 🎉</span>
                 </button>

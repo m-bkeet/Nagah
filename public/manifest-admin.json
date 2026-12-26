@@ -1,10 +1,10 @@
 {
-  "name": "منصة النجاح",
-  "short_name": "منصة النجاح",
-  "description": "لوحة إدارة مركز النجاح وبوابة المدربين",
-  "id": "/?view=login",
-  "start_url": "/?view=login",
-  "scope": "/",
+  "name": "منصة النجاح - الإدارة",
+  "short_name": "إدارة النجاح",
+  "description": "لوحة إدارة منصة النجاح للتدريب والاستشارات",
+  "id": "/admin",
+  "start_url": "/admin?pwa_app=admin",
+  "scope": "/admin",
   "display": "standalone",
   "display_override": [
     "standalone",
@@ -46,5 +46,6 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "prefer_related_applications": false
 }

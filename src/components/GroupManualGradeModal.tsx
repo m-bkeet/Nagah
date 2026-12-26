@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Users,
@@ -17,7 +18,9 @@ import {
   Medal,
   ChevronDown,
   Printer,
-  Edit2
+  Edit2,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import { Course, Group, Trainee, Exam, ExamResult } from '../types';
 import { api } from '../services/api';
@@ -82,6 +85,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingExisting, setIsLoadingExisting] = useState<boolean>(false);
   const [batchCertTheme, setBatchCertTheme] = useState<CertificateThemeId>('royal_gold');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   // Sync initial props when modal opens
   useEffect(() => {
@@ -520,32 +524,58 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh] overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+  const modalContent = (
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-[135] bg-slate-950/75 backdrop-blur-md flex items-center justify-center ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+      }`}
+      dir="rtl"
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`bg-white dark:bg-slate-900 w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden transition-all duration-150 ${
+          isFullscreen
+            ? 'w-screen h-[100dvh] max-w-none rounded-none border-0'
+            : 'max-w-[96vw] xl:max-w-7xl h-[92dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
         
         {/* Header */}
-        <div className="shrink-0 p-5 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center shadow-inner">
+        <div className="shrink-0 px-4 sm:px-6 py-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center shadow-inner shrink-0">
               <Award className="w-5 h-5 text-amber-300" />
             </div>
-            <div>
-              <h2 className="font-bold text-lg leading-tight">
+            <div className="min-w-0">
+              <h2 className="font-black text-base sm:text-xl leading-tight truncate">
                 رصد درجات الاختبار يدوياً لمجموعة تدريبية 📋✍️
               </h2>
-              <p className="text-xs text-emerald-100 mt-0.5">
+              <p className="text-xs sm:text-sm text-emerald-100 mt-0.5 truncate">
                 حدد الجروب وقم برصد درجات المتدربين دفعة واحدة مع إمكانية إصدار شهادة تقدير للمركز الأول مباشرة
               </p>
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen(v => !v)}
+              className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer"
+              title={isFullscreen ? 'تصغير للوضع العادي' : 'تكبير لملء الشاشة بالكامل'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              <span>{isFullscreen ? 'حجم عادي' : 'ملء الشاشة'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 text-white/80 hover:text-white hover:bg-white/15 rounded-xl transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Filters & Configuration Header */}
@@ -735,7 +765,7 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
         </div>
 
         {/* Student Grades Table */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-4 sm:p-5">
           {isLoadingExisting ? (
             <div className="text-center py-12 text-slate-400 text-xs font-bold">جاري تحميل الدرجات المسجلة...</div>
           ) : visibleRows.length === 0 ? (
@@ -1061,4 +1091,6 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

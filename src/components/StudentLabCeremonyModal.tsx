@@ -309,12 +309,13 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
 
     return (
       <div
-        className={`fixed inset-0 z-[260] ${theme.bg} text-white flex items-center justify-center p-4 overflow-y-auto animate-fadeIn`}
+        data-no-autofit="true"
+        className={`fixed inset-0 z-[260] h-[100dvh] w-[100vw] ${theme.bg} text-white flex flex-col items-center justify-center p-3 sm:p-5 overflow-hidden animate-fadeIn`}
         dir="rtl"
       >
         {/* Ambient radiant lights */}
-        <div className={`fixed -top-24 -right-24 w-96 h-96 rounded-full blur-3xl pointer-events-none animate-pulse ${theme.glow1}`} />
-        <div className={`fixed -bottom-24 -left-24 w-96 h-96 rounded-full blur-3xl pointer-events-none animate-pulse ${theme.glow2}`} />
+        <div className={`fixed -top-24 -right-24 w-80 h-80 rounded-full blur-3xl pointer-events-none animate-pulse ${theme.glow1}`} />
+        <div className={`fixed -bottom-24 -left-24 w-80 h-80 rounded-full blur-3xl pointer-events-none animate-pulse ${theme.glow2}`} />
 
         {/* Subtle twinkling stars */}
         <div className="fixed inset-0 pointer-events-none overflow-hidden">
@@ -328,13 +329,13 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           ].map((pos, idx) => (
             <Sparkles
               key={idx}
-              className={`absolute ${pos} w-6 h-6 sm:w-8 sm:h-8 ${theme.accentText} opacity-60 animate-bounce`}
+              className={`absolute ${pos} w-5 h-5 sm:w-7 sm:h-7 ${theme.accentText} opacity-60 animate-bounce`}
               style={{ animationDelay: `${idx * 0.25}s`, animationDuration: `${2.2 + (idx % 3) * 0.6}s` }}
             />
           ))}
         </div>
 
-        <div className="fixed top-4 left-4 z-20 flex items-center gap-2">
+        <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex items-center gap-2">
           {autoCloseLeft !== null && autoCloseLeft > 0 && (
             <span className="px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md text-xs font-bold text-amber-200 tabular-nums">
               إغلاق خلال {autoCloseLeft}ث
@@ -344,36 +345,36 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="p-2.5 rounded-xl bg-white/15 hover:bg-rose-500 backdrop-blur-md text-white cursor-pointer transition-colors border border-white/25"
+            className="p-2 sm:p-2.5 rounded-xl bg-white/15 hover:bg-rose-500 backdrop-blur-md text-white cursor-pointer transition-colors border border-white/25"
             title="إغلاق"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="relative z-10 w-full max-w-xl text-center space-y-5 my-auto py-4">
+        <div className="relative z-10 w-full max-w-2xl text-center flex flex-col items-center justify-center gap-3 sm:gap-4 max-h-full">
           {/* Top Personalized Rank Ribbon */}
-          <div className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-black shadow-xl ${theme.badgeBg}`}>
+          <div className={`inline-flex items-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-black shadow-xl ${theme.badgeBg}`}>
             {myRevealedRank === 1 ? (
-              <Crown className="w-5 h-5 animate-bounce" />
+              <Crown className="w-4 h-4 sm:w-5 sm:h-5 animate-bounce" />
             ) : myRevealedRank === 2 ? (
-              <Award className="w-5 h-5 animate-pulse" />
+              <Award className="w-4 h-4 sm:w-5 sm:h-5 animate-pulse" />
             ) : (
-              <Flame className="w-5 h-5 animate-pulse" />
+              <Flame className="w-4 h-4 sm:w-5 sm:h-5 animate-pulse" />
             )}
             <span>{theme.badgeText}</span>
           </div>
 
           {/* Giant Halo Avatar */}
-          <div className="flex justify-center pt-4">
+          <div className="flex justify-center pt-5 sm:pt-7">
             <div className="relative">
               {myRevealedRank === 1 && (
-                <div className="absolute -top-10 left-1/2 -translate-x-1/2 z-20">
-                  <Crown className="w-12 h-12 sm:w-14 sm:h-14 text-amber-300 fill-amber-400 drop-shadow-[0_0_16px_rgba(251,191,36,0.9)] animate-bounce" />
+                <div className="absolute -top-9 sm:-top-11 left-1/2 -translate-x-1/2 z-20">
+                  <Crown className="w-10 h-10 sm:w-12 sm:h-12 text-amber-300 fill-amber-400 drop-shadow-[0_0_16px_rgba(251,191,36,0.9)] animate-bounce" />
                 </div>
               )}
               <div
-                className={`w-32 h-32 sm:w-40 sm:h-40 rounded-full border-4 ${theme.border} ring-8 ${theme.ring} overflow-hidden bg-slate-900/60 shadow-2xl`}
+                className={`w-28 h-28 sm:w-36 sm:h-36 rounded-full border-4 ${theme.border} ring-6 sm:ring-8 ${theme.ring} overflow-hidden bg-slate-900/60 shadow-2xl`}
               >
                 <img
                   src={getResolvedTraineePhoto(myWinnerEntry.photoUrl)}
@@ -382,43 +383,43 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 text-4xl sm:text-5xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]">
+              <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 text-3xl sm:text-5xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]">
                 {theme.medalEmoji}
               </span>
             </div>
           </div>
 
           {/* Main Victory Text */}
-          <div className="space-y-2 pt-2">
-            <div className={`text-sm sm:text-base font-black tracking-wide ${theme.accentText}`}>
+          <div className="space-y-1.5 pt-2">
+            <div className={`text-xs sm:text-base font-black tracking-wide ${theme.accentText}`}>
               {ceremony.sessionName || 'حفل تتويج أبطال معمل النجاح'} • {theme.rankTitle}
             </div>
-            <h1 className="text-2xl sm:text-4xl font-black leading-snug drop-shadow-lg">
+            <h1 className="text-xl sm:text-3xl lg:text-4xl font-black leading-snug drop-shadow-lg">
               {theme.headline}
             </h1>
-            <p className="text-xs sm:text-base text-white/90 font-bold max-w-md mx-auto leading-relaxed">
+            <p className="text-xs sm:text-sm lg:text-base text-white/90 font-bold max-w-lg mx-auto leading-relaxed">
               {theme.subtext}
             </p>
           </div>
 
           {/* Points & Trophy Pill */}
-          <div className="flex items-center justify-center gap-3 flex-wrap">
-            <div className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-2xl text-lg sm:text-xl font-black ${theme.pointsBg}`}>
-              <Star className="w-6 h-6 fill-current" />
+          <div className="flex items-center justify-center gap-2.5 flex-wrap">
+            <div className={`inline-flex items-center gap-2 px-5 py-2 rounded-2xl text-base sm:text-xl font-black ${theme.pointsBg}`}>
+              <Star className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
               <span>{pointsVal} نقطة</span>
             </div>
-            <div className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-xs sm:text-sm font-bold">
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-xs sm:text-sm font-bold">
               <Trophy className="w-4 h-4 text-amber-300" />
               <span>{myWinnerEntry.studentCode || myWinnerEntry.code || currentStudentCode || ''}</span>
             </div>
           </div>
 
           {/* Action Buttons */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <button
               type="button"
               onClick={handleShareWhatsApp}
-              className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all"
+              className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all"
             >
               <Share2 className="w-4 h-4" />
               <span>شارك فرحتك على واتساب</span>
@@ -426,7 +427,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             <button
               type="button"
               onClick={() => setShowFullPodiumOverride(true)}
-              className={`px-5 py-3 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all ${theme.btnPrimary}`}
+              className={`px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all ${theme.btnPrimary}`}
             >
               <Eye className="w-4 h-4" />
               <span>عرض منصة الأوائل الثلاثة</span>
@@ -434,7 +435,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-3 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm cursor-pointer transition-colors"
+              className="px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm cursor-pointer transition-colors"
             >
               إغلاق
             </button>
@@ -449,7 +450,8 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
   // =========================================================================
   return (
     <div
-      className="fixed inset-0 z-[260] flex items-center justify-center p-3 sm:p-4 bg-slate-950/90 backdrop-blur-md animate-fadeIn overflow-y-auto"
+      data-no-autofit="true"
+      className="fixed inset-0 z-[260] h-[100dvh] w-[100vw] flex items-center justify-center p-2 sm:p-4 bg-slate-950/92 backdrop-blur-md animate-fadeIn overflow-hidden"
       dir="rtl"
     >
       {/* Floating ambient celebration lights */}
@@ -460,7 +462,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
         <div className="absolute -bottom-10 right-[10%] w-14 h-18 rounded-full bg-sky-500/25 animate-bounce blur-[2px]" style={{ animationDelay: '0.2s' }} />
       </div>
 
-      <div className="relative w-full max-w-3xl bg-gradient-to-b from-slate-900 via-indigo-950/95 to-slate-950 border-2 border-amber-400/70 rounded-3xl shadow-[0_24px_80px_rgba(245,158,11,0.3)] p-4 sm:p-6 text-white space-y-5 my-auto">
+      <div className="relative w-full h-full max-w-5xl max-h-[96dvh] bg-gradient-to-b from-slate-900 via-indigo-950/95 to-slate-950 border-2 border-amber-400/70 rounded-2xl sm:rounded-3xl shadow-[0_24px_80px_rgba(245,158,11,0.3)] p-3 sm:p-5 lg:p-6 text-white flex flex-col justify-between gap-2 sm:gap-3 overflow-hidden">
         <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
           {autoCloseLeft !== null && autoCloseLeft > 0 && (
             <span className="px-2.5 py-1 rounded-xl bg-black/50 text-[11px] font-bold text-amber-200 tabular-nums">
@@ -479,18 +481,18 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
         </div>
 
         {/* Top Header */}
-        <div className="text-center space-y-1.5">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-black">
-            <Sparkles className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
+        <div className="shrink-0 text-center space-y-1">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] sm:text-xs font-black">
+            <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
             <span>بث مباشر • منصة تتويج أبطال معمل النجاح</span>
-            <Sparkles className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
+            <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white">
+          <h2 className="text-lg sm:text-2xl lg:text-3xl font-black text-white truncate px-8">
             {ceremony.sessionName || 'تتويج أبطال ونجوم اليوم 🌟'}
           </h2>
           {currentStudentName && !myRevealedRank && (
-            <p className="text-xs sm:text-sm text-amber-200/90 font-bold">
-              🌟 أحسنت مجهودك يا <span className="text-white">{currentStudentName}</span>! صفق الآن لزملائك الأبطال — المرة الجاية مكانك على المنصة بإذن الله!
+            <p className="text-[11px] sm:text-sm text-amber-200/90 font-bold truncate">
+              🌟 أحسنت مجهودك يا <span className="text-white">{currentStudentName}</span>! صفق الآن لزملائك الأبطال!
             </p>
           )}
           {myRevealedRank && (
@@ -505,16 +507,16 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           )}
         </div>
 
-        {/* Animated Podium Stage (2nd - 1st - 3rd) respecting live step reveals */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-4 items-end pt-6 pb-2">
+        {/* Animated Podium Stage (2nd - 1st - 3rd) — Fits Remaining Height with Zero Scroll */}
+        <div className="flex-1 min-h-0 grid grid-cols-3 gap-2 sm:gap-5 items-end pt-6 pb-1 max-w-4xl w-full mx-auto">
           {/* 2nd Place (Silver) */}
           <div
-            className={`flex flex-col items-center text-center space-y-2 transition-all duration-700 ${
+            className={`flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-700 min-w-0 ${
               isRankRevealed(2) ? 'opacity-100 translate-y-0' : 'opacity-25 translate-y-4 blur-[2px]'
             }`}
           >
             <div className="relative">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-3 border-sky-300 overflow-hidden bg-slate-800 shadow-[0_0_20px_rgba(125,211,252,0.4)]">
+              <div className="w-14 h-14 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full border-3 border-sky-300 overflow-hidden bg-slate-800 shadow-[0_0_20px_rgba(125,211,252,0.4)]">
                 <img
                   src={getResolvedTraineePhoto(second?.photoUrl)}
                   onError={handleTraineePhotoError}
@@ -522,15 +524,15 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -top-2 -right-1 text-xl">🥈</span>
+              <span className="absolute -top-2 -right-1 text-lg sm:text-2xl">🥈</span>
             </div>
-            <div className="bg-gradient-to-b from-sky-500/25 to-slate-800/80 rounded-2xl p-2.5 sm:p-3 w-full border border-sky-300/60 min-h-[108px] flex flex-col justify-center">
-              <span className="text-[10px] font-black text-sky-300 block">المركز الثاني</span>
-              <h4 className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
+            <div className="bg-gradient-to-b from-sky-500/25 to-slate-800/80 rounded-2xl p-2 sm:p-3.5 w-full border border-sky-300/60 min-h-[86px] sm:min-h-[116px] flex flex-col justify-center">
+              <span className="text-[10px] sm:text-xs font-black text-sky-300 block">المركز الثاني</span>
+              <h4 className="text-xs sm:text-base font-black text-white truncate mt-0.5">
                 {isRankRevealed(2) ? second?.fullName || '---' : 'جارٍ الإعلان...'}
               </h4>
               {isRankRevealed(2) && (
-                <span className="text-xs font-black text-sky-200 inline-flex items-center justify-center gap-1 mt-1">
+                <span className="text-xs sm:text-base font-black text-sky-200 inline-flex items-center justify-center gap-1 mt-1 tabular-nums">
                   <Star className="w-3.5 h-3.5 fill-sky-300 text-sky-300" />
                   {second ? second.periodPoints ?? second.totalPoints ?? 0 : 0}
                 </span>
@@ -540,15 +542,15 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
 
           {/* 1st Place (Gold Crown Spotlight) */}
           <div
-            className={`flex flex-col items-center text-center space-y-2 -translate-y-3 sm:-translate-y-5 transition-all duration-700 ${
+            className={`flex flex-col items-center text-center gap-1.5 sm:gap-2 -translate-y-2 sm:-translate-y-4 transition-all duration-700 min-w-0 ${
               isRankRevealed(1) ? 'opacity-100 translate-y-0 scale-105' : 'opacity-25 translate-y-4 blur-[2px]'
             }`}
           >
             <div className="relative">
-              <div className="absolute -top-7 left-1/2 -translate-x-1/2">
-                <Crown className="w-8 h-8 sm:w-10 sm:h-10 text-amber-300 fill-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.9)] animate-pulse" />
+              <div className="absolute -top-6 sm:-top-8 left-1/2 -translate-x-1/2">
+                <Crown className="w-7 h-7 sm:w-10 sm:h-10 text-amber-300 fill-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.9)] animate-pulse" />
               </div>
-              <div className="w-20 h-20 sm:w-26 sm:h-26 rounded-full border-4 border-amber-400 overflow-hidden bg-amber-950/60 shadow-[0_0_32px_rgba(251,191,36,0.65)] ring-4 ring-amber-400/30">
+              <div className="w-18 h-18 sm:w-24 sm:h-24 lg:w-28 lg:h-28 rounded-full border-4 border-amber-400 overflow-hidden bg-amber-950/60 shadow-[0_0_32px_rgba(251,191,36,0.65)] ring-4 ring-amber-400/30">
                 <img
                   src={getResolvedTraineePhoto(champion?.photoUrl)}
                   onError={handleTraineePhotoError}
@@ -556,20 +558,20 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-amber-400 text-slate-950 text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md whitespace-nowrap">
+              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full shadow-md whitespace-nowrap">
                 🥇 البطل
               </span>
             </div>
-            <div className="bg-gradient-to-b from-amber-500/35 to-amber-900/40 rounded-2xl p-3 sm:p-4 w-full border-2 border-amber-400 shadow-xl min-h-[132px] flex flex-col justify-center">
+            <div className="bg-gradient-to-b from-amber-500/35 to-amber-900/40 rounded-2xl p-2.5 sm:p-4 w-full border-2 border-amber-400 shadow-xl min-h-[106px] sm:min-h-[144px] flex flex-col justify-center">
               <div className="flex items-center justify-center gap-1 text-amber-300 mb-0.5">
                 <Trophy className="w-4 h-4 fill-amber-400" />
-                <span className="text-[11px] font-black">المركز الأول</span>
+                <span className="text-[10px] sm:text-xs font-black">المركز الأول</span>
               </div>
-              <h3 className="text-sm sm:text-base font-black text-white truncate">
+              <h3 className="text-xs sm:text-lg font-black text-white truncate">
                 {isRankRevealed(1) ? champion?.fullName || 'نجم الجلسة' : 'من يا ترى؟ 👑'}
               </h3>
               {isRankRevealed(1) && (
-                <div className="inline-flex items-center justify-center gap-1 mt-1.5 mx-auto px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs">
+                <div className="inline-flex items-center justify-center gap-1 mt-1.5 mx-auto px-2.5 sm:px-3.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs sm:text-sm tabular-nums">
                   <Star className="w-3.5 h-3.5 fill-slate-950" />
                   <span>{champion ? champion.periodPoints ?? champion.totalPoints ?? 0 : 0} نقطة</span>
                 </div>
@@ -579,12 +581,12 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
 
           {/* 3rd Place (Bronze) */}
           <div
-            className={`flex flex-col items-center text-center space-y-2 transition-all duration-700 ${
+            className={`flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-700 min-w-0 ${
               isRankRevealed(3) ? 'opacity-100 translate-y-0' : 'opacity-25 translate-y-4 blur-[2px]'
             }`}
           >
             <div className="relative">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-3 border-orange-400 overflow-hidden bg-slate-800 shadow-[0_0_20px_rgba(251,146,60,0.4)]">
+              <div className="w-14 h-14 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full border-3 border-orange-400 overflow-hidden bg-slate-800 shadow-[0_0_20px_rgba(251,146,60,0.4)]">
                 <img
                   src={getResolvedTraineePhoto(third?.photoUrl)}
                   onError={handleTraineePhotoError}
@@ -592,15 +594,15 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -top-2 -right-1 text-xl">🥉</span>
+              <span className="absolute -top-2 -right-1 text-lg sm:text-2xl">🥉</span>
             </div>
-            <div className="bg-gradient-to-b from-orange-500/25 to-slate-800/80 rounded-2xl p-2.5 sm:p-3 w-full border border-orange-400/60 min-h-[96px] flex flex-col justify-center">
-              <span className="text-[10px] font-black text-orange-300 block">المركز الثالث</span>
-              <h4 className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
+            <div className="bg-gradient-to-b from-orange-500/25 to-slate-800/80 rounded-2xl p-2 sm:p-3.5 w-full border border-orange-400/60 min-h-[78px] sm:min-h-[104px] flex flex-col justify-center">
+              <span className="text-[10px] sm:text-xs font-black text-orange-300 block">المركز الثالث</span>
+              <h4 className="text-xs sm:text-base font-black text-white truncate mt-0.5">
                 {isRankRevealed(3) ? third?.fullName || '---' : 'جارٍ الإعلان...'}
               </h4>
               {isRankRevealed(3) && (
-                <span className="text-xs font-black text-orange-200 inline-flex items-center justify-center gap-1 mt-1">
+                <span className="text-xs sm:text-base font-black text-orange-200 inline-flex items-center justify-center gap-1 mt-1 tabular-nums">
                   <Star className="w-3.5 h-3.5 fill-orange-400 text-orange-400" />
                   {third ? third.periodPoints ?? third.totalPoints ?? 0 : 0}
                 </span>
@@ -610,11 +612,11 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
         </div>
 
         {/* Interactive Actions: Applause + WhatsApp + Close */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-2">
+        <div className="shrink-0 flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
             onClick={handleClapForHeroes}
-            className="flex-1 min-w-[160px] py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+            className="flex-1 min-w-[140px] py-2.5 sm:py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-95"
           >
             <HeartHandshake className="w-4 h-4" />
             <span>
@@ -624,7 +626,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           <button
             type="button"
             onClick={handleShareWhatsApp}
-            className="py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+            className="py-2.5 sm:py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-95"
           >
             <Share2 className="w-4 h-4" />
             <span className="hidden sm:inline">مشاركة</span>
@@ -632,7 +634,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="py-3 px-5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer"
+            className="py-2.5 sm:py-3 px-5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer"
           >
             متابعة
           </button>

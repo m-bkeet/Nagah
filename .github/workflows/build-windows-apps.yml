@@ -167,10 +167,12 @@ jobs:
           $hasCert = [bool]$env:WINDOWS_CSC_LINK
           $sigStatus = if ($hasCert) { "authenticode-signed-and-sha256" } else { "unsigned-sha256-smartscreen-unverified" }
 
-          Get-ChildItem -Path "desktop/release" -Filter "Nagah-Setup-*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "desktop/release" -Filter "Nagah-Setup-*.exe*" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
           Get-ChildItem -Path "desktop/release" -Filter "latest*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
-          Get-ChildItem -Path "windows-lab-agent/release" -Filter "Nagah-Lab-Setup-*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
-          Get-ChildItem -Path "windows-lab-agent/release" -Filter "Nagah-TR-Setup-*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "windows-lab-agent/release" -Filter "Nagah-Lab-Setup-*.exe*" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "windows-lab-agent/release" -Filter "Nagah-TR-Setup-*.exe*" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "windows-lab-agent/release" -Filter "lab*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
+          Get-ChildItem -Path "windows-lab-agent/release" -Filter "tr*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
 
           $apps = [ordered]@{}
           $shaLines = @()
@@ -234,7 +236,8 @@ jobs:
           prerelease: ${{ github.event.inputs.channel == 'testing' }}
           files: |
             release-out/*.exe
-            release-out/latest*.yml
+            release-out/*.blockmap
+            release-out/*.yml
             release-out/nagah-apps-manifest.json
             release-out/SHA256SUMS.txt
         env:

@@ -707,40 +707,82 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
   }
 
   /* =========================================================================
-     UNIVERSAL AUTO-FIT & ZOOMABLE MODAL SYSTEM (All Portals, All Screens)
+     UNIVERSAL FULLSCREEN, SCROLL & RESPONSIVE MODAL SYSTEM
+     (Mobile, Laptop/DPI-Scaled, Desktop — All Portals)
      ========================================================================= */
   .nagah-autofit-backdrop {
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    overflow: auto !important;
-    padding-top: max(18px, 4.5dvh) !important;
-    padding-bottom: max(18px, 4.5dvh) !important;
-    padding-left: max(10px, 2.5vw) !important;
-    padding-right: max(10px, 2.5vw) !important;
+    width: 100vw !important;
+    height: var(--nagah-vv-h, 100dvh) !important;
+    max-height: var(--nagah-vv-h, 100dvh) !important;
+    overflow: hidden !important;
+    padding: 0.625rem !important;
     overscroll-behavior: contain;
+    box-sizing: border-box !important;
   }
 
   .nagah-autofit-dialog {
     margin: auto !important;
-    flex-shrink: 0 !important;
-    transform-origin: center center;
-    transition: zoom 0.14s ease-out;
+    min-height: 0 !important;
+    max-width: calc((100vw - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
+    max-height: calc((var(--nagah-vv-h, 100dvh) - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
+    overflow-x: hidden !important;
     overscroll-behavior: contain;
+    box-sizing: border-box !important;
   }
 
-  .nagah-autofit-dialog * {
+  .nagah-autofit-dialog.nagah-autofit-scrollable-card {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
     -webkit-overflow-scrolling: touch;
   }
 
-  .nagah-autofit-dialog.nagah-autofit-compact {
-    max-height: none !important;
+  .nagah-autofit-dialog.nagah-autofit-flex-card {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
   }
 
-  .nagah-autofit-dialog.nagah-autofit-compact-body {
-    max-height: calc((var(--nagah-vv-h, 100dvh) - max(36px, 9dvh)) / var(--nagah-modal-zoom, 1)) !important;
-    overflow-y: auto;
+  /* Guarantee EVERY scrollable body inside ANY modal shrinks & scrolls vertically only */
+  .fixed.inset-0:not(.print-modal-overlay) .overflow-y-auto,
+  .fixed.inset-0:not(.print-modal-overlay) .overflow-auto,
+  .nagah-autofit-dialog .overflow-y-auto,
+  .nagah-autofit-dialog .overflow-auto {
+    min-height: 0 !important;
+    overflow-x: hidden;
     overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* True edge-to-edge Fullscreen for ANY modal on Mobile, Laptop & Desktop */
+  .nagah-autofit-backdrop.nagah-modal-fs-backdrop,
+  .nagah-autofit-backdrop[data-modal-fullscreen="true"],
+  .fixed.inset-0[data-modal-fullscreen="true"] {
+    padding: 0 !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
+  }
+
+  .nagah-autofit-dialog.nagah-modal-fs-dialog,
+  .nagah-autofit-dialog[data-modal-fullscreen="true"],
+  [data-modal-fullscreen="true"] > .nagah-autofit-dialog {
+    width: calc(100vw / var(--nagah-modal-zoom, 1)) !important;
+    max-width: calc(100vw / var(--nagah-modal-zoom, 1)) !important;
+    height: calc(var(--nagah-vv-h, 100dvh) / var(--nagah-modal-zoom, 1)) !important;
+    max-height: calc(var(--nagah-vv-h, 100dvh) / var(--nagah-modal-zoom, 1)) !important;
+    border-radius: 0 !important;
+    border-width: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Readable form inputs & controls inside modals across ALL screens */
+  .nagah-autofit-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  .nagah-autofit-dialog select,
+  .nagah-autofit-dialog textarea {
+    font-size: max(14px, 0.875rem);
+    line-height: 1.45;
   }
 
   /* =========================================================================
@@ -750,7 +792,7 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
      ========================================================================= */
 
   /* Mobile Phones (<= 640px) */
-  @media (max-width: 640px) {
+  @media screen and (max-width: 640px) {
     html {
       font-size: 14.5px;
     }
@@ -762,11 +804,32 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
       padding-left: 0.625rem !important;
       padding-right: 0.625rem !important;
     }
+    .nagah-autofit-backdrop:not(.nagah-modal-fs-backdrop):not([data-modal-fullscreen="true"]) {
+      padding: 0.375rem !important;
+    }
+    .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
+      width: calc((100vw - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
+      max-width: calc((100vw - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
+      max-height: calc((var(--nagah-vv-h, 100dvh) - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
+      border-radius: 1.125rem !important;
+    }
+    /* Prevent iOS Safari zoom-on-tap & keep modal typography crisp on phones */
+    .nagah-autofit-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    .nagah-autofit-dialog select,
+    .nagah-autofit-dialog textarea {
+      font-size: max(15px, 0.95rem) !important;
+    }
+    .nagah-autofit-dialog p,
+    .nagah-autofit-dialog label,
+    .nagah-autofit-dialog td,
+    .nagah-autofit-dialog th {
+      font-size: max(13px, 0.82rem);
+    }
     .modal-dialog-box:not(.nagah-autofit-dialog),
     .modal-window:not(.nagah-autofit-dialog),
     [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
-      max-width: calc(100vw - 1.5rem) !important;
-      max-height: calc(100dvh - 3rem) !important;
+      max-width: calc(100vw - 0.75rem) !important;
+      max-height: calc(var(--nagah-vv-h, 100dvh) - 0.75rem) !important;
       overflow-y: auto;
     }
     .mobile-table-wrapper table {
@@ -774,25 +837,38 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
     }
   }
 
-  /* Tablets & Small Laptops (641px - 1279px) */
-  @media (min-width: 641px) and (max-width: 1279px) {
+  /* Tablets & Laptops (641px - 1366px, including 1080p @ 125%-150% DPI scaling) */
+  @media screen and (min-width: 641px) and (max-width: 1366px) {
     html {
-      font-size: 14.5px;
+      font-size: 14.75px;
     }
     main {
       padding-left: 1rem;
       padding-right: 1rem;
     }
+    .nagah-autofit-backdrop:not(.nagah-modal-fs-backdrop):not([data-modal-fullscreen="true"]) {
+      padding: 0.625rem !important;
+    }
+    .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
+      max-width: calc((100vw - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
+      max-height: calc((var(--nagah-vv-h, 100dvh) - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
+    }
+    .nagah-autofit-dialog p,
+    .nagah-autofit-dialog label,
+    .nagah-autofit-dialog td,
+    .nagah-autofit-dialog th {
+      font-size: max(13px, 0.82rem);
+    }
     .modal-dialog-box:not(.nagah-autofit-dialog),
     .modal-window:not(.nagah-autofit-dialog),
     [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
-      max-height: calc(100dvh - 3.5rem) !important;
+      max-height: calc(var(--nagah-vv-h, 100dvh) - 1.5rem) !important;
       overflow-y: auto;
     }
   }
 
   /* Classic 19-inch Lab Monitors (1280x1024, 1366x768, 1440x900) */
-  @media (min-width: 1280px) and (max-width: 1440px) {
+  @media screen and (min-width: 1280px) and (max-width: 1440px) {
     html {
       font-size: 15px;
     }
@@ -803,29 +879,40 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
   }
 
   /* Short Laptop & 19-inch Wide Screens (height <= 800px) */
-  @media (min-width: 1024px) and (max-height: 800px) {
+  @media screen and (min-width: 1024px) and (max-height: 800px) {
     html {
-      font-size: 14.25px;
+      font-size: 14.5px;
+    }
+    .nagah-autofit-backdrop:not(.nagah-modal-fs-backdrop):not([data-modal-fullscreen="true"]) {
+      padding: 0.5rem !important;
+    }
+    .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
+      max-height: calc((var(--nagah-vv-h, 100dvh) - 1rem) / var(--nagah-modal-zoom, 1)) !important;
     }
     .modal-dialog-box:not(.nagah-autofit-dialog),
     .modal-window:not(.nagah-autofit-dialog),
     [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
-      max-height: calc(100dvh - 3.5rem) !important;
+      max-height: calc(var(--nagah-vv-h, 100dvh) - 1.25rem) !important;
       overflow-y: auto;
     }
   }
 
   /* Tall 19-inch 5:4 Lab Monitors (1280x1024) */
-  @media (min-width: 1200px) and (max-width: 1320px) and (min-height: 960px) {
+  @media screen and (min-width: 1200px) and (max-width: 1320px) and (min-height: 960px) {
     html {
       font-size: 15px;
     }
   }
 
   /* Full HD & Large Desktop Displays (>= 1536px) */
-  @media (min-width: 1536px) {
+  @media screen and (min-width: 1536px) {
     html {
       font-size: 16px;
+    }
+    .nagah-autofit-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    .nagah-autofit-dialog select,
+    .nagah-autofit-dialog textarea {
+      font-size: max(14.5px, 0.9rem);
     }
   }
 }

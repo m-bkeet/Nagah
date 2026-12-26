@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  X, Save, RotateCcw, Sparkles, RefreshCw, Zap, CheckCircle2, FileText, ChevronDown, ChevronUp
+  X, Save, RotateCcw, Sparkles, RefreshCw, Zap, CheckCircle2, FileText, ChevronDown, ChevronUp, Maximize2, Minimize2
 } from 'lucide-react';
 import { ExamResult, Trainee, Exam, ExamQuestion } from '../types';
 import { api } from '../services/api';
@@ -43,6 +43,7 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
   const [showAnswerSheet, setShowAnswerSheet] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isGrantingRetake, setIsGrantingRetake] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     if (!result || !isOpen) return;
@@ -206,31 +207,56 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in" dir="rtl">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-4xl w-full my-auto max-h-[92vh] overflow-hidden flex flex-col text-slate-900 dark:text-slate-100">
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-[99999] flex items-center justify-center bg-slate-950/80 backdrop-blur-md overflow-hidden animate-in fade-in ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+      }`}
+      dir="rtl"
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl w-full my-auto overflow-hidden flex flex-col text-slate-900 dark:text-slate-100 ${
+          isFullscreen
+            ? 'w-screen max-w-none h-[100dvh] max-h-[100dvh] rounded-none border-0'
+            : 'max-w-[96vw] lg:max-w-5xl max-h-[94dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
         {/* Header */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-transparent border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-400 font-black">
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-transparent border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-400 font-black shrink-0">
               <Zap className="w-6 h-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="font-black text-slate-900 dark:text-white text-base sm:text-lg">
                 تصحيح ومراجعة ورقة الإجابة والدرجة ✍️📝
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 راجع كل سؤال على حدة، أضف درجات بونص أو تقييم شخصي، وتصل النتيجة المحدثة للطالب فوراً
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen((f) => !f)}
+              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+              title={isFullscreen ? 'تصغير النافذة' : 'ملء الشاشة'}
+            >
+              {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white transition-colors cursor-pointer"
+              aria-label="إغلاق"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Student Profile Strip */}
@@ -270,7 +296,7 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSaveResult} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
+        <form onSubmit={handleSaveResult} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
           {/* Live Score & Bonus Box */}
           <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-50 to-amber-50/40 dark:from-slate-950 dark:to-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-center">

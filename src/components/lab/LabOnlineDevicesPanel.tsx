@@ -1,7 +1,22 @@
-import React from 'react';
-import { Activity, RefreshCw, ShieldCheck, Wifi } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Activity, Monitor, Power, RefreshCw, ShieldCheck, Wifi } from 'lucide-react';
 import { Trainee } from '../../types';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../../utils/centerLogo';
+
+interface RegisteredLabPc {
+  deviceId: string;
+  machineName: string;
+  labSeatLabel?: string;
+  labName?: string;
+  branchId?: string;
+  status: 'online' | 'offline' | 'revoked' | string;
+  currentStudentCode?: string | null;
+  currentStudentName?: string | null;
+  ipAddress?: string;
+  agentVersion?: string;
+  lastHeartbeatAt?: string | null;
+  appRole?: string;
+}
 
 interface LabOnlineDevicesPanelProps {
   onlineLabDevices: any[];
@@ -12,6 +27,20 @@ interface LabOnlineDevicesPanelProps {
   liveConnectedStudents: Array<{ studentCode: string; studentName: string; latencyMs?: number; wsOnline?: boolean }>;
   onRefreshDevices: () => void;
   onOpenMaintenanceModal: () => void;
+  branchId?: string;
+  authHeaders?: Record<string, string>;
+}
+
+function buildFallbackAuthHeaders(): Record<string, string> {
+  try {
+    const token =
+      localStorage.getItem('nagah_auth_token') ||
+      localStorage.getItem('token') ||
+      sessionStorage.getItem('nagah_auth_token') ||
+      '';
+    if (token) return { Authorization: `Bearer ${token}` };
+  } catch {}
+  return {};
 }
 
 export const LabOnlineDevicesPanel: React.FC<LabOnlineDevicesPanelProps> = ({
@@ -22,8 +51,42 @@ export const LabOnlineDevicesPanel: React.FC<LabOnlineDevicesPanelProps> = ({
   trainerWsLatencyMs,
   liveConnectedStudents,
   onRefreshDevices,
-  onOpenMaintenanceModal
+  onOpenMaintenanceModal,
+  branchId,
+  authHeaders
 }) => {
+  const [registeredPcs, setRegisteredPcs] = useState<RegisteredLabPc[]>([]);
+
+  const loadRegisteredPcs = useCallback(async () => {
+    try {
+      const qs = branchId && branchId !== 'all' ? `?branchId=${encodeURIComponent(branchId)}` : '';
+      const headers = authHeaders && Object.keys(authHeaders).length > 0 ? authHeaders : buildFallbackAuthHeaders();
+      const res = await fetch(`/api/lab-agents/overview${qs}`, { headers });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.devices)) {
+        const activeList = data.devices.filter((d: RegisteredLabPc) => d && d.status !== 'revoked');
+        setRegisteredPcs(activeList);
+      }
+    } catch {
+      // Silent fallback when endpoint is unavailable
+    }
+  }, [branchId, authHeaders]);
+
+  useEffect(() => {
+    loadRegisteredPcs();
+    const timer = window.setInterval(loadRegisteredPcs, 30000);
+    return () => window.clearInterval(timer);
+  }, [loadRegisteredPcs]);
+
+  const pcsOnlineCount = registeredPcs.filter((d) => d.status === 'online').length;
+  const pcsOfflineCount = registeredPcs.length - pcsOnlineCount;
+
+  const handleRefreshAll = () => {
+    onRefreshDevices();
+    loadRegisteredPcs();
+  };
+
   return (
     <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -64,7 +127,7 @@ export const LabOnlineDevicesPanel: React.FC<LabOnlineDevicesPanelProps> = ({
 
           <button
             type="button"
-            onClick={onRefreshDevices}
+            onClick={handleRefreshAll}
             className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <RefreshCw className="w-3 h-3" />
@@ -175,7 +238,56 @@ export const LabOnlineDevicesPanel: React.FC<LabOnlineDevicesPanelProps> = ({
         </div>
       ) : (
         <div className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 font-medium px-1">
-          لا توجد أجهزة متصلة بالمعمل حالياً — اضغط زر «تحديث الأجهزة» أعلاه لفحص الاتصال وتحديث قائمة الطلاب.
+          لا توجد جلسات طلاب نشطة حالياً — اضغط زر «تحديث الأجهزة» أعلاه لفحص الاتصال.
+        </div>
+      )}
+
+      {registeredPcs.length > 0 && (
+        <div className="pt-2 border-t border-emerald-200/70 dark:border-emerald-700/40 flex flex-col gap-1.5">
+          <div className="flex items-center gap-2 flex-wrap text-[11px] font-black text-slate-700 dark:text-slate-200">
+            <span className="inline-flex items-center gap-1 text-emerald-800 dark:text-emerald-300">
+              <Power className="w-3.5 h-3.5" />
+              <span>حالة أجهزة المعمل المسجلة:</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 tabular-nums">
+              🟢 شغال ({pcsOnlineCount})
+            </span>
+            <span className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums">
+              ⚫ مقفول ({pcsOfflineCount})
+            </span>
+            <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 tabular-nums">
+              الإجمالي ({registeredPcs.length})
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {registeredPcs.map((pc) => {
+              const isOn = pc.status === 'online';
+              const label = pc.labSeatLabel || pc.machineName || pc.deviceId;
+              const sub = isOn
+                ? pc.currentStudentName || pc.currentStudentCode || 'شاشة القفل'
+                : pc.lastHeartbeatAt
+                ? new Date(pc.lastHeartbeatAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+                : 'بدون باور';
+              return (
+                <span
+                  key={pc.deviceId}
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-xl border text-[11px] font-bold ${
+                    isOn
+                      ? 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-600/50 text-slate-800 dark:text-slate-100'
+                      : 'bg-slate-100/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                  }`}
+                  title={`${label} · ${isOn ? 'شغال (متصل)' : 'مقفول (غير متصل)'}${pc.ipAddress ? ` · ${pc.ipAddress}` : ''}`}
+                >
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${isOn ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  <Monitor className="w-3 h-3 shrink-0 opacity-75" />
+                  <span className="truncate max-w-[130px]">{label}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${isOn ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}`}>
+                    {sub}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

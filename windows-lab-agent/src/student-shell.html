@@ -10,12 +10,51 @@
     
     .update-banner {
       display: none; position: fixed; top: 0; left: 0; right: 0; z-index: 60;
-      background: linear-gradient(90deg, rgba(245,158,11,0.95), rgba(16,185,129,0.95));
+      background: linear-gradient(90deg, rgba(245,158,11,0.96), rgba(16,185,129,0.96));
       color: #0f172a; font-size: 11px; font-weight: 800;
-      padding: 6px 14px; align-items: center; justify-content: space-between;
+      padding: 6px 14px; flex-direction: column; align-items: center; gap: 4px;
       box-shadow: 0 4px 15px rgba(0,0,0,0.3);
     }
     .update-banner.visible { display: flex; }
+    .update-banner-row {
+      width: 100%; max-width: 680px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .update-bar-track {
+      width: 100%; max-width: 680px; height: 5px; border-radius: 999px; background: rgba(15,23,42,0.2); overflow: hidden;
+    }
+    .update-bar-fill {
+      height: 100%; width: 10%; border-radius: 999px; background: #ffffff; transition: width 0.35s ease;
+    }
+
+    /* Spinning Circular Update Ring around Logos (matches Vercel LogoUpdateProgressRing) */
+    .shell-logo-ring-wrap {
+      position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .shell-ring-svg {
+      position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; z-index: 4;
+    }
+    .shell-ring-spin {
+      animation: shellUpdateSpin 1.35s linear infinite; transform-origin: center;
+    }
+    @keyframes shellUpdateSpin {
+      from { transform: rotate(-90deg); }
+      to { transform: rotate(270deg); }
+    }
+    .shell-ring-pct {
+      position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+      padding: 1px 6px; border-radius: 999px; background: #f59e0b; color: #0f172a;
+      font-size: 10px; font-weight: 900; line-height: 14px; display: none;
+      direction: ltr; z-index: 6; border: 1.5px solid #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+      white-space: nowrap;
+    }
+    .shell-floating-update {
+      display: none; position: fixed; top: 12px; right: 14px; z-index: 85;
+      align-items: center; gap: 8px; padding: 6px 10px 6px 12px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.94); border: 1.5px solid rgba(245, 158, 11, 0.75);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48); backdrop-filter: blur(12px);
+      color: #f8fafc; font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .shell-floating-update.visible { display: inline-flex; }
     
     .remote-banner {
       display: none; position: fixed; top: 0; left: 0; right: 0; z-index: 65;
@@ -24,21 +63,29 @@
     }
     .remote-banner.visible { display: block; }
 
-    /* Auto-hide Floating Top-Left Controls */
-    .floating-top-controls {
-      position: fixed; top: 10px; left: 10px; z-index: 70;
-      display: flex; align-items: center; gap: 6px;
-      padding: 6px 10px; border-radius: 999px;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(245, 158, 11, 0.4);
-      backdrop-filter: blur(8px);
-      box-shadow: 0 8px 25px rgba(0,0,0,0.5);
-      opacity: 0.15; transition: opacity 0.25s ease;
+    /* Auto-hide Floating Top-Left Controls: Completely hidden until mouse hovers top-left edge */
+    .top-hover-sensor {
+      position: fixed; top: 0; left: 0; width: 180px; height: 10px; z-index: 75;
+      background: transparent; pointer-events: auto;
     }
-    .floating-top-controls:hover { opacity: 1; }
+    .floating-top-controls {
+      position: fixed; top: 0; left: 14px; z-index: 76;
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 0 0 16px 16px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(245, 158, 11, 0.5); border-top: 0;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      transform: translateY(-115%);
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .floating-top-controls.visible,
+    .floating-top-controls:hover {
+      transform: translateY(0);
+    }
     .ftc-btn {
-      width: 30px; height: 30px; border-radius: 999px;
-      background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+      width: 28px; height: 28px; border-radius: 999px;
+      background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22);
       color: #fff; font-size: 13px; font-weight: 900; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center;
       transition: background 0.15s ease, transform 0.15s ease;
@@ -101,13 +148,37 @@
 </head>
 <body>
   <div id="updateBanner" class="update-banner">
-    <span id="updateBannerText">يوجد تحديث جارٍ تثبيته</span>
-    <span id="updatePctBadge">0%</span>
+    <div class="update-banner-row">
+      <span id="updateBannerText">جاري التحديث التفاضلي السريع...</span>
+      <span id="updatePctBadge" dir="ltr" style="background:rgba(15,23,42,0.18);padding:2px 8px;border-radius:999px;font-family:monospace;">0%</span>
+    </div>
+    <div class="update-bar-track">
+      <div id="updateBarFill" class="update-bar-fill"></div>
+    </div>
   </div>
   <div id="remoteBanner" class="remote-banner">تحت العرض المباشر للمدرب — يمكنك المتابعة بأمان</div>
 
-  <!-- Auto-hide Floating Top-Left Controls -->
-  <div class="floating-top-controls" title="أدوات النافذة العلوية (تظهر عند المرور)">
+  <!-- Live Circular Logo Update Ring Indicator (always visible during differential updates) -->
+  <div id="shellFloatingUpdate" class="shell-floating-update" title="تحديث تفاضلي سريع لتطبيق النجاح">
+    <div class="shell-logo-ring-wrap" style="width:42px;height:42px;">
+      <svg class="shell-ring-svg" viewBox="0 0 42 42">
+        <circle cx="21" cy="21" r="19" fill="none" stroke="rgba(148,163,184,0.3)" stroke-width="2.8" />
+        <circle id="floatRingArc" cx="21" cy="21" r="19" fill="none" stroke="#f59e0b" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="119.38" style="transition:stroke-dashoffset 0.35s ease,stroke 0.35s ease;" />
+      </svg>
+      <svg id="floatSpinSvg" class="shell-ring-svg" viewBox="0 0 42 42" style="opacity:0;">
+        <circle cx="21" cy="21" r="19" fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="24 119.38" />
+      </svg>
+      <div style="width:32px;height:32px;border-radius:999px;background:linear-gradient(135deg,#0284c7,#10b981);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;position:relative;z-index:2;overflow:hidden;">
+        <img src="../../desktop/icon.png" alt="النجاح" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.parentElement.textContent='ن';" />
+      </div>
+      <span id="floatRingPct" class="shell-ring-pct">0%</span>
+    </div>
+    <span id="floatUpdateLabel">جاري التحديث التفاضلي...</span>
+  </div>
+
+  <!-- Auto-hide Floating Top-Left Controls with Mouse Sensor -->
+  <div id="topHoverSensor" class="top-hover-sensor"></div>
+  <div class="floating-top-controls" title="أدوات النافذة (تظهر عند ملامسة أعلى اليسار)">
     <button id="btnMinimizeWindow" class="ftc-btn" type="button" title="تصغير إلى الزر العائم">🗕</button>
     <button id="btnToggleMaximize" class="ftc-btn" type="button" title="تکبير / استعادة الشاشة">🗖</button>
     <button id="btnReturnHome" class="ftc-btn" type="button" title="العودة للرئيسية">↩</button>
@@ -118,7 +189,19 @@
 
     <!-- Trainer Remote Focus Lock -->
     <div id="lockOverlay" class="overlay">
-      <div style="width:68px;height:68px;border-radius:999px;background:linear-gradient(135deg,#0284c7,#10b981);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;box-shadow:0 0 35px rgba(2,132,199,0.45);">ن</div>
+      <div class="shell-logo-ring-wrap" style="width:82px;height:82px;">
+        <svg class="shell-ring-svg" viewBox="0 0 82 82">
+          <circle id="lockRingTrack" cx="41" cy="41" r="38" fill="none" stroke="rgba(148,163,184,0.3)" stroke-width="3.5" style="opacity:0;" />
+          <circle id="lockRingArc" cx="41" cy="41" r="38" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76" style="opacity:0;transition:stroke-dashoffset 0.35s ease,stroke 0.35s ease;" />
+        </svg>
+        <svg id="lockSpinSvg" class="shell-ring-svg" viewBox="0 0 82 82" style="opacity:0;">
+          <circle cx="41" cy="41" r="38" fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="48 238.76" />
+        </svg>
+        <div style="width:68px;height:68px;border-radius:999px;background:linear-gradient(135deg,#0284c7,#10b981);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;box-shadow:0 0 35px rgba(2,132,199,0.45);overflow:hidden;position:relative;z-index:2;">
+          <img src="../../desktop/icon.png" alt="النجاح" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.parentElement.textContent='ن';" />
+        </div>
+        <span id="lockRingPct" class="shell-ring-pct">0%</span>
+      </div>
       <h2 id="lockHeadline" style="font-size:26px;font-weight:900;color:#fff;">انتظر وتابع الشرح</h2>
       <p id="lockReason" style="color:#cbd5e1;max-width:460px;font-size:15px;">منصة النجاح — تطبيقاتك وملفاتك محفوظة بأمان، يرجى متابعة شرح المدرب الآن.</p>
       <div id="lockStudentMeta" style="padding:8px 16px;border-radius:12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);font-size:13px;color:#e2e8f0;"></div>
@@ -128,7 +211,19 @@
   <!-- Startup Fullscreen Welcome Lock Screen (Joyful & Vibrant) -->
   <div id="startupUnlockOverlay" class="overlay" style="background: linear-gradient(135deg, #0f172a 0%, #0284c7 45%, #0d9488 85%, #f59e0b 100%);">
     <div class="startup-card">
-      <div style="width:72px;height:72px;margin:0 auto;border-radius:999px;background:linear-gradient(135deg,#0284c7,#10b981);color:#ffffff;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:900;box-shadow:0 10px 25px rgba(2,132,199,0.35);">ن</div>
+      <div class="shell-logo-ring-wrap" style="width:86px;height:86px;margin:0 auto;">
+        <svg class="shell-ring-svg" viewBox="0 0 86 86">
+          <circle id="startRingTrack" cx="43" cy="43" r="40" fill="none" stroke="rgba(148,163,184,0.3)" stroke-width="3.5" style="opacity:0;" />
+          <circle id="startRingArc" cx="43" cy="43" r="40" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round" stroke-dasharray="251.33" stroke-dashoffset="251.33" style="opacity:0;transition:stroke-dashoffset 0.35s ease,stroke 0.35s ease;" />
+        </svg>
+        <svg id="startSpinSvg" class="shell-ring-svg" viewBox="0 0 86 86" style="opacity:0;">
+          <circle cx="43" cy="43" r="40" fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="50 251.33" />
+        </svg>
+        <div style="width:72px;height:72px;border-radius:999px;background:linear-gradient(135deg,#0284c7,#10b981);color:#ffffff;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:900;box-shadow:0 10px 25px rgba(2,132,199,0.35);overflow:hidden;position:relative;z-index:2;">
+          <img src="../../desktop/icon.png" alt="النجاح" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.parentElement.textContent='ن';" />
+        </div>
+        <span id="startRingPct" class="shell-ring-pct">0%</span>
+      </div>
       <h2 style="font-size:24px;font-weight:900;color:#0f172a;">أهلاً بك في معمل النجاح</h2>
       <p style="font-size:13px;color:#334155;line-height:1.7;">
         أدخل كود الطالب الخاص بك لبدء الحصة أو الدخول إلى المعمل، أو أدخل كود الزيارة (الضيف) إذا لم يكن لديك كود.
@@ -137,6 +232,13 @@
       <input id="inpUnlockPassword" class="pwd-input" type="password" dir="ltr" placeholder="كلمة المرور" style="display:none;" />
       <div id="unlockErr" class="startup-err"></div>
       <button id="btnUnlockDevice" class="btn" type="button" style="background:linear-gradient(135deg,#0284c7,#10b981);color:#ffffff;font-size:15px;padding:13px;box-shadow:0 8px 20px rgba(16,185,129,0.3);">دخول إلى المعمل</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:11px;color:#475569;font-weight:700;">
+        <span id="connChip" style="display:inline-flex;align-items:center;gap:6px;">
+          <span id="connDot" style="width:8px;height:8px;border-radius:999px;background:#f59e0b;display:inline-block;"></span>
+          <span id="connLabel">جارٍ التحقق من الاتصال...</span>
+        </span>
+        <button id="btnRetryConn" type="button" style="border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:8px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer;">إعادة المحاولة</button>
+      </div>
     </div>
   </div>
 
@@ -148,7 +250,7 @@
   <!-- Admin Maintenance / Device Registration Modal -->
   <div id="adminModal" class="modal">
     <div class="card" style="max-height:90vh;overflow-y:auto;">
-      <h3>لوحة الإدارة السريعة (للمدير فقط)</h3>
+      <h3>لوحة الإدارة السريعة</h3>
       <div style="background:#0f172a;border:1px solid #f59e0b66;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <span style="font-size:12px;font-weight:900;color:#fde68a;">إيقاف قفل الشاشة مؤقتاً</span>
@@ -191,11 +293,15 @@
     let appRole = urlParams.get('appRole') || 'lab';
     const isTrRole = (r) => ['tr', 'nagah_tr', 'teacher', 'trainer', 'accountant'].includes(String(r || '').toLowerCase());
     let currentLoadedUrl = '';
-    let activeServerBase = 'http://192.168.1.10:3000';
+    let currentLoadedHost = '';
+    let activeServerBase = '';
     let currentDeviceId = '';
+    let currentStudentCode = null;
+    let currentStudentName = null;
     let startupUnlocked = isTrRole(appRole);
     let currentLockPause = { active: false, mode: 'manual', until: null };
     let liveScreenTimer = null;
+    let isWindowMaximized = true;
 
     const frame = document.getElementById('portalFrame');
     const startupUnlockOverlay = document.getElementById('startupUnlockOverlay');
@@ -215,6 +321,14 @@
     const adminModal = document.getElementById('adminModal');
     const adminPauseBadge = document.getElementById('adminPauseBadge');
     const adminPauseDesc = document.getElementById('adminPauseDesc');
+    const connDot = document.getElementById('connDot');
+    const connLabel = document.getElementById('connLabel');
+    const btnRetryConn = document.getElementById('btnRetryConn');
+    const inpDeviceId = document.getElementById('inpDeviceId');
+    const inpDeviceToken = document.getElementById('inpDeviceToken');
+    const inpLocalUrl = document.getElementById('inpLocalUrl');
+    const inpCloudUrl = document.getElementById('inpCloudUrl');
+    const inpMode = document.getElementById('inpMode');
 
     function isLockPauseCurrentlyActive(lp) {
       if (!lp || !lp.active) return false;
@@ -273,23 +387,226 @@
       toastTitle.textContent = title || 'تنبيه من المدرب';
       toastMsg.textContent = msg || '';
       toastBox.style.display = 'block';
-      setTimeout(() => { toastBox.style.display = 'none'; }, 7000);
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => { toastBox.style.display = 'none'; }, 7000);
     }
+
+    let latestUpdateProgress = null;
+    const updateBarFill = document.getElementById('updateBarFill');
+    const shellFloatingUpdate = document.getElementById('shellFloatingUpdate');
+    const floatRingArc = document.getElementById('floatRingArc');
+    const floatSpinSvg = document.getElementById('floatSpinSvg');
+    const floatRingPct = document.getElementById('floatRingPct');
+    const floatUpdateLabel = document.getElementById('floatUpdateLabel');
+    const lockRingTrack = document.getElementById('lockRingTrack');
+    const lockRingArc = document.getElementById('lockRingArc');
+    const lockSpinSvg = document.getElementById('lockSpinSvg');
+    const lockRingPct = document.getElementById('lockRingPct');
+    const startRingTrack = document.getElementById('startRingTrack');
+    const startRingArc = document.getElementById('startRingArc');
+    const startSpinSvg = document.getElementById('startSpinSvg');
+    const startRingPct = document.getElementById('startRingPct');
+
+    const FLOAT_CIRC = 2 * Math.PI * 19;
+    const LOCK_CIRC = 2 * Math.PI * 38;
+    const START_CIRC = 2 * Math.PI * 40;
+
+    function forwardUpdateProgressToFrame(progress) {
+      if (!progress || !frame?.contentWindow) return;
+      try {
+        frame.contentWindow.postMessage(
+          { source: 'nagah-desktop-update', type: 'nagah-update-progress', progress },
+          '*'
+        );
+      } catch {}
+    }
+
+    frame?.addEventListener('load', () => {
+      if (latestUpdateProgress && latestUpdateProgress.updatePhase !== 'idle') {
+        forwardUpdateProgressToFrame(latestUpdateProgress);
+      }
+    });
+
+    shellFloatingUpdate?.addEventListener('click', () => {
+      if (latestUpdateProgress?.updatePhase === 'installed') {
+        window.nagahLabAgent?.installDownloadedUpdate?.().catch(() => {});
+      }
+    });
 
     function updateProgressRing(progress) {
       if (!progress) return;
-      const pct = Math.max(0, Math.min(100, Number(progress.downloadProgressPct) || 0));
+      latestUpdateProgress = progress;
+      forwardUpdateProgressToFrame(progress);
+
+      const pct = Math.max(0, Math.min(100, Math.round(Number(progress.downloadProgressPct) || 0)));
       const phase = progress.updatePhase || 'idle';
-      if (phase === 'idle') {
+      const active = phase !== 'idle';
+      const updatingNow = phase === 'downloading' || phase === 'verifying' || phase === 'installing';
+      const displayPct = phase === 'installed' ? 100 : Math.max(10, pct);
+      const color =
+        phase === 'installed'
+          ? '#10b981'
+          : phase === 'failed' || phase === 'rollback'
+          ? '#ef4444'
+          : phase === 'downloading' && pct < 45
+          ? '#f87171'
+          : '#f59e0b';
+      const badgeTxt = phase === 'installed' ? '✓' : phase === 'verifying' || phase === 'installing' ? 'تثبيت' : `${pct}%`;
+
+      const applyLogoRing = (track, arc, spin, pctEl, circ) => {
+        if (!arc || !spin || !pctEl) return;
+        if (track) track.style.opacity = active ? '1' : '0';
+        arc.style.opacity = active ? '1' : '0';
+        if (!active) {
+          spin.style.opacity = '0';
+          spin.classList.remove('shell-ring-spin');
+          pctEl.style.display = 'none';
+          return;
+        }
+        arc.style.strokeDashoffset = String(circ - (circ * displayPct) / 100);
+        arc.style.stroke = color;
+        if (updatingNow) {
+          spin.style.opacity = '1';
+          spin.classList.add('shell-ring-spin');
+        } else {
+          spin.style.opacity = '0';
+          spin.classList.remove('shell-ring-spin');
+        }
+        pctEl.style.display = 'inline-block';
+        pctEl.textContent = badgeTxt;
+        pctEl.style.background = phase === 'installed' ? '#10b981' : '#f59e0b';
+      };
+
+      applyLogoRing(null, floatRingArc, floatSpinSvg, floatRingPct, FLOAT_CIRC);
+      applyLogoRing(lockRingTrack, lockRingArc, lockSpinSvg, lockRingPct, LOCK_CIRC);
+      applyLogoRing(startRingTrack, startRingArc, startSpinSvg, startRingPct, START_CIRC);
+
+      if (!active) {
         updateBanner.classList.remove('visible');
+        shellFloatingUpdate?.classList.remove('visible');
         return;
       }
-      if (progress.bannerVisible) {
+
+      if (shellFloatingUpdate) {
+        shellFloatingUpdate.classList.toggle('visible', updatingNow || phase === 'installed');
+        if (floatUpdateLabel) {
+          floatUpdateLabel.textContent = progress.tooltipText || (phase === 'installed' ? 'اكتمل التحديث — اضغط للتثبيت' : `تحديث تفاضلي سريع ${pct}%`);
+        }
+      }
+
+      if (progress.bannerVisible || updatingNow) {
         updateBanner.classList.add('visible');
-        updateBannerText.textContent = 'يوجد تحديث جارٍ تثبيته';
-        updatePctBadge.textContent = phase === 'downloading' ? pct + '%' : 'جارٍ التثبيت...';
+        updateBannerText.textContent = progress.tooltipText || 'جاري التحديث التفاضلي السريع...';
+        updatePctBadge.textContent = phase === 'downloading' ? pct + '%' : phase === 'installed' ? 'مكتمل ✓' : 'جارٍ التثبيت...';
+        if (updateBarFill) updateBarFill.style.width = `${Math.max(8, displayPct)}%`;
       } else {
         updateBanner.classList.remove('visible');
+      }
+    }
+
+    // Real-time push subscription from Electron differential auto-updater
+    window.nagahLabAgent?.onUpdateProgress?.((p) => {
+      if (p?.updatePhase) updateProgressRing(p);
+    });
+    window.nagahLabAgent?.getUpdateProgress?.().then((p) => {
+      if (p?.updatePhase && p.updatePhase !== 'idle') updateProgressRing(p);
+    }).catch(() => {});
+
+    function updateConnectionChip(channel, serverUrl) {
+      if (!connDot || !connLabel) return;
+      if (channel === 'local') {
+        connDot.style.background = '#10b981';
+        connLabel.textContent = 'متصل بالشبكة المحلية';
+      } else if (channel === 'cloud') {
+        connDot.style.background = '#0ea5e9';
+        connLabel.textContent = 'متصل بالمنصة السحابية';
+      } else if (serverUrl) {
+        connDot.style.background = '#f59e0b';
+        connLabel.textContent = 'جارٍ الاتصال بالخادم...';
+      } else {
+        connDot.style.background = '#ef4444';
+        connLabel.textContent = 'غير متصل بالشبكة';
+      }
+    }
+
+    function loadPortalUrl(url, force = false) {
+      if (!url) return;
+      try {
+        const parsed = new URL(url);
+        const host = parsed.origin;
+        if (!force && currentLoadedUrl && currentLoadedHost === host) return;
+        currentLoadedUrl = url;
+        currentLoadedHost = host;
+        frame.src = url;
+      } catch {}
+    }
+
+    function updateLiveScreenStreaming(shouldStream) {
+      if (shouldStream && !liveScreenTimer) {
+        const pushOnce = async () => {
+          try {
+            const cap = await window.nagahLabAgent?.captureScreenFrame?.();
+            if (cap && cap.ok && cap.frame) {
+              await window.nagahLabAgent?.pushScreenFrame?.({
+                frame: cap.frame,
+                studentCode: currentStudentCode || undefined,
+                studentName: currentStudentName || undefined
+              });
+            }
+          } catch {}
+        };
+        pushOnce();
+        liveScreenTimer = setInterval(pushOnce, 1200);
+      } else if (!shouldStream && liveScreenTimer) {
+        clearInterval(liveScreenTimer);
+        liveScreenTimer = null;
+      }
+    }
+
+    function handleAgentEvents(events) {
+      if (!Array.isArray(events)) return;
+      for (const evt of events) {
+        if (!evt || !evt.type) continue;
+        if (evt.type === 'session_locked' || evt.type === 'focus_lock') {
+          lockReason.textContent = evt.reason || evt.message || 'يرجى الانتباه ومتابعة شرح المدرب الآن.';
+          lockOverlay.classList.add('visible');
+        } else if (evt.type === 'session_unlocked' || evt.type === 'focus_unlock') {
+          lockOverlay.classList.remove('visible');
+        } else if (evt.type === 'request_screen_share' || evt.type === 'remote_control_start') {
+          remoteBanner.textContent = evt.bannerText || 'تحت العرض المباشر للمدرب — يمكنك المتابعة بأمان';
+          remoteBanner.classList.add('visible');
+          updateLiveScreenStreaming(true);
+        } else if (evt.type === 'remote_control_stop') {
+          remoteBanner.classList.remove('visible');
+          updateLiveScreenStreaming(false);
+        } else if (evt.type === 'notify_student') {
+          showToast(evt.title || 'تنبيه من المدرب', evt.message || '');
+        } else if (evt.type === 'student_laser_toggle') {
+          try {
+            frame.contentWindow?.postMessage({ source: 'nagah-desktop-bubble', action: 'laser_toggle', active: Boolean(evt.active) }, '*');
+          } catch {}
+        } else if (evt.type === 'bubble_focus_lock') {
+          lockOverlay.classList.add('visible');
+        } else if (evt.type === 'bubble_focus_unlock') {
+          lockOverlay.classList.remove('visible');
+        } else if (evt.type === 'bubble_screen_share_start') {
+          remoteBanner.classList.add('visible');
+        } else if (evt.type === 'bubble_screen_share_stop') {
+          remoteBanner.classList.remove('visible');
+        } else if (evt.type === 'lock_pause_changed' && evt.lockPause) {
+          applyLockPauseState(evt.lockPause, { relockNow: !evt.lockPause.active });
+        } else if (evt.type === 'end_session') {
+          currentStudentCode = null;
+          currentStudentName = null;
+          updateLiveScreenStreaming(false);
+          lockOverlay.classList.remove('visible');
+          remoteBanner.classList.remove('visible');
+          if (!isTrRole(appRole) && !isLockPauseCurrentlyActive(currentLockPause)) {
+            startupUnlocked = false;
+            startupUnlockOverlay.classList.add('visible');
+            window.nagahLabAgent?.setUnlockState?.({ unlocked: false, desktopMode: 'locked' });
+          }
+        }
       }
     }
 
@@ -300,24 +617,38 @@
           appRole = s.appRole;
           syncRoleChrome();
         }
-        currentDeviceId = s.deviceId || '';
+        currentDeviceId = s.deviceId || currentDeviceId || '';
         updateProgressRing(s.updateProgress);
+        updateConnectionChip(s.activeChannel, s.activeServerUrl);
 
-        activeServerBase = String(s.activeServerUrl || 'http://192.168.1.10:3000').replace(/\/+$/, '');
-        const targetUrl = isTrRole(appRole)
-          ? `${activeServerBase}/trainer?appRole=tr&agentDeviceId=${encodeURIComponent(currentDeviceId)}`
-          : `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
+        if (s.activeServerUrl) {
+          const resolvedBase = String(s.activeServerUrl).replace(/\/+$/, '');
+          const baseChanged = resolvedBase !== activeServerBase;
+          activeServerBase = resolvedBase;
+          const targetUrl = isTrRole(appRole)
+            ? `${activeServerBase}/trainer?appRole=tr&agentDeviceId=${encodeURIComponent(currentDeviceId)}`
+            : `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
+
+          if (!currentLoadedUrl) {
+            loadPortalUrl(targetUrl, true);
+          } else if (baseChanged && s.activeChannel !== 'offline' && !currentStudentCode) {
+            // Seamlessly switch iframe from dead LAN IP to live resolved URL (e.g. cloud)
+            loadPortalUrl(targetUrl, true);
+          }
+        }
 
         if (s.lockPause && typeof s.lockPause === 'object') {
           applyLockPauseState(s.lockPause);
         }
 
-        if (!currentLoadedUrl && activeServerBase) {
-          currentLoadedUrl = targetUrl;
-          frame.src = targetUrl;
+        if (s.events && s.events.length) {
+          handleAgentEvents(s.events);
         }
 
         if (s.sessionState) {
+          if (s.sessionState.currentStudentCode) currentStudentCode = s.sessionState.currentStudentCode;
+          if (s.sessionState.currentStudentName) currentStudentName = s.sessionState.currentStudentName;
+
           if (s.sessionState.sessionLocked || s.sessionState.focusLocked) {
             lockOverlay.classList.add('visible');
             lockStudentMeta.textContent = s.sessionState.currentStudentName
@@ -329,27 +660,133 @@
           const isStreaming = Boolean(s.sessionState.remoteControlActive || s.sessionState.screenShareActive);
           if (isStreaming) {
             remoteBanner.classList.add('visible');
+            updateLiveScreenStreaming(true);
           } else {
             remoteBanner.classList.remove('visible');
+            updateLiveScreenStreaming(false);
           }
         }
-      } catch {}
+      } catch {
+        updateConnectionChip('offline', '');
+      }
     }
 
-    // Top controls actions
+    // Listen to messages from embedded kiosk/portal iframe
+    window.addEventListener('message', (event) => {
+      const msg = event?.data;
+      if (!msg || typeof msg !== 'object' || msg.source !== 'nagah-kiosk') return;
+      if (msg.action === 'student_profile') {
+        const hasStudent = Boolean(msg.studentCode);
+        currentStudentCode = msg.studentCode || null;
+        currentStudentName = msg.studentName || null;
+        window.nagahLabAgent?.updateSession?.({
+          studentCode: msg.studentCode || null,
+          studentName: msg.studentName || null,
+          studentPhoto: msg.studentPhoto || null,
+          stars: typeof msg.stars === 'number' ? msg.stars : Number(msg.stars) || 0,
+          rank: msg.rank !== undefined ? msg.rank : null,
+          sessionActive: hasStudent
+        }).catch(() => {});
+      } else if (msg.action === 'logout') {
+        currentStudentCode = null;
+        currentStudentName = null;
+        updateLiveScreenStreaming(false);
+        window.nagahLabAgent?.updateSession?.({
+          studentCode: null,
+          studentName: null,
+          studentPhoto: null,
+          stars: 0,
+          rank: null,
+          sessionActive: false
+        }).catch(() => {});
+        if (!isTrRole(appRole) && !isLockPauseCurrentlyActive(currentLockPause)) {
+          startupUnlocked = false;
+          startupUnlockOverlay.classList.add('visible');
+          window.nagahLabAgent?.setUnlockState?.({ unlocked: false, desktopMode: 'locked' });
+        }
+      }
+    });
+
+    // Electron main-process push events
+    window.nagahLabAgent?.onOpenAdminMaintenance?.(() => {
+      if (currentDeviceId && inpDeviceId) inpDeviceId.value = currentDeviceId;
+      adminModal.classList.add('visible');
+    });
+    window.nagahLabAgent?.onOpenView?.((viewName) => {
+      if (!activeServerBase) return;
+      const route = viewName === 'lab' ? '/lab' : viewName === 'trainer' ? '/trainer' : '';
+      const target = `${activeServerBase}${route}?appRole=${encodeURIComponent(appRole)}&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
+      loadPortalUrl(target, true);
+    });
+    window.nagahLabAgent?.onForceLogoutLock?.(() => {
+      currentStudentCode = null;
+      currentStudentName = null;
+      updateLiveScreenStreaming(false);
+      window.nagahLabAgent?.updateSession?.({
+        studentCode: null,
+        studentName: null,
+        studentPhoto: null,
+        stars: 0,
+        rank: null,
+        sessionActive: false
+      }).catch(() => {});
+      startupUnlocked = false;
+      startupUnlockOverlay.classList.add('visible');
+    });
+
+    // Top controls hover auto-show & actions
+    const hoverSensor = document.getElementById('topHoverSensor');
+    const topControls = document.querySelector('.floating-top-controls');
+    let topControlsHideTimer = null;
+    const showTopControls = () => {
+      if (topControlsHideTimer) clearTimeout(topControlsHideTimer);
+      topControls?.classList.add('visible');
+    };
+    const hideTopControls = () => {
+      topControlsHideTimer = setTimeout(() => {
+        topControls?.classList.remove('visible');
+      }, 400);
+    };
+    hoverSensor?.addEventListener('mouseenter', showTopControls);
+    hoverSensor?.addEventListener('mouseleave', hideTopControls);
+    topControls?.addEventListener('mouseenter', showTopControls);
+    topControls?.addEventListener('mouseleave', hideTopControls);
+
     document.getElementById('btnMinimizeWindow').onclick = () => {
       window.nagahLabAgent?.minimizeToBubble?.({ hideBubble: false });
     };
     document.getElementById('btnToggleMaximize').onclick = () => {
-      window.nagahLabAgent?.restoreFromBubble?.();
+      window.nagahLabAgent?.toggleMaximize?.();
     };
     document.getElementById('btnReturnHome').onclick = () => {
       if (activeServerBase) {
-        frame.src = activeServerBase;
+        const home = isTrRole(appRole)
+          ? `${activeServerBase}/trainer?appRole=tr&agentDeviceId=${encodeURIComponent(currentDeviceId)}`
+          : `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
+        loadPortalUrl(home, true);
       }
     };
 
-    document.getElementById('btnUnlockDevice').onclick = async () => {
+    // Retry connection button on lock screen
+    btnRetryConn.onclick = async () => {
+      btnRetryConn.disabled = true;
+      connLabel.textContent = 'جارٍ إعادة الاتصال...';
+      try {
+        const r = await window.nagahLabAgent?.retryConnection?.();
+        if (r?.activeServerUrl) {
+          activeServerBase = String(r.activeServerUrl).replace(/\/+$/, '');
+        }
+        updateConnectionChip(r?.activeChannel || 'offline', activeServerBase);
+        await pollAgentStatus();
+      } catch {
+        updateConnectionChip('offline', '');
+      } finally {
+        btnRetryConn.disabled = false;
+      }
+    };
+
+    // Unlock verification
+    const submitUnlock = async () => {
       const code = String(inpUnlockCode.value || '').trim();
       const password = String(inpUnlockPassword.value || '').trim();
       unlockErr.textContent = '';
@@ -357,6 +794,8 @@
         unlockErr.textContent = 'أدخل كود الدخول أولاً.';
         return;
       }
+      const btn = document.getElementById('btnUnlockDevice');
+      btn.disabled = true;
       try {
         const data = await window.nagahLabAgent.verifyUnlock({ code, password, deviceId: currentDeviceId || 'WIN-LAB' });
         if (data?.requiresPassword) {
@@ -375,17 +814,39 @@
           const hideBubbleDefault = Boolean(data.hideBubbleDefault);
           await window.nagahLabAgent?.setUnlockState?.({ unlocked: true, desktopMode: mode, hideBubbleDefault });
           showToast('تم فتح الجهاز', `مرحباً: ${data.displayName || 'مستخدم نجاح'}`);
-          
+
+          const studentCodeToPass = data.studentCode || data.code || '';
           if (activeServerBase) {
-            const studentCodeToPass = data.studentCode || code;
-            const targetUrl = `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}&autoCode=${encodeURIComponent(studentCodeToPass)}`;
-            currentLoadedUrl = targetUrl;
-            frame.src = targetUrl;
+            if (mode === 'trainer') {
+              const targetUrl = `${activeServerBase}/trainer?appRole=tr&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
+              loadPortalUrl(targetUrl, true);
+            } else if (studentCodeToPass && data.unlockRole !== 'maintenance' && data.unlockRole !== 'admin') {
+              const targetUrl = `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}&autoCode=${encodeURIComponent(studentCodeToPass)}`;
+              loadPortalUrl(targetUrl, true);
+              try {
+                frame.contentWindow?.postMessage({ source: 'nagah-desktop-agent', action: 'auto_login', code: studentCodeToPass }, '*');
+              } catch {}
+            } else {
+              const targetUrl = `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
+              loadPortalUrl(targetUrl, true);
+            }
+          }
+
+          if (data.unlockRole === 'student' || data.unlockRole === 'temp' || data.unlockRole === 'quick_visitor') {
+            currentStudentCode = studentCodeToPass || code;
+            currentStudentName = data.displayName || data.studentName || currentStudentCode;
+            window.nagahLabAgent?.updateSession?.({
+              studentCode: currentStudentCode,
+              studentName: currentStudentName,
+              studentPhoto: data.studentPhoto || null,
+              sessionActive: true
+            }).catch(() => {});
           }
 
           if (mode === 'maintenance') {
             await window.nagahLabAgent?.minimizeToBubble?.({ hideBubble: true });
           } else if (data.allowSettings) {
+            if (currentDeviceId && inpDeviceId) inpDeviceId.value = currentDeviceId;
             adminModal.classList.add('visible');
           } else {
             syncRoleChrome();
@@ -395,12 +856,54 @@
         }
       } catch {
         unlockErr.textContent = 'تعذر الاتصال بالخادم — يرجى التحقق من اتصال الشبكة.';
+      } finally {
+        btn.disabled = false;
       }
     };
 
-    inpUnlockCode.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') document.getElementById('btnUnlockDevice').click();
-    });
+    document.getElementById('btnUnlockDevice').onclick = submitUnlock;
+    inpUnlockCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitUnlock(); });
+    inpUnlockPassword.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitUnlock(); });
+
+    // Admin modal handlers
+    const setPauseMode = async (active, mode, relockNow = false) => {
+      try {
+        const res = await window.nagahLabAgent?.setLockPause?.({ active, mode });
+        if (res?.lockPause) {
+          applyLockPauseState(res.lockPause, { relockNow });
+          showToast('إعداد القفل', active ? 'تم إيقاف قفل الشاشة مؤقتاً.' : 'تمت إعادة تفعيل قفل الشاشة.');
+        }
+      } catch {}
+    };
+    document.getElementById('btnPause1h').onclick = () => setPauseMode(true, '1h');
+    document.getElementById('btnPauseToday').onclick = () => setPauseMode(true, 'today');
+    document.getElementById('btnPauseManual').onclick = () => setPauseMode(true, 'manual');
+    document.getElementById('btnResumeLock').onclick = () => setPauseMode(false, 'manual', true);
+
+    document.getElementById('btnSaveReg').onclick = async () => {
+      try {
+        await window.nagahLabAgent?.registerDevice?.({
+          deviceId: inpDeviceId.value.trim(),
+          deviceToken: inpDeviceToken.value.trim(),
+          localServerUrl: inpLocalUrl.value.trim(),
+          cloudServerUrl: inpCloudUrl.value.trim(),
+          mode: inpMode.value
+        });
+        showToast('تم حفظ الربط', 'تم تحديث إعدادات الاتصال بالخادم.');
+        adminModal.classList.remove('visible');
+        pollAgentStatus();
+      } catch {
+        showToast('خطأ', 'تعذر حفظ إعدادات الربط.');
+      }
+    };
+    document.getElementById('btnAdminDesktop').onclick = async () => {
+      adminModal.classList.remove('visible');
+      await window.nagahLabAgent?.setUnlockState?.({ unlocked: true, desktopMode: 'maintenance', hideBubbleDefault: true });
+      await window.nagahLabAgent?.minimizeToBubble?.({ hideBubble: true });
+    };
+    document.getElementById('btnCloseModal').onclick = () => {
+      adminModal.classList.remove('visible');
+    };
 
     pollAgentStatus();
     setInterval(pollAgentStatus, 3000);

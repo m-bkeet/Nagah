@@ -81,7 +81,48 @@
       "upload": 0,
       "download": 0,
       "ai": 0
+    },
+    "2026-12-26": {
+      "read": 0,
+      "write": 0,
+      "upload": 0,
+      "download": 0,
+      "ai": 3
     }
   },
-  "recentEvents": []
+  "recentEvents": [
+    {
+      "id": "q-1798285202844-h128",
+      "timestamp": "2026-12-26T11:40:02.844Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798285670929-tqcd",
+      "timestamp": "2026-12-26T11:47:50.929Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798293804445-m4y2",
+      "timestamp": "2026-12-26T14:03:24.445Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    }
+  ]
 }

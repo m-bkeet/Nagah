@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>طبقة أدوات الشرح فوق الشاشة</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+    }
+    #drawCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: none;
+    }
+    #laserLayer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: none;
+    }
+    .laser-dot {
+      position: fixed;
+      width: 18px;
+      height: 18px;
+      margin-left: -9px;
+      margin-top: -9px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #ffffff 0%, #ff2a2a 42%, rgba(239, 68, 68, 0.85) 68%, rgba(239, 68, 68, 0) 100%);
+      box-shadow: 0 0 18px 6px rgba(239, 68, 68, 0.9), 0 0 36px 12px rgba(239, 68, 68, 0.45);
+      pointer-events: none;
+      transform: translate3d(-200px, -200px, 0);
+    }
+    .laser-trail {
+      position: fixed;
+      border-radius: 50%;
+      background: rgba(239, 68, 68, 0.55);
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);
+      pointer-events: none;
+    }
+    #magnifierLayer {
+      position: fixed;
+      inset: 0;
+      display: none;
+      cursor: none;
+      background: rgba(15, 23, 42, 0.06);
+    }
+    #lensGlass {
+      position: fixed;
+      width: 280px;
+      height: 280px;
+      border-radius: 50%;
+      border: 3.5px solid #f59e0b;
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.75), 0 18px 45px rgba(2, 6, 23, 0.65), inset 0 0 24px rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+      pointer-events: none;
+      background-repeat: no-repeat;
+      background-color: #0f172a;
+      transform: translate3d(-500px, -500px, 0);
+    }
+    #lensCrosshair {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    #lensCrosshair::before {
+      content: '';
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(251, 191, 36, 0.65);
+    }
+    #lensBadge {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(251, 191, 36, 0.7);
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 800;
+      direction: ltr;
+      white-space: nowrap;
+    }
+    #miniControlBar {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1.5px solid rgba(251, 191, 36, 0.65);
+      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.6);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 700;
+      z-index: 9999;
+    }
+    .swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.4);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    .swatch.active {
+      transform: scale(1.2);
+      border-color: #ffffff;
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+    }
+    .ctrl-btn {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.95);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .ctrl-btn:hover { background: rgba(51, 65, 85, 1); border-color: #fbbf24; }
+    .ctrl-btn.danger { background: #dc2626; border-color: #fca5a5; }
+    .hint-text { color: #cbd5e1; font-size: 11px; padding: 0 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="drawCanvas"></canvas>
+
+  <div id="laserLayer">
+    <div id="laserDot" class="laser-dot"></div>
+  </div>
+
+  <div id="magnifierLayer">
+    <div id="lensGlass">
+      <div id="lensCrosshair"></div>
+      <div id="lensBadge">2.4×</div>
+    </div>
+  </div>
+
+  <div id="miniControlBar">
+    <span id="modeTitle" style="color:#fbbf24;"></span>
+    <div id="colorSwatches" style="display:flex;align-items:center;gap:6px;"></div>
+    <button class="ctrl-btn" id="undoBtn" title="تراجع">↩️ تراجع</button>
+    <button class="ctrl-btn" id="clearBtn" title="مسح الشاشة">🧹 مسح</button>
+    <button class="ctrl-btn" id="refreshSnapBtn" style="display:none;" title="تحديث لقطة الشاشة">🔄 تحديث</button>
+    <span class="hint-text" id="modeHint"></span>
+    <button class="ctrl-btn danger" id="exitBtn">✕ إغلاق (Esc)</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('drawCanvas');
+    const ctx = canvas.getContext('2d');
+    const laserLayer = document.getElementById('laserLayer');
+    const laserDot = document.getElementById('laserDot');
+    const magnifierLayer = document.getElementById('magnifierLayer');
+    const lensGlass = document.getElementById('lensGlass');
+    const lensBadge = document.getElementById('lensBadge');
+    const miniBar = document.getElementById('miniControlBar');
+    const modeTitle = document.getElementById('modeTitle');
+    const colorSwatches = document.getElementById('colorSwatches');
+    const undoBtn = document.getElementById('undoBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const refreshSnapBtn = document.getElementById('refreshSnapBtn');
+    const modeHint = document.getElementById('modeHint');
+    const exitBtn = document.getElementById('exitBtn');
+
+    let currentMode = 'none';
+    let strokeColor = '#ef4444';
+    let isDrawing = false;
+    let strokes = [];
+    let activeStroke = null;
+    let trailNodes = [];
+
+    // Magnifier state
+    let snapDataUrl = '';
+    let lensZoom = 2.4;
+    let lensSize = 280;
+    let cursorX = Math.round(window.innerWidth / 2);
+    let cursorY = Math.round(window.innerHeight / 2);
+
+    const PEN_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#ffffff', '#0f172a'];
+    const HL_COLORS = ['rgba(250, 204, 21, 0.42)', 'rgba(74, 222, 128, 0.42)', 'rgba(56, 189, 248, 0.42)', 'rgba(244, 114, 182, 0.42)'];
+
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(window.innerWidth * dpr);
+      canvas.height = Math.round(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      redrawAll();
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function redrawAll() {
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      for (const s of strokes) {
+        if (!s.points || s.points.length === 0) continue;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.width;
+        ctx.beginPath();
+        ctx.moveTo(s.points[0].x, s.points[0].y);
+        for (let i = 1; i < s.points.length; i++) {
+          ctx.lineTo(s.points[i].x, s.points[i].y);
+        }
+        if (s.points.length === 1) {
+          ctx.lineTo(s.points[0].x + 0.1, s.points[0].y + 0.1);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function renderSwatches(colors) {
+      colorSwatches.innerHTML = '';
+      colors.forEach((c, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'swatch' + (c === strokeColor || (idx === 0 && !colors.includes(strokeColor)) ? ' active' : '');
+        btn.style.background = c;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          strokeColor = c;
+          renderSwatches(colors);
+        });
+        colorSwatches.appendChild(btn);
+      });
+      if (!colors.includes(strokeColor)) strokeColor = colors[0];
+    }
+
+    function updateLensPosition() {
+      const half = lensSize / 2;
+      lensGlass.style.width = lensSize + 'px';
+      lensGlass.style.height = lensSize + 'px';
+      lensGlass.style.transform = `translate3d(${Math.round(cursorX - half)}px, ${Math.round(cursorY - half)}px, 0)`;
+      if (snapDataUrl) {
+        const bgW = Math.round(window.innerWidth * lensZoom);
+        const bgH = Math.round(window.innerHeight * lensZoom);
+        const bgX = Math.round(half - cursorX * lensZoom);
+        const bgY = Math.round(half - cursorY * lensZoom);
+        lensGlass.style.backgroundImage = `url("${snapDataUrl}")`;
+        lensGlass.style.backgroundSize = `${bgW}px ${bgH}px`;
+        lensGlass.style.backgroundPosition = `${bgX}px ${bgY}px`;
+      }
+      lensBadge.textContent = `${lensZoom.toFixed(1)}×`;
+    }
+
+    async function refreshMagnifierSnapshot() {
+      try {
+        const res = await window.nagahDesktop?.captureScreenSnapshot?.();
+        if (res && res.dataUrl) {
+          snapDataUrl = res.dataUrl;
+          updateLensPosition();
+        }
+      } catch {}
+    }
+
+    function applyMode(payload) {
+      const mode = typeof payload === 'string' ? payload : (payload?.mode || 'none');
+      currentMode = mode;
+      canvas.style.display = 'none';
+      laserLayer.style.display = 'none';
+      magnifierLayer.style.display = 'none';
+      miniBar.style.display = 'none';
+      undoBtn.style.display = 'none';
+      clearBtn.style.display = 'none';
+      refreshSnapBtn.style.display = 'none';
+      colorSwatches.style.display = 'none';
+
+      if (mode === 'laser') {
+        laserLayer.style.display = 'block';
+      } else if (mode === 'pen') {
+        strokeColor = PEN_COLORS[0];
+        canvas.style.display = 'block';
+        canvas.style.cursor = 'crosshair';
+        miniBar.style.display = 'flex';
+        colorSwatches.style.display = 'flex';
+        undoBtn.style.display = 'inline-block';
+        clearBtn.style.display = 'inline-block';
+        modeTitle.textContent = '✏️ قلم التحديد';
+        modeHint.textContent = 'ارسم فوق أي تطبيق';
+        renderSwatches(PEN_COLORS);
+      } else if (mode === 'highlighter') {
+        strokeColor = HL_COLORS[0];
+        canvas.style.display = 'block';
+        canvas.style.cursor = 'crosshair';
+        miniBar.style.display = 'flex';
+        colorSwatches.style.display = 'flex';
+        undoBtn.style.display = 'inline-block';
+        clearBtn.style.display = 'inline-block';
+        modeTitle.textContent = '🖍️ ماركر التظليل';
+        modeHint.textContent = 'ظلّل فوق الشاشة';
+        renderSwatches(HL_COLORS);
+      } else if (mode === 'magnifier') {
+        if (payload?.snapshotDataUrl) {
+          snapDataUrl = payload.snapshotDataUrl;
+        }
+        if (typeof payload?.x === 'number') cursorX = payload.x;
+        if (typeof payload?.y === 'number') cursorY = payload.y;
+        lensZoom = 2.4;
+        lensSize = 290;
+        magnifierLayer.style.display = 'block';
+        miniBar.style.display = 'flex';
+        refreshSnapBtn.style.display = 'inline-block';
+        modeTitle.textContent = '🔍 العدسة المكبرة';
+        modeHint.textContent = 'بكرة الماوس أو ضغطتين للتكبير • كليك يمين أو Esc للإغلاق';
+        updateLensPosition();
+        if (!snapDataUrl) refreshMagnifierSnapshot();
+      }
+    }
+
+    // Canvas drawing handlers (pen + highlighter)
+    canvas.addEventListener('mousedown', (e) => {
+      if (currentMode !== 'pen' && currentMode !== 'highlighter') return;
+      if (e.button === 2) {
+        window.nagahDesktop?.setOverlayMode?.('none');
+        return;
+      }
+      isDrawing = true;
+      activeStroke = {
+        color: strokeColor,
+        width: currentMode === 'highlighter' ? 26 : 4.5,
+        points: [{ x: e.clientX, y: e.clientY }]
+      };
+      strokes.push(activeStroke);
+      redrawAll();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (currentMode === 'magnifier') {
+        cursorX = e.clientX;
+        cursorY = e.clientY;
+        updateLensPosition();
+        return;
+      }
+      if (!isDrawing || !activeStroke) return;
+      activeStroke.points.push({ x: e.clientX, y: e.clientY });
+      redrawAll();
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDrawing = false;
+      activeStroke = null;
+    });
+
+    // Magnifier double-click step zoom + mouse wheel smooth zoom + right-click close
+    magnifierLayer.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const steps = [1.8, 2.5, 3.5, 4.5, 6.0];
+      const next = steps.find((z) => z > lensZoom + 0.15) || steps[0];
+      lensZoom = next;
+      updateLensPosition();
+    });
+
+    magnifierLayer.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (e.shiftKey) {
+        lensSize = Math.min(460, Math.max(200, Math.round(lensSize + (e.deltaY < 0 ? 22 : -22))));
+      } else {
+        const delta = e.deltaY < 0 ? 0.4 : -0.4;
+        lensZoom = Math.min(6.5, Math.max(1.4, Number((lensZoom + delta).toFixed(2))));
+      }
+      updateLensPosition();
+    }, { passive: false });
+
+    magnifierLayer.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      window.nagahDesktop?.setOverlayMode?.('none');
+    });
+
+    undoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      strokes.pop();
+      redrawAll();
+    });
+
+    clearBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      strokes = [];
+      redrawAll();
+    });
+
+    refreshSnapBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      refreshMagnifierSnapshot();
+    });
+
+    exitBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      window.nagahDesktop?.setOverlayMode?.('none');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        window.nagahDesktop?.setOverlayMode?.('none');
+      }
+    });
+
+    // Subscribe to main-process mode & cursor broadcasts
+    window.nagahDesktop?.onOverlayModeChanged?.((payload) => {
+      applyMode(payload);
+    });
+
+    window.nagahDesktop?.onOverlayCursor?.((pt) => {
+      if (!pt || currentMode !== 'laser') return;
+      laserDot.style.transform = `translate3d(${pt.x}px, ${pt.y}px, 0)`;
+      const dot = document.createElement('div');
+      dot.className = 'laser-trail';
+      const sz = 10;
+      dot.style.width = sz + 'px';
+      dot.style.height = sz + 'px';
+      dot.style.left = (pt.x - sz / 2) + 'px';
+      dot.style.top = (pt.y - sz / 2) + 'px';
+      laserLayer.appendChild(dot);
+      trailNodes.push(dot);
+      setTimeout(() => {
+        dot.style.transition = 'opacity 0.22s ease, transform 0.22s ease';
+        dot.style.opacity = '0';
+        dot.style.transform = 'scale(0.35)';
+      }, 15);
+      setTimeout(() => {
+        if (dot.parentNode) dot.parentNode.removeChild(dot);
+        trailNodes = trailNodes.filter((n) => n !== dot);
+      }, 260);
+      if (trailNodes.length > 14) {
+        const old = trailNodes.shift();
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+      }
+    });
+  </script>
+</body>
+</html>

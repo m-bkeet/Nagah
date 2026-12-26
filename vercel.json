@@ -5,7 +5,7 @@
   "functions": {
     "api/index.js": {
       "includeFiles": "{data/database.json,data/.session_secret,firebase-applet-config.json,server/assets/fonts/**,public/logo.png,public/icon-512.png}",
-      "maxDuration": 10,
+      "maxDuration": 30,
       "memory": 1024
     }
   },

@@ -50,6 +50,51 @@
       "status": "queued"
     }
   ],
-  "auditLogs": [],
+  "auditLogs": [
+    {
+      "id": "labaud-1798246569412-8kv3",
+      "timestamp": "2026-12-26T00:56:09.412Z",
+      "action": "lab_device_trainer_unlock",
+      "branchId": "branch-1",
+      "actorId": "trainer-1787349806643",
+      "actorName": "د. محمد رمضان بخيت",
+      "actorRole": "trainer",
+      "status": "ok",
+      "details": "Trainer DR01 unlocked lab device WIN-LAB (codeOnly=true)"
+    },
+    {
+      "id": "labaud-1798246558200-esof",
+      "timestamp": "2026-12-26T00:55:58.200Z",
+      "action": "lab_device_student_unlock",
+      "branchId": "branch-1",
+      "actorId": "trainee-1789651097968-4p0y",
+      "actorName": "ادم ابراهيم بسيوني محمد بسيوني",
+      "actorRole": "student",
+      "status": "ok",
+      "details": "Student A043 unlocked lab device WIN-LAB"
+    },
+    {
+      "id": "labaud-1798246558137-tj3o",
+      "timestamp": "2026-12-26T00:55:58.137Z",
+      "action": "lab_device_student_unlock",
+      "branchId": "branch-1",
+      "actorId": "trainee-1789651097968-4p0y",
+      "actorName": "ادم ابراهيم بسيوني محمد بسيوني",
+      "actorRole": "student",
+      "status": "ok",
+      "details": "Student A043 unlocked lab device WIN-LAB"
+    },
+    {
+      "id": "labaud-1798246558089-d1hk",
+      "timestamp": "2026-12-26T00:55:58.089Z",
+      "action": "lab_device_student_unlock",
+      "branchId": "branch-1",
+      "actorId": "trainee-1789651097968-4p0y",
+      "actorName": "ادم ابراهيم بسيوني محمد بسيوني",
+      "actorRole": "student",
+      "status": "ok",
+      "details": "Student A043 unlocked lab device WIN-LAB"
+    }
+  ],
   "usedNonces": {}
 }

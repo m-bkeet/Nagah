@@ -797,13 +797,27 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(paymentData)
     }),
-  quickPay: (data: { traineeId: string; targetMonth?: string; amount?: number; paymentMethod?: string; notes?: string }) =>
-    request<{ success: boolean; payment: Payment; trainee: Trainee }>('/finance/payments/quick-pay', {
+  quickPay: (data: { traineeId: string; targetMonth?: string; paidMonths?: string[]; nextDueDate?: string; trainerId?: string; amount?: number; paymentMethod?: string; notes?: string }) =>
+    request<{ success: boolean; payment: Payment; trainee: Trainee; cloudSynced?: boolean; savedLocally?: boolean }>('/finance/payments/quick-pay', {
       method: 'POST',
       body: JSON.stringify(data)
     }),
-  quickBatchPay: (data: { traineeIds: string[]; targetMonth?: string; paymentMethod?: string }) =>
-    request<{ success: boolean; count: number; payments: Payment[]; trainees: Trainee[] }>('/finance/payments/quick-batch-pay', {
+  quickBatchPay: (data: {
+    traineeIds: string[];
+    items?: Array<{ traineeId: string; amount?: number; paidMonths?: string[]; targetMonth?: string }>;
+    targetMonth?: string;
+    paymentMethod?: string;
+    allowDuplicate?: boolean;
+  }) =>
+    request<{
+      success: boolean;
+      count: number;
+      skippedAlreadyPaid?: number;
+      payments: Payment[];
+      trainees: Trainee[];
+      cloudSynced?: boolean;
+      savedLocally?: boolean;
+    }>('/finance/payments/quick-batch-pay', {
       method: 'POST',
       body: JSON.stringify(data)
     }),
@@ -1006,6 +1020,9 @@ export const api = {
     targetLanguage?: 'auto' | 'ar' | 'en';
     extractedText?: string;
     pageImages?: string[];
+    startPage?: number;
+    endPage?: number;
+    bookTitle?: string;
   }) =>
     request<{
       success: boolean;

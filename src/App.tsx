@@ -9,40 +9,47 @@ import { AudioAutoplayUnlockBanner } from './components/AudioAutoplayUnlockBanne
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalAccessGuard } from './components/PortalAccessGuard';
 import { attachVaultWindowLifecycle } from './services/localCourseVaultService';
+import {
+  getLockedPwaScope,
+  resolvePwaScopeFromTab,
+  syncManifestLinkForScope,
+  getCanonicalPathForScope
+} from './utils/pwaContext';
 
-// Resilient Lazy Import Helper with In-Place Retry (avoids reload storms that trigger Rate Exceeded)
+import { Header } from './components/Header';
+import { Sidebar } from './components/Sidebar';
+import { MobileAppNavigation } from './components/MobileAppNavigation';
+
+// Resilient Lazy Import Helper with In-Place Multi-Step Retry
 const lazyWithRetry = <T extends React.ComponentType<any>>(
   importFn: () => Promise<{ default: T }>
 ) =>
   lazy(async () => {
-    try {
-      const component = await importFn();
-      sessionStorage.removeItem('retry_lazy_refresh');
-      return component;
-    } catch (firstErr) {
-      await new Promise((r) => setTimeout(r, 600));
+    const delays = [0, 500, 1400, 2800];
+    let lastError: unknown;
+    for (let i = 0; i < delays.length; i++) {
+      if (delays[i] > 0) {
+        await new Promise((r) => setTimeout(r, delays[i]));
+      }
       try {
         const component = await importFn();
-        sessionStorage.removeItem('retry_lazy_refresh');
+        try { sessionStorage.removeItem('retry_lazy_refresh'); } catch {}
         return component;
-      } catch (error) {
-        console.warn('[LazyRetry] Dynamic module fetch failed:', error);
-        const lastReload = Number(sessionStorage.getItem('retry_lazy_refresh_ts') || '0');
-        const isDevHost = typeof window !== 'undefined' && (window.location.hostname.includes('ais-dev') || window.location.hostname === 'localhost');
-        if (!isDevHost && Date.now() - lastReload > 60000) {
-          sessionStorage.setItem('retry_lazy_refresh_ts', String(Date.now()));
-          window.location.reload();
-          return new Promise<{ default: T }>(() => {});
-        }
-        throw error;
+      } catch (err) {
+        lastError = err;
       }
     }
+    console.warn('[LazyRetry] Dynamic module fetch failed after retries:', lastError);
+    try {
+      const lastReload = Number(sessionStorage.getItem('retry_lazy_refresh_ts') || '0');
+      if (Date.now() - lastReload > 30000) {
+        sessionStorage.setItem('retry_lazy_refresh_ts', String(Date.now()));
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
+      }
+    } catch {}
+    throw lastError;
   });
-
-// Navigation & Layout Components (Lazy-loaded so login/public portals skip admin shell and initial boot is instant)
-const Header = lazyWithRetry(() => import('./components/Header').then(m => ({ default: m.Header })));
-const Sidebar = lazyWithRetry(() => import('./components/Sidebar').then(m => ({ default: m.Sidebar })));
-const MobileAppNavigation = lazyWithRetry(() => import('./components/MobileAppNavigation').then(m => ({ default: m.MobileAppNavigation })));
 
 // Lazy Loaded Views & Global Overlays (ultra-fast first paint on mobile 4G)
 const LoginView = lazyWithRetry(() => import('./views/LoginView').then(m => ({ default: m.LoginView })));
@@ -146,6 +153,12 @@ const AppContent: React.FC = () => {
     if (typeof window === 'undefined') return { tab: 'dashboard', taskId: null };
 
     const searchParams = new URLSearchParams(window.location.search);
+    const lockedPwaScope = getLockedPwaScope();
+    if (lockedPwaScope === 'lab') return { tab: 'kiosk', taskId: searchParams.get('task') };
+    if (lockedPwaScope === 'trainer') return { tab: 'trainer_portal', taskId: searchParams.get('task') };
+    if (lockedPwaScope === 'student') return { tab: 'student_portal', taskId: searchParams.get('task') };
+    if (lockedPwaScope === 'parent') return { tab: 'parent_portal', taskId: searchParams.get('task') };
+
     if (searchParams.has('verifyReceipt') || searchParams.has('verify') || searchParams.has('id') || searchParams.has('serial') || searchParams.has('attestation')) {
       return { tab: 'verify_document', taskId: null };
     }
@@ -235,6 +248,12 @@ const AppContent: React.FC = () => {
     }
     if (searchParams.get('projector') === 'true') return { tab: 'dashboard', taskId };
 
+    if (lockedPwaScope === 'admin') {
+      const isSignedTok = (t: string | null) => Boolean(t && t.startsWith('nagah_v1.') && t.split('.').length === 3);
+      const hasAdminTok = isSignedTok(sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token'));
+      return { tab: hasAdminTok ? 'dashboard' : 'login', taskId };
+    }
+
     // If no specific view or path is specified on the root URL, auto-resume the user's saved authenticated portal
     if (!view && (!pathname || pathname === '')) {
       if (typeof window !== 'undefined') {
@@ -272,7 +291,35 @@ const AppContent: React.FC = () => {
   const activeTab = navState.tab;
   const directTaskId = navState.taskId;
 
+  const lockedPwaScope = getLockedPwaScope();
+
   const setActiveTab = (tab: string) => {
+    const nextScope = resolvePwaScopeFromTab(tab, isAuthenticated);
+
+    // Enforce strict post-install permission boundary when running inside a scoped installed PWA
+    if (lockedPwaScope && lockedPwaScope !== 'home') {
+      if (lockedPwaScope === 'lab' && nextScope !== 'lab') return;
+      if (lockedPwaScope === 'trainer' && nextScope !== 'trainer') return;
+      if (lockedPwaScope === 'student' && nextScope !== 'student') return;
+      if (lockedPwaScope === 'parent' && nextScope !== 'parent') return;
+      if (lockedPwaScope === 'admin' && nextScope !== 'admin') return;
+    }
+
+    // When crossing PWA scope boundaries in a regular web browser (e.g., Vercel / -> /lab or /trainer-portal),
+    // perform a clean navigation to the section's canonical path so the browser binds its Install App prompt
+    // strictly to that section's scoped manifest instead of the previous page's manifest.
+    if (typeof window !== 'undefined' && !(window as any).nagahDesktop) {
+      const currentScope = resolvePwaScopeFromTab(activeTab, isAuthenticated);
+      if (nextScope !== currentScope) {
+        const targetPath = getCanonicalPathForScope(nextScope);
+        const curPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+        if (curPath !== targetPath) {
+          window.location.assign(targetPath);
+          return;
+        }
+      }
+    }
+
     setNavState(prev => ({ ...prev, tab }));
   };
 
@@ -289,6 +336,12 @@ const AppContent: React.FC = () => {
     };
   }, []);
 
+  // Keep the active <link rel="manifest"> strictly synced to the section currently on screen
+  useEffect(() => {
+    const scope = lockedPwaScope || resolvePwaScopeFromTab(activeTab, isAuthenticated);
+    syncManifestLinkForScope(scope);
+  }, [activeTab, isAuthenticated, lockedPwaScope]);
+
   const activeDesktopRole =
     typeof window !== 'undefined'
       ? (new URLSearchParams(window.location.search).get('appRole') ||
@@ -299,15 +352,22 @@ const AppContent: React.FC = () => {
   // Automatically transition out of login view into dashboard (or finance for Accountant) as soon as login succeeds
   useEffect(() => {
     if (isAuthenticated && (activeTab === 'login' || activeTab === 'signin' || activeTab === 'auth')) {
-      setActiveTab(activeDesktopRole === 'accountant' || user?.role === 'accountant' ? 'finance' : 'dashboard');
+      setNavState(prev => ({
+        ...prev,
+        tab: activeDesktopRole === 'accountant' || user?.role === 'accountant' ? 'finance' : 'dashboard'
+      }));
       try {
         const url = new URL(window.location.href);
-        if (url.searchParams.has('view') || url.pathname === '/login' || url.pathname === '/admin') {
-          window.history.replaceState({}, '', activeDesktopRole ? `/?appRole=${activeDesktopRole}` : '/');
+        if (url.searchParams.has('view') || url.pathname === '/login') {
+          const qs = new URLSearchParams();
+          if (activeDesktopRole) qs.set('appRole', activeDesktopRole);
+          if (lockedPwaScope === 'admin') qs.set('pwa_app', 'admin');
+          const qStr = qs.toString();
+          window.history.replaceState({}, '', `/admin${qStr ? `?${qStr}` : ''}`);
         }
       } catch {}
     }
-  }, [isAuthenticated, activeTab, activeDesktopRole, user?.role]);
+  }, [isAuthenticated, activeTab, activeDesktopRole, user?.role, lockedPwaScope]);
 
   // Keep SEO title, canonical URL, and meta description accurate per public route
   useEffect(() => {
@@ -698,10 +758,13 @@ const AppContent: React.FC = () => {
             initialTab={aiModalTab} 
           />
         )}
-        {/* Conditional Floating Tools (Trainer Portal and Interactive Sessions / Attendance only) */}
-        {(activeTab === 'trainer_portal' || activeTab === 'interactive' || activeTab === 'attendance') && (
-          <FloatingTeachingToolsOverlay />
-        )}
+        {/* Floating Teaching Tools Overlay across Admin Main Platform & Trainer Portal (excluded for accountant-only & public student/parent preview tabs) */}
+        {activeDesktopRole !== 'accountant' &&
+          user?.role !== 'accountant' &&
+          activeTab !== 'student_portal' &&
+          activeTab !== 'parent_portal' && (
+            <FloatingTeachingToolsOverlay />
+          )}
         <PwaUpdateToast />
         <IdleSleepWatcher />
         <AutoLocalBackupWatcher />

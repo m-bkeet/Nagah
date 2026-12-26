@@ -56,6 +56,7 @@ import {
   drawRecognizedShape,
   renderSmoothStroke
 } from '../utils/smartDrawEngine';
+import { captureViewportForMagnifier } from '../utils/magnifierSnapshot';
 
 interface FloatingTeachingToolsOverlayProps {
   activeSessionId?: string;
@@ -156,11 +157,33 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   const [laserPos, setLaserPos] = useState<{ x: number; y: number }>({ x: -100, y: -100 });
   const [laserTrail, setLaserTrail] = useState<Array<{ id: number; x: number; y: number }>>([]);
 
-  // Magnifier Lens State
-  const [lensPos, setLensPos] = useState<{ x: number; y: number }>({ x: 200, y: 200 });
-  const [lensZoom, setLensZoom] = useState<number>(3.0);
-  const [lensRadius, setLensRadius] = useState<number>(240);
-  // Safe optical focus ring without raw HTML cloning
+  // Magnifier Lens State (True Optical Raster Magnification — Zero innerHTML / XSS-free)
+  const [lensPos, setLensPos] = useState<{ x: number; y: number }>(() => ({
+    x: typeof window !== 'undefined' ? Math.round(window.innerWidth / 2) : 320,
+    y: typeof window !== 'undefined' ? Math.round(window.innerHeight / 2) : 240
+  }));
+  const [lensZoom, setLensZoom] = useState<number>(2.5);
+  const [lensRadius, setLensRadius] = useState<number>(280);
+  const [lensSnapshot, setLensSnapshot] = useState<{ dataUrl: string; width: number; height: number } | null>(null);
+  const [isCapturingLens, setIsCapturingLens] = useState<boolean>(false);
+  const lensCaptureInFlightRef = useRef<boolean>(false);
+
+  const refreshLensSnapshot = useCallback(async () => {
+    if (lensCaptureInFlightRef.current) return;
+    lensCaptureInFlightRef.current = true;
+    setIsCapturingLens(true);
+    try {
+      const snap = await captureViewportForMagnifier();
+      if (snap) {
+        setLensSnapshot(snap);
+      }
+    } catch {
+      // Quiet fallback
+    } finally {
+      lensCaptureInFlightRef.current = false;
+      setIsCapturingLens(false);
+    }
+  }, []);
 
   // Focus Mode State
   const [focusCenter, setFocusCenter] = useState<{ x: number; y: number }>({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
@@ -417,7 +440,55 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       }
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+
+    // Also subscribe directly to Electron Desktop Floating Toolbar IPC events
+    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+    let unsubDesktopAction: (() => void) | null = null;
+    if (desktopBridge && typeof desktopBridge.onTrainerAction === 'function') {
+      unsubDesktopAction = desktopBridge.onTrainerAction((rawAction: string) => {
+        const action = String(rawAction || '');
+        if (action === 'toggle_laser') {
+          setActiveTool((prev) => {
+            const next = prev === 'laser' ? 'none' : 'laser';
+            showToast(next === 'laser' ? 'تم تفعيل مؤشر الليزر 🔴' : 'تم إيقاف مؤشر الليزر', 'info');
+            return next;
+          });
+        } else if (action === 'open_quick_stars') {
+          desktopBridge.restoreMainWindow?.();
+          setActiveTool('points');
+          setIsIsOpen(true);
+        } else if (action === 'open_fortune_wheel') {
+          desktopBridge.restoreMainWindow?.();
+          setActiveTool('wheel');
+          setIsIsOpen(true);
+        } else if (action === 'toggle_pen') {
+          setActiveTool((prev) => (prev === 'pen' ? 'none' : 'pen'));
+        } else if (action === 'toggle_highlighter') {
+          setActiveTool((prev) => (prev === 'highlighter' ? 'none' : 'highlighter'));
+        } else if (action === 'toggle_lens') {
+          setActiveTool((prev) => (prev === 'lens' ? 'none' : 'lens'));
+        } else if (action === 'toggle_screen_share') {
+          let handledByStudio = false;
+          const ev = new CustomEvent('nagah:desktop-toggle-screen-share', {
+            detail: { markHandled: () => { handledByStudio = true; } }
+          });
+          window.dispatchEvent(ev);
+          if (!handledByStudio) {
+            desktopBridge.restoreMainWindow?.();
+            setIsLabCommandHubOpen(true);
+            showToast('افتح استوديو العرض في الجلسات التفاعلية لبدء مشاركة الشاشة مباشرة', 'info');
+          }
+        } else if (action === 'open_lab_hub') {
+          desktopBridge.restoreMainWindow?.();
+          setIsLabCommandHubOpen(true);
+        }
+      });
+    }
+
+    return () => {
+      window.removeEventListener('message', onMessage);
+      try { unsubDesktopAction?.(); } catch {}
+    };
   }, [activeBranchId, showToast]);
 
   // Initialize Canvas for Drawing Overlay
@@ -481,23 +552,48 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     const handleWheelZoom = (e: WheelEvent) => {
       if (activeTool === 'lens') {
         e.preventDefault();
-        if (e.deltaY < 0) {
-          // Scroll Up: Increase Zoom & Lens Radius
-          setLensZoom(prev => Math.min(8.0, Number((prev + 0.3).toFixed(1))));
-          setLensRadius(prev => Math.min(480, prev + 20));
-        } else {
-          // Scroll Down: Decrease Zoom
-          setLensZoom(prev => Math.max(1.5, Number((prev - 0.3).toFixed(1))));
-          setLensRadius(prev => Math.max(140, prev - 20));
+        if (e.shiftKey) {
+          // Shift + Wheel adjusts glass diameter separately
+          setLensRadius(prev =>
+            e.deltaY < 0 ? Math.min(440, prev + 24) : Math.max(180, prev - 24)
+          );
+          return;
         }
+        // Standard Wheel strictly magnifies/de-magnifies what is UNDERNEATH the lens!
+        if (e.deltaY < 0) {
+          setLensZoom(prev => Math.min(6.5, Number((prev + 0.4).toFixed(1))));
+        } else {
+          setLensZoom(prev => Math.max(1.4, Number((prev - 0.4).toFixed(1))));
+        }
+      }
+    };
+
+    const handleDoubleClickZoom = (e: MouseEvent) => {
+      if (activeTool === 'lens') {
+        const targetEl = e.target as HTMLElement | null;
+        if (targetEl?.closest?.('[data-magnifier-ignore="true"]')) return;
+        e.preventDefault();
+        const zoomSteps = [1.8, 2.5, 3.5, 4.5, 6.0];
+        setLensZoom(prev => zoomSteps.find(z => z > prev + 0.15) ?? zoomSteps[0]);
+      }
+    };
+
+    const handleLensContextClose = (e: MouseEvent) => {
+      if (activeTool === 'lens') {
+        e.preventDefault();
+        setActiveTool('none');
       }
     };
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('wheel', handleWheelZoom, { passive: false });
+    window.addEventListener('dblclick', handleDoubleClickZoom);
+    window.addEventListener('contextmenu', handleLensContextClose);
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('wheel', handleWheelZoom);
+      window.removeEventListener('dblclick', handleDoubleClickZoom);
+      window.removeEventListener('contextmenu', handleLensContextClose);
     };
   }, [activeTool]);
 
@@ -551,15 +647,38 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     return () => window.removeEventListener('keydown', handleKeyDownShortcuts);
   }, [activeTool, isOpen, isPinned, showToast]);
 
-  // Safe optical lens activation (no raw DOM innerHTML cloning)
+  // Capture crisp raster viewport snapshot whenever the Optical Magnifier activates or the view updates
   useEffect(() => {
-    if (activeTool === 'lens') {
-      document.documentElement.style.scrollBehavior = 'smooth';
+    if (activeTool !== 'lens') {
+      setLensSnapshot(null);
+      return;
     }
-    return () => {
-      document.documentElement.style.scrollBehavior = '';
+
+    // Immediate capture on open
+    refreshLensSnapshot();
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        refreshLensSnapshot();
+      }, 180);
     };
-  }, [activeTool]);
+
+    const handleUnderlyingClick = (e: MouseEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest?.('[data-magnifier-ignore="true"]')) return;
+      scheduleRefresh();
+    };
+
+    window.addEventListener('resize', scheduleRefresh);
+    window.addEventListener('click', handleUnderlyingClick, true);
+    return () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      window.removeEventListener('resize', scheduleRefresh);
+      window.removeEventListener('click', handleUnderlyingClick, true);
+    };
+  }, [activeTool, refreshLensSnapshot]);
 
   // Canvas Drawing Handlers (Single-pass smooth stroke + Auto-shape + True Multiply Highlighter!)
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
@@ -830,6 +949,30 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   // Unified Central Tool Activation & History Tracking
   const handleSelectTool = (toolId: string) => {
     if (toolId === 'popout') {
+      const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+      const agentBridge = typeof window !== 'undefined' ? (window as any).nagahLabAgent : null;
+      if (desktopBridge?.minimizeToFloatingToolbar) {
+        desktopBridge.minimizeToFloatingToolbar();
+        showToast('تم تثبيت الشريط العائم فوق سطح المكتب وتصغير المنصة ↗️', 'success');
+        audioService.playChime([700, 900]);
+        if (!isPinned) setIsIsOpen(false);
+        return;
+      }
+      if (desktopBridge?.showFloatingToolbar) {
+        desktopBridge.showFloatingToolbar();
+        desktopBridge.minimizeWindow?.();
+        showToast('تم تثبيت الشريط العائم فوق سطح المكتب ↗️', 'success');
+        audioService.playChime([700, 900]);
+        if (!isPinned) setIsIsOpen(false);
+        return;
+      }
+      if (agentBridge?.minimizeToBubble) {
+        agentBridge.minimizeToBubble({ hideBubble: false });
+        showToast('تم تثبيت الشريط العائم فوق سطح المكتب ↗️', 'success');
+        audioService.playChime([700, 900]);
+        if (!isPinned) setIsIsOpen(false);
+        return;
+      }
       setIsPoppedOut(!isPoppedOut);
       showToast(!isPoppedOut ? 'تم فتح الأدوات في نافذة منفصلة ↗️' : 'تم استعادة الأدوات ↙️', 'info');
       audioService.playChime([700, 900]);
@@ -876,27 +1019,38 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
     // Intelligent Desktop & ZoomIt Integration (Unified Experience)
     if (nextTool !== 'none') {
+      const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
       if (toolId === 'pen' || toolId === 'highlighter') {
-        try {
-          window.location.href = 'nagah-zoomit://draw';
-        } catch (e) {}
+        if (!desktopBridge) {
+          try {
+            window.location.href = 'nagah-zoomit://draw';
+          } catch (e) {}
+        }
         showToast('تم تفعيل القلم المتكامل (المنصة + سطح المكتب 🖊️)', 'success');
-      } else if (toolId === 'screen_zoom' || toolId === 'lens') {
+      } else if (toolId === 'screen_zoom') {
         try {
           const bridge = (window as any).nagahLabAgent;
-          if (bridge && typeof bridge.openMagnifier === 'function') {
+          if (desktopBridge?.setOverlayMode) {
+            desktopBridge.showFloatingToolbar?.();
+            desktopBridge.setOverlayMode('magnifier');
+          } else if (bridge && typeof bridge.openMagnifier === 'function') {
             bridge.openMagnifier();
           } else {
-            window.location.href = 'nagah-zoomit://zoom';
+            // Fallback to built-in optical magnifier lens on web
+            setActiveTool('lens');
           }
         } catch (e) {}
-        showToast('تم تفعيل العدسة المكبرة للتكبير فوق المنصة والوورد والباوربوينت 🔍', 'success');
+        showToast('تم تفعيل العدسة المكبرة — لف البكرة للتكبير فوق المحتوى 🔍', 'success');
+      } else if (toolId === 'lens') {
+        showToast('تم تفعيل العدسة المكبرة — لف بكرة الماوس لتكبير ما تحت العدسة 🔍', 'success');
       } else if (toolId === 'focus') {
         showToast('تم تفعيل بقعة التركيز والشاشة المعتمة 🎯', 'success');
       } else if (toolId === 'laser') {
-        try {
-          window.location.href = 'nagah-zoomit://live';
-        } catch (e) {}
+        if (!desktopBridge) {
+          try {
+            window.location.href = 'nagah-zoomit://live';
+          } catch (e) {}
+        }
         showToast('تم تفعيل مؤشر الليزر التفاعلي 🔴', 'success');
       }
     }
@@ -1122,34 +1276,51 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* OVERLAY 3: Safe Optical Highlight Lens (Zero innerHTML / XSS-free) */}
+      {/* OVERLAY 3: True Optical Magnifying Glass (XSS-Free Raster Zoom) */}
       {/* ---------------------------------------------------- */}
-      {activeTool === 'lens' && (
-        <div
-          className="fixed z-[9995] pointer-events-none rounded-full border-4 border-amber-400 shadow-[0_0_50px_rgba(245,158,11,0.75)] bg-amber-400/5 backdrop-contrast-125 backdrop-brightness-105 overflow-hidden transform -translate-x-1/2 -translate-y-1/2 transition-all duration-75"
-          style={{
-            left: lensPos.x,
-            top: lensPos.y,
-            width: `${lensRadius}px`,
-            height: `${lensRadius}px`,
-            boxShadow: '0 0 40px rgba(245, 158, 11, 0.65), inset 0 0 24px rgba(245, 158, 11, 0.25)'
-          }}
-        >
-          {/* Precision Target Center Reticle */}
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-75 z-20">
-            <div className="w-8 h-8 border border-amber-400/80 rounded-full animate-ping" />
-            <div className="w-1.5 h-1.5 bg-amber-400 rounded-full shadow-[0_0_8px_#f59e0b]" />
-          </div>
+      {activeTool === 'lens' && (() => {
+        const half = lensRadius / 2;
+        const snapW = lensSnapshot?.width || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+        const snapH = lensSnapshot?.height || (typeof window !== 'undefined' ? window.innerHeight : 720);
+        const bgW = Math.round(snapW * lensZoom);
+        const bgH = Math.round(snapH * lensZoom);
+        const bgX = Math.round(half - lensPos.x * lensZoom);
+        const bgY = Math.round(half - lensPos.y * lensZoom);
 
-          {/* Zoom Level Indicator */}
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-900/85 text-amber-300 text-[10px] font-black z-30">
-            عدسة التركيز ({lensZoom.toFixed(1)}x)
-          </div>
+        return (
+          <div
+            data-magnifier-ignore="true"
+            className="fixed z-[9995] pointer-events-none rounded-full border-4 border-amber-400 overflow-hidden"
+            style={{
+              left: `${Math.round(lensPos.x - half)}px`,
+              top: `${Math.round(lensPos.y - half)}px`,
+              width: `${lensRadius}px`,
+              height: `${lensRadius}px`,
+              backgroundColor: lensSnapshot ? '#0f172a' : 'rgba(15, 23, 42, 0.25)',
+              backgroundImage: lensSnapshot ? `url("${lensSnapshot.dataUrl}")` : undefined,
+              backgroundRepeat: 'no-repeat',
+              backgroundSize: lensSnapshot ? `${bgW}px ${bgH}px` : undefined,
+              backgroundPosition: lensSnapshot ? `${bgX}px ${bgY}px` : undefined,
+              boxShadow:
+                '0 0 0 2px rgba(15, 23, 42, 0.85), 0 18px 50px rgba(2, 6, 23, 0.65), inset 0 0 22px rgba(255, 255, 255, 0.22)',
+              willChange: 'left, top, background-position, background-size'
+            }}
+          >
+            {/* Subtle Center Hairline Target Dot (unobtrusive so magnified text stays crystal clear) */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+              <div className="w-2.5 h-2.5 rounded-full border border-amber-400/75 bg-amber-400/20 shadow-[0_0_6px_rgba(245,158,11,0.7)]" />
+            </div>
 
-          {/* Optical Glass Lens Reflection Glare */}
-          <div className="absolute inset-0 rounded-full pointer-events-none bg-gradient-to-tr from-amber-500/10 via-transparent to-white/15 border-2 border-amber-300/50 z-30" />
-        </div>
-      )}
+            {/* Optical Zoom Level Indicator */}
+            <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-slate-950/90 border border-amber-400/60 text-amber-300 text-[11px] font-black font-mono z-30 shadow-md whitespace-nowrap" dir="ltr">
+              {isCapturingLens && !lensSnapshot ? 'جاري التقاط الشاشة...' : `🔍 ${lensZoom.toFixed(1)}×`}
+            </div>
+
+            {/* Realistic Curved Optical Glass Reflection Glare */}
+            <div className="absolute inset-0 rounded-full pointer-events-none bg-gradient-to-tr from-transparent via-transparent to-white/15 ring-1 ring-inset ring-white/30 z-30" />
+          </div>
+        );
+      })()}
 
       {/* ---------------------------------------------------- */}
       {/* OVERLAY 4: Focus Mode (Spotlight Dimming) */}
@@ -1207,6 +1378,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* FLOATING ACTION TOOLBAR BUTTON & RADIAL CIRCULAR MENU */}
       {/* ---------------------------------------------------- */}
       <div
+        data-magnifier-ignore="true"
         className={`hidden md:block fixed z-[135] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
         style={
           isPoppedOut
@@ -1340,7 +1512,10 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* FLOATING ACTIVE TOOL CONTEXT CONTROL STRIP */}
       {/* ---------------------------------------------------- */}
       {activeTool !== 'none' && ['pen', 'highlighter', 'laser', 'lens', 'focus'].includes(activeTool) && (
-        <div className="fixed top-4 inset-x-0 mx-auto z-[9996] w-max max-w-[95vw] bg-slate-900/95 backdrop-blur-2xl border border-slate-700/80 px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-3 text-white text-xs dir-rtl animate-fade-in-down">
+        <div
+          data-magnifier-ignore="true"
+          className="fixed top-4 inset-x-0 mx-auto z-[9996] w-max max-w-[95vw] bg-slate-900/95 backdrop-blur-2xl border border-slate-700/80 px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-3 text-white text-xs dir-rtl animate-fade-in-down"
+        >
           {/* Active Tool Label Badge */}
           <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-800 rounded-xl border border-slate-700 text-amber-300 font-bold">
             {activeTool === 'pen' && <PenTool className="w-3.5 h-3.5 text-red-400" />}
@@ -1404,18 +1579,44 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
           {/* Controls for Magnifier Lens */}
           {activeTool === 'lens' && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-slate-400 text-[11px]">التكبير:</span>
-              {[2.0, 3.0, 4.0, 5.0].map(z => (
+              {[2.0, 3.0, 4.0, 5.5].map(z => (
                 <button
                   key={z}
+                  type="button"
                   onClick={() => setLensZoom(z)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${lensZoom === z ? 'bg-blue-500 text-slate-950 font-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${Math.abs(lensZoom - z) < 0.25 ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
                 >
-                  {z}x
+                  {z}×
                 </button>
               ))}
-              <span className="text-slate-500 font-mono text-[10px] hidden sm:inline">(عجلة الماوس تضبط القطر)</span>
+              <span className="text-slate-600">|</span>
+              <span className="text-slate-400 text-[11px] hidden sm:inline">الحجم:</span>
+              {[
+                { size: 220, label: 'صغير' },
+                { size: 280, label: 'متوسط' },
+                { size: 360, label: 'كبير' }
+              ].map((opt) => (
+                <button
+                  key={opt.size}
+                  type="button"
+                  onClick={() => setLensRadius(opt.size)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${lensRadius === opt.size ? 'bg-blue-500 text-white font-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={refreshLensSnapshot}
+                disabled={isCapturingLens}
+                className="px-2 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-[10px] font-black transition-all cursor-pointer disabled:opacity-50"
+                title="تحديث صورة الشاشة تحت العدسة"
+              >
+                🔄 تحديث
+              </button>
+              <span className="text-slate-400 text-[10px] hidden lg:inline">(بكرة الماوس للتكبير • كليك يمين للإغلاق)</span>
             </div>
           )}
 

@@ -1,5 +1,7 @@
 import { GRADE4_ICT_TERM1_BANK } from './grade4IctTerm1';
 import { PREP1_ICT_TERM1_BANK } from './prep1IctTerm1';
+import { PREP2_ICT_TERM1_SUMMARIES, PREP2_ICT_TERM1_BANK } from './prep2IctTerm1';
+import { SEC1_ICT_TERM1_SUMMARIES, SEC1_ICT_TERM1_BANK } from './sec1IctTerm1';
 import {
   GRADE5_ICT_BANK,
   GRADE6_ICT_BANK,
@@ -59,7 +61,9 @@ export type KahootCurriculumGradeKey =
   | 'grade5'
   | 'grade6'
   | 'prep1'
+  | 'prep2'
   | 'prep3'
+  | 'sec1'
   | 'sec2'
   | 'general';
 
@@ -75,9 +79,23 @@ interface RawBankItem {
   lessonTitle: string;
   questionType: 'mcq' | 'true_false' | 'fill_blanks' | 'short_answer';
   questionText: string;
+  questionTextAr?: string;
   options?: string[];
+  optionsAr?: string[];
   correctAnswer: string;
   explanation: string;
+  explanationAr?: string;
+}
+
+function normalizeBilingualBank(
+  bank: Array<Omit<RawBankItem, 'lessonTitle'> & { lessonTitle?: string }>,
+  summaries: Array<{ lessonId: string; titleAr?: string; titleEn?: string }>
+): RawBankItem[] {
+  const titleMap = new Map(summaries.map((s) => [s.lessonId, s.titleAr || s.titleEn || s.lessonId]));
+  return bank.map((q) => ({
+    ...q,
+    lessonTitle: q.lessonTitle || titleMap.get(q.lessonId) || q.lessonId
+  }));
 }
 
 interface GradeBankConfig {
@@ -118,11 +136,25 @@ const GRADE_CONFIGS: GradeBankConfig[] = [
     questions: PREP1_ICT_TERM1_BANK
   },
   {
+    gradeKey: 'prep2',
+    gradeLabelAr: 'تانية إعدادي لغات (Prep 2)',
+    subjectLabelAr: 'الأنظمة الذكية والويب — Prep 2',
+    emoji: '🧠',
+    questions: normalizeBilingualBank(PREP2_ICT_TERM1_BANK, PREP2_ICT_TERM1_SUMMARIES)
+  },
+  {
     gradeKey: 'prep3',
     gradeLabelAr: 'تالتة إعدادي 2027 (AI & Python)',
     subjectLabelAr: 'الذكاء الاصطناعي وبايثون 2027 — Prep 3',
     emoji: '🐍',
     questions: PREP3_ICT_2027_BANK
+  },
+  {
+    gradeKey: 'sec1',
+    gradeLabelAr: 'أولى ثانوي 2027 (Programming & AI)',
+    subjectLabelAr: 'البرمجة والذكاء الاصطناعي — Sec 1',
+    emoji: '⚡',
+    questions: normalizeBilingualBank(SEC1_ICT_TERM1_BANK, SEC1_ICT_TERM1_SUMMARIES)
   },
   {
     gradeKey: 'sec2',
@@ -153,11 +185,14 @@ function toKahootItem(
       id: `kh-${q.id}`,
       type: 'true_false',
       question: q.questionText,
+      questionAr: q.questionTextAr,
       options: ['True ✅ (صواب)', 'False ❌ (خطأ)'],
+      optionsAr: ['صواب ✅', 'خطأ ❌'],
       correctIndex: isTrue ? 0 : 1,
       timeLimit: 15,
       pointsType: isDoublePoints ? 'double' : 'normal',
       explanation: q.explanation,
+      explanationAr: q.explanationAr,
       emojiOrTheme: isTrue ? '✅' : '⚡'
     };
   }
@@ -176,11 +211,14 @@ function toKahootItem(
       id: `kh-${q.id}`,
       type: 'mcq',
       question: q.questionText,
+      questionAr: q.questionTextAr,
       options: opts,
+      optionsAr: Array.isArray(q.optionsAr) ? q.optionsAr.slice(0, 4) : undefined,
       correctIndex: Math.max(0, cIdx),
       timeLimit: 20,
       pointsType: isDoublePoints ? 'double' : 'normal',
       explanation: q.explanation,
+      explanationAr: q.explanationAr,
       emojiOrTheme: '🎯'
     };
   }
@@ -192,12 +230,14 @@ function toKahootItem(
       id: `kh-${q.id}`,
       type: 'fill_blank',
       question: q.questionText,
+      questionAr: q.questionTextAr,
       options: [ans],
       correctIndex: 0,
       acceptedAnswers: [ans],
       timeLimit: 25,
       pointsType: isDoublePoints ? 'double' : 'normal',
       explanation: q.explanation,
+      explanationAr: q.explanationAr,
       emojiOrTheme: '✍️'
     };
   }
@@ -208,12 +248,14 @@ function toKahootItem(
       id: `kh-${q.id}`,
       type: 'short_answer',
       question: q.questionText,
+      questionAr: q.questionTextAr,
       options: [ans],
       correctIndex: 0,
       acceptedAnswers: [ans],
       timeLimit: 30,
       pointsType: isDoublePoints ? 'double' : 'normal',
       explanation: q.explanation,
+      explanationAr: q.explanationAr,
       emojiOrTheme: '📝'
     };
   }
@@ -362,7 +404,9 @@ export const KAHOOT_GRADE_FILTER_OPTIONS: Array<{
   { key: 'grade5', label: 'الصف الخامس الابتدائي (ICT 5)' },
   { key: 'grade6', label: 'الصف السادس الابتدائي (ICT 6)' },
   { key: 'prep1', label: 'أولى إعدادي لغات (Prep 1)' },
+  { key: 'prep2', label: 'تانية إعدادي لغات (Prep 2)' },
   { key: 'prep3', label: 'تالتة إعدادي 2027 (AI & Python)' },
+  { key: 'sec1', label: 'أولى ثانوي 2027 (Programming & AI)' },
   { key: 'sec2', label: 'تانية ثانوي بكالوريا (Sec 2)' },
   { key: 'general', label: 'تحديات عامة ومهارات البرمجة' }
 ];

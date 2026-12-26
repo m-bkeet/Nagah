@@ -1,9 +1,9 @@
 {
   "name": "النجاح للتدريب والاستشارات",
   "short_name": "النجاح",
-  "description": "النجاح للتدريب والاستشارات — بوابة الطلاب وأولياء الأمور والاختبارات التفاعلية والشهادات الرقمية",
-  "id": "/?view=student_portal",
-  "start_url": "/?view=student_portal",
+  "description": "النجاح للتدريب والاستشارات — الواجهة الرئيسية للمنصة والنجاح بوك وجميع البوابات",
+  "id": "/",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": [
@@ -48,24 +48,24 @@
   ],
   "shortcuts": [
     {
-      "name": "معمل النجاح",
-      "short_name": "المعمل",
-      "description": "بوابة أجهزة معمل الحاسب والطلاب",
-      "url": "/?view=kiosk",
-      "icons": [{ "src": "/icon-192.png?v=3", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "بوابة المتدرب",
+      "name": "بوابة الطلاب",
       "short_name": "الطالب",
       "description": "متابعة الحصص والدرجات والواجبات",
-      "url": "/?view=student_portal",
+      "url": "/student-portal",
       "icons": [{ "src": "/icon-192.png?v=3", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "بوابة ولي الأمر",
       "short_name": "ولي الأمر",
       "description": "متابعة تقارير حضور ومستوى الأبناء",
-      "url": "/?view=parent_portal",
+      "url": "/parent-portal",
+      "icons": [{ "src": "/icon-192.png?v=3", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "الاختبارات التفاعلية",
+      "short_name": "الاختبارات",
+      "description": "بوابة الاختبارات التفاعلية",
+      "url": "/interactive-exam",
       "icons": [{ "src": "/icon-192.png?v=3", "sizes": "192x192", "type": "image/png" }]
     }
   ],

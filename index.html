@@ -30,27 +30,114 @@
     <meta name="twitter:image" content="https://ngah.vercel.app/icon-512.png?v=2" />
     <!-- Google Search Console verification tag -->
     <meta name="google-site-verification" content="Y99dbxFWK-y5Khic6Gp9XGVc45uXQGlU7Etq9VSQqUc" />
-    <link id="nagah-manifest-link" rel="manifest" href="/manifest.json?v=3" />
-    <script>
-      (function () {
-        try {
-          var p = (window.location.pathname || '').toLowerCase();
-          var q = (window.location.search || '').toLowerCase();
-          var isLab = q.indexOf('view=kiosk') !== -1 || p === '/kiosk' || p === '/lab' || p === '/lab-portal';
-          if (isLab) {
-            var ml = document.getElementById('nagah-manifest-link');
-            if (ml) ml.setAttribute('href', '/manifest-kiosk.json?v=3');
-            document.title = 'معمل النجاح — النجاح للتدريب والاستشارات';
-            var appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
-            if (appTitle) appTitle.setAttribute('content', 'معمل النجاح');
-          }
-        } catch (e) {}
-      })();
-    </script>
     <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="النجاح للتدريب والاستشارات" />
+    <script>
+      (function () {
+        try {
+          var loc = window.location;
+          var p = (loc.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+          var params = new URLSearchParams(loc.search || '');
+          var view = (params.get('view') || '').toLowerCase();
+          var role = (params.get('role') || '').toLowerCase();
+          var appRole = (params.get('appRole') || '').toLowerCase();
+          var pwaApp = (params.get('pwa_app') || '').toLowerCase();
+          var hash = (loc.hash || '').replace(/^#/, '').split('?')[0].toLowerCase();
+
+          var lockedScope = '';
+          if (pwaApp === 'lab' || pwaApp === 'admin' || pwaApp === 'trainer' || pwaApp === 'student' || pwaApp === 'parent') {
+            lockedScope = pwaApp;
+            try { sessionStorage.setItem('nagah_pwa_locked_scope', lockedScope); } catch (e) {}
+          } else {
+            var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+            if (isStandalone) {
+              try { lockedScope = sessionStorage.getItem('nagah_pwa_locked_scope') || ''; } catch (e) {}
+            }
+          }
+
+          var detected = lockedScope;
+          if (!detected) {
+            if (
+              p === '/lab' || p === '/kiosk' || p === '/lab-portal' || p === '/student-kiosk' ||
+              view === 'kiosk' || view === 'lab' || view === 'lab_kiosk' || view === 'student_kiosk' ||
+              hash === 'kiosk' || hash === 'lab' ||
+              params.get('kiosk') === 'true' || params.get('lab') === 'true' ||
+              role === 'trainee_device' || appRole === 'lab'
+            ) {
+              detected = 'lab';
+            } else if (
+              p === '/trainer-portal' || p === '/trainer' || p === '/trainers' || p === '/teacher' || p === '/teacher-portal' || p === '/accountant' ||
+              view === 'trainer-portal' || view === 'trainer_portal' || view === 'trainer' || view === 'teacher' ||
+              hash === 'trainer-portal' || hash === 'trainer_portal' ||
+              params.get('trainer') === 'true' || role === 'trainer' || role === 'teacher' || role === 'accountant' || appRole === 'tr' || appRole === 'teacher'
+            ) {
+              detected = 'trainer';
+            } else if (
+              p === '/student-portal' || p === '/student' || p === '/students' ||
+              view === 'student-portal' || view === 'student_portal' || view === 'student' ||
+              hash === 'student-portal' || hash === 'student_portal' ||
+              params.get('student') === 'true' || role === 'student'
+            ) {
+              detected = 'student';
+            } else if (
+              p === '/parent-portal' || p === '/parent' || p === '/parents' ||
+              view === 'parent-portal' || view === 'parent_portal' || view === 'parent' ||
+              hash === 'parent-portal' || hash === 'parent_portal' ||
+              params.get('parent') === 'true' || role === 'parent'
+            ) {
+              detected = 'parent';
+            } else if (
+              p === '/admin' || p === '/login' || p === '/signin' || p === '/auth' ||
+              view === 'login' || view === 'signin' || view === 'auth' || view === 'dashboard' ||
+              params.get('login') === 'true' || params.get('signin') === 'true' || role === 'admin'
+            ) {
+              detected = 'admin';
+            } else {
+              detected = 'home';
+            }
+          }
+
+          var map = {
+            lab: { manifest: '/manifest-kiosk.json?v=4', canonical: '/lab', title: 'معمل النجاح — النجاح للتدريب والاستشارات', shortTitle: 'معمل النجاح' },
+            trainer: { manifest: '/manifest-trainer.json?v=4', canonical: '/trainer-portal', title: 'بوابة المدرب — النجاح للتدريب والاستشارات', shortTitle: 'مدرب النجاح' },
+            student: { manifest: '/manifest-student.json?v=4', canonical: '/student-portal', title: 'بوابة الطلاب — النجاح للتدريب والاستشارات', shortTitle: 'طالب النجاح' },
+            parent: { manifest: '/manifest-parent.json?v=4', canonical: '/parent-portal', title: 'بوابة ولي الأمر — النجاح للتدريب والاستشارات', shortTitle: 'ولي الأمر' },
+            admin: { manifest: '/manifest-admin.json?v=4', canonical: '/admin', title: 'منصة النجاح — لوحة الإدارة', shortTitle: 'إدارة النجاح' },
+            home: { manifest: '/manifest.json?v=4', canonical: '/', title: 'النجاح للتدريب والاستشارات', shortTitle: 'النجاح' }
+          };
+
+          var cfg = map[detected] || map.home;
+          if (detected !== 'home' && p !== cfg.canonical && window.history && typeof window.history.replaceState === 'function') {
+            var cleanParams = new URLSearchParams(loc.search || '');
+            cleanParams.delete('view');
+            var qs = cleanParams.toString();
+            window.history.replaceState({}, '', cfg.canonical + (qs ? '?' + qs : '') + (loc.hash || ''));
+          }
+
+          var existing = document.getElementById('nagah-manifest-link');
+          if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+          var link = document.createElement('link');
+          link.id = 'nagah-manifest-link';
+          link.rel = 'manifest';
+          link.href = cfg.manifest;
+          document.head.appendChild(link);
+
+          document.title = cfg.title;
+          var appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+          if (appTitle) appTitle.setAttribute('content', cfg.shortTitle);
+        } catch (e) {
+          var fallback = document.createElement('link');
+          fallback.id = 'nagah-manifest-link';
+          fallback.rel = 'manifest';
+          fallback.href = '/manifest.json?v=4';
+          document.head.appendChild(fallback);
+        }
+      })();
+    </script>
+    <noscript><link rel="manifest" href="/manifest.json?v=4" /></noscript>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" crossorigin="anonymous">

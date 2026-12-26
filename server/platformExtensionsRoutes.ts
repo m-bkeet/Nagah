@@ -297,6 +297,126 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     });
   });
 
+  // Same-origin verified installer download proxy (avoids GitHub CORS errors & iframe popup blocks)
+  const ALLOWED_RELEASE_HOSTS = new Set([
+    'github.com',
+    'objects.githubusercontent.com',
+    'release-assets.githubusercontent.com',
+    'github-releases.githubusercontent.com'
+  ]);
+  const isAllowedReleaseUrl = (rawUrl: string): URL | null => {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:') return null;
+      const host = parsed.hostname.toLowerCase();
+      if (!ALLOWED_RELEASE_HOSTS.has(host)) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  };
+
+  apiRouter.get('/lab-agents/download', async (req: Request, res: Response) => {
+    try {
+      const appParam = String(req.query.app || 'nagah_lab').toLowerCase();
+      const canonical: CanonicalDesktopApp = normalizeDesktopAppRole(appParam === 'all' ? 'nagah_lab' : appParam);
+      const live = await getLiveDesktopReleaseManifests(false);
+      const manifest = live.apps[canonical] as any;
+      const isAvailable = Boolean(manifest?.downloadUrl) && (manifest?.hasPublishedAsset !== false || manifest?.downloadAvailable === true);
+      if (!manifest || !isAvailable) {
+        return res.status(404).json({
+          success: false,
+          error: 'ملف التثبيت غير متوفر حالياً في GitHub Releases.'
+        });
+      }
+
+      const initialUrl = isAllowedReleaseUrl(manifest.downloadUrl);
+      if (!initialUrl) {
+        return res.status(400).json({
+          success: false,
+          error: 'رابط التنزيل غير موثق.'
+        });
+      }
+
+      const safeFileName = String(manifest.fileName || `${canonical}-Setup.exe`)
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 120);
+
+      // Follow up to 5 verified GitHub redirects manually to prevent open-redirect/SSRF
+      let currentUrl = initialUrl;
+      let upstreamResp: globalThis.Response | null = null;
+      for (let hop = 0; hop < 5; hop++) {
+        const resp = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {
+            'User-Agent': 'Nagah-MS-Installer-Proxy/1.0',
+            Accept: 'application/octet-stream, */*'
+          }
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers.get('location');
+          if (!loc) {
+            return res.status(502).json({ success: false, error: 'تعذر تتبع رابط ملف التثبيت.' });
+          }
+          const nextUrl = isAllowedReleaseUrl(new URL(loc, currentUrl).toString());
+          if (!nextUrl) {
+            return res.status(403).json({ success: false, error: 'تم حظر إعادة توجيه غير موثقة.' });
+          }
+          currentUrl = nextUrl;
+          continue;
+        }
+        upstreamResp = resp;
+        break;
+      }
+
+      // On Vercel serverless functions, redirecting to the final verified signed GitHub asset URL
+      // avoids Vercel's 4.5MB serverless response payload limit for ~80MB .exe installers
+      if (process.env.VERCEL && req.query.mode !== 'stream') {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.redirect(302, currentUrl.toString());
+      }
+
+      if (!upstreamResp || !upstreamResp.ok || !upstreamResp.body) {
+        return res.status(upstreamResp?.status || 502).json({
+          success: false,
+          error: 'تعذر جلب ملف التثبيت من GitHub Releases.'
+        });
+      }
+
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      const contentLen = upstreamResp.headers.get('content-length');
+      if (contentLen) {
+        res.setHeader('Content-Length', contentLen);
+      }
+
+      const reader = upstreamResp.body.getReader();
+      req.on('close', () => {
+        try { reader.cancel(); } catch {}
+      });
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && !res.writableEnded) {
+          if (!res.write(Buffer.from(value))) {
+            await new Promise<void>((resolve) => res.once('drain', resolve));
+          }
+        }
+      }
+      if (!res.writableEnded) res.end();
+    } catch (err: any) {
+      if (!res.headersSent) {
+        return res.status(502).json({
+          success: false,
+          error: 'حدث خطأ أثناء تحميل ملف التثبيت. جرّب فتح صفحة الإصدارات.'
+        });
+      }
+      try { res.end(); } catch {}
+    }
+  });
+
   apiRouter.get('/lab-agents/overview', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
     const requestedBranch = String(req.query.branchId || 'all');
     const userBranch = req.user?.branchId;

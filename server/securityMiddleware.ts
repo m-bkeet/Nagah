@@ -82,6 +82,17 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function isValidPrivateLanIpv4(hostname: string): boolean {
+  const parts = hostname.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : -1));
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  if (nums[0] === 192 && nums[1] === 168) return true;
+  if (nums[0] === 10) return true;
+  if (nums[0] === 172 && nums[1] >= 16 && nums[1] <= 31) return true;
+  return false;
+}
+
 export function getAllowedCorsOrigin(originHeader?: string, requestHost?: string): string | null {
   if (!originHeader || typeof originHeader !== 'string') return null;
   let parsed: URL;
@@ -113,7 +124,16 @@ export function getAllowedCorsOrigin(originHeader?: string, requestHost?: string
   if (
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
-    hostname === 'ngah.vercel.app'
+    hostname === '::1' ||
+    hostname === '[::1]' ||
+    isValidPrivateLanIpv4(hostname)
+  ) {
+    return originHeader;
+  }
+
+  if (
+    parsed.protocol === 'https:' &&
+    (hostname === 'ngah.vercel.app' || hostname.endsWith('.vercel.app'))
   ) {
     return originHeader;
   }

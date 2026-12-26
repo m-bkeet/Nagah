@@ -1,20 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Minimize2, X } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Minimize2, X, Expand, Shrink } from 'lucide-react';
 
 /**
- * Universal Modal Auto-Fit & Zoom Controller
- * - Automatically detects open popup/modal dialogs across ALL portals.
- * - Avoids resetting internal scroll position while users type, filter, or interact inside an open modal.
- * - Uses visualViewport + scrollIntoView handling so mobile keyboards never clip focused inputs or jump to top.
- * - Lets users zoom in/out freely (+ / - buttons, Ctrl+Wheel / Trackpad pinch), minimize the bar, or close the active modal cleanly.
+ * Universal Modal Fullscreen, Scroll & Responsive Zoom Controller
+ * - Automatically enhances open popup/modal dialogs across ALL portals (Mobile, Laptop, Desktop).
+ * - Opens every modal at crisp 100% readable scale (NEVER auto-shrinks text to tiny percentages!).
+ * - Guarantees smooth internal scrolling (min-height: 0 + visualViewport clamping) without resetting scroll position while typing.
+ * - Provides one-click Fullscreen (ملء الشاشة) for EVERY modal, plus optional zoom (+/-) and close controls.
  */
 export const ModalAutoFitController: React.FC = () => {
   const [hasActiveModal, setHasActiveModal] = useState(false);
   const [displayZoomPct, setDisplayZoomPct] = useState(100);
   const [isManualZoom, setIsManualZoom] = useState(false);
+  const [isModalFullscreen, setIsModalFullscreen] = useState(false);
   const [isBarMinimized, setIsBarMinimized] = useState(false);
 
   const userZoomRef = useRef(1);
+  const fullscreenRef = useRef(false);
+  const activeBackdropRef = useRef<HTMLElement | null>(null);
   const activeDialogRef = useRef<HTMLElement | null>(null);
   const isApplyingRef = useRef(false);
   const rafTimerRef = useRef<number | null>(null);
@@ -37,13 +40,13 @@ export const ModalAutoFitController: React.FC = () => {
       el.classList.contains('portal-root-shell') ||
       el.classList.contains('toast-container') ||
       el.classList.contains('pointer-events-none') ||
-      el.classList.contains('nagah-confetti-piece')
+      el.classList.contains('nagah-confetti-piece') ||
+      el.classList.contains('print-modal-overlay')
     ) {
       return true;
     }
     const cls = typeof el.className === 'string' ? el.className : '';
     if (cls.includes('justify-end') && !cls.includes('justify-center')) return true;
-    if (cls.includes('flex-col') && cls.includes('h-[100dvh]')) return true;
 
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') {
@@ -68,9 +71,12 @@ export const ModalAutoFitController: React.FC = () => {
       if (cls.includes('pointer-events-none') || cls.includes('min-h-screen') || cls.includes('min-h-[100dvh]')) continue;
       const style = window.getComputedStyle(child);
       if (style.display === 'none' || style.position === 'fixed') continue;
+      // Skip non-modal fullscreen media/kiosk overlays unless explicitly tagged as a modal dialog
       if (
-        cls.includes('h-full w-full') ||
-        (child.offsetWidth >= window.innerWidth - 8 && child.offsetHeight >= window.innerHeight - 8 && !cls.includes('max-w-'))
+        cls.includes('h-full w-full') &&
+        !child.dataset.modalFullscreen &&
+        backdrop.dataset.modalFullscreen !== 'true' &&
+        !cls.includes('rounded-')
       ) {
         return null;
       }
@@ -79,30 +85,31 @@ export const ModalAutoFitController: React.FC = () => {
     return null;
   };
 
-  const captureScrollPositions = (backdrop: HTMLElement, dialog: HTMLElement) => {
-    const snapshots: Array<{ el: HTMLElement; top: number; left: number }> = [];
-    const consider = (el: HTMLElement) => {
-      if (el.scrollTop > 0 || el.scrollLeft > 0) {
-        snapshots.push({ el, top: el.scrollTop, left: el.scrollLeft });
-      }
-    };
-    consider(backdrop);
-    consider(dialog);
-    const descendants = dialog.querySelectorAll('*');
-    for (let i = 0; i < descendants.length; i++) {
-      const node = descendants[i] as HTMLElement;
-      if (node.scrollTop > 0 || node.scrollLeft > 0) {
-        snapshots.push({ el: node, top: node.scrollTop, left: node.scrollLeft });
-      }
-    }
-    return snapshots;
+  const hasScrollableDescendant = (dialog: HTMLElement): boolean => {
+    const candidates = dialog.querySelectorAll('.overflow-y-auto, .overflow-auto, [class*="overflow-y-auto"], [class*="overflow-auto"]');
+    return candidates.length > 0;
   };
 
-  const restoreScrollPositions = (snapshots: Array<{ el: HTMLElement; top: number; left: number }>) => {
-    for (const snap of snapshots) {
-      if (snap.el && snap.el.isConnected) {
-        snap.el.scrollTop = snap.top;
-        snap.el.scrollLeft = snap.left;
+  const clearAutofitFromElement = (backdrop: HTMLElement | null, dialog: HTMLElement | null) => {
+    if (backdrop && backdrop.isConnected) {
+      backdrop.classList.remove('nagah-autofit-backdrop', 'nagah-modal-fs-backdrop');
+      if (backdrop.dataset.nagahControllerFs === 'true') {
+        delete backdrop.dataset.nagahControllerFs;
+        delete backdrop.dataset.modalFullscreen;
+      }
+    }
+    if (dialog && dialog.isConnected) {
+      dialog.classList.remove(
+        'nagah-autofit-dialog',
+        'nagah-autofit-scrollable-card',
+        'nagah-autofit-flex-card',
+        'nagah-modal-fs-dialog'
+      );
+      dialog.style.zoom = '';
+      dialog.style.removeProperty('--nagah-modal-zoom');
+      if (dialog.dataset.nagahControllerFs === 'true') {
+        delete dialog.dataset.nagahControllerFs;
+        delete dialog.dataset.modalFullscreen;
       }
     }
   };
@@ -132,7 +139,7 @@ export const ModalAutoFitController: React.FC = () => {
     return { topBackdrop, topDialog };
   };
 
-  const runAutoFit = (reason: 'init' | 'mutation' | 'resize' | 'manual' = 'init') => {
+  const applyModalLayout = (reason: 'init' | 'mutation' | 'resize' | 'manual' = 'init') => {
     if (typeof document === 'undefined' || isApplyingRef.current) return;
     isApplyingRef.current = true;
     try {
@@ -140,12 +147,19 @@ export const ModalAutoFitController: React.FC = () => {
       const { topBackdrop, topDialog } = findTopModal();
 
       if (!topBackdrop || !topDialog) {
-        if (activeDialogRef.current) {
+        if (activeDialogRef.current || activeBackdropRef.current) {
+          clearAutofitFromElement(activeBackdropRef.current, activeDialogRef.current);
+          activeBackdropRef.current = null;
           activeDialogRef.current = null;
         }
         if (userZoomRef.current !== 1) {
           userZoomRef.current = 1;
           setIsManualZoom(false);
+          setDisplayZoomPct(100);
+        }
+        if (fullscreenRef.current) {
+          fullscreenRef.current = false;
+          setIsModalFullscreen(false);
         }
         setHasActiveModal(false);
         return;
@@ -153,9 +167,21 @@ export const ModalAutoFitController: React.FC = () => {
 
       const isNewDialog = activeDialogRef.current !== topDialog;
 
-      // Critical anti-scroll-reset guard:
-      // Never re-measure or reset CSS zoom/max-height when DOM mutates inside the SAME already-fitted dialog
+      // Sync if the modal itself toggled its own data-modal-fullscreen attribute
+      const nativeFs =
+        topBackdrop.dataset.modalFullscreen === 'true' ||
+        topDialog.dataset.modalFullscreen === 'true' ||
+        (typeof topDialog.className === 'string' &&
+          topDialog.className.includes('w-screen') &&
+          topDialog.className.includes('h-[100dvh]'));
+
       if (!isNewDialog && reason === 'mutation') {
+        const effectiveFs = fullscreenRef.current || nativeFs;
+        if (effectiveFs !== isModalFullscreen) {
+          setIsModalFullscreen(effectiveFs);
+        }
+        topBackdrop.classList.toggle('nagah-modal-fs-backdrop', effectiveFs);
+        topDialog.classList.toggle('nagah-modal-fs-dialog', effectiveFs);
         return;
       }
 
@@ -164,8 +190,7 @@ export const ModalAutoFitController: React.FC = () => {
       const widthChanged = Math.abs(vw - lastViewportRef.current.w) > 2;
       lastViewportRef.current = { w: vw, h: vh };
 
-      // On mobile soft-keyboard resize (height-only change while an input inside the modal has focus),
-      // skip re-zooming so typing & scrolling never reset to the top of the modal.
+      // On mobile soft-keyboard resize while typing inside modal, never disturb layout/scroll
       const activeEl = document.activeElement as HTMLElement | null;
       const isTypingInsideDialog =
         Boolean(activeEl && topDialog.contains(activeEl)) &&
@@ -175,78 +200,73 @@ export const ModalAutoFitController: React.FC = () => {
       }
 
       if (isNewDialog) {
+        if (activeDialogRef.current && activeDialogRef.current !== topDialog) {
+          clearAutofitFromElement(activeBackdropRef.current, activeDialogRef.current);
+        }
+        activeBackdropRef.current = topBackdrop;
         activeDialogRef.current = topDialog;
         userZoomRef.current = 1;
+        fullscreenRef.current = false;
         setIsManualZoom(false);
+        setDisplayZoomPct(100);
+        setIsModalFullscreen(nativeFs);
       }
-
-      // Preserve internal scroll offsets before temporarily toggling layout to measure
-      const scrollSnapshots = isNewDialog ? [] : captureScrollPositions(topBackdrop, topDialog);
 
       topBackdrop.classList.add('nagah-autofit-backdrop');
       topDialog.classList.add('nagah-autofit-dialog');
 
-      const prevZoom = topDialog.style.zoom;
-      const hadCompact = topDialog.classList.contains('nagah-autofit-compact');
-      const hadCompactBody = topDialog.classList.contains('nagah-autofit-compact-body');
+      const computed = window.getComputedStyle(topDialog);
+      const isFlexCol = computed.display === 'flex' && computed.flexDirection === 'column';
+      const hasInnerScroll = hasScrollableDescendant(topDialog);
 
-      topDialog.style.zoom = '1';
-      topDialog.classList.add('nagah-autofit-compact');
-      topDialog.classList.remove('nagah-autofit-compact-body');
-
-      const natW = Math.max(topDialog.offsetWidth, topDialog.scrollWidth, 240);
-      const natH = Math.max(topDialog.offsetHeight, topDialog.scrollHeight, 160);
-
-      const verticalReserve = Math.max(44, Math.round(vh * 0.095));
-      const horizontalReserve = Math.max(22, Math.round(vw * 0.05));
-      const availH = Math.max(260, vh - verticalReserve);
-      const availW = Math.max(260, vw - horizontalReserve);
-
-      const fitY = availH / natH;
-      const fitX = availW / natW;
-      const rawFit = Math.min(1, fitY, fitX);
-
-      let autoScale = 1;
-      if (rawFit >= 0.66) {
-        autoScale = Number(rawFit.toFixed(3));
-        topDialog.classList.add('nagah-autofit-compact');
-        topDialog.classList.remove('nagah-autofit-compact-body');
+      if (isFlexCol && hasInnerScroll) {
+        topDialog.classList.add('nagah-autofit-flex-card');
+        topDialog.classList.remove('nagah-autofit-scrollable-card');
       } else {
-        autoScale = Number(Math.max(0.76, Math.min(1, fitX)).toFixed(3));
-        topDialog.classList.remove('nagah-autofit-compact');
-        topDialog.classList.add('nagah-autofit-compact-body');
+        topDialog.classList.add('nagah-autofit-scrollable-card');
+        topDialog.classList.remove('nagah-autofit-flex-card');
       }
 
-      const finalZoom = Number(
-        Math.max(0.55, Math.min(1.65, autoScale * userZoomRef.current)).toFixed(3)
-      );
+      const effectiveFs = fullscreenRef.current || nativeFs;
+      topBackdrop.classList.toggle('nagah-modal-fs-backdrop', effectiveFs);
+      topDialog.classList.toggle('nagah-modal-fs-dialog', effectiveFs);
 
-      if (String(finalZoom) !== prevZoom || !hadCompact || hadCompactBody) {
+      if (fullscreenRef.current) {
+        topBackdrop.dataset.nagahControllerFs = 'true';
+        topDialog.dataset.nagahControllerFs = 'true';
+        topBackdrop.dataset.modalFullscreen = 'true';
+        topDialog.dataset.modalFullscreen = 'true';
+      } else if (topBackdrop.dataset.nagahControllerFs === 'true') {
+        delete topBackdrop.dataset.nagahControllerFs;
+        delete topDialog.dataset.nagahControllerFs;
+        delete topBackdrop.dataset.modalFullscreen;
+        delete topDialog.dataset.modalFullscreen;
+      }
+
+      // Natural 100% scale by default — user can zoom cleanly between 80% and 140%
+      const finalZoom = Number(Math.max(0.8, Math.min(1.4, userZoomRef.current)).toFixed(2));
+      if (Math.abs(finalZoom - 1) > 0.005) {
         topDialog.style.zoom = String(finalZoom);
-        topDialog.style.setProperty('--nagah-modal-zoom', String(finalZoom));
       } else {
-        topDialog.style.zoom = prevZoom;
+        topDialog.style.zoom = '';
       }
+      topDialog.style.setProperty('--nagah-modal-zoom', String(finalZoom));
 
-      if (scrollSnapshots.length > 0) {
-        restoreScrollPositions(scrollSnapshots);
-      }
-
-      topDialog.dataset.nagahAutoScale = String(autoScale);
       setDisplayZoomPct(Math.round(finalZoom * 100));
+      setIsModalFullscreen(effectiveFs);
       setHasActiveModal(true);
     } finally {
       isApplyingRef.current = false;
     }
   };
 
-  const scheduleAutoFit = (reason: 'init' | 'mutation' | 'resize' | 'manual' = 'mutation') => {
+  const scheduleApply = (reason: 'init' | 'mutation' | 'resize' | 'manual' = 'mutation') => {
     if (rafTimerRef.current !== null) {
       window.cancelAnimationFrame(rafTimerRef.current);
     }
     rafTimerRef.current = window.requestAnimationFrame(() => {
       rafTimerRef.current = null;
-      runAutoFit(reason);
+      applyModalLayout(reason);
     });
   };
 
@@ -261,15 +281,19 @@ export const ModalAutoFitController: React.FC = () => {
       for (const m of mutations) {
         const target = m.target as HTMLElement;
         if (target?.dataset?.nagahZoomBar === 'true') continue;
-        if (m.type === 'attributes' && (m.attributeName === 'style' || m.attributeName === 'data-nagah-auto-scale')) {
+        if (m.type === 'attributes' && m.attributeName === 'style') {
           continue;
         }
-        // Ignore mutations occurring INSIDE an already-open & connected modal dialog
-        // so typing/filtering inside inputs never triggers zoom recalculation or scroll jump!
+        // Check if modal itself changed its fullscreen attribute
+        if (m.type === 'attributes' && m.attributeName === 'data-modal-fullscreen') {
+          scheduleApply('mutation');
+          break;
+        }
+        // Ignore mutations inside an already-open modal so typing/filtering never disrupts scroll
         if (currentDialog && currentDialog.isConnected && target && currentDialog.contains(target)) {
           continue;
         }
-        scheduleAutoFit('mutation');
+        scheduleApply('mutation');
         break;
       }
     });
@@ -278,10 +302,10 @@ export const ModalAutoFitController: React.FC = () => {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'open', 'aria-hidden']
+      attributeFilter: ['class', 'open', 'aria-hidden', 'data-modal-fullscreen']
     });
 
-    const handleResize = () => scheduleAutoFit('resize');
+    const handleResize = () => scheduleApply('resize');
     const handleVisualViewportResize = () => {
       syncVisualViewportHeight();
     };
@@ -290,7 +314,6 @@ export const ModalAutoFitController: React.FC = () => {
       const currentDialog = activeDialogRef.current;
       if (!target || !currentDialog || !currentDialog.contains(target)) return;
       if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-      // Gently keep focused field visible above mobile soft keyboard
       if ((window.innerWidth || 1280) <= 900) {
         window.setTimeout(() => {
           if (document.activeElement === target && target.isConnected) {
@@ -310,14 +333,14 @@ export const ModalAutoFitController: React.FC = () => {
     const handleWheel = (e: WheelEvent) => {
       if (!activeDialogRef.current || !e.ctrlKey) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      userZoomRef.current = Math.max(0.6, Math.min(1.85, Number((userZoomRef.current + delta).toFixed(2))));
-      setIsManualZoom(Math.abs(userZoomRef.current - 1) > 0.02);
-      runAutoFit('manual');
+      const delta = e.deltaY < 0 ? 0.05 : -0.05;
+      userZoomRef.current = Math.max(0.8, Math.min(1.4, Number((userZoomRef.current + delta).toFixed(2))));
+      setIsManualZoom(Math.abs(userZoomRef.current - 1) > 0.01);
+      applyModalLayout('manual');
     };
     window.addEventListener('wheel', handleWheel, { passive: false });
 
-    scheduleAutoFit('init');
+    scheduleApply('init');
 
     return () => {
       observer.disconnect();
@@ -335,15 +358,32 @@ export const ModalAutoFitController: React.FC = () => {
   if (!hasActiveModal) return null;
 
   const adjustZoom = (delta: number) => {
-    userZoomRef.current = Math.max(0.6, Math.min(1.85, Number((userZoomRef.current + delta).toFixed(2))));
-    setIsManualZoom(Math.abs(userZoomRef.current - 1) > 0.02);
-    runAutoFit('manual');
+    userZoomRef.current = Math.max(0.8, Math.min(1.4, Number((userZoomRef.current + delta).toFixed(2))));
+    setIsManualZoom(Math.abs(userZoomRef.current - 1) > 0.01);
+    applyModalLayout('manual');
   };
 
   const resetZoom = () => {
     userZoomRef.current = 1;
     setIsManualZoom(false);
-    runAutoFit('manual');
+    applyModalLayout('manual');
+  };
+
+  const toggleFullscreen = () => {
+    const dialog = activeDialogRef.current;
+    // If modal has its own native fullscreen button, trigger it to stay in sync with component state
+    if (dialog && dialog.dataset.nagahControllerFs !== 'true') {
+      const nativeFsBtn = dialog.querySelector(
+        'button[data-modal-fs-toggle="true"], button[title*="ملء الشاشة"], button[title*="تصغير النافذة"]'
+      ) as HTMLElement | null;
+      if (nativeFsBtn) {
+        nativeFsBtn.click();
+        return;
+      }
+    }
+    fullscreenRef.current = !fullscreenRef.current;
+    setIsModalFullscreen(fullscreenRef.current);
+    applyModalLayout('manual');
   };
 
   const handleCloseActiveModal = () => {
@@ -367,16 +407,33 @@ export const ModalAutoFitController: React.FC = () => {
       data-nagah-zoom-bar="true"
       data-no-autofit="true"
       dir="rtl"
-      className="fixed bottom-2 left-1/2 -translate-x-1/2 z-[999999] flex items-center gap-1 px-2 py-1 rounded-full bg-slate-900/90 dark:bg-slate-950/95 text-white border border-white/15 shadow-lg backdrop-blur-md text-[11px] font-bold print:hidden select-none"
+      className="fixed bottom-2 left-1/2 -translate-x-1/2 z-[999999] flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900/92 dark:bg-slate-950/95 text-white border border-white/15 shadow-xl backdrop-blur-md text-xs font-bold print:hidden select-none"
     >
       {!isBarMinimized && (
         <>
           <button
             type="button"
+            onClick={toggleFullscreen}
+            className={`px-2.5 h-7 rounded-full flex items-center gap-1 transition-colors cursor-pointer ${
+              isModalFullscreen
+                ? 'bg-emerald-500 text-slate-950 font-black'
+                : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
+            title={isModalFullscreen ? 'الخروج من ملء الشاشة' : 'تكبير النافذة لملء الشاشة'}
+            aria-label={isModalFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+          >
+            {isModalFullscreen ? <Shrink className="w-3.5 h-3.5" /> : <Expand className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{isModalFullscreen ? 'تصغير' : 'ملء الشاشة'}</span>
+          </button>
+
+          <span className="w-px h-4 bg-white/15 mx-0.5" aria-hidden="true" />
+
+          <button
+            type="button"
             onClick={() => adjustZoom(-0.1)}
-            className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer"
-            title="تصغير النافذة"
-            aria-label="تصغير النافذة"
+            className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer"
+            title="تصغير حجم الكلام"
+            aria-label="تصغير حجم الكلام"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
@@ -384,44 +441,43 @@ export const ModalAutoFitController: React.FC = () => {
           <button
             type="button"
             onClick={resetZoom}
-            className={`px-2 py-0.5 rounded-full flex items-center gap-1 transition-colors cursor-pointer font-mono tabular-nums ${
+            className={`px-2 h-7 rounded-full flex items-center gap-1 transition-colors cursor-pointer font-mono tabular-nums ${
               isManualZoom ? 'bg-amber-500 text-slate-950 font-black' : 'hover:bg-white/15 text-slate-100'
             }`}
-            title="إعادة الملاءمة التلقائية لحجم الشاشة"
+            title="إعادة الحجم الطبيعي 100%"
           >
-            <Maximize2 className="w-3 h-3" />
             <span>{displayZoomPct}%</span>
           </button>
 
           <button
             type="button"
             onClick={() => adjustZoom(0.1)}
-            className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer"
-            title="تكبير النافذة"
-            aria-label="تكبير النافذة"
+            className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer"
+            title="تكبير حجم الكلام"
+            aria-label="تكبير حجم الكلام"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
 
-          <span className="w-px h-3.5 bg-white/15 mx-0.5" aria-hidden="true" />
+          <span className="w-px h-4 bg-white/15 mx-0.5" aria-hidden="true" />
         </>
       )}
 
       <button
         type="button"
         onClick={() => setIsBarMinimized((m) => !m)}
-        className="px-1.5 h-6 rounded-full hover:bg-white/15 flex items-center justify-center gap-1 transition-colors cursor-pointer text-slate-200"
-        title={isBarMinimized ? 'إظهار شريط التحكم' : 'تصغير الشريط'}
-        aria-label={isBarMinimized ? 'إظهار شريط التحكم' : 'تصغير الشريط'}
+        className="px-1.5 h-7 rounded-full hover:bg-white/15 flex items-center justify-center gap-1 transition-colors cursor-pointer text-slate-200"
+        title={isBarMinimized ? 'إظهار شريط التحكم' : 'إخفاء الشريط'}
+        aria-label={isBarMinimized ? 'إظهار شريط التحكم' : 'إخفاء الشريط'}
       >
-        {isBarMinimized ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
-        {isBarMinimized && <span className="text-[10px] font-mono tabular-nums">{displayZoomPct}%</span>}
+        {isBarMinimized ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
+        {isBarMinimized && <span className="text-[11px] font-mono tabular-nums">{displayZoomPct}%</span>}
       </button>
 
       <button
         type="button"
         onClick={handleCloseActiveModal}
-        className="w-6 h-6 rounded-full bg-rose-500/25 hover:bg-rose-500 text-rose-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+        className="w-7 h-7 rounded-full bg-rose-500/25 hover:bg-rose-500 text-rose-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
         title="إغلاق النافذة المفتوحة"
         aria-label="إغلاق النافذة"
       >

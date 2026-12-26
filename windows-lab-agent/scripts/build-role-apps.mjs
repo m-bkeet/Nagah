@@ -20,6 +20,7 @@ const ROLE_DEFS = {
     productName: 'Nagah Lab',
     shortcutName: 'نجاح لاب',
     artifactPrefix: 'Nagah-Lab-Setup',
+    updateChannel: 'lab',
     description: 'نجاح لاب — تطبيق المعمل وأجهزة الطلاب والتشغيل المحلي والتحديث الآمن'
   },
   tr: {
@@ -27,6 +28,7 @@ const ROLE_DEFS = {
     productName: 'Nagah TR',
     shortcutName: 'نجاح TR',
     artifactPrefix: 'Nagah-TR-Setup',
+    updateChannel: 'tr',
     description: 'نجاح TR — تطبيق المدرب والمحاسب الموحد بصلاحيات معزولة من الخادم'
   }
 };
@@ -99,13 +101,23 @@ function buildRole(roleKey, { dryRun, versionOverride }) {
       },
       nsis: {
         ...pkg.build.nsis,
+        differentialPackage: true,
         shortcutName: def.shortcutName
-      }
+      },
+      publish: [
+        {
+          provider: 'github',
+          owner: 'm-bkeet',
+          repo: 'Nagah',
+          releaseType: 'release',
+          channel: def.updateChannel
+        }
+      ]
     }
   };
 
   if (dryRun) {
-    console.log(`[dry-run] Role=${roleKey} Product="${def.productName}" Shortcut="${def.shortcutName}" Artifact=${def.artifactPrefix}-${version}.exe AppId=${def.appId}`);
+    console.log(`[dry-run] Role=${roleKey} Product="${def.productName}" Shortcut="${def.shortcutName}" Artifact=${def.artifactPrefix}-${version}.exe Channel=${def.updateChannel} AppId=${def.appId}`);
     if (originalRoleCfg !== null) fs.writeFileSync(roleConfigPath, originalRoleCfg, 'utf8');
     fs.writeFileSync(pkgPath, originalPkgStr + '\n', 'utf8');
     return;
@@ -113,11 +125,21 @@ function buildRole(roleKey, { dryRun, versionOverride }) {
 
   try {
     fs.writeFileSync(pkgPath, JSON.stringify(modifiedPkg, null, 2) + '\n', 'utf8');
-    console.log(`[NagahBuilder] Packaging ${def.productName} (${def.shortcutName}) v${version}...`);
+    console.log(`[NagahBuilder] Packaging ${def.productName} (${def.shortcutName}) v${version} [channel=${def.updateChannel}]...`);
     execSync('npx electron-builder --win nsis --x64 --publish never', {
       cwd: AGENT_ROOT,
       stdio: 'inherit'
     });
+    // Guarantee distinct role-specific differential update manifest (lab.yml / tr.yml) so it never collides with Admin latest.yml
+    const releaseDir = path.join(AGENT_ROOT, 'release');
+    const channelYml = path.join(releaseDir, `${def.updateChannel}.yml`);
+    const latestYml = path.join(releaseDir, 'latest.yml');
+    if (!fs.existsSync(channelYml) && fs.existsSync(latestYml)) {
+      fs.copyFileSync(latestYml, channelYml);
+    }
+    if (fs.existsSync(latestYml) && fs.existsSync(channelYml)) {
+      try { fs.unlinkSync(latestYml); } catch {}
+    }
   } finally {
     fs.writeFileSync(pkgPath, originalPkgStr + '\n', 'utf8');
     if (originalRoleCfg !== null) {

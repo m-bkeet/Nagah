@@ -503,6 +503,8 @@ export interface ExtractedQuestion {
   questionNumber?: number;
   questionType: 'mcq' | 'true_false' | 'short_answer' | 'fill_blanks' | 'matching' | 'ordering';
   questionText: string;
+  questionTranslationAr?: string;
+  sourceRef?: string;
   options?: string[];
   matchingPairs?: Record<string, string>;
   correctAnswer: string;
@@ -531,6 +533,9 @@ export async function extractExamFromMediaOrText(params: {
   pageImages?: string[];
   courseName?: string;
   targetLanguage?: 'auto' | 'ar' | 'en';
+  startPage?: number;
+  endPage?: number;
+  bookTitle?: string;
 }): Promise<ExtractedExamData> {
   const parts: any[] = [];
   const langPref = params.targetLanguage || 'auto';
@@ -545,6 +550,11 @@ export async function extractExamFromMediaOrText(params: {
   let hasUploadedMedia = false;
   let isPdfUpload = false;
   let pdfExtractedText = (params.extractedText || '').trim();
+  const hasExplicitPageRange =
+    Number.isFinite(Number(params.startPage)) &&
+    Number.isFinite(Number(params.endPage)) &&
+    Number(params.startPage) >= 1 &&
+    Number(params.endPage) >= Number(params.startPage);
 
   if (params.imageBase64) {
     const rawStr = params.imageBase64.trim();
@@ -566,7 +576,7 @@ export async function extractExamFromMediaOrText(params: {
     if (cleanBase64.length > 0) {
       hasUploadedMedia = true;
       // Extract real text from PDF buffer natively (works both for text-PDFs & feeds Gemini extra context)
-      if (isPdfUpload && !pdfExtractedText) {
+      if (isPdfUpload && !pdfExtractedText && !(Array.isArray(params.pageImages) && params.pageImages.length > 0)) {
         try {
           const pdfBuffer = Buffer.from(cleanBase64, 'base64');
           const parsedPdf = await extractTextFromPdfBuffer(pdfBuffer);
@@ -578,9 +588,9 @@ export async function extractExamFromMediaOrText(params: {
         }
       }
 
-      // Attach PDF or image inlineData (if rendered pageImages exist and PDF text was empty, also attach page images for Vision!)
-      if (isPdfUpload && Array.isArray(params.pageImages) && params.pageImages.length > 0 && pdfExtractedText.length < 30) {
-        for (const imgUrl of params.pageImages.slice(0, 6)) {
+      // If scanned pageImages exist (or an explicit page range was extracted as images), attach those exact pages!
+      if (isPdfUpload && Array.isArray(params.pageImages) && params.pageImages.length > 0) {
+        for (const imgUrl of params.pageImages.slice(0, 12)) {
           const imgB64 = String(imgUrl).replace(/^data:[^;]+;base64,/, '').trim();
           if (imgB64) {
             parts.push({
@@ -591,7 +601,8 @@ export async function extractExamFromMediaOrText(params: {
             });
           }
         }
-      } else {
+      } else if (!isPdfUpload || (!hasExplicitPageRange && pdfExtractedText.length < 250)) {
+        // Only attach full PDF binary if not already sliced by page range + rich text
         parts.push({
           inlineData: {
             data: cleanBase64,
@@ -600,34 +611,54 @@ export async function extractExamFromMediaOrText(params: {
         });
       }
     }
+  } else if (Array.isArray(params.pageImages) && params.pageImages.length > 0) {
+    hasUploadedMedia = true;
+    isPdfUpload = true;
+    for (const imgUrl of params.pageImages.slice(0, 12)) {
+      const imgB64 = String(imgUrl).replace(/^data:[^;]+;base64,/, '').trim();
+      if (imgB64) {
+        parts.push({
+          inlineData: {
+            data: imgB64,
+            mimeType: 'image/jpeg'
+          }
+        });
+      }
+    }
   }
 
   const combinedTextContext = [pdfExtractedText, params.textPrompt].filter(Boolean).join('\n\n').trim();
+  const rangeNote = hasExplicitPageRange
+    ? `STRICT PAGE RANGE REQUESTED: Focus ONLY on pages ${params.startPage} through ${params.endPage}${params.bookTitle ? ` of "${params.bookTitle}"` : ''}. If the provided text/images are book study pages rather than ready-made exam questions, generate comprehensive, curriculum-accurate questions strictly from the material on pages ${params.startPage}–${params.endPage} and include the page number in each question's "sourceRef" (e.g., "صفحة ${params.startPage}" or "${params.bookTitle || 'الكتاب'} - ص ${params.startPage}").`
+    : '';
 
-  const prompt = `You are a precision academic exam digitizer for "Nagah Training Center".
-Analyze the attached exam paper / PDF / image (or extracted text) and extract ALL questions faithfully into structured JSON:
+  const prompt = `You are a precision academic exam digitizer and curriculum author for "Nagah Training Center".
+Analyze the attached exam paper / PDF / book pages / image (or extracted text) and produce structured JSON:
 
 CRITICAL RULES:
-1. Extract EVERY question verbatim as written in the attached document/PDF — do NOT translate, omit, or invent unrelated questions when real questions exist in the document.
-2. Language handling: ${langInstruction}
+1. Question Extraction / Generation:
+   - If the document contains existing exam questions, extract EVERY question faithfully verbatim — do NOT omit or corrupt them.
+   - If the uploaded pages are textbook/curriculum lesson content (without pre-written test items), create rich, accurate exam questions covering those exact pages!
+   - NEVER prepend Arabic meta headers (like "سؤال منهج اللغات" or "[Lesson ...]") into "questionText". Keep "questionText" clean, complete, and unified as one natural sentence.
+   - Put the source location (book title, lesson name, and exact page number if available) inside "sourceRef" (e.g. "${params.bookTitle ? `${params.bookTitle} - ` : ''}ص 12").
+2. ${rangeNote}
+3. Language handling: ${langInstruction}
    Set top-level "language" to "en" if the questions are primarily in English, otherwise "ar".
-3. Supported question types (map the paper's sections accurately):
-   - "true_false" (True & False / Put (✓) or (✗) / صواب أم خطأ):
-     * For English exams: options MUST be ["True", "False"] and correctAnswer MUST be exactly "True" or "False".
-     * For Arabic exams: options MUST be ["صح", "خطأ"] and correctAnswer MUST be exactly "صح" or "خطأ".
-   - "mcq" (Choose the correct answer / Multiple Choice / اختر):
-     * Extract all choices (3 or 4 options) into "options" and set "correctAnswer" to the EXACT matching option text.
-   - "fill_blanks" (Complete the following sentences / Complete from the box / أكمل):
-     * Keep blanks represented clearly as "_____" in "questionText".
-     * If the exam provides a Word Bank / word box for that Complete section, put the word bank choices inside "options"; otherwise leave "options": [].
-     * Set "correctAnswer" to the exact missing word/phrase (if multiple blanks in one item, separate with " | ").
-   - "short_answer" (Answer the following questions / Explain / Why / How / Write / أسئلة مقالية):
-     * Set "options": [].
-     * Set "correctAnswer" to a clear, accurate model answer expected from students.
-4. Distribute or preserve "marks" fairly so their sum matches "totalMarks".
+4. Supported question types:
+   - "true_false": For English exams use options ["True", "False"] and correctAnswer "True" or "False". For Arabic use ["صح", "خطأ"].
+   - "mcq": Extract/create 3 or 4 options into "options" and set "correctAnswer" to the EXACT matching option text.
+   - "fill_blanks": Represent blanks clearly as "_____" in "questionText". Put word bank choices in "options" if applicable.
+   - "short_answer": Set "options": [] and set "correctAnswer" to a clear model answer.
+5. REQUIRED Translation & Explanation on EVERY question:
+   - "questionTranslationAr": Full, clear, natural Arabic translation of the entire question stem (or simplified Arabic phrasing if the question is already in Arabic).
+   - "explanation": MUST include BOTH parts clearly in Arabic:
+     1) **الترجمة الكاملة للسؤال:** (full translation of the whole question)
+     2) **الشرح والتوضيح:** (clear scientific/pedagogical explanation of the question idea and why the correct answer is right).
+6. Distribute or preserve "marks" fairly so their sum matches "totalMarks".
+${params.bookTitle ? `Source Book / Document: ${params.bookTitle}` : ''}
 ${params.courseName ? `Target Course / Grade: ${params.courseName}` : ''}
 ${params.textPrompt ? `Teacher Notes / Text: ${params.textPrompt}` : ''}
-${pdfExtractedText ? `\n--- EXTRACTED PDF TEXT FOR HIGH PRECISION ---\n${pdfExtractedText.slice(0, 24000)}\n--- END EXTRACTED PDF TEXT ---` : ''}
+${pdfExtractedText ? `\n--- EXTRACTED DOCUMENT PAGES TEXT ---\n${pdfExtractedText.slice(0, 28000)}\n--- END EXTRACTED DOCUMENT TEXT ---` : ''}
 
 Output strictly valid JSON matching the schema.`;
 
@@ -663,6 +694,8 @@ Output strictly valid JSON matching the schema.`;
                     questionNumber: { type: Type.NUMBER },
                     questionType: { type: Type.STRING, enum: ['mcq', 'true_false', 'short_answer', 'fill_blanks', 'matching', 'ordering'] },
                     questionText: { type: Type.STRING },
+                    questionTranslationAr: { type: Type.STRING },
+                    sourceRef: { type: Type.STRING },
                     options: {
                       type: Type.ARRAY,
                       items: { type: Type.STRING }
@@ -673,7 +706,7 @@ Output strictly valid JSON matching the schema.`;
                     timeLimitSeconds: { type: Type.NUMBER },
                     difficulty: { type: Type.STRING, enum: ['easy', 'medium', 'hard'] }
                   },
-                  required: ['questionType', 'questionText', 'correctAnswer', 'marks']
+                  required: ['questionType', 'questionText', 'correctAnswer', 'explanation', 'marks']
                 }
               }
             },

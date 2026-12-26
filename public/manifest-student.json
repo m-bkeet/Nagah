@@ -1,10 +1,10 @@
 {
   "name": "بوابة الطلاب - النجاح",
-  "short_name": "بوابة النجاح",
-  "description": "بوابة الطلاب وأولياء الأمور - مركز النجاح للتدريب والاستشارات",
-  "id": "/?view=student_portal",
-  "start_url": "/?view=student_portal",
-  "scope": "/",
+  "short_name": "طالب النجاح",
+  "description": "بوابة الطلاب فقط — مركز النجاح للتدريب والاستشارات",
+  "id": "/student-portal",
+  "start_url": "/student-portal?pwa_app=student",
+  "scope": "/student-portal",
   "display": "standalone",
   "display_override": [
     "standalone",
@@ -45,5 +45,6 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "prefer_related_applications": false
 }

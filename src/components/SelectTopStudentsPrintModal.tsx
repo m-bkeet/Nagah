@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { X, Printer, Trophy, CheckSquare, Square, Crown, Copy, Check, MessageCircle, Globe, Loader2 } from 'lucide-react';
+import { X, Printer, Trophy, CheckSquare, Square, Crown, Copy, Check, MessageCircle, Globe, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import {
   CERTIFICATE_LIGHT_THEMES,
   CertificateThemeId,
@@ -80,6 +80,7 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
   const [isSharingWa, setIsSharingWa] = useState(false);
   const [isPostingWall, setIsPostingWall] = useState(false);
   const [postedToWall, setPostedToWall] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [publishedIds, setPublishedIds] = useState<string[]>([]);
   const [printedIds, setPrintedIds] = useState<string[]>([]);
   const honorCardRef = useRef<HTMLDivElement>(null);
@@ -495,28 +496,53 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in" dir="rtl">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100">
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-[99999] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm animate-in fade-in ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+      }`}
+      dir="rtl"
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl w-full flex flex-col overflow-hidden text-slate-900 dark:text-slate-100 ${
+          isFullscreen
+            ? 'w-screen max-w-none h-[100dvh] max-h-[100dvh] rounded-none border-0'
+            : 'max-w-[96vw] md:max-w-4xl max-h-[94dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950">
+        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
               <Crown className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-black">تحديد الأوائل للطباعة والتكريم والمشاركة</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <h3 className="text-base sm:text-lg font-black">تحديد الأوائل للطباعة والتكريم والمشاركة</h3>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 اختر الطلاب لطباعة شهاداتهم أو نسخ النتيجة ومشاركتها مع كلمة شكر والرابط ({examTitle})
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen((f) => !f)}
+              className="p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+              title={isFullscreen ? 'تصغير النافذة' : 'ملء الشاشة'}
+            >
+              {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+              aria-label="إغلاق"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Presets & Theme Bar */}
@@ -616,7 +642,7 @@ export const SelectTopStudentsPrintModal: React.FC<SelectTopStudentsPrintModalPr
         </div>
 
         {/* Ranked Students Checklist */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-2">
           {passingSorted.length === 0 ? (
             <div className="py-10 text-center text-slate-500 text-xs font-bold">
               لا توجد درجات ناجحة مرصودة حالياً لهذا الاختبار.

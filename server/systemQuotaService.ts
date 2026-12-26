@@ -473,8 +473,11 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
     storageUsageNote: 'سعة قاعدة البيانات المجانية 1 جيجابايت تكفي لأكثر من 50,000 طالب — المعمل يعمل محلياً 0% سحابة'
   };
 
-  const cloudRunProd = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
-  const cloudRunDev = 'https://ais-dev-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
+  const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://ngah.vercel.app').replace(/\/+$/, '');
+  const cloudRunProd = publicFallbackUrl.includes('ais-pre-') || publicFallbackUrl.includes('ais-dev-')
+    ? 'https://ngah.vercel.app'
+    : publicFallbackUrl;
+  const cloudRunDev = cloudRunProd;
 
   const [vercelUsage, firestoreRemote] = await Promise.all([
     fetchLiveVercelUsage(forceRefresh),

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Upload,
@@ -24,7 +25,9 @@ import {
   RefreshCw,
   Video,
   VideoOff,
-  CheckSquare
+  CheckSquare,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -68,6 +71,8 @@ export interface ExtractedQuestionDraft {
   questionNumber: number;
   questionType: 'mcq' | 'true_false' | 'fill_blanks' | 'short_answer';
   questionText: string;
+  questionTranslationAr?: string;
+  sourceRef?: string;
   options: string[];
   correctAnswer: string;
   explanation: string;
@@ -86,12 +91,16 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
 }) => {
   // Step navigation: 'upload' -> 'review' -> 'success'
   const [step, setStep] = useState<'upload' | 'review' | 'success'>('upload');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   // Step 1: Upload state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
   const [isPdf, setIsPdf] = useState<boolean>(false);
   const [pdfMeta, setPdfMeta] = useState<{ numPages: number; extractedText: string; pageImages: string[] } | null>(null);
+  const [pdfStartPage, setPdfStartPage] = useState<number>(1);
+  const [pdfEndPage, setPdfEndPage] = useState<number>(15);
+  const pdfBufferRef = useRef<ArrayBuffer | null>(null);
   const [isPreparingFile, setIsPreparingFile] = useState<boolean>(false);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [selectedCourseId, setSelectedCourseId] = useState<string>(initialCourseId || courses[0]?.id || '');
@@ -100,6 +109,10 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
   const [customInstructions, setCustomInstructions] = useState<string>('');
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [uploadedBooks, setUploadedBooks] = useState<
+    Array<{ id: string; title: string; url: string; source: string; fileName: string }>
+  >([]);
+  const [loadingUploadedBookId, setLoadingUploadedBookId] = useState<string | null>(null);
 
   // Camera states
   const [isLiveCameraActive, setIsLiveCameraActive] = useState<boolean>(false);
@@ -146,6 +159,9 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
       setSelectedFile(null);
       setFilePreview(null);
       setPdfMeta(null);
+      pdfBufferRef.current = null;
+      setPdfStartPage(1);
+      setPdfEndPage(15);
       setIsPdf(false);
       setQuestions([]);
       setExtractedWordBank([]);
@@ -153,6 +169,67 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
       setStep('upload');
       setPublishError(null);
       setLabBroadcastDone(false);
+
+      // Collect already-uploaded Books & PDFs from Courses, Center Library (/api/materials), and Lab Shared Files
+      let active = true;
+      (async () => {
+        const list: Array<{ id: string; title: string; url: string; source: string; fileName: string }> = [];
+        const seenUrls = new Set<string>();
+        const pushBook = (id: string, title: string, url: string, source: string, fileName?: string) => {
+          const cleanUrl = String(url || '').trim();
+          if (!cleanUrl || seenUrls.has(cleanUrl)) return;
+          seenUrls.add(cleanUrl);
+          list.push({
+            id,
+            title: String(title || fileName || 'كتاب PDF').trim(),
+            url: cleanUrl,
+            source,
+            fileName: String(fileName || `${title || 'book'}.pdf`).trim()
+          });
+        };
+
+        (courses || []).forEach((c: any) => {
+          const mats = Array.isArray(c?.materials) ? c.materials : [];
+          mats.forEach((m: any, idx: number) => {
+            const u = m?.url || m?.fileUrl || m?.fileBase64 || '';
+            if (u && (String(m?.type || '').toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(u) || u.startsWith('data:application/pdf') || u.startsWith('/api/media/'))) {
+              pushBook(`course:${c.id}:${idx}`, m.title || m.name || c.name, u, c.name || 'مادة دورة', m.fileName || m.title);
+            }
+          });
+        });
+
+        try {
+          const matRes = await fetch('/api/materials');
+          if (matRes.ok) {
+            const mats = await matRes.json().catch(() => []);
+            if (Array.isArray(mats)) {
+              mats.forEach((m: any, idx: number) => {
+                const u = m?.file_url || m?.url || m?.fileUrl || '';
+                if (u && (/\.pdf(\?|$)/i.test(u) || String(m?.file_type || '').toLowerCase().includes('pdf') || u.startsWith('/api/media/'))) {
+                  pushBook(`lib:${m.id || idx}`, m.title || m.name || 'كتاب مكتبة', u, m.group_name || 'مكتبة المركز', m.file_name || m.title);
+                }
+              });
+            }
+          }
+        } catch {}
+
+        try {
+          const pulseRes = await fetch('/api/kiosk/pulse');
+          if (pulseRes.ok) {
+            const pulseJson = await pulseRes.json().catch(() => null);
+            const shared = Array.isArray(pulseJson?.pushedFilesList) ? pulseJson.pushedFilesList : [];
+            shared.forEach((sf: any, idx: number) => {
+              const u = sf?.fileUrl || sf?.fileBase64 || '';
+              if (u && (/\.pdf$/i.test(String(sf?.fileName || '')) || String(sf?.fileType || '').includes('pdf'))) {
+                pushBook(`lab:${sf.id || idx}`, sf.fileName || 'ملف المعمل', u, sf.courseName || 'ملفات المعمل', sf.fileName);
+              }
+            });
+          }
+        } catch {}
+
+        if (active) setUploadedBooks(list.slice(0, 24));
+      })();
+      return () => { active = false; };
     }
   }, [isOpen, initialCourseId, initialGroupId, groups, courses]);
 
@@ -221,68 +298,86 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     });
   };
 
-  // Extract PDF text in-browser and render first pages as fallback images for scanned PDFs
+  // Extract text & (when scanned) JPEG page images specifically for [startPage .. endPage]
+  const extractPdfPageRangeFromBuffer = async (
+    buffer: ArrayBuffer,
+    startPage: number,
+    endPage: number
+  ): Promise<{ numPages: number; extractedText: string; pageImages: string[] }> => {
+    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) });
+    const pdfDoc = await loadingTask.promise;
+    const numPages = pdfDoc.numPages || 0;
+    const safeStart = Math.max(1, Math.min(numPages || 1, Math.floor(startPage || 1)));
+    const safeEnd = Math.max(safeStart, Math.min(numPages || safeStart, Math.floor(endPage || safeStart), safeStart + 24));
+    const pageLines: string[] = [];
+
+    for (let pageNo = safeStart; pageNo <= safeEnd; pageNo++) {
+      const page = await pdfDoc.getPage(pageNo);
+      const textContent = await page.getTextContent();
+      const rows = new Map<number, Array<{ str: string; x: number }>>();
+      for (const rawItem of textContent.items as any[]) {
+        const str = typeof rawItem?.str === 'string' ? rawItem.str : '';
+        if (!str.trim()) continue;
+        const transform = Array.isArray(rawItem?.transform) ? rawItem.transform : [1, 0, 0, 1, 0, 0];
+        const yKey = Math.round((transform[5] || 0) / 3) * 3;
+        const xVal = Number(transform[4]) || 0;
+        if (!rows.has(yKey)) rows.set(yKey, []);
+        rows.get(yKey)!.push({ str, x: xVal });
+      }
+      const sortedYs = Array.from(rows.keys()).sort((a, b) => b - a);
+      const lines = sortedYs
+        .map(y => {
+          const chunks = rows.get(y)!;
+          const joined = chunks.map(c => c.str).join(' ');
+          const hasArabic = /[\u0600-\u06FF]/.test(joined);
+          chunks.sort((a, b) => (hasArabic ? b.x - a.x : a.x - b.x));
+          return chunks.map(c => c.str).join(' ').replace(/\s+/g, ' ').trim();
+        })
+        .filter(Boolean);
+      if (lines.length > 0) {
+        pageLines.push(`--- Page ${pageNo} ---\n${lines.join('\n')}`);
+      }
+    }
+
+    const extractedText = pageLines.join('\n\n').trim();
+    const pageImages: string[] = [];
+
+    // If selected pages have little or no selectable text (scanned book/paper), render chosen pages as JPEGs (up to 8)
+    if (extractedText.replace(/\s+/g, '').length < 40 && numPages > 0) {
+      const maxRenderEnd = Math.min(safeEnd, safeStart + 7);
+      for (let pageNo = safeStart; pageNo <= maxRenderEnd; pageNo++) {
+        const page = await pdfDoc.getPage(pageNo);
+        const viewport = page.getViewport({ scale: 1.5 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
+          pageImages.push(canvas.toDataURL('image/jpeg', 0.82));
+        }
+      }
+    }
+
+    await loadingTask.destroy();
+    return { numPages, extractedText, pageImages };
+  };
+
+  // Extract PDF text in-browser and initialize page range selector
   const inspectPdfInBrowser = async (
     file: File
   ): Promise<{ numPages: number; extractedText: string; pageImages: string[] }> => {
     try {
       const buffer = await file.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+      pdfBufferRef.current = buffer;
+      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) });
       const pdfDoc = await loadingTask.promise;
       const numPages = pdfDoc.numPages || 0;
-      const maxTextPages = Math.min(numPages, 15);
-      const pageLines: string[] = [];
-
-      for (let pageNo = 1; pageNo <= maxTextPages; pageNo++) {
-        const page = await pdfDoc.getPage(pageNo);
-        const textContent = await page.getTextContent();
-        const rows = new Map<number, Array<{ str: string; x: number }>>();
-        for (const rawItem of textContent.items as any[]) {
-          const str = typeof rawItem?.str === 'string' ? rawItem.str : '';
-          if (!str.trim()) continue;
-          const transform = Array.isArray(rawItem?.transform) ? rawItem.transform : [1, 0, 0, 1, 0, 0];
-          const yKey = Math.round((transform[5] || 0) / 3) * 3;
-          const xVal = Number(transform[4]) || 0;
-          if (!rows.has(yKey)) rows.set(yKey, []);
-          rows.get(yKey)!.push({ str, x: xVal });
-        }
-        const sortedYs = Array.from(rows.keys()).sort((a, b) => b - a);
-        const lines = sortedYs
-          .map(y => {
-            const chunks = rows.get(y)!;
-            const joined = chunks.map(c => c.str).join(' ');
-            const hasArabic = /[\u0600-\u06FF]/.test(joined);
-            chunks.sort((a, b) => (hasArabic ? b.x - a.x : a.x - b.x));
-            return chunks.map(c => c.str).join(' ').replace(/\s+/g, ' ').trim();
-          })
-          .filter(Boolean);
-        if (lines.length > 0) {
-          pageLines.push(lines.join('\n'));
-        }
-      }
-
-      const extractedText = pageLines.join('\n\n').trim();
-      const pageImages: string[] = [];
-
-      // If PDF has little or no selectable text (scanned paper exam), render first up to 4 pages as JPEGs
-      if (extractedText.replace(/\s+/g, '').length < 40 && numPages > 0) {
-        const maxRenderPages = Math.min(numPages, 4);
-        for (let pageNo = 1; pageNo <= maxRenderPages; pageNo++) {
-          const page = await pdfDoc.getPage(pageNo);
-          const viewport = page.getViewport({ scale: 1.5 });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.ceil(viewport.width);
-          canvas.height = Math.ceil(viewport.height);
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
-            pageImages.push(canvas.toDataURL('image/jpeg', 0.82));
-          }
-        }
-      }
-
       await loadingTask.destroy();
-      return { numPages, extractedText, pageImages };
+      const defaultEnd = Math.max(1, Math.min(numPages || 15, 15));
+      setPdfStartPage(1);
+      setPdfEndPage(defaultEnd);
+      return await extractPdfPageRangeFromBuffer(buffer, 1, defaultEnd);
     } catch (err) {
       console.warn('Client-side PDF pre-inspection fell back to server parser:', err);
       return { numPages: 0, extractedText: '', pageImages: [] };
@@ -293,6 +388,7 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     setExtractError(null);
     setSelectedFile(file);
     setPdfMeta(null);
+    pdfBufferRef.current = null;
     setIsPreparingFile(true);
 
     const isPdfFile = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
@@ -318,6 +414,30 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     if (!file) return;
     await handleSelectedExamFile(file);
     e.target.value = '';
+  };
+
+  // Load an already-uploaded PDF book from the center library or lab straight into the exam extractor
+  const handleSelectUploadedBook = async (book: { id: string; title: string; url: string; fileName: string }) => {
+    if (loadingUploadedBookId) return;
+    setLoadingUploadedBookId(book.id);
+    setExtractError(null);
+    try {
+      const resp = await fetch(book.url);
+      if (!resp.ok) {
+        throw new Error('تعذر تحميل الكتاب المرفوع من السيرفر');
+      }
+      const blob = await resp.blob();
+      const safeName = book.fileName.toLowerCase().endsWith('.pdf') ? book.fileName : `${book.title}.pdf`;
+      const file = new File([blob], safeName, { type: blob.type || 'application/pdf' });
+      await handleSelectedExamFile(file);
+      if (!examTitle.trim()) {
+        setExamTitle(`اختبار من كتاب: ${book.title.replace(/\.pdf$/i, '')}`);
+      }
+    } catch (err: any) {
+      setExtractError(err?.message || 'تعذر فتح الكتاب المرفوع — يمكنك رفعه مباشرة من جهازك.');
+    } finally {
+      setLoadingUploadedBookId(null);
+    }
   };
 
   // Handle drag-and-drop file upload
@@ -459,14 +579,37 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
 
     try {
       const selectedCourse = courses.find(c => c.id === selectedCourseId);
+      const bookTitle = selectedFile?.name ? selectedFile.name.replace(/\.pdf$/i, '') : undefined;
+
+      let effectiveExtractedText = isPdf && pdfMeta?.extractedText ? pdfMeta.extractedText : undefined;
+      let effectivePageImages = isPdf && pdfMeta?.pageImages?.length ? pdfMeta.pageImages : undefined;
+      let effectiveStartPage: number | undefined = undefined;
+      let effectiveEndPage: number | undefined = undefined;
+
+      if (isPdf && pdfBufferRef.current && pdfMeta?.numPages) {
+        const safeStart = Math.max(1, Math.min(pdfMeta.numPages, Number(pdfStartPage) || 1));
+        const safeEnd = Math.max(safeStart, Math.min(pdfMeta.numPages, Number(pdfEndPage) || safeStart));
+        effectiveStartPage = safeStart;
+        effectiveEndPage = safeEnd;
+        const sliced = await extractPdfPageRangeFromBuffer(pdfBufferRef.current, safeStart, safeEnd);
+        effectiveExtractedText = sliced.extractedText || undefined;
+        effectivePageImages = sliced.pageImages?.length ? sliced.pageImages : undefined;
+      }
+
+      const hasSlicedPayload = Boolean((effectiveExtractedText && effectiveExtractedText.length >= 40) || (effectivePageImages && effectivePageImages.length > 0));
+
       const res = await api.extractExamQuestionsWithAI({
-        imageBase64: filePreview || undefined,
+        // Avoid sending full giant book PDF binary when the chosen page range text/images were already extracted cleanly
+        imageBase64: isPdf && hasSlicedPayload ? undefined : (filePreview || undefined),
         mimeType: isPdf ? 'application/pdf' : 'image/jpeg',
         textPrompt: customInstructions,
         courseName: selectedCourse?.name,
         targetLanguage,
-        extractedText: isPdf && pdfMeta?.extractedText ? pdfMeta.extractedText : undefined,
-        pageImages: isPdf && pdfMeta?.pageImages?.length ? pdfMeta.pageImages : undefined
+        extractedText: effectiveExtractedText,
+        pageImages: effectivePageImages,
+        startPage: effectiveStartPage,
+        endPage: effectiveEndPage,
+        bookTitle
       });
 
       if (res.success && res.data) {
@@ -478,7 +621,8 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
             ? 'en'
             : 'ar';
         setExamLanguage(detectedLang);
-        setExamTitle(d.title || `اختبار ${selectedCourse?.name || 'تكنولوجيا المعلومات والاتصالات'}`);
+        const pageSuffix = effectiveStartPage && effectiveEndPage ? ` (ص ${effectiveStartPage} - ${effectiveEndPage})` : '';
+        setExamTitle(d.title || `اختبار ${bookTitle || selectedCourse?.name || 'تكنولوجيا المعلومات'}${pageSuffix}`);
         setDurationMinutes(d.suggestedDurationMinutes || 30);
         setPassingMarks(d.passingMarks || 60);
 
@@ -505,11 +649,17 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
             correct = opts[0];
           }
 
+          const fallbackSourceRef = effectiveStartPage && effectiveEndPage
+            ? `${bookTitle ? `${bookTitle} — ` : ''}ص ${effectiveStartPage}${effectiveEndPage > effectiveStartPage ? `-${effectiveEndPage}` : ''}`
+            : bookTitle || undefined;
+
           return {
             id: 'draft-q-' + idx + '-' + Date.now(),
             questionNumber: idx + 1,
             questionType: qType,
             questionText: q.questionText || `سؤال ${idx + 1}`,
+            questionTranslationAr: q.questionTranslationAr ? String(q.questionTranslationAr).trim() : undefined,
+            sourceRef: q.sourceRef ? String(q.sourceRef).trim() : fallbackSourceRef,
             options: opts,
             correctAnswer: correct,
             explanation: q.explanation || '',
@@ -659,6 +809,8 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
           return {
             questionType: isFill ? 'fill_blanks' : q.questionType,
             questionText: q.questionText,
+            questionTranslationAr: q.questionTranslationAr,
+            sourceRef: q.sourceRef,
             options: isFill && (!q.options || q.options.length === 0) ? effectiveWordBank : q.options,
             correctAnswer: q.correctAnswer,
             explanation: q.explanation,
@@ -746,9 +898,22 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     window.open(waUrl, '_blank');
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[94vh] overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+  const modalContent = (
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-[135] bg-slate-950/75 backdrop-blur-md flex items-center justify-center ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+      }`}
+      dir="rtl"
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`bg-white dark:bg-slate-900 w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden transition-all duration-150 ${
+          isFullscreen
+            ? 'w-screen h-[100dvh] max-w-none rounded-none border-0'
+            : 'max-w-[96vw] xl:max-w-7xl h-[94dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
 
         {/* Hidden Camera & File Inputs */}
         <input
@@ -768,38 +933,51 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
         />
 
         {/* Header */}
-        <div className="shrink-0 p-5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center shadow-inner">
+        <div className="shrink-0 px-4 sm:px-6 py-3.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center shadow-inner shrink-0">
               <Sparkles className="w-5 h-5 text-amber-300" />
             </div>
-            <div>
-              <h2 className="font-bold text-lg leading-tight">
-                {step === 'upload' && 'تصوير ورفع ورقة الاختبار لتحويلها لاختبار تفاعلي ذكي 📸📄'}
+            <div className="min-w-0">
+              <h2 className="font-black text-base sm:text-xl leading-tight truncate">
+                {step === 'upload' && 'تصوير ورفع ورقة الاختبار أو كتاب PDF لتحويلها لاختبار تفاعلي 📸📄'}
                 {step === 'review' && 'مراجعة وتعديل أسئلة الاختبار التفاعلي 📝'}
                 {step === 'success' && 'تم توليد الاختبار ورابط المشاركة بنجاح! 🎉'}
               </h2>
-              <p className="text-xs text-blue-100 mt-0.5">
-                {step === 'upload' && 'التقط صورة بكاميرا هاتفك أو ارفع ورقة الأسئلة وسيقوم النظام باستخراجها وصياغة اختبار تفاعلي فوري'}
+              <p className="text-xs sm:text-sm text-blue-100 mt-0.5 truncate">
+                {step === 'upload' && 'اختر من الكتب المرفوعة، أو ارفع PDF، أو التقط صورة بالهاتف وسيُجهَّز الاختبار فوراً'}
                 {step === 'review' && `تم تجهيز ${questions.length} سؤال، يمكنك معاينة وتعديل أي سؤال وإضافة بدائل قبل النشر`}
                 {step === 'success' && 'أرسل الرابط للطلاب أو جربه بنفسك فوراً في وضع الطالب'}
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => {
-              stopLiveCamera();
-              onClose();
-            }}
-            className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen(v => !v)}
+              className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer"
+              title={isFullscreen ? 'تصغير للوضع العادي' : 'تكبير لملء الشاشة بالكامل'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              <span>{isFullscreen ? 'حجم عادي' : 'ملء الشاشة'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopLiveCamera();
+                onClose();
+              }}
+              className="p-2 text-white/80 hover:text-white hover:bg-white/15 rounded-xl transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-5 sm:p-6 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-4 sm:p-6 space-y-5">
 
           {/* ==================================================== */}
           {/* STEP 1: UPLOAD & CAMERA CAPTURE                      */}
@@ -899,32 +1077,10 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
                   </div>
                 </div>
               ) : (
-                /* Primary Capture & Upload Action Panel */
+                /* Primary Capture & Upload Action Panel — Side-by-Side Horizontal Grid */
                 <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Button 1: Native Mobile / Tablet Camera Capture */}
-                    <button
-                      type="button"
-                      onClick={() => cameraInputRef.current?.click()}
-                      className="p-5 rounded-2xl border-2 border-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/20 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/30 transition-all flex flex-col items-center justify-center gap-2 text-center group cursor-pointer shadow-sm hover:shadow-md"
-                    >
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/30 group-hover:scale-105 transition-transform">
-                        <Camera className="w-7 h-7 text-amber-200" />
-                      </div>
-                      <div>
-                        <p className="font-extrabold text-emerald-950 dark:text-emerald-300 text-base">
-                          تصوير فوري بكاميرا الهاتف 📸
-                        </p>
-                        <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
-                          يفتح كاميرا الموبايل فوراً لالتقاط صورة الورقة دون أخطاء
-                        </p>
-                      </div>
-                      <span className="mt-1 px-4 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-xl shadow-sm">
-                        التقاط بالكاميرا الآن
-                      </span>
-                    </button>
-
-                    {/* Button 2: File Upload (Photos & PDF with Drag & Drop) */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {/* Button 1: File Upload (Photos & PDF with Drag & Drop) */}
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
@@ -934,89 +1090,189 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
                       }}
                       onDragLeave={() => setIsDragOver(false)}
                       onDrop={handleFileDrop}
-                      className={`p-5 rounded-2xl border-2 transition-all flex flex-col items-center justify-center gap-2 text-center group cursor-pointer shadow-sm hover:shadow-md ${
+                      className={`p-4 rounded-2xl border-2 transition-all flex flex-col items-center justify-center gap-2 text-center group cursor-pointer shadow-sm hover:shadow-md ${
                         isDragOver
                           ? 'border-indigo-500 bg-indigo-100/80 dark:bg-indigo-900/40 scale-[1.01] border-dashed'
                           : 'border-blue-400 bg-blue-50/60 dark:bg-blue-950/20 hover:bg-blue-100/70 dark:hover:bg-blue-900/30'
                       }`}
                     >
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-blue-500/30 group-hover:scale-105 transition-transform">
-                        <Upload className="w-7 h-7" />
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                        <Upload className="w-6 h-6" />
                       </div>
-                      <div>
-                        <p className="font-extrabold text-blue-950 dark:text-blue-300 text-base">
-                          رفع صورة أو ملف PDF 📁
-                        </p>
-                        <p className="text-xs text-blue-700 dark:text-blue-400 mt-0.5">
-                          اسحب ملف PDF وأفلته هنا أو اختر من جهازك للتحويل الفوري
-                        </p>
+                      <p className="font-black text-blue-950 dark:text-blue-200 text-sm sm:text-base">
+                        رفع صورة أو ملف PDF 📁
+                      </p>
+                      <span className="px-3.5 py-1.5 bg-blue-600 text-white text-xs font-black rounded-xl shadow-sm">
+                        {isPreparingFile ? 'جاري قراءة الملف...' : 'تصفح أو اسحب PDF هنا'}
+                      </span>
+                    </button>
+
+                    {/* Button 2: Native Mobile / Tablet Camera Capture */}
+                    <button
+                      type="button"
+                      onClick={() => cameraInputRef.current?.click()}
+                      className="p-4 rounded-2xl border-2 border-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/20 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/30 transition-all flex flex-col items-center justify-center gap-2 text-center group cursor-pointer shadow-sm hover:shadow-md"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-500 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                        <Camera className="w-6 h-6 text-amber-200" />
                       </div>
-                      <span className="mt-1 px-4 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-xl shadow-sm">
-                        {isPreparingFile ? 'جاري قراءة وتجهيز الملف...' : 'تصفح أو اسحب PDF هنا'}
+                      <p className="font-black text-emerald-950 dark:text-emerald-200 text-sm sm:text-base">
+                        تصوير بكاميرا الهاتف 📸
+                      </p>
+                      <span className="px-3.5 py-1.5 bg-emerald-600 text-white text-xs font-black rounded-xl shadow-sm">
+                        التقاط ورقة الامتحان
+                      </span>
+                    </button>
+
+                    {/* Button 3: Live Webcam Scanner */}
+                    <button
+                      type="button"
+                      onClick={startLiveCamera}
+                      className="p-4 rounded-2xl border-2 border-purple-400 bg-purple-50/60 dark:bg-purple-950/20 hover:bg-purple-100/70 dark:hover:bg-purple-900/30 transition-all flex flex-col items-center justify-center gap-2 text-center group cursor-pointer shadow-sm hover:shadow-md"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-500 to-violet-600 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                        <Video className="w-6 h-6" />
+                      </div>
+                      <p className="font-black text-purple-950 dark:text-purple-200 text-sm sm:text-base">
+                        كاميرا اللابتوب المباشرة 🎥
+                      </p>
+                      <span className="px-3.5 py-1.5 bg-purple-600 text-white text-xs font-black rounded-xl shadow-sm">
+                        تشغيل الماسح الحي
                       </span>
                     </button>
                   </div>
 
-                  {/* Secondary Live Camera button for desktop webcams */}
-                  <div className="flex items-center justify-center">
-                    <button
-                      type="button"
-                      onClick={startLiveCamera}
-                      className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 py-1 px-3 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                    >
-                      <Video className="w-4 h-4 text-purple-600" />
-                      <span>أو تشغيل كاميرا الويب المباشرة (الماسح الحي)</span>
-                    </button>
-                  </div>
+                  {/* Pick from Already-Uploaded Books & Lab PDFs */}
+                  {uploadedBooks.length > 0 && (
+                    <div className="p-4 bg-indigo-50/70 dark:bg-indigo-950/30 rounded-2xl border border-indigo-200 dark:border-indigo-800/70 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-black text-indigo-950 dark:text-indigo-200">
+                          <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                          <span>أو اختر كتاباً / ملزمة مرفوعة مسبقاً في المنصة ({uploadedBooks.length})</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                          بنقرة واحدة يقرأ الكتاب ويستخرج الأسئلة
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-0.5">
+                        {uploadedBooks.map((book) => (
+                          <button
+                            key={book.id}
+                            type="button"
+                            disabled={Boolean(loadingUploadedBookId)}
+                            onClick={() => handleSelectUploadedBook(book)}
+                            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40 border border-indigo-200/80 dark:border-slate-700 text-right flex items-center justify-between gap-2 cursor-pointer transition-colors disabled:opacity-60"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-4 h-4 text-rose-500 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-black text-slate-900 dark:text-white truncate">
+                                  {book.title}
+                                </div>
+                                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
+                                  {book.source}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-300 shrink-0">
+                              {loadingUploadedBookId === book.id ? 'جاري التحميل...' : 'اختيار'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                  {/* Selected File / Captured Photo Preview */}
+                  {/* Selected File / Captured Photo Preview + Book Page-Range Selector */}
                   {filePreview && (
-                    <div className="p-4 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 animate-in fade-in">
-                      <div className="flex items-center gap-3 w-full sm:w-auto">
-                        <div className="w-12 h-12 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-md">
-                          {isPdf ? <FileText className="w-6 h-6" /> : <ImageIcon className="w-6 h-6" />}
+                    <div className="space-y-3 animate-in fade-in">
+                      <div className="p-4 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div className="flex items-center gap-3 w-full sm:w-auto">
+                          <div className="w-12 h-12 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-md">
+                            {isPdf ? <FileText className="w-6 h-6" /> : <ImageIcon className="w-6 h-6" />}
+                          </div>
+                          <div className="overflow-hidden">
+                            <p className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                              <span className="truncate">{selectedFile?.name || 'صورة الاختبار الملتقطة'}</span>
+                              {selectedFile?.size ? (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 shrink-0">
+                                  {formatFileSizeLabel(selectedFile.size)}
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
+                              {isPdf
+                                ? pdfMeta?.numPages
+                                  ? `كتاب / ملف PDF (${pdfMeta.numPages} صفحة) — حدّد نطاق الصفحات بالأسفل لاستخراج الأسئلة ✅`
+                                  : 'مستند PDF تم تجهيزه وجاهز للاستخراج والتحويل'
+                                : 'تم التقاط الصورة بنجاح وجاهزة للاستخراج والتوليد'}
+                            </p>
+                          </div>
                         </div>
-                        <div className="overflow-hidden">
-                          <p className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                            <span className="truncate">{selectedFile?.name || 'صورة الاختبار الملتقطة'}</span>
-                            {selectedFile?.size ? (
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 shrink-0">
-                                {formatFileSizeLabel(selectedFile.size)}
-                              </span>
-                            ) : null}
-                          </p>
-                          <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
-                            {isPdf
-                              ? pdfMeta?.numPages
-                                ? pdfMeta.extractedText.trim().length >= 30
-                                  ? `ملف PDF (${pdfMeta.numPages} صفحة) — تم استخراج النصوص التمهيدية وجاهز للتحويل لأسئلة تفاعلية ✅`
-                                  : `ملف PDF مصور (${pdfMeta.numPages} صفحة) — تم تجهيز ${pdfMeta.pageImages.length || pdfMeta.numPages} صفحات للمسح الضوئي`
-                                : 'مستند PDF تم تجهيزه وجاهز للاستخراج والتحويل'
-                              : 'تم التقاط الصورة بنجاح وجاهزة للاستخراج والتوليد'}
-                          </p>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {!isPdf && filePreview && (
+                            <div className="w-16 h-12 rounded-lg overflow-hidden border border-emerald-400 shadow-sm shrink-0">
+                              <img src={filePreview} alt="Preview" className="w-full h-full object-cover" />
+                            </div>
+                          )}
+                          <button
+                            onClick={() => {
+                              setSelectedFile(null);
+                              setFilePreview(null);
+                              setPdfMeta(null);
+                              pdfBufferRef.current = null;
+                              setIsPdf(false);
+                            }}
+                            className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors cursor-pointer text-xs font-bold flex items-center gap-1"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                            <span>إلغاء</span>
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {!isPdf && filePreview && (
-                          <div className="w-16 h-12 rounded-lg overflow-hidden border border-emerald-400 shadow-sm shrink-0">
-                            <img src={filePreview} alt="Preview" className="w-full h-full object-cover" />
+                      {isPdf && pdfMeta?.numPages && pdfMeta.numPages > 0 && (
+                        <div className="p-3.5 bg-indigo-50/90 dark:bg-indigo-950/35 border border-indigo-300 dark:border-indigo-700/70 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-black text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
+                              <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                              <span>تحديد صفحات الكتاب المطلوبة للاختبار (إجمالي {pdfMeta.numPages} صفحة)</span>
+                            </div>
+                            <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                              اختر «من صفحة» و«إلى صفحة» ليقوم النظام بتكوين أو استخراج الاختبار من هذه الصفحات فقط.
+                            </p>
                           </div>
-                        )}
-                        <button
-                          onClick={() => {
-                            setSelectedFile(null);
-                            setFilePreview(null);
-                            setPdfMeta(null);
-                            setIsPdf(false);
-                          }}
-                          className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors cursor-pointer text-xs font-bold flex items-center gap-1"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          <span>إلغاء</span>
-                        </button>
-                      </div>
+                          <div className="flex items-center gap-2 bg-white dark:bg-slate-900 px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 shadow-2xs">
+                            <label className="text-xs font-black text-slate-700 dark:text-slate-200">من صفحة:</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={pdfMeta.numPages}
+                              value={pdfStartPage}
+                              onChange={e => {
+                                const val = Math.max(1, Math.min(pdfMeta.numPages, Number(e.target.value) || 1));
+                                setPdfStartPage(val);
+                                if (pdfEndPage < val) setPdfEndPage(val);
+                              }}
+                              className="w-16 p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-center text-xs font-black tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                            <label className="text-xs font-black text-slate-700 dark:text-slate-200 mr-1">إلى صفحة:</label>
+                            <input
+                              type="number"
+                              min={pdfStartPage}
+                              max={pdfMeta.numPages}
+                              value={pdfEndPage}
+                              onChange={e => {
+                                const val = Math.max(pdfStartPage, Math.min(pdfMeta.numPages, Number(e.target.value) || pdfStartPage));
+                                setPdfEndPage(val);
+                              }}
+                              className="w-16 p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-center text-xs font-black tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1607,7 +1863,37 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
           )}
 
         </div>
+
+        {/* Always-Visible Sticky Footer on Step 1 so the CTA is reachable at any zoom level */}
+        {step === 'upload' && (
+          <div className="shrink-0 px-4 sm:px-6 py-3 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
+              {selectedFile
+                ? `✅ جاهز: ${selectedFile.name}`
+                : 'اختر كتاباً مرفوعاً أو ارفع PDF / صورة أو اختر نموذج منهج جاهز بالأعلى'}
+            </p>
+            <button
+              type="button"
+              onClick={handleStartExtraction}
+              disabled={isExtracting || (!filePreview && !customInstructions.trim())}
+              className={`px-6 py-3 rounded-2xl text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                isExtracting || (!filePreview && !customInstructions.trim())
+                  ? 'bg-slate-400 dark:bg-slate-700 cursor-not-allowed opacity-70'
+                  : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-blue-500/25 active:scale-[0.99]'
+              }`}
+            >
+              <Sparkles className={`w-5 h-5 ${isExtracting ? 'animate-spin' : 'text-amber-300'}`} />
+              <span>
+                {isExtracting
+                  ? 'جاري استخراج الأسئلة...'
+                  : 'تحويل الورقة لاختبار تفاعلي ⚡'}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

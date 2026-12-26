@@ -25,7 +25,7 @@ function sha256File(filePath) {
 
 class LabUpdateManager {
   constructor({ currentVersion, connectionManager, appRole = 'student' }) {
-    this.currentVersion = currentVersion || '1.3.0';
+    this.currentVersion = currentVersion || '1.4.0';
     this.connectionManager = connectionManager;
     this.appRole = appRole;
     this.status = 'up_to_date';
@@ -68,6 +68,22 @@ class LabUpdateManager {
       tooltipText: this.getRingTooltipText(),
       bannerVisible: this.updatePhase === 'downloading' || this.updatePhase === 'verifying' || this.updatePhase === 'installing'
     };
+  }
+
+  applyExternalProgress(patch = {}) {
+    if (!patch || typeof patch !== 'object') return this.getState();
+    if (patch.updatePhase) this.updatePhase = patch.updatePhase;
+    if (patch.updateStatus) this.status = patch.updateStatus;
+    else if (patch.updatePhase) {
+      this.status = patch.updatePhase === 'idle' ? 'up_to_date' : patch.updatePhase;
+    }
+    if (patch.downloadProgressPct !== undefined) {
+      this.downloadProgressPct = Math.max(0, Math.min(100, Math.round(Number(patch.downloadProgressPct) || 0)));
+    }
+    if (patch.stagedVersion !== undefined) this.targetVersion = patch.stagedVersion;
+    if (patch.tooltipText) this.statusMessage = patch.tooltipText;
+    else if (patch.updateMessage) this.statusMessage = patch.updateMessage;
+    return this.getState();
   }
 
   recordHealthyStartup() {
@@ -179,13 +195,14 @@ class LabUpdateManager {
     return received;
   }
 
-  async checkAndApplyUpdate({ manifest, sessionActive = false, appRole } = {}) {
+  async checkAndApplyUpdate({ manifest, sessionActive = false, appRole, localOnly = false } = {}) {
     try {
       const role = appRole || this.appRole || 'student';
       let targetManifest = manifest;
       if (!targetManifest) {
         const res = await this.connectionManager.requestJson(`/api/lab-agents/manifest?app=${encodeURIComponent(role)}`, {
-          method: 'GET'
+          method: 'GET',
+          localOnly
         });
         if (!res.ok || !res.data?.manifest) {
           return { ok: false, message: 'تعذر جلب بيان التحديث المركزي' };

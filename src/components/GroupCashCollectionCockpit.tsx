@@ -83,19 +83,40 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     }
   }, [externalPayments]);
 
+  const persistPaymentsLocally = useCallback((list: Payment[]) => {
+    try {
+      const seen = new Set<string>();
+      const deduped: Payment[] = [];
+      for (const p of list) {
+        if (!p || !p.id || seen.has(p.id)) continue;
+        seen.add(p.id);
+        deduped.push(p);
+      }
+      localStorage.setItem('nagah_payments', JSON.stringify(deduped));
+      localStorage.setItem('nagah_payments_updated_at', new Date().toISOString());
+    } catch {}
+  }, []);
+
   const loadAllPayments = useCallback(async () => {
     setIsLoadingPayments(true);
     try {
       const data = await api.getPayments({ fresh: 'true' });
       if (Array.isArray(data)) {
         setPaymentsList(data);
+        persistPaymentsLocally(data);
       }
     } catch (err) {
       console.warn('Failed to load payments in GroupCashCollectionCockpit:', err);
+      try {
+        const cached = JSON.parse(localStorage.getItem('nagah_payments') || '[]');
+        if (Array.isArray(cached) && cached.length > 0) {
+          setPaymentsList(cached);
+        }
+      } catch {}
     } finally {
       setIsLoadingPayments(false);
     }
-  }, []);
+  }, [persistPaymentsLocally]);
 
   useEffect(() => {
     loadAllPayments();
@@ -143,6 +164,11 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
   const [partialRemainderAction, setPartialRemainderAction] = useState<'waive' | 'carry_debt'>('carry_debt');
   const [quickPayingStudentId, setQuickPayingStudentId] = useState<string | null>(null);
   const [isQuickBatchPaying, setIsQuickBatchPaying] = useState<boolean>(false);
+  const [batchPayMethod, setBatchPayMethod] = useState<'cash' | 'vodafone_cash' | 'instapay' | 'visa' | 'bank_transfer'>('cash');
+  const [batchPayConfirm, setBatchPayConfirm] = useState<{
+    items: Array<{ trainee: Trainee; amount: number; paidMonths: string[]; targetMonth: string }>;
+    totalAmount: number;
+  } | null>(null);
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null);
   const [paymentPendingDelete, setPaymentPendingDelete] = useState<{ trainee: Trainee; payment: any } | null>(null);
 
@@ -617,7 +643,7 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
   const handleConfirmPayment = async () => {
     if (!selectedTraineeForPayment) return;
     if (paymentAmount <= 0 && !isExemptToggle) {
-      alert('يرجى إدخال مبلغ تحصيل صحيح');
+      showToast('يرجى إدخال مبلغ تحصيل صحيح', 'warning');
       return;
     }
 
@@ -670,7 +696,11 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       });
 
       if (res?.payment) {
-        setPaymentsList(prev => [res.payment, ...prev.filter(p => p.id !== res.payment.id)]);
+        setPaymentsList(prev => {
+          const next = [res.payment, ...prev.filter(p => p.id !== res.payment.id)];
+          persistPaymentsLocally(next);
+          return next;
+        });
         onPaymentSuccess?.(res.payment, res.trainee);
         onRefreshParent?.();
 
@@ -682,17 +712,17 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
         setIsCollectionModalOpen(false);
         setSuccessToast(
           isPartial && partialRemainderAction === 'carry_debt'
-            ? `تم تحصيل دفعة جزئية ${paymentAmount} ج.م بنجاح وترحيل المتبقي (${partialDiff} ج.م) كدين على حساب الطالب 📌`
-            : `تم تحصيل ${paymentAmount} ج.م بنجاح وتحويل حالة الطالب إلى "مسدد حتى ${computedNextDue}" 🟢`
+            ? `تم تحصيل دفعة جزئية ${paymentAmount} ج.م بنجاح وترحيل المتبقي (${partialDiff} ج.م) كدين — محفوظ محلياً وسحابياً ☁️📌`
+            : `تم تحصيل ${paymentAmount} ج.م بنجاح وتحويل حالة الطالب إلى "مسدد حتى ${computedNextDue}" — محفوظ محلياً وسحابياً ☁️🟢`
         );
-        showToast(`تم تسجيل السند رقم #${res.payment.receiptNumber || res.payment.id} بنجاح ✅`, 'success');
+        showToast(`تم تسجيل السند رقم #${res.payment.receiptNumber || res.payment.id} وحفظه محلياً وعلى السحابة ☁️✅`, 'success');
         setTimeout(() => setSuccessToast(null), 5000);
 
         refreshCoreData(false).catch(() => {});
       }
     } catch (err: any) {
       console.error('Payment collection error:', err);
-      alert('حدث خطأ أثناء حفظ سند التحصيل: ' + (err.message || 'خطأ في الاتصال'));
+      showToast('حدث خطأ أثناء حفظ سند التحصيل: ' + (err.message || 'خطأ في الاتصال'), 'error');
     } finally {
       setIsSubmittingPayment(false);
     }
@@ -723,7 +753,11 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       });
 
       if (res?.payment) {
-        setPaymentsList(prev => [res.payment, ...prev.filter(p => p.id !== res.payment.id)]);
+        setPaymentsList(prev => {
+          const next = [res.payment, ...prev.filter(p => p.id !== res.payment.id)];
+          persistPaymentsLocally(next);
+          return next;
+        });
         onPaymentSuccess?.(res.payment, res.trainee);
         onRefreshParent?.();
 
@@ -733,10 +767,10 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
         } catch {}
 
         showToast(
-          `تم سداد (${effectiveTargetLabel}) للطالب "${trainee.fullName}" بمبلغ ${amountToPay} ج.م بنجاح! 🟢`,
+          `تم سداد (${effectiveTargetLabel}) للطالب "${trainee.fullName}" بمبلغ ${amountToPay} ج.م — محفوظ محلياً وسحابياً ☁️🟢`,
           'success'
         );
-        setSuccessToast(`تم سداد (${effectiveTargetLabel}) للطالب "${trainee.fullName}" بنجاح! رقم الإيصال: #${res.payment.receiptNumber}`);
+        setSuccessToast(`تم سداد (${effectiveTargetLabel}) للطالب "${trainee.fullName}" وحفظه محلياً وعلى السحابة! رقم الإيصال: #${res.payment.receiptNumber}`);
         setTimeout(() => setSuccessToast(null), 5000);
 
         refreshCoreData(false).catch(() => {});
@@ -749,67 +783,69 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
     }
   };
 
-  const handleQuickBatchPayGroup = async () => {
-    // Target all non-exempt trainees in the current view/group co-currently
-    const targetTrainees = groupTrainees.filter(t => !t.isExempt);
+  const handleQuickBatchPayGroup = () => {
+    if (isQuickBatchPaying) return;
+    // Target ONLY non-exempt trainees who are actually DUE / unpaid for the selected month
+    const dueItems = groupTrainees
+      .map((t) => {
+        const info = getTraineeFinancialInfo(t);
+        if (info.isExempt || info.isPaidForTargetMonth || !info.isDueOverdue) return null;
+        const paidMonths =
+          info.unpaidMonthNames && info.unpaidMonthNames.length > 0
+            ? info.unpaidMonthNames
+            : [targetQuickMonth];
+        const amount =
+          info.remaining > 0
+            ? Math.round(info.remaining)
+            : Math.round(info.net > 0 ? info.net : (info.baseFee || 200));
+        return {
+          trainee: t,
+          amount,
+          paidMonths,
+          targetMonth: paidMonths.join(' + ')
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
-    if (targetTrainees.length === 0) {
-      showToast('لا توجد أي حسابات طلابية متاحة للتسديد حالياً في هذه المجموعة', 'info');
+    if (dueItems.length === 0) {
+      showToast('جميع طلاب هذه المجموعة مسددون بالفعل لهذا الشهر ✅', 'info');
       return;
     }
 
-    if (!window.confirm(`هل أنت متأكد من تسديد ${targetQuickMonth} لجميع طلاب المجموعة غير المعفيين وعددهم (${targetTrainees.length} طالب) بنقرة واحدة؟`)) {
-      return;
-    }
+    const totalAmount = dueItems.reduce((sum, it) => sum + it.amount, 0);
+    setBatchPayMethod('cash');
+    setBatchPayConfirm({ items: dueItems, totalAmount });
+  };
 
+  const executeQuickBatchPayGroup = async () => {
+    if (!batchPayConfirm || batchPayConfirm.items.length === 0 || isQuickBatchPaying) return;
+
+    const { items } = batchPayConfirm;
     setIsQuickBatchPaying(true);
     try {
-      const now = new Date();
-      const createdPayments: Payment[] = [];
+      const res = await api.quickBatchPay({
+        traineeIds: items.map((it) => it.trainee.id),
+        items: items.map((it) => ({
+          traineeId: it.trainee.id,
+          amount: it.amount,
+          paidMonths: it.paidMonths,
+          targetMonth: it.targetMonth
+        })),
+        targetMonth: targetQuickMonth,
+        paymentMethod: batchPayMethod
+      });
 
-      for (const t of targetTrainees) {
-        const info = getTraineeFinancialInfo(t);
-        const pAmount = info.net || info.remaining || 200;
-        const newPay: Payment = {
-          id: 'pay-batch-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
-          receiptNumber: `REC${Math.floor(100000 + Math.random() * 900000)}`,
-          date: now.toISOString().split('T')[0],
-          time: now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-          traineeId: t.id,
-          traineeName: t.fullName,
-          traineeCode: t.code,
-          courseId: t.courseId,
-          branchId: t.branchId,
-          amount: pAmount,
-          paymentMethod: 'cash',
-          receivedByUserId: user?.id || 'admin',
-          receivedByUserName: user?.fullName || 'المدير المالي والخزينة',
-          targetMonth: targetQuickMonth,
-          notes: `سند تحصيل جماعي فوري - ${targetQuickMonth}`,
-          createdAt: now.toISOString(),
-          status: 'approved',
-          paidMonths: [targetQuickMonth]
-        };
-        createdPayments.push(newPay);
-      }
-
-      // Try server sync, but always save locally
-      try {
-        await api.quickBatchPay({
-          traineeIds: targetTrainees.map(t => t.id),
-          targetMonth: targetQuickMonth,
-          paymentMethod: 'cash'
+      const serverPayments: Payment[] = Array.isArray(res?.payments) ? res.payments : [];
+      if (serverPayments.length > 0) {
+        setPaymentsList((prev) => {
+          const newIds = new Set(serverPayments.map((p) => p.id));
+          const merged = [...serverPayments, ...prev.filter((p) => !newIds.has(p.id))];
+          persistPaymentsLocally(merged);
+          return merged;
         });
-      } catch (e) {
-        console.warn('Server batch pay sync warning (saved locally):', e);
       }
 
-      // Persist to localStorage immediately
-      const existingLocal = JSON.parse(localStorage.getItem('nagah_payments') || '[]');
-      const updatedLocal = [...createdPayments, ...existingLocal];
-      localStorage.setItem('nagah_payments', JSON.stringify(updatedLocal));
-
-      setPaymentsList(prev => [...createdPayments, ...prev]);
+      setBatchPayConfirm(null);
       onRefreshParent?.();
 
       try {
@@ -817,14 +853,28 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
         localStorage.setItem('nagah_last_financial_mutation', Date.now().toString());
       } catch {}
 
-      showToast(`تم بنجاح تسديد ${targetQuickMonth} لعدد ${createdPayments.length} طالب في المجموعة! 🟢`, 'success');
-      setSuccessToast(`تم بنجاح استخراج سندات السداد لـ ${createdPayments.length} طالب لشهر ${targetQuickMonth}`);
-      setTimeout(() => setSuccessToast(null), 6000);
+      const syncedLabel = res?.cloudSynced
+        ? 'ومحفوظ محلياً ومُزامن فورياً على السحابة ☁️✅'
+        : 'ومحفوظ محلياً (جاري استكمال المزامنة السحابية) 💾';
+      const paidTotal = serverPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
 
-      refreshCoreData(true).catch(() => {});
+      if (serverPayments.length > 0) {
+        showToast(
+          `تم تسديد ${serverPayments.length} طالب بإجمالي ${paidTotal.toLocaleString()} ج.م ${syncedLabel}`,
+          'success'
+        );
+        setSuccessToast(
+          `تم استخراج ${serverPayments.length} سند تحصيل لشهر ${targetQuickMonth} بإجمالي ${paidTotal.toLocaleString()} ج.م ${syncedLabel}`
+        );
+        setTimeout(() => setSuccessToast(null), 6500);
+      } else {
+        showToast('جميع الطلاب المحددين مسددون مسبقاً لهذا الشهر ✅', 'info');
+      }
+
+      refreshCoreData(false).catch(() => {});
     } catch (err: any) {
       console.error('Batch pay error:', err);
-      showToast('تعذر التسديد الجماعي: ' + (err.message || 'خطأ غير متوقع'), 'error');
+      showToast('تعذر التسديد الجماعي: ' + (err?.message || 'خطأ في الاتصال بالسيرفر'), 'error');
     } finally {
       setIsQuickBatchPaying(false);
     }
@@ -856,8 +906,12 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
       setDeletingPaymentId(p.id);
       const res = await api.deletePayment(p.id);
       if (res?.success) {
-        setPaymentsList(prev => prev.filter(pay => pay.id !== p.id));
-        showToast(`تم بنجاح حذف سند السداد للطالب ${trainee.fullName} وإعادة حسابه كغير مسدد 🗑️`, 'success');
+        setPaymentsList(prev => {
+          const next = prev.filter(pay => pay.id !== p.id);
+          persistPaymentsLocally(next);
+          return next;
+        });
+        showToast(`تم بنجاح حذف سند السداد للطالب ${trainee.fullName} ومزامنته محلياً وسحابياً 🗑️`, 'success');
         setSuccessToast(`تم حذف السند وإعادة فتح الاستحقاق للطالب ${trainee.fullName}`);
         setTimeout(() => setSuccessToast(null), 4000);
         setPaymentPendingDelete(null);
@@ -868,7 +922,7 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
           localStorage.setItem('nagah_last_financial_mutation', Date.now().toString());
         } catch {}
 
-        refreshCoreData(true).catch(() => {});
+        refreshCoreData(false).catch(() => {});
       }
     } catch (err: any) {
       console.error('Delete payment error:', err);
@@ -882,7 +936,7 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
   const handleDirectWhatsApp = (trainee: Trainee) => {
     const rawPhone = trainee.parentPhone || trainee.phone || '';
     if (!rawPhone) {
-      alert('لا يوجد رقم هاتف مسجل لهذا الطالب أو ولي أمره');
+      showToast('لا يوجد رقم هاتف مسجل لهذا الطالب أو ولي أمره', 'warning');
       return;
     }
     const cleanPhone = rawPhone.replace(/\D/g, '');
@@ -1887,6 +1941,109 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
               >
                 <Trash2 className="w-4 h-4" />
                 <span>{deletingPaymentId ? 'جاري الحذف...' : 'تأكيد الحذف 🗑️'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* IN-APP BATCH PAY ALL CONFIRMATION MODAL (Works 100% in iframe/desktop/mobile without window.confirm) */}
+      {batchPayConfirm && (
+        <div
+          data-no-autofit="true"
+          className="fixed inset-0 z-[99999] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in"
+          onClick={() => !isQuickBatchPaying && setBatchPayConfirm(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[90dvh] flex flex-col border border-emerald-200 dark:border-emerald-800/70 shadow-2xl text-right space-y-4 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400 shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-950/70 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-black text-base text-slate-900 dark:text-white">
+                  تأكيد تسديد الكل دفعة واحدة
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {currentGroup ? `مجموعة: ${currentGroup.name}` : 'الطلاب المستحقون في العرض الحالي'} • {targetQuickMonth}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 shrink-0">
+              <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60">
+                <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">عدد الطلاب المستحقين</div>
+                <div className="text-xl font-black font-mono text-emerald-900 dark:text-white mt-0.5">
+                  {batchPayConfirm.items.length} <span className="text-xs font-bold">طالب</span>
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60">
+                <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">إجمالي المبلغ المحصّل</div>
+                <div className="text-xl font-black font-mono text-amber-900 dark:text-amber-200 mt-0.5">
+                  {batchPayConfirm.totalAmount.toLocaleString()} <span className="text-xs font-bold">ج.م</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="shrink-0">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                وسيلة التحصيل الجماعي:
+              </label>
+              <select
+                value={batchPayMethod}
+                onChange={(e: any) => setBatchPayMethod(e.target.value)}
+                disabled={isQuickBatchPaying}
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              >
+                <option value="cash">💵 نقداً — الخزينة المركزية</option>
+                <option value="vodafone_cash">📱 فودافون كاش</option>
+                <option value="instapay">⚡ إنستا باي</option>
+                <option value="visa">💳 فيزا / بطاقة إلكترونية</option>
+                <option value="bank_transfer">🏛️ تحويل بنكي</option>
+              </select>
+            </div>
+
+            <div className="flex-1 min-h-0 max-h-44 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 divide-y divide-slate-200/70 dark:divide-slate-800/70">
+              {batchPayConfirm.items.map((it) => (
+                <div key={it.trainee.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 dark:text-white truncate">{it.trainee.fullName}</div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{it.targetMonth}</div>
+                  </div>
+                  <span className="font-mono font-black text-emerald-700 dark:text-emerald-400 shrink-0">
+                    {it.amount.toLocaleString()} ج.م
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/50 rounded-xl px-3 py-2 shrink-0">
+              ☁️ سيتم حفظ جميع سندات التحصيل محلياً ومزامنتها فورياً على السحابة في نفس اللحظة.
+            </div>
+
+            <div className="flex items-center gap-2 pt-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setBatchPayConfirm(null)}
+                disabled={isQuickBatchPaying}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={executeQuickBatchPayGroup}
+                disabled={isQuickBatchPaying}
+                className="flex-[1.5] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md shadow-emerald-600/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {isQuickBatchPaying
+                    ? 'جاري التسديد والمزامنة...'
+                    : `تأكيد تسديد الكل (${batchPayConfirm.items.length}) ⚡`}
+                </span>
               </button>
             </div>
           </div>

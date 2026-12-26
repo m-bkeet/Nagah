@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { transliterateArabicToEnglish } from '../utils/certificateHelpers';
 import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/StudentLabCeremonyModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { connectLabWebSocket, LabWsConnection } from '../utils/labRealtimeClient';
@@ -15,6 +16,7 @@ import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { StudentFloatingButton } from '../components/lab/StudentFloatingButton';
 import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
 import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
+import { isLockedToPwaScope } from '../utils/pwaContext';
 import { PublicStudentPortalView, LabTrainerPreviewSession } from './PublicStudentPortalView';
 import {
   CheckCircle2,
@@ -268,6 +270,8 @@ const computeRemainingSessionInfo = (
 export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
   const [studentCodeInput, setStudentCodeInput] = useState('');
   const [currentTrainee, setCurrentTrainee] = useState<any>(null);
+  const currentTraineeRef = useRef<any>(null);
+  currentTraineeRef.current = currentTrainee;
   const [checkInTime, setCheckInTime] = useState<string>('');
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -333,7 +337,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [trainerStudentPreview, setTrainerStudentPreview] = useState<LabTrainerPreviewSession | null>(null);
   const [labAdminDeleting, setLabAdminDeleting] = useState<boolean>(false);
   const [labAdminNotice, setLabAdminNotice] = useState<string>('');
-  const [labInstallMode, setLabInstallMode] = useState<'lan' | 'cloud'>('lan');
+  const [labInstallMode, setLabInstallMode] = useState<'lan' | 'cloud'>(() => {
+    if (typeof window === 'undefined') return 'lan';
+    const host = (window.location.hostname || '').toLowerCase();
+    const isLocalHost =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      /^192\.168\./.test(host) ||
+      /^10\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+    return isLocalHost ? 'lan' : 'cloud';
+  });
   const [labTargetLanBase, setLabTargetLanBase] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
     try {
@@ -377,7 +391,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     try {
       const manifestEl = document.querySelector('link[rel="manifest"]');
       if (manifestEl && !String(manifestEl.getAttribute('href') || '').includes('manifest-kiosk.json')) {
-        manifestEl.setAttribute('href', '/manifest-kiosk.json?v=3');
+        manifestEl.setAttribute('href', '/manifest-kiosk.json?v=4');
       }
       document.title = 'معمل النجاح — النجاح للتدريب والاستشارات';
     } catch {}
@@ -448,8 +462,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     };
   }, [openLabSetupModal]);
 
-  // Top header logo: 5 quick taps returns to the main homepage (/)
+  // Top header logo: 5 quick taps returns to the main homepage (/) — blocked when locked inside installed Lab PWA
   const handleLabTopLogoHomeTap = () => {
+    if (isLockedToPwaScope('lab')) return;
     topLogoTapCountRef.current += 1;
     if (topLogoTapTimerRef.current) window.clearTimeout(topLogoTapTimerRef.current);
     if (topLogoTapCountRef.current >= 5) {
@@ -656,7 +671,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-9 h-9 rounded-full shadow-xs" />
+              <LogoUpdateProgressRing size={40} strokeWidth={2.5}>
+                <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-8 h-8 rounded-full shadow-xs" />
+              </LogoUpdateProgressRing>
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">
                   {labSetupUnlocked ? 'تثبيت واختصار معمل النجاح' : 'إدارة وتثبيت معمل النجاح'}
@@ -807,10 +824,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <Download className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <div>
                   <div className="font-black text-amber-900 dark:text-amber-300">
-                    {isStandaloneApp ? 'المعمل مثبّت بالفعل كتطبيق' : 'تثبيت كتطبيق / صفحة رئيسية (PWA)'}
+                    {isStandaloneApp ? 'تطبيق «معمل النجاح» مثبّت بالفعل' : 'تثبيت تطبيق «معمل النجاح» فقط (PWA)'}
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    بدون ملفات خارجية وبدون تحذير ويندوز — مباشرة من المتصفح
+                    يثبّت واجهة المعمل فقط بصلاحيات المعمل وحده — بدون باقي أقسام المنصة
                   </div>
                 </div>
               </button>
@@ -923,10 +940,21 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [isNagahHootOpen, setIsNagahHootOpen] = useState<boolean>(false);
   const [nagahHootDismissedRoomId, setNagahHootDismissedRoomId] = useState<string>('');
   const nagahHootDismissedRoomRef = useRef<string>('');
-  const lastNagahHootAppliedRef = useRef<{ roomId: string; updatedAt: number; chimedRoomId: string }>({
+  const kickedNagahHootRoomRef = useRef<string>('');
+  const lastNagahHootAppliedRef = useRef<{
+    roomId: string;
+    updatedAt: number;
+    chimedRoomId: string;
+    masteryRoundCount: number;
+    questionEpoch: number;
+    questionIndex: number;
+  }>({
     roomId: '',
     updatedAt: 0,
-    chimedRoomId: ''
+    chimedRoomId: '',
+    masteryRoundCount: 0,
+    questionEpoch: 0,
+    questionIndex: 0
   });
   const nhSyncMetaRef = useRef<{ stage: string; questionIndex: number; questionEpoch: number }>({
     stage: 'lobby',
@@ -945,7 +973,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       ) {
         return;
       }
-      lastNagahHootAppliedRef.current = { roomId: '', updatedAt: incomingClosedTs, chimedRoomId: '' };
+      lastNagahHootAppliedRef.current = {
+        roomId: '',
+        updatedAt: incomingClosedTs,
+        chimedRoomId: '',
+        masteryRoundCount: 0,
+        questionEpoch: 0,
+        questionIndex: 0
+      };
       setNagahHootState(null);
       setNagahHootTimer(null);
       setIsNagahHootOpen(false);
@@ -953,39 +988,96 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       setNagahHootDismissedRoomId('');
       return;
     }
+
     const nextRoomId = String(nhData.roomId || '');
     const nextUpdatedAt = Number(nhData.updatedAt || 0);
+    const nextMastery = Number(nhData.masteryRoundCount ?? 0);
+    const nextEpoch = Number(nhData.questionEpoch ?? 0);
+    const nextQIdx = Number(nhData.currentQuestionIndex ?? 0);
+
+    const kickedList: string[] = Array.isArray(nhData.kickedPlayerIds)
+      ? nhData.kickedPlayerIds.map((k: any) => String(k || '').toUpperCase())
+      : [];
+    const upperActiveCode = String(activeStudentCode || currentTrainee?.code || '').trim().toUpperCase();
+    const upperTraineeId = String(currentTrainee?.id || '').trim().toUpperCase();
     if (
-      nextRoomId &&
-      nextRoomId === lastNagahHootAppliedRef.current.roomId &&
-      nextUpdatedAt > 0 &&
-      nextUpdatedAt < lastNagahHootAppliedRef.current.updatedAt
+      kickedList.length > 0 &&
+      ((upperActiveCode && kickedList.includes(upperActiveCode)) ||
+        (upperTraineeId && kickedList.includes(upperTraineeId)))
     ) {
+      kickedNagahHootRoomRef.current = nextRoomId;
+      nagahHootDismissedRoomRef.current = nextRoomId;
+      setNagahHootDismissedRoomId(nextRoomId);
+      setNagahHootState(null);
+      setNagahHootTimer(null);
+      setIsNagahHootOpen(false);
+      setTrainerReplyToast('تم إخراجك من مسابقة نجاح هوت بواسطة المدرب');
+      setTimeout(() => setTrainerReplyToast(''), 6000);
       return;
     }
+    if (nextRoomId && kickedNagahHootRoomRef.current === nextRoomId) {
+      return;
+    }
+
+    if (
+      nextRoomId &&
+      nextRoomId === lastNagahHootAppliedRef.current.roomId
+    ) {
+      if (nextUpdatedAt > 0 && nextUpdatedAt < lastNagahHootAppliedRef.current.updatedAt) {
+        return;
+      }
+      if (nextMastery < lastNagahHootAppliedRef.current.masteryRoundCount) return;
+      if (
+        nextMastery === lastNagahHootAppliedRef.current.masteryRoundCount &&
+        nextEpoch < lastNagahHootAppliedRef.current.questionEpoch
+      ) {
+        return;
+      }
+      if (
+        nextMastery === lastNagahHootAppliedRef.current.masteryRoundCount &&
+        nextEpoch === lastNagahHootAppliedRef.current.questionEpoch &&
+        nextQIdx < lastNagahHootAppliedRef.current.questionIndex &&
+        nhData.stage !== 'lobby'
+      ) {
+        return;
+      }
+    }
+
+    if (kickedNagahHootRoomRef.current && kickedNagahHootRoomRef.current !== nextRoomId) {
+      kickedNagahHootRoomRef.current = '';
+    }
+
     lastNagahHootAppliedRef.current = {
       roomId: nextRoomId || lastNagahHootAppliedRef.current.roomId,
       updatedAt: Math.max(nextUpdatedAt, lastNagahHootAppliedRef.current.updatedAt),
-      chimedRoomId: lastNagahHootAppliedRef.current.chimedRoomId
+      chimedRoomId: lastNagahHootAppliedRef.current.chimedRoomId,
+      masteryRoundCount: Math.max(nextMastery, lastNagahHootAppliedRef.current.masteryRoundCount),
+      questionEpoch:
+        nextMastery > lastNagahHootAppliedRef.current.masteryRoundCount
+          ? nextEpoch
+          : Math.max(nextEpoch, lastNagahHootAppliedRef.current.questionEpoch),
+      questionIndex: nextQIdx
     };
     nhSyncMetaRef.current = {
       stage: String(nhData.stage || 'lobby'),
-      questionIndex: Number(nhData.currentQuestionIndex ?? 0),
-      questionEpoch: Number(nhData.questionEpoch ?? 0)
+      questionIndex: nextQIdx,
+      questionEpoch: nextEpoch
     };
     setNagahHootState(nhData);
     if (typeof nhData.timerSeconds === 'number') {
       setNagahHootTimer(nhData.timerSeconds);
     }
     const autoOpenStages = ['lobby', 'get_ready', 'read_question', 'read_options', 'question', 'reveal_answer', 'leaderboard', 'podium'];
-    if (autoOpenStages.includes(nhData.stage) && nagahHootDismissedRoomRef.current !== nextRoomId) {
+    if (autoOpenStages.includes(nhData.stage) && kickedNagahHootRoomRef.current !== nextRoomId) {
       if (nhData.stage === 'lobby' && nextRoomId && lastNagahHootAppliedRef.current.chimedRoomId !== nextRoomId) {
         lastNagahHootAppliedRef.current.chimedRoomId = nextRoomId;
         try { audioService.playStarSuccess(); } catch {}
       }
-      setIsNagahHootOpen(true);
+      if (nagahHootDismissedRoomRef.current !== nextRoomId || nhData.stage === 'question' || nhData.stage === 'read_question') {
+        setIsNagahHootOpen(true);
+      }
     }
-  }, []);
+  }, [activeStudentCode, currentTrainee?.code, currentTrainee?.id]);
   const [liveScreenState, setLiveScreenState] = useState<{
     isSharing: boolean;
     sourceType?: string | null;
@@ -1092,29 +1184,55 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     }
   }, [currentTrainee, clearKioskStudentStorage]);
 
-  // Sync student avatar/name/code to Windows Lab Agent floating radial orb
+  // Sync student avatar/name/code/stars/rank to Windows Lab Agent floating radial orb
   useEffect(() => {
     try {
       if (!currentTrainee) {
-        window.parent?.postMessage({ source: 'nagah-kiosk', action: 'student_profile', studentCode: null, studentName: null, studentPhoto: null }, '*');
+        window.parent?.postMessage({ source: 'nagah-kiosk', action: 'student_profile', studentCode: null, studentName: null, studentPhoto: null, stars: 0, rank: null }, '*');
         return;
       }
       const code = String(currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '').trim();
       const name = String(currentTrainee?.fullName || currentTrainee?.name || code || 'متدرب').trim();
       const photo = getResolvedTraineePhoto(currentTrainee) || null;
-      window.parent?.postMessage({ source: 'nagah-kiosk', action: 'student_profile', studentCode: code, studentName: name, studentPhoto: photo }, '*');
+      const stars = Number(currentTrainee?.points ?? currentTrainee?.totalPoints ?? currentTrainee?.stars ?? 0) || 0;
+      const rank = currentTrainee?.rank ? Number(currentTrainee.rank) : null;
+      window.parent?.postMessage({ source: 'nagah-kiosk', action: 'student_profile', studentCode: code, studentName: name, studentPhoto: photo, stars, rank }, '*');
     } catch {}
-  }, [currentTrainee?.id, currentTrainee?.code, currentTrainee?.studentCode, currentTrainee?.name, currentTrainee?.fullName, currentTrainee?.photo, currentTrainee?.photoUrl, currentTrainee?.avatar]);
+  }, [currentTrainee?.id, currentTrainee?.code, currentTrainee?.studentCode, currentTrainee?.name, currentTrainee?.fullName, currentTrainee?.photo, currentTrainee?.photoUrl, currentTrainee?.avatar, currentTrainee?.points, currentTrainee?.totalPoints, currentTrainee?.stars, currentTrainee?.rank]);
 
-  // Listen to radial floating bubble laser toggle from Windows Lab Agent
+  // Listen to radial floating bubble laser toggle and agent auto-login from Windows Lab Agent
+  const pendingAutoCodeRef = useRef<string>('');
   useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const agDevId = sp.get('agentDeviceId')?.trim();
+      if (agDevId) {
+        localStorage.setItem('nagah_lab_device_id', agDevId);
+      }
+      const autoCode = sp.get('autoCode')?.trim();
+      if (autoCode) {
+        pendingAutoCodeRef.current = autoCode;
+        setStudentCodeInput(autoCode);
+        sp.delete('autoCode');
+        const nextQs = sp.toString();
+        const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {}
+
     const onMsg = (event: MessageEvent) => {
       const msg = event?.data;
-      if (!msg || typeof msg !== 'object' || msg.source !== 'nagah-desktop-bubble') return;
-      if (msg.action === 'laser_toggle') {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.source === 'nagah-desktop-bubble' && msg.action === 'laser_toggle') {
         const nextActive = Boolean(msg.active);
         setStudentShareTool(nextActive ? 'laser' : 'none');
         if (!nextActive) setLocalStudentLaser(null);
+      } else if (msg.source === 'nagah-desktop-agent' && msg.action === 'auto_login' && msg.code) {
+        const code = String(msg.code).trim();
+        if (code) {
+          pendingAutoCodeRef.current = code;
+          setStudentCodeInput(code);
+        }
       }
     };
     window.addEventListener('message', onMsg);
@@ -1217,6 +1335,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
   activeStudentCodeRef.current = String(activeStudentCode || '');
   const studentDisplayName = currentTrainee?.fullName || currentTrainee?.name || 'متدرب';
+  const studentEnglishName = useMemo(() => {
+    const explicit = String(
+      currentTrainee?.englishTraineeName ||
+      currentTrainee?.englishName ||
+      currentTrainee?.nameEn ||
+      currentTrainee?.fullNameEn ||
+      ''
+    ).trim();
+    if (explicit && !/[\u0600-\u06FF]/.test(explicit)) return explicit;
+    const raw = String(currentTrainee?.fullName || currentTrainee?.name || '').trim();
+    if (!raw) return 'Student';
+    const transliterated = transliterateArabicToEnglish(raw).trim();
+    return transliterated || raw;
+  }, [currentTrainee]);
 
   // Restore active exam if the student refreshed mid-exam
   useEffect(() => {
@@ -1284,14 +1416,41 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   }, [activeStudentCode]);
 
   const copyNameWithNotice = useCallback((textToCopy: string, notice: string) => {
+    const value = String(textToCopy || '').trim();
+    const copyFallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, value.length);
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {}
+    };
     try {
-      navigator.clipboard?.writeText(textToCopy);
-    } catch {}
+      const desktopBridge = (window as any).nagahDesktop;
+      if (desktopBridge && typeof desktopBridge.copyText === 'function') {
+        desktopBridge.copyText(value).catch(() => copyFallback());
+      } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(value).catch(() => copyFallback());
+      } else {
+        copyFallback();
+      }
+    } catch {
+      copyFallback();
+    }
     setCopiedNotice(notice);
-    setTimeout(() => setCopiedNotice(''), 3500);
+    setTimeout(() => setCopiedNotice(''), 4000);
   }, []);
 
   const dismissedFileKeysRef = useRef<Set<string>>(new Set());
+  const lastAutoOpenedFileKeyRef = useRef<string>('');
+  const lastAutoOpenedExamKeyRef = useRef<string>('');
 
   const getFileDedupKey = (file?: PushedFileItem | null) =>
     String(file?.fileName || '').trim().toLowerCase();
@@ -1475,6 +1634,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           if (plat.includes('classpoint')) setClassPointCode(act.gamePin);
           else setKahootPin(act.gamePin);
         }
+        // Auto-open live NagahExam on the student screen when delivered via HTTP pulse (Vercel / Hybrid fallback)
+        if (
+          act.examId &&
+          lastAutoOpenedExamKeyRef.current !== dedupeKey &&
+          (currentTraineeRef.current || currentTrainee) &&
+          !activeLabExamIdRef.current &&
+          !isNagahHootOpenRef.current
+        ) {
+          lastAutoOpenedExamKeyRef.current = dedupeKey;
+          try { audioService.playStarSuccess(); } catch {}
+          setDirectPushNotice(`📝 بدأ الآن اختبار المعمل: ${act.title || 'اختبار تفاعلي'}`);
+          window.setTimeout(() => setDirectPushNotice(''), 6000);
+          openLabExam(String(act.examId));
+        }
         if (
           actId &&
           (ackedActivityRef.current.id !== actId || ackedActivityRef.current.version < actVersion)
@@ -1486,30 +1659,45 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setActiveExternalActivity(null);
         lastHandledActivityKeyRef.current = '';
         ackedActivityRef.current = { id: '', version: 0 };
-        // If this exam was only restored from sessionStorage after refresh and the trainer already ended the live broadcast, close it cleanly
-        if (examRestoredFromStorageRef.current && activeLabExamIdRef.current) {
-          examRestoredFromStorageRef.current = false;
-          setActiveLabExamId(null);
-          try {
-            if (activeStudentCodeRef.current) {
-              sessionStorage.removeItem(`nagah_kiosk_active_exam_${String(activeStudentCodeRef.current).toUpperCase()}`);
-            }
-          } catch {}
-        }
+        // Never force-close an exam that a student is already taking; keep it open until they submit or exit
       }
 
-      if (json.pushedFile) recordSharedFile(json.pushedFile);
+      if (json.pushedFile) {
+        recordSharedFile(json.pushedFile);
+        const pfKey = `${json.pushedFile.id || ''}:${json.pushedFile.timestamp || ''}:${json.pushedFile.fileName || ''}`;
+        if (
+          json.pushedFile.openImmediately !== false &&
+          !isPowerPointFile(json.pushedFile) &&
+          (json.pushedFile.fileBase64 || json.pushedFile.fileUrl) &&
+          pfKey &&
+          pfKey !== lastAutoOpenedFileKeyRef.current &&
+          !activeLabExamIdRef.current &&
+          !isNagahHootOpenRef.current
+        ) {
+          lastAutoOpenedFileKeyRef.current = pfKey;
+          setViewerFitMode('fit_width');
+          setViewerZoom(100);
+          setViewerFile(json.pushedFile);
+          try { audioService.playStarSuccess(); } catch {}
+        }
+      } else {
+        setPushedFile(null);
+      }
       if (Array.isArray(json.pushedFilesList)) {
-        const serverIds = new Set(json.pushedFilesList.map((sf: any) => String(sf?.id || '')));
+        const effectiveList = [...json.pushedFilesList];
+        if (json.pushedFile && json.pushedFile.id && !effectiveList.some((sf: any) => String(sf?.id || '') === String(json.pushedFile.id))) {
+          effectiveList.unshift(json.pushedFile);
+        }
+        const serverIds = new Set(effectiveList.map((sf: any) => String(sf?.id || '')).filter(Boolean));
         const serverNames = new Set(
-          json.pushedFilesList.map((sf: any) => String(sf?.fileName || '').trim().toLowerCase()).filter(Boolean)
+          effectiveList.map((sf: any) => String(sf?.fileName || '').trim().toLowerCase()).filter(Boolean)
         );
-        if (json.pushedFilesList.length === 0) {
+        if (effectiveList.length === 0 && !json.pushedFile) {
           setSharedFilesHistory([]);
           setPushedFile(null);
           setViewerFile(null);
           clearAllBooksFromStudentCache().catch(() => {});
-        } else {
+        } else if (effectiveList.length > 0) {
           setSharedFilesHistory((prev) => {
             const removed = prev.filter((f) => {
               const idMatch = f.id && serverIds.has(String(f.id));
@@ -1521,6 +1709,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           });
           setViewerFile((prev) => {
             if (!prev) return null;
+            if (!json.pushedFile) return null;
             const ok =
               (prev.id && serverIds.has(String(prev.id))) ||
               (prev.fileName && serverNames.has(String(prev.fileName).trim().toLowerCase()));
@@ -1532,6 +1721,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setBrowseControl(json.browseControl);
       }
       if (json.activeUrl) recordSharedLink(json.activeUrl);
+      else setPushedUrl(null);
       if (json.screenState) {
         const incomingTs = Number(json.screenState.updatedAt || 0);
         const wsFrameFresh = Date.now() - lastWsScreenFrameAtRef.current < 5000;
@@ -1543,7 +1733,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             if (!json.screenState.isSharing) {
               setLiveScreenFrame('');
               setLiveScreenLaser(null);
-            } else if (json.latestFrame && !wsFrameFresh) {
+            } else if (json.latestFrame && (!liveScreenFrame || !wsFrameFresh || json.screenState?.sourceType === 'pdf')) {
               setLiveScreenFrame(json.latestFrame);
             }
           }
@@ -1790,6 +1980,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setBrowseControl(data);
         } else if (event === 'nagahhoot:state') {
           applyNagahHootState(data);
+        } else if (event === 'nagahhoot:kicked') {
+          const rId = String(data?.roomId || lastNagahHootAppliedRef.current.roomId || '');
+          kickedNagahHootRoomRef.current = rId;
+          nagahHootDismissedRoomRef.current = rId;
+          setNagahHootDismissedRoomId(rId);
+          setNagahHootState(null);
+          setNagahHootTimer(null);
+          setIsNagahHootOpen(false);
+          setTrainerReplyToast('تم إخراجك من مسابقة نجاح هوت بواسطة المدرب');
+          setTimeout(() => setTrainerReplyToast(''), 6000);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
           if (data.stage && data.stage !== nhSyncMetaRef.current.stage) return;
           if (typeof data.questionIndex === 'number' && data.questionIndex !== nhSyncMetaRef.current.questionIndex) return;
@@ -1908,11 +2108,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             window.setTimeout(() => setGradeUpdatedNotice(''), 10000);
           }
         } else if (event === 'lab:file_push') {
-          recordSharedFile(data || null);
-          if (data?.openImmediately && !isPowerPointFile(data) && (data?.fileBase64 || data?.fileUrl)) {
-            setViewerFitMode('fit_width');
-            setViewerZoom(100);
-            setViewerFile(data);
+          if (!data) {
+            setPushedFile(null);
+            setViewerFile(null);
+          } else {
+            recordSharedFile(data);
+            if (data?.openImmediately && !isPowerPointFile(data) && (data?.fileBase64 || data?.fileUrl)) {
+              setViewerFitMode('fit_width');
+              setViewerZoom(100);
+              setViewerFile(data);
+            }
           }
         } else if (event === 'lab:file_deleted') {
           handleRemoteFileDeleted(data?.id, data?.fileName);
@@ -1921,6 +2126,26 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setPushedFile(null);
           setViewerFile(null);
           clearAllBooksFromStudentCache().catch(() => {});
+        } else if (event === 'lab:broadcast_reset') {
+          screenStateTsRef.current = Number(data?.ts || Date.now());
+          setLiveScreenState({ isSharing: false, sourceType: null, title: '', trainerName: '', updatedAt: screenStateTsRef.current });
+          setLiveScreenFrame('');
+          setLiveScreenLaser(null);
+          setPushedFile(null);
+          setViewerFile(null);
+          setPushedUrl(null);
+          setActiveQuestion(null);
+          setSubmittedAnswer(null);
+          if (!data?.preserveActiveExam && !activeLabExamIdRef.current) {
+            setActiveExternalActivity(null);
+            lastHandledActivityKeyRef.current = '';
+          }
+          if (data?.clearPushedFileHistory) {
+            setSharedFilesHistory([]);
+          }
+          try { window.dispatchEvent(new CustomEvent('nagah:broadcast_reset', { detail: data })); } catch {}
+        } else if (event === 'lab:recap_updated') {
+          try { window.dispatchEvent(new CustomEvent('nagah:recap_updated', { detail: data })); } catch {}
         } else if (event === 'lab:session_ended_celebration') {
           const pts = Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0);
           const stars = Math.max(1, Math.floor(pts / 10));
@@ -1935,18 +2160,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             audioService.playCelebrationCheer();
           } catch {}
         } else if (event === 'lab:url_open') {
-          recordSharedLink(data || null);
+          if (!data) {
+            setPushedUrl(null);
+          } else {
+            recordSharedLink(data);
+          }
         } else if (event === 'lab:external_activity') {
           setActiveExternalActivity(data || null);
-          if (!data && examRestoredFromStorageRef.current && activeLabExamIdRef.current) {
-            examRestoredFromStorageRef.current = false;
-            setActiveLabExamId(null);
-            try {
-              if (activeStudentCodeRef.current) {
-                sessionStorage.removeItem(`nagah_kiosk_active_exam_${String(activeStudentCodeRef.current).toUpperCase()}`);
-              }
-            } catch {}
-          }
           fetchLabAssignments();
           setWallRefreshSignal((v) => v + 1);
         } else if (event === 'lab:exam_push' && data?.examId) {
@@ -2030,14 +2250,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     window.addEventListener('nagah_lab_session_changed', handleLabEvent);
 
     // Fast Zero-Quota LAN HTTP fallback sync whenever WebSocket is disconnected;
-    // on Vercel remote hosts disable idle polling unless a live broadcast or NagahHoot quiz is actively running
+    // on Vercel remote hosts (where WebSockets aren't supported), use a gentle low-quota poll
+    // while logged in so Exams, NagahHoot, and pushed PDFs still arrive automatically!
     const isVercelHost =
       typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
     const isLiveBroadcastRunning = Boolean(isNagahHootOpen || nagahHootState?.isActive || liveScreenState?.isSharing);
     const intervalMs = !wsConnected
       ? isVercelHost
-        ? (isLiveBroadcastRunning ? 5000 : 0)
-        : (isLiveBroadcastRunning ? 2500 : 4000)
+        ? (isLiveBroadcastRunning ? 2500 : activeStudentCode ? 4500 : 12000)
+        : (isLiveBroadcastRunning ? 2200 : 3500)
       : isVercelHost
         ? 0
         : 25000;
@@ -2288,6 +2509,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       setStudentCodeInput('');
       setTempPromptMeta(null);
       setShowTempVisitorFields(false);
+      currentTraineeRef.current = data.trainee;
       setCurrentTrainee(data.trainee);
       // NEVER persist student credentials into localStorage on shared lab PCs — sessionStorage only while logged in
       try {
@@ -2325,6 +2547,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       setIsLoggingIn(false);
     }
   };
+
+  useEffect(() => {
+    const targetCode = pendingAutoCodeRef.current;
+    if (!targetCode || currentTrainee || isLoggingIn) return;
+    if (studentCodeInput.trim() !== targetCode) return;
+    pendingAutoCodeRef.current = '';
+    const t = window.setTimeout(() => {
+      handleLogin();
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [studentCodeInput, currentTrainee, isLoggingIn]);
 
   useEffect(() => {
     if (!activeStudentCode || checkInTime) return;
@@ -2612,24 +2845,65 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           <StudentFloatingButton
             student={{
               ...currentTrainee,
+              fullName: lockedStudentName,
+              code: lockedStudentCode,
               stats: {
                 stars: lockedStars,
                 rank: studentRank?.rank || 1,
                 totalPeers: studentRank?.totalPeers || 1
               }
             }}
-            centerLockedCentered={true}
+            centerLockedCentered={false}
             handRaised={handRaised}
             sessionSecondsElapsed={lockedElapsed}
             unreadNotificationsCount={labHelpMessages.filter((m) => m.fromRole === 'trainer').length}
+            sharedFiles={sharedFilesHistory.map((f) => ({
+              id: f.id,
+              title: f.fileName,
+              name: f.fileName,
+              url: f.fileUrl || f.fileBase64
+            }))}
             onToggleRaiseHand={() => {
               const next = !handRaised;
               setHandRaised(next);
-              wsConnRef.current?.send('student:raise_hand', {
+              const sent = wsConnRef.current?.send('student:raise_hand', {
                 studentCode: lockedStudentCode,
                 studentName: lockedStudentName,
                 raised: next
               });
+              if (!sent) {
+                fetch('/api/lab/raise-hand', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ studentCode: lockedStudentCode, studentName: lockedStudentName, raised: next })
+                }).catch(() => {});
+              }
+            }}
+            onHelpRequest={() => {
+              setHandRaised(true);
+              wsConnRef.current?.send('student:help_message', {
+                studentCode: lockedStudentCode,
+                studentName: lockedStudentName,
+                text: 'أحتاج مساعدة من المدرب'
+              });
+              setTrainerReplyToast('تم إرسال طلب المساعدة للمدرب بنجاح');
+              window.setTimeout(() => setTrainerReplyToast(''), 3500);
+            }}
+            onOpenNotifications={() => {
+              setTrainerReplyToast(
+                labHelpMessages.length > 0
+                  ? `آخر رسالة من المدرب: ${labHelpMessages[labHelpMessages.length - 1]?.text}`
+                  : 'لا توجد إشعارات جديدة حالياً'
+              );
+              window.setTimeout(() => setTrainerReplyToast(''), 4000);
+            }}
+            onOpenFiles={() => {
+              if (sharedFilesHistory[0]) {
+                openFileItem(sharedFilesHistory[0]);
+              } else {
+                setTrainerReplyToast('لا توجد ملفات مرسلة بعد في هذه الجلسة');
+                window.setTimeout(() => setTrainerReplyToast(''), 3500);
+              }
             }}
             onOpenPortfolio={() => setIsPortfolioOpen(true)}
             onToast={(m) => {
@@ -3760,6 +4034,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   <button
                     type="button"
                     onClick={() => {
+                      copyNameWithNotice(studentEnglishName, `تم نسخ اسمك الإنجليزي (${studentEnglishName}) تلقائياً — الصقه (Ctrl+V) عند الدخول!`);
                       handleJoinExternalActivity(activeExternalActivity);
                       setIsEmbeddedGameOpen(true);
                     }}
@@ -4038,11 +4313,34 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       كود الانضمام: <strong className="text-amber-400 font-mono text-sm">{activeExternalActivity.gamePin}</strong>
                     </p>
                   )}
+                  <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                    <span className="text-[11px] text-slate-300">اسمك بالإنجليزي للدخول:</span>
+                    <strong dir="ltr" className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-emerald-300 font-mono text-xs font-black">
+                      {studentEnglishName}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyNameWithNotice(
+                          studentEnglishName,
+                          `تم نسخ اسمك الإنجليزي (${studentEnglishName}) — الصقه (Ctrl+V) مباشرة في المسابقة!`
+                        )
+                      }
+                      className="px-2 py-0.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>نسخ الاسم الإنجليزي</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap shrink-0">
                   <button
                     type="button"
                     onClick={() => {
+                      copyNameWithNotice(
+                        studentEnglishName,
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) تلقائياً — اضغط Ctrl+V للصقه عند الدخول!`
+                      );
                       handleJoinExternalActivity(activeExternalActivity);
                       setIsEmbeddedGameOpen(true);
                     }}
@@ -4063,13 +4361,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => {
-                      copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName}) تلقائياً — اضغط Ctrl+V للصقه عند الدخول ثم ارجع وسجل مركزك ونقاطك!`);
+                      copyNameWithNotice(
+                        studentEnglishName,
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) تلقائياً — اضغط Ctrl+V للصقه عند الدخول ثم ارجع وسجل مركزك ونقاطك!`
+                      );
                       handleJoinExternalActivity(activeExternalActivity);
                     }}
                     className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap shadow-md"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>انسخ اسمي وافتح المسابقة</span>
+                    <span>انسخ اسمي الإنجليزي وافتح المسابقة</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -4179,7 +4480,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={() => {
-                            copyNameWithNotice(studentDisplayName, `تم نسخ اسمك (${studentDisplayName})`);
+                            copyNameWithNotice(studentEnglishName, `تم نسخ اسمك الإنجليزي (${studentEnglishName})`);
                             handleJoinExternalActivity(assignment);
                           }}
                           className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1"
@@ -4414,50 +4715,85 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       </main>
 
       {/* Embedded Game Modal */}
-      {isEmbeddedGameOpen && activeExternalActivity && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-white font-bold text-sm truncate">
-                  {activeExternalActivity.title || 'مسابقة تفاعلية'}
-                </h3>
-                {activeExternalActivity.gamePin && (
-                  <p className="text-xs text-slate-400 tabular-nums">
-                    كود الانضمام: <strong className="text-amber-400">{activeExternalActivity.gamePin}</strong>
-                  </p>
-                )}
+      {isEmbeddedGameOpen && activeExternalActivity && (() => {
+        const platLower = String(activeExternalActivity.platform || '').toLowerCase();
+        const resolvedExternalUrl = platLower.includes('kahoot')
+          ? (activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it')
+          : platLower.includes('classpoint')
+          ? (activeExternalActivity.url || 'https://www.classpoint.app')
+          : platLower.includes('quizizz')
+          ? (activeExternalActivity.gamePin ? `https://quizizz.com/join?gc=${activeExternalActivity.gamePin}` : 'https://quizizz.com/join')
+          : (activeExternalActivity.url || (activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://www.classpoint.app'));
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+            <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+              <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
+                <div className="min-w-0">
+                  <h3 className="text-white font-bold text-sm truncate">
+                    {activeExternalActivity.title || 'مسابقة تفاعلية'}
+                  </h3>
+                  <div className="flex items-center gap-3 flex-wrap text-xs text-slate-400">
+                    {activeExternalActivity.gamePin && (
+                      <span className="tabular-nums">
+                        كود الانضمام: <strong className="text-amber-400 font-mono">{activeExternalActivity.gamePin}</strong>
+                      </span>
+                    )}
+                    <span>
+                      اسمك الإنجليزي: <strong dir="ltr" className="text-emerald-300 font-mono">{studentEnglishName}</strong>
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyNameWithNotice(
+                        studentEnglishName,
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) — اضغط Ctrl+V للصقه مباشرة!`
+                      )
+                    }
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>نسخ الاسم الإنجليزي</span>
+                  </button>
+                  <a
+                    href={resolvedExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      copyNameWithNotice(
+                        studentEnglishName,
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) — الصقه عند الدخول!`
+                      )
+                    }
+                    className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
+                  >
+                    <span>نافذة كاملة</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setIsEmbeddedGameOpen(false)}
+                    className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
-                >
-                  <span>نافذة كاملة</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setIsEmbeddedGameOpen(false)}
-                  className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+              <div className="flex-1 bg-slate-950">
+                <iframe
+                  src={resolvedExternalUrl}
+                  className="w-full h-full border-0"
+                  title="Live Challenge"
+                  allow="fullscreen; clipboard-read; clipboard-write"
+                />
               </div>
-            </div>
-            <div className="flex-1 bg-slate-950">
-              <iframe
-                src={activeExternalActivity.gamePin ? `https://kahoot.it/?pin=${activeExternalActivity.gamePin}` : 'https://kahoot.it'}
-                className="w-full h-full border-0"
-                title="Live Challenge"
-                allow="fullscreen; clipboard-read; clipboard-write"
-              />
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Answer Celebration Toast */}
       {showCelebration && (

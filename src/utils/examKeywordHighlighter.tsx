@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { extractQuestionSourceMeta, parseDualExplanation } from './bilingualExamTranslator';
 
 interface KeywordGroup {
   id: string;
@@ -324,31 +325,98 @@ export function lookupEnglishWordArabicMeaning(word: string): string | null {
   return null;
 }
 
+const CLIENT_WORD_HOVER_CACHE = new Map<string, string>();
+const IN_FLIGHT_HOVER_WORDS = new Map<string, Promise<string>>();
+
+async function fetchHoverWordTranslation(wordText: string, contextText?: string): Promise<string> {
+  const key = wordText.trim().toLowerCase();
+  if (!key) return '';
+  if (CLIENT_WORD_HOVER_CACHE.has(key)) return CLIENT_WORD_HOVER_CACHE.get(key) || '';
+  if (IN_FLIGHT_HOVER_WORDS.has(key)) return IN_FLIGHT_HOVER_WORDS.get(key)!;
+
+  const promise = (async () => {
+    try {
+      const resp = await fetch('/api/exams/translate-hover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: wordText.trim(),
+          context: String(contextText || '').slice(0, 260)
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      const tr = String(data?.translation || '').trim();
+      if (tr) {
+        CLIENT_WORD_HOVER_CACHE.set(key, tr);
+        return tr;
+      }
+    } catch {
+      // silent
+    } finally {
+      IN_FLIGHT_HOVER_WORDS.delete(key);
+    }
+    return '';
+  })();
+
+  IN_FLIGHT_HOVER_WORDS.set(key, promise);
+  return promise;
+}
+
 const WordTranslatorToken: React.FC<{
   wordText: string;
-  meaningAr: string;
+  meaningAr?: string | null;
+  contextText?: string;
   highlightClass?: string;
   hintAr?: string;
-}> = ({ wordText, meaningAr, highlightClass, hintAr }) => {
+  hoverOnly?: boolean;
+}> = ({ wordText, meaningAr, contextText, highlightClass, hintAr, hoverOnly }) => {
   const [pinnedOpen, setPinnedOpen] = useState(false);
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const [remoteMeaning, setRemoteMeaning] = useState<string>(() => {
+    return CLIENT_WORD_HOVER_CACHE.get(wordText.trim().toLowerCase()) || '';
+  });
+  const [loadingMeaning, setLoadingMeaning] = useState(false);
+
+  const resolvedMeaning = meaningAr || remoteMeaning;
+
+  const ensureMeaningLoaded = () => {
+    if (resolvedMeaning || loadingMeaning) return;
+    setLoadingMeaning(true);
+    fetchHoverWordTranslation(wordText, contextText).then((tr) => {
+      if (tr) setRemoteMeaning(tr);
+      setLoadingMeaning(false);
+    });
+  };
+
+  const isVisible = pinnedOpen || hoverOpen;
 
   return (
     <span
-      className="relative inline-block group/word"
-      onClick={e => {
-        // Allow tapping on touch devices to show/hide meaning without interfering with parent clicks
-        e.stopPropagation();
-        setPinnedOpen(prev => !prev);
+      className="relative inline group/word"
+      onMouseEnter={() => {
+        setHoverOpen(true);
+        ensureMeaningLoaded();
       }}
       onMouseLeave={() => {
+        setHoverOpen(false);
         if (pinnedOpen) setPinnedOpen(false);
       }}
+      onClick={
+        hoverOnly
+          ? undefined
+          : (e) => {
+              // Allow tapping on touch devices to show/hide meaning without interfering with parent clicks
+              e.stopPropagation();
+              ensureMeaningLoaded();
+              setPinnedOpen(prev => !prev);
+            }
+      }
     >
       <span
         className={
           highlightClass
-            ? `${highlightClass} cursor-help`
-            : 'underline decoration-dotted decoration-sky-400/90 underline-offset-4 hover:bg-sky-100/70 dark:hover:bg-sky-900/40 rounded px-0.5 cursor-help transition-colors'
+            ? `${highlightClass} cursor-help hover:underline decoration-dotted underline-offset-4`
+            : 'hover:text-sky-600 dark:hover:text-sky-300 hover:underline decoration-sky-400/75 decoration-dotted underline-offset-4 cursor-help transition-colors'
         }
       >
         {wordText}
@@ -356,16 +424,16 @@ const WordTranslatorToken: React.FC<{
       <span
         dir="rtl"
         role="tooltip"
-        className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-[90] whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold shadow-xl border border-sky-400/50 transition-all duration-150 ${
-          pinnedOpen
+        className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-[95] whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold shadow-xl border border-sky-400/50 transition-all duration-150 ${
+          isVisible
             ? 'opacity-100 translate-y-0 scale-100'
-            : 'opacity-0 translate-y-1 scale-95 group-hover/word:opacity-100 group-hover/word:translate-y-0 group-hover/word:scale-100'
+            : 'opacity-0 translate-y-1 scale-95'
         }`}
       >
-        <span className="text-sky-300 font-mono text-[10px] ml-1.5">{wordText}:</span>
-        <span>{meaningAr}</span>
-        {hintAr && !meaningAr.includes(hintAr) && (
-          <span className="block text-[9px] text-amber-300 font-normal mt-0.5 max-w-[220px] whitespace-normal text-right">
+        <span className="text-sky-300 font-mono text-[11px] ml-1.5">{wordText}:</span>
+        <span>{resolvedMeaning || (loadingMeaning ? 'جاري الترجمة...' : 'اضغط للترجمة')}</span>
+        {hintAr && (!resolvedMeaning || !resolvedMeaning.includes(hintAr)) && (
+          <span className="block text-[10px] text-amber-300 font-normal mt-0.5 max-w-[240px] whitespace-normal text-right">
             {hintAr}
           </span>
         )}
@@ -374,55 +442,55 @@ const WordTranslatorToken: React.FC<{
   );
 };
 
-// Color-coded Answer-Key memory clues (inspired by ICT teacher mnemonics!)
+// Clean inline color-coded Answer-Key memory clues (no per-word rectangular boxes)
 const KEYWORD_GROUPS: KeywordGroup[] = [
   {
     id: 'm_rule',
     terms: ['magnetometer', 'magnetic field', 'magnetic', 'metal', 'metals', 'measure', 'measures', 'detect', 'underground'],
-    colorClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-950/60 border-b-2 border-emerald-500 font-black px-1 rounded',
-    printStyle: { color: '#047857', backgroundColor: '#d1fae5', borderBottom: '2px solid #059669', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    colorClass: 'text-emerald-700 dark:text-emerald-300 font-black',
+    printStyle: { color: '#047857', fontWeight: 900 },
     hintAr: 'قاعدة حرف M: Magnetometer يقيس المجال المغناطيسي لاكتشاف المعادن'
   },
   {
     id: 'spam_rule',
     terms: ['unwanted message', 'unwanted messages', 'unwanted email', 'unwanted emails', 'spam', 'junk mail', 'رسائل مزعجة', 'رسالة غير مرغوب فيها'],
-    colorClass: 'text-rose-700 dark:text-rose-300 bg-rose-100/80 dark:bg-rose-950/60 border-b-2 border-rose-500 font-black px-1 rounded',
-    printStyle: { color: '#be123c', backgroundColor: '#ffe4e6', borderBottom: '2px solid #e11d48', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    colorClass: 'text-rose-700 dark:text-rose-300 font-black',
+    printStyle: { color: '#be123c', fontWeight: 900 },
     hintAr: 'الرسائل غير المرغوب فيها (Unwanted message) = Spam'
   },
   {
     id: 'port_rule',
     terms: ['port', 'ports', 'hole', 'plug', 'plugs', 'slot', 'connect to the internet', 'المنفذ', 'فتحة'],
-    colorClass: 'text-amber-800 dark:text-amber-300 bg-amber-100/90 dark:bg-amber-950/60 border-b-2 border-amber-500 font-black px-1 rounded',
-    printStyle: { color: '#92400e', backgroundColor: '#fef3c7', borderBottom: '2px solid #d97706', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    colorClass: 'text-amber-700 dark:text-amber-300 font-black',
+    printStyle: { color: '#92400e', fontWeight: 900 },
     hintAr: 'الفتحة (Hole) التي نوصل بها الكابل = Port'
   },
   {
     id: 'gpr_gps_rule',
     terms: ['ground penetrating radar', 'gpr', 'buried', 'non-metallic', 'global positioning system', 'gps', 'satellites', 'satellite', 'location'],
-    colorClass: 'text-indigo-700 dark:text-indigo-300 bg-indigo-100/80 dark:bg-indigo-950/60 border-b-2 border-indigo-500 font-black px-1 rounded',
-    printStyle: { color: '#4338ca', backgroundColor: '#e0e7ff', borderBottom: '2px solid #4f46e5', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    colorClass: 'text-indigo-700 dark:text-indigo-300 font-black',
+    printStyle: { color: '#4338ca', fontWeight: 900 },
     hintAr: 'GPR للأشياء المدفونة، و GPS لتحديد المواقع بالأقمار الصناعية'
   },
   {
     id: 'network_rule',
     terms: ['ethernet', 'cable', 'wi-fi', 'wifi', 'wireless', 'bluetooth', 'router', 'intranet', 'internet', 'lan', 'كابل إيثرنت', 'بلوتوث', 'واي فاي'],
-    colorClass: 'text-sky-700 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-950/60 border-b-2 border-sky-500 font-black px-1 rounded',
-    printStyle: { color: '#0369a1', backgroundColor: '#e0f2fe', borderBottom: '2px solid #0284c7', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    colorClass: 'text-sky-700 dark:text-sky-300 font-black',
+    printStyle: { color: '#0369a1', fontWeight: 900 },
     hintAr: 'مصطلح خاص بالشبكات والتوصيل'
   },
   {
     id: 'security_rule',
     terms: ['password', 'phishing', 'smishing', 'malware', 'virus', 'cyberbullying', 'firewall', 'hacker', 'hackers', 'encryption', 'copyright', 'backup', 'التصيد', 'التنمر', 'كلمة المرور', 'النسخ الاحتياطي'],
-    colorClass: 'text-purple-700 dark:text-purple-300 bg-purple-100/80 dark:bg-purple-950/60 border-b-2 border-purple-500 font-black px-1 rounded',
-    printStyle: { color: '#6b21a8', backgroundColor: '#f3e8ff', borderBottom: '2px solid #7e22ce', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    colorClass: 'text-purple-700 dark:text-purple-300 font-black',
+    printStyle: { color: '#6b21a8', fontWeight: 900 },
     hintAr: 'مصطلح خاص بالأمان الرقمي وحماية البيانات'
   },
   {
     id: 'hardware_rule',
     terms: ['cpu', 'central processing unit', 'ram', 'rom', 'bit', 'byte', 'input', 'output', 'scanner', 'printer', 'keyboard', 'screen', 'flash memory', 'وحدة المعالجة'],
-    colorClass: 'text-cyan-800 dark:text-cyan-300 bg-cyan-100/80 dark:bg-cyan-950/60 border-b-2 border-cyan-500 font-black px-1 rounded',
-    printStyle: { color: '#155e75', backgroundColor: '#cffafe', borderBottom: '2px solid #0891b2', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+    colorClass: 'text-cyan-700 dark:text-cyan-300 font-black',
+    printStyle: { color: '#155e75', fontWeight: 900 },
     hintAr: 'مصطلح خاص بمكونات الكمبيوتر والذاكرة'
   }
 ];
@@ -432,15 +500,18 @@ function escapeRegex(str: string): string {
 }
 
 /**
- * Renders question text with color-coded keyword mnemonics AND instant hover/tap
+ * Renders question text with clean inline keyword emphasis AND instant hover/tap
  * Arabic translation tooltips on English words during interactive screen solving.
  */
 export function renderHighlightedQuestionText(
   text: string,
   customKeywords?: string[],
-  options?: { printMode?: boolean; enabled?: boolean }
+  options?: { printMode?: boolean; enabled?: boolean; stripMetaHeader?: boolean; hoverOnly?: boolean }
 ): React.ReactNode {
-  const raw = String(text || '');
+  const cleanedRaw = options?.stripMetaHeader === false
+    ? String(text || '')
+    : extractQuestionSourceMeta(String(text || '')).cleanQuestionText;
+  const raw = cleanedRaw;
   if (!raw || options?.enabled === false) return raw;
 
   const termMeta = new Map<string, { colorClass: string; printStyle: React.CSSProperties; hintAr: string }>();
@@ -450,8 +521,8 @@ export function renderHighlightedQuestionText(
       const cleaned = String(kw || '').trim();
       if (cleaned.length >= 2) {
         termMeta.set(cleaned.toLowerCase(), {
-          colorClass: 'text-orange-800 dark:text-orange-300 bg-orange-100/90 dark:bg-orange-950/60 border-b-2 border-orange-500 font-black px-1 rounded',
-          printStyle: { color: '#9a3412', backgroundColor: '#ffedd5', borderBottom: '2px solid #ea580c', fontWeight: 900, padding: '0 3px', borderRadius: '3px' },
+          colorClass: 'text-orange-700 dark:text-orange-300 font-black',
+          printStyle: { color: '#9a3412', fontWeight: 900 },
           hintAr: 'كلمة مفتاحية محددة من المعلم'
         });
       }
@@ -492,7 +563,7 @@ export function renderHighlightedQuestionText(
     }
   }
 
-  // Interactive Screen Mode: keyword highlights + hover/tap Arabic tooltip on any English word!
+  // Interactive Screen Mode: keyword highlights + seamless inline hover/tap Arabic tooltip on ANY English word!
   const allTerms = Array.from(termMeta.keys()).sort((a, b) => b.length - a.length);
   const patternStr = allTerms
     .map(t => (/^[a-z0-9\s\-]+$/i.test(t) ? `\\b${escapeRegex(t)}\\b` : escapeRegex(t)))
@@ -508,21 +579,21 @@ export function renderHighlightedQuestionText(
   }
 
   const renderPlainSegmentWithWordTooltips = (segment: string, keyPrefix: string) => {
-    // Split English words ([A-Za-z][A-Za-z'-]{1,}) while preserving punctuation/spaces/Arabic text
+    // Wrap ALL English words cleanly inline (no per-word boxes) with instant local dict or cached server hover translation
     const wordTokens = segment.split(/([A-Za-z][A-Za-z'’-]{1,})/g);
     if (wordTokens.length <= 1) return <React.Fragment key={keyPrefix}>{segment}</React.Fragment>;
     return wordTokens.map((tok, wIdx) => {
       if (/^[A-Za-z][A-Za-z'’-]{1,}$/.test(tok)) {
         const meaning = lookupEnglishWordArabicMeaning(tok);
-        if (meaning) {
-          return (
-            <WordTranslatorToken
-              key={`${keyPrefix}-w-${wIdx}`}
-              wordText={tok}
-              meaningAr={meaning}
-            />
-          );
-        }
+        return (
+          <WordTranslatorToken
+            key={`${keyPrefix}-w-${wIdx}`}
+            wordText={tok}
+            meaningAr={meaning}
+            contextText={raw}
+            hoverOnly={options?.hoverOnly}
+          />
+        );
       }
       return <React.Fragment key={`${keyPrefix}-t-${wIdx}`}>{tok}</React.Fragment>;
     });
@@ -543,8 +614,10 @@ export function renderHighlightedQuestionText(
           key={`kw-${idx}`}
           wordText={part}
           meaningAr={meaning}
+          contextText={raw}
           highlightClass={meta.colorClass}
           hintAr={meaning !== meta.hintAr ? meta.hintAr : undefined}
+          hoverOnly={options?.hoverOnly}
         />
       );
     }
@@ -661,17 +734,43 @@ export function resolveArabicQuestionExplanation(q: {
     return 'النسخ الاحتياطي (Backup) هو حفظ نسخة إضافية من ملفاتك لحمايتها من الضياع عند تعطل الجهاز.';
   }
 
-  // Never dump random isolated function words (which/what/following/two/used...) as a fake explanation.
+  // Build an immediate local term glossary for offline use (skip trivial function words)
+  const STOP_WORDS = new Set([
+    'which', 'what', 'where', 'when', 'who', 'why', 'how', 'following', 'sentence', 'sentences',
+    'statement', 'using', 'use', 'uses', 'used', 'called', 'known', 'same', 'different', 'choose',
+    'select', 'complete', 'answer', 'true', 'false', 'correct', 'wrong', 'right', 'between',
+    'inside', 'outside', 'over', 'through', 'make', 'makes', 'two', 'single', 'instead', 'generally'
+  ]);
+
   const storedTranslation = String((q as any)?.translationAr || (q as any)?.questionTranslationAr || '').trim();
   if (storedTranslation && /[\u0600-\u06FF]/.test(storedTranslation)) {
     return `ترجمة السؤال: ${storedTranslation}`;
+  }
+
+  const rawText = String(q?.questionText || '').trim();
+  const matchedGlossary: string[] = [];
+  const seenWords = new Set<string>();
+  const englishWords = rawText.match(/[A-Za-z][A-Za-z'-]{2,}/g) || [];
+  for (const w of englishWords) {
+    const low = w.toLowerCase();
+    if (STOP_WORDS.has(low) || seenWords.has(low)) continue;
+    const meaning = lookupEnglishWordArabicMeaning(w);
+    if (meaning) {
+      seenWords.add(low);
+      matchedGlossary.push(`${w} (${meaning})`);
+      if (matchedGlossary.length >= 6) break;
+    }
+  }
+
+  if (matchedGlossary.length > 0) {
+    return `معاني أهم المصطلحات في السؤال: ${matchedGlossary.join(' • ')}.`;
   }
 
   if (Array.isArray(q?.keywords) && q.keywords.length > 0) {
     return `ركّز في فهم السؤال على المصطلحات المفتاحية الملوّنة: ${q.keywords.join(' • ')}.`;
   }
 
-  return 'اضغط «ترجمة وشرح السؤال بالكامل» لعرض الترجمة الكاملة للسؤال وتوضيح فكرته مع تلوين الكلمات المفتاحية الهامة.';
+  return '';
 }
 
 /**
@@ -734,7 +833,7 @@ export function renderHighlightedArabicWithKeywords(
   }
 }
 
-const CLIENT_EXPLAIN_CACHE_KEY = 'nagah_q_explain_cache_v2';
+const CLIENT_EXPLAIN_CACHE_KEY = 'nagah_q_explain_cache_v3';
 function readLocalExplainCache(key: string): { translationAr: string; explanationAr: string; keywords: string[] } | null {
   try {
     if (typeof window === 'undefined') return null;
@@ -780,32 +879,52 @@ export const SmartQuestionTranslationBox: React.FC<{
   showAnswer?: boolean;
   autoFetch?: boolean;
   compact?: boolean;
-}> = ({ question, showAnswer = false, autoFetch = false, compact = false }) => {
-  const qText = String(question?.questionText || '').trim();
-  const isMostlyEnglish = /[A-Za-z]{4,}/.test(qText);
-  const storedExplain = String(question?.explanation || '').trim();
-  const hasRichStoredArabic = storedExplain.length > 18 && /[\u0600-\u06FF]/.test(storedExplain);
-  const ruleExplain = resolveArabicQuestionExplanation(question);
-  const isFallbackPrompt = ruleExplain.startsWith('اضغط ') || ruleExplain.startsWith('ركّز في فهم السؤال');
+}> = ({ question, showAnswer = false, autoFetch = true, compact = false }) => {
+  const qText = extractQuestionSourceMeta(String(question?.questionText || '')).cleanQuestionText;
+  const isMostlyEnglish = /[A-Za-z]{3,}/.test(qText);
+  const { translationPart: parsedTrans, explanationPart: parsedExplain } = parseDualExplanation(
+    question?.explanation,
+    question?.translationAr || question?.questionTranslationAr
+  );
+  const hasRichStoredArabic = parsedExplain.length > 14 && /[\u0600-\u06FF]/.test(parsedExplain);
+  const storedTrans = parsedTrans;
+  const ruleExplain = resolveArabicQuestionExplanation({ ...question, questionText: qText });
+  const isGenericOrEmpty =
+    !ruleExplain ||
+    ruleExplain.startsWith('معاني أهم المصطلحات') ||
+    ruleExplain.startsWith('ركّز في فهم السؤال');
   const cacheKey = `${qText.toLowerCase().slice(0, 220)}||${showAnswer ? 'ans' : 'hint'}`;
 
   const [fetched, setFetched] = React.useState<{ translationAr: string; explanationAr: string; keywords: string[] } | null>(
     () => readLocalExplainCache(cacheKey)
   );
   const [loading, setLoading] = React.useState(false);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
+  const inFlightKeyRef = React.useRef<string | null>(null);
 
-  const runFetch = React.useCallback(async () => {
-    if (!qText || loading) return;
-    const cached = readLocalExplainCache(cacheKey);
-    if (cached) {
-      setFetched(cached);
-      return;
+  const runFetch = React.useCallback(async (force = false) => {
+    if (!qText) return;
+    if (!force && inFlightKeyRef.current === cacheKey) return;
+    if (!force) {
+      const cached = readLocalExplainCache(cacheKey);
+      if (cached && cached.translationAr && cached.explanationAr) {
+        setFetched(cached);
+        return;
+      }
     }
+    inFlightKeyRef.current = cacheKey;
     setLoading(true);
+    setFetchError(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const token = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+      } catch {}
+
       const resp = await fetch('/api/exams/explain-question', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           questionText: qText,
           options: question?.options || [],
@@ -814,7 +933,7 @@ export const SmartQuestionTranslationBox: React.FC<{
         })
       });
       const data = await resp.json().catch(() => null);
-      if (data?.success && (data.translationAr || data.explanationAr)) {
+      if (resp.ok && data?.success && (data.translationAr || data.explanationAr)) {
         const entry = {
           translationAr: String(data.translationAr || '').trim(),
           explanationAr: String(data.explanationAr || '').trim(),
@@ -822,19 +941,28 @@ export const SmartQuestionTranslationBox: React.FC<{
         };
         setFetched(entry);
         writeLocalExplainCache(cacheKey, entry);
+      } else {
+        setFetchError(data?.error || 'تعذر جلب الترجمة الكاملة حالياً');
       }
     } catch {
-      // silent
+      setFetchError('لا يوجد اتصال بخدمة الترجمة حالياً');
     } finally {
+      if (inFlightKeyRef.current === cacheKey) {
+        inFlightKeyRef.current = null;
+      }
       setLoading(false);
     }
-  }, [qText, cacheKey, question?.options, question?.correctAnswer, showAnswer, loading]);
+  }, [qText, cacheKey, question?.options, question?.correctAnswer, showAnswer]);
 
   React.useEffect(() => {
     const cached = readLocalExplainCache(cacheKey);
     setFetched(cached);
-    if (autoFetch && !cached && isMostlyEnglish && (isFallbackPrompt || !hasRichStoredArabic)) {
-      runFetch();
+    setFetchError(null);
+    // Automatically ensure BOTH translation + explanation exist when missing!
+    const missingTranslation = isMostlyEnglish && !storedTrans && !cached?.translationAr;
+    const missingExplanation = !hasRichStoredArabic && isGenericOrEmpty && !cached?.explanationAr;
+    if (autoFetch && qText && (missingTranslation || missingExplanation)) {
+      runFetch(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey, autoFetch]);
@@ -844,13 +972,11 @@ export const SmartQuestionTranslationBox: React.FC<{
     [question?.keywords, fetched?.keywords]
   );
 
-  const finalTranslation =
-    fetched?.translationAr ||
-    String(question?.translationAr || question?.questionTranslationAr || '').trim();
-
+  const finalTranslation = fetched?.translationAr || storedTrans;
   const finalExplanation =
     fetched?.explanationAr ||
-    (hasRichStoredArabic ? storedExplain : !isFallbackPrompt ? ruleExplain : '');
+    (hasRichStoredArabic ? parsedExplain : !isGenericOrEmpty ? ruleExplain : '');
+  const offlineFallbackText = !finalExplanation && !finalTranslation ? ruleExplain : '';
 
   return (
     <div
@@ -861,38 +987,55 @@ export const SmartQuestionTranslationBox: React.FC<{
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-          <span>💡 الترجمة الكاملة والشرح والتوضيح</span>
+          <span>💡 {isMostlyEnglish ? 'الترجمة الكاملة والشرح والتوضيح' : 'تبسيط وشرح السؤال'}</span>
         </span>
-        {isMostlyEnglish && (!finalTranslation || !finalExplanation) && (
+        {(fetchError || (!loading && !finalExplanation && !finalTranslation)) && (
           <button
             type="button"
             disabled={loading}
             onClick={(e) => {
               e.stopPropagation();
-              runFetch();
+              runFetch(true);
             }}
             className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer disabled:opacity-60"
           >
-            {loading ? 'جاري الترجمة والشرح...' : 'ترجمة وشرح السؤال بالكامل'}
+            {loading ? 'جاري الترجمة والشرح...' : 'تحديث الشرح 🔄'}
           </button>
         )}
       </div>
 
+      {loading && !finalTranslation && !finalExplanation && (
+        <div className="flex items-center gap-2 py-1 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin shrink-0" />
+          <span>{isMostlyEnglish ? 'جاري ترجمة السؤال بالكامل وتوضيح فكرته...' : 'جاري تجهيز شرح وتبسيط السؤال...'}</span>
+        </div>
+      )}
+
       {finalTranslation && (
         <div className="bg-white/90 dark:bg-slate-950/70 border border-indigo-200/70 dark:border-indigo-800/50 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">
-          <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 ml-1.5">الترجمة الكاملة:</span>
+          <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 ml-1.5">
+            {isMostlyEnglish ? 'الترجمة الكاملة:' : 'تبسيط السؤال:'}
+          </span>
           {renderHighlightedArabicWithKeywords(finalTranslation, combinedKeywords)}
         </div>
       )}
 
-      {finalExplanation ? (
+      {finalExplanation && (
         <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed">
           <span className="text-[11px] font-black text-amber-800 dark:text-amber-300 ml-1.5">الشرح والتوضيح:</span>
           {renderHighlightedArabicWithKeywords(finalExplanation, combinedKeywords)}
         </p>
-      ) : (
+      )}
+
+      {!loading && offlineFallbackText && (
+        <p className="text-xs font-bold text-slate-700 dark:text-slate-200 leading-relaxed">
+          {renderHighlightedArabicWithKeywords(offlineFallbackText, combinedKeywords)}
+        </p>
+      )}
+
+      {!loading && !finalTranslation && !finalExplanation && !offlineFallbackText && (
         <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
-          {loading ? 'جاري ترجمة السؤال بالكامل وتوضيح فكرته...' : ruleExplain}
+          اقرأ السؤال بتأنٍ ومرّر المؤشر أو المس أي كلمة إنجليزية ملوّنة لعرض معناها بالعربية فوراً.
         </p>
       )}
 

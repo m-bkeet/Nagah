@@ -4409,6 +4409,21 @@ class DatabaseManager {
     }, delayMs);
   }
 
+  public async flushCollectionsNow(collections: string[]): Promise<{ ok: boolean; flushed: string[]; failed: string[] }> {
+    const valid = (collections || []).filter(c => c && CORE_COLLECTION_SET.has(c));
+    if (valid.length === 0) return { ok: true, flushed: [], failed: [] };
+    for (const c of valid) {
+      this.dirtyCollections.add(c);
+    }
+    this.dirtyFlushRetryCount = 0;
+    if (this.dirtyFlushTimer) {
+      clearTimeout(this.dirtyFlushTimer);
+      this.dirtyFlushTimer = null;
+    }
+    const res = await this.flushDirtyCollectionsToCloud();
+    return { ok: res.failed.length === 0, flushed: res.flushed, failed: res.failed };
+  }
+
   public async markCollectionsDirty(collections: string[], immediate = false): Promise<boolean> {
     const valid = (collections || []).filter(c => c && CORE_COLLECTION_SET.has(c));
     if (valid.length === 0) return true;
@@ -4417,14 +4432,17 @@ class DatabaseManager {
     }
     this.dirtyFlushRetryCount = 0;
 
-    // Only true ephemeral serverless functions (Vercel / AWS Lambda) flush synchronously;
-    // Cloud Run and local servers coalesce rapid edits to cut write units by >80%.
+    // Ephemeral serverless functions (Vercel / AWS Lambda) AND immediate financial mutations
+    // flush synchronously right away so finances are persisted both locally and on Cloud Firestore immediately.
     const isEphemeralServerless = Boolean(
       process.env.VERCEL ||
       process.env.AWS_LAMBDA_FUNCTION_NAME ||
       process.env.VERCEL_ENV
     );
-    if (isEphemeralServerless) {
+    const FINANCE_IMMEDIATE_SET = new Set(['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals']);
+    const hasImmediateFinance = immediate && valid.some(c => FINANCE_IMMEDIATE_SET.has(c));
+
+    if (isEphemeralServerless || hasImmediateFinance) {
       if (this.dirtyFlushTimer) {
         clearTimeout(this.dirtyFlushTimer);
         this.dirtyFlushTimer = null;

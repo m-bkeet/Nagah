@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   X, BookOpen, Calendar, Clock, Sparkles, Printer, Download, CheckCircle2, 
-  HelpCircle, RefreshCw, FileText, ChevronRight, Layers, Award, Laptop, Users
+  HelpCircle, RefreshCw, FileText, ChevronRight, Layers, Award, Laptop, Users,
+  Maximize2, Minimize2
 } from 'lucide-react';
 import { MOE_CURRICULA, GradeCurriculum } from '../../domain/curriculumRegistry';
 import { Course, Group } from '../../types';
@@ -28,6 +29,7 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<string>('أكتوبر 2026');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -134,8 +136,21 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-md overflow-hidden" dir="rtl">
-      <div className="bg-white dark:bg-slate-900 border-2 border-amber-300 dark:border-slate-800 rounded-3xl shadow-2xl max-w-5xl w-full max-h-[95vh] flex flex-col text-slate-900 dark:text-slate-100 overflow-hidden transition-colors">
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-md overflow-hidden ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+      }`}
+      dir="rtl"
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`bg-white dark:bg-slate-900 border-2 border-amber-300 dark:border-slate-800 shadow-2xl w-full flex flex-col text-slate-900 dark:text-slate-100 overflow-hidden transition-colors ${
+          isFullscreen
+            ? 'w-screen max-w-none h-[100dvh] max-h-[100dvh] rounded-none border-0'
+            : 'max-w-[96vw] xl:max-w-6xl max-h-[94dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
         
         {/* Header */}
         <div className="shrink-0 p-4 sm:p-5 border-b border-amber-200 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-amber-50 via-white to-amber-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
@@ -176,8 +191,19 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
 
             <button
               type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen((f) => !f)}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+              title={isFullscreen ? 'تصغير النافذة' : 'ملء الشاشة'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+              aria-label="إغلاق"
             >
               <X className="w-5 h-5" />
             </button>
@@ -252,7 +278,7 @@ export const CurriculumPlanModal: React.FC<CurriculumPlanModalProps> = ({
         </div>
 
         {/* Scrollable Curriculum Table */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 printable-content">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 printable-content">
           
           {/* Header Summary Badge */}
           <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-amber-50 dark:bg-slate-800/80 border border-amber-200 dark:border-slate-700 rounded-2xl text-xs font-bold">

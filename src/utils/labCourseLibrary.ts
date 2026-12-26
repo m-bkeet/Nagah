@@ -10,7 +10,7 @@ export interface LocalCourseFile {
   gradeKey?: string;
   gradeLabel?: string;
   fileName: string;
-  fileType: 'pdf' | 'image' | 'other';
+  fileType: 'pdf' | 'ppt' | 'image' | 'other';
   fileSize: number;
   updatedAt: number;
   blob: Blob;

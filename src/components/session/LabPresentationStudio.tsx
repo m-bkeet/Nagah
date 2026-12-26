@@ -108,11 +108,25 @@ interface LabPresentationStudioProps {
   students?: StudioStudentItem[];
   hideFloatingDock?: boolean;
   wheelResetSignal?: number;
+  broadcastStopSignal?: number;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   onAwardBonusPoints?: (studentCode: string, points: number) => void;
   onAwardPointsToStudent?: (student: any, points: number, reason: string) => void;
   onOpenFullWheel?: () => void;
   onGenerateQuestionsFromFile?: (file: { id: string; fileName: string; fileUrl?: string }) => void;
+}
+
+interface GroupMaterialItem {
+  id: string;
+  source: 'course_material' | 'recap' | 'pushed_history';
+  kind: 'pdf' | 'ppt' | 'recap' | 'link' | 'file';
+  title: string;
+  fileName: string;
+  url?: string;
+  fileType?: string;
+  subtitle?: string;
+  createdAt?: string | number;
+  isPublished?: boolean;
 }
 
 const OPTION_COLORS = [
@@ -169,6 +183,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   students = [],
   hideFloatingDock = false,
   wheelResetSignal = 0,
+  broadcastStopSignal = 0,
   onShowToast,
   onAwardBonusPoints,
   onAwardPointsToStudent,
@@ -219,6 +234,10 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const lastHttpFrameAtRef = useRef<number>(0);
   const lastLiveDrawSendAtRef = useRef<number>(0);
 
+  // Group & Course PDF/PPT/Recap Materials fetched from server
+  const [groupMaterials, setGroupMaterials] = useState<GroupMaterialItem[]>([]);
+  const [loadingGroupMaterials, setLoadingGroupMaterials] = useState(false);
+
   const relayScreenFrameToAll = useCallback(
     (
       action: 'start' | 'frame' | 'stop',
@@ -242,13 +261,23 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         return;
       }
 
+      const scopeMeta = {
+        groupId: groupId || undefined,
+        groupName: groupName || undefined,
+        courseId: courseId || undefined,
+        courseName: courseName || undefined,
+        gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
+        gradeLabel: resolvedGradeLabel || undefined
+      };
+
       if (action === 'start') {
         ws?.send('trainer:screen_start', {
           sourceType: payload?.sourceType || 'screen',
           title: payload?.title || '',
           trainerName,
           slideIndex: payload?.slideIndex,
-          totalSlides: payload?.totalSlides
+          totalSlides: payload?.totalSlides,
+          ...scopeMeta
         });
       }
       if (payload?.frame) {
@@ -274,7 +303,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             title: payload?.title,
             trainerName,
             slideIndex: payload?.slideIndex,
-            totalSlides: payload?.totalSlides
+            totalSlides: payload?.totalSlides,
+            ...scopeMeta
           })
         })
           .catch(() => {})
@@ -283,7 +313,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           });
       }
     },
-    [trainerName]
+    [trainerName, groupId, groupName, courseId, courseName, resolvedGradeKey, resolvedGradeLabel]
   );
 
   const sendBrowseControl = useCallback(
@@ -468,6 +498,69 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   useEffect(() => {
     refreshCourseFiles();
   }, [refreshCourseFiles]);
+
+  // Fetch server-side Group Materials (course PDFs/PPTs, recaps, pushed history) for active group
+  const refreshGroupMaterials = useCallback(async () => {
+    setLoadingGroupMaterials(true);
+    try {
+      const qs = new URLSearchParams();
+      if (groupId && groupId !== 'auto' && groupId !== 'all_branch' && groupId !== 'default') {
+        qs.set('groupId', groupId);
+      }
+      if (courseId && courseId !== 'general') qs.set('courseId', courseId);
+      if (resolvedGradeKey && resolvedGradeKey !== 'general') qs.set('gradeLevel', resolvedGradeKey);
+      else if (resolvedGradeLabel) qs.set('gradeLevel', resolvedGradeLabel);
+      const res = await fetch(`/api/lab/group-materials?${qs.toString()}`, {
+        headers: getStaffAuthHeaders()
+      });
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.materials)) {
+        setGroupMaterials(json.materials);
+      }
+    } catch {}
+    finally {
+      setLoadingGroupMaterials(false);
+    }
+  }, [groupId, courseId, resolvedGradeKey, resolvedGradeLabel]);
+
+  useEffect(() => {
+    refreshGroupMaterials();
+  }, [refreshGroupMaterials]);
+
+  useEffect(() => {
+    const onRecapUpdated = () => {
+      refreshGroupMaterials();
+    };
+    window.addEventListener('nagah:recap_updated', onRecapUpdated);
+    return () => window.removeEventListener('nagah:recap_updated', onRecapUpdated);
+  }, [refreshGroupMaterials]);
+
+  // Stop all trainer-side active broadcasts & overlays when group switches or session ends ("إنهاء")
+  useEffect(() => {
+    if (!broadcastStopSignal) return;
+    if (relayTimerRef.current) {
+      clearInterval(relayTimerRef.current);
+      relayTimerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    isSharingScreenRef.current = false;
+    whiteboardStartedRef.current = false;
+    setIsSharingScreen(false);
+    setIsScreenFullscreen(false);
+    setIsSlideshowFullscreen(false);
+    setIsWhiteboardOpen(false);
+    setShowQuestionDrawer(false);
+    setLiveQuestion(null);
+    setLiveScreenLaserStyle(null);
+    setLiveLaserPos(null);
+    setDrawTool('none');
+  }, [broadcastStopSignal]);
 
   // Embedded Whiteboard Auto-Broadcast callback (streams directly to student lab screens over WS + HTTP!)
   const handleWhiteboardAutoBroadcast = useCallback(
@@ -1004,6 +1097,10 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         stopScreenShare();
       });
 
+      try {
+        (window as any).nagahDesktop?.showFloatingToolbar?.();
+      } catch {}
+
       onShowToast(
         source === 'powerpoint'
           ? 'تم بدء بث نافذة الباوربوينت للطلاب بدون رفع ملف!'
@@ -1015,7 +1112,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     }
   };
 
-  const stopScreenShare = () => {
+  const stopAllStudentBroadcasts = useCallback((toastMsg?: string) => {
     if (relayTimerRef.current) {
       clearInterval(relayTimerRef.current);
       relayTimerRef.current = null;
@@ -1028,12 +1125,48 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       videoRef.current.srcObject = null;
     }
     isSharingScreenRef.current = false;
+    whiteboardStartedRef.current = false;
     setIsSharingScreen(false);
+    setIsScreenFullscreen(false);
+    setIsSlideshowFullscreen(false);
+    setIsWhiteboardOpen(false);
+    setShowQuestionDrawer(false);
+    setLiveQuestion(null);
     setLiveScreenLaserStyle(null);
+    setLiveLaserPos(null);
+    setDrawTool('none');
     sendScreenLaser(null, true);
     relayScreenFrameToAll('stop');
-    onShowToast('تم إيقاف البث المباشر', 'info');
+    fetch('/api/agent/broadcast/stop-all', {
+      method: 'POST',
+      headers: getStaffAuthHeaders(true),
+      body: JSON.stringify({ clearHistory: false }),
+      keepalive: true
+    }).catch(() => {});
+    if (toastMsg) {
+      onShowToast(toastMsg, 'info');
+    }
+  }, [relayScreenFrameToAll, sendScreenLaser, onShowToast]);
+
+  const stopScreenShare = () => {
+    stopAllStudentBroadcasts('تم إيقاف البث وفصل كل العروض من عند المتدربين ✅');
   };
+
+  useEffect(() => {
+    const onDesktopToggleShare = (evt: Event) => {
+      const detail = (evt as CustomEvent)?.detail;
+      if (detail && typeof detail.markHandled === 'function') {
+        detail.markHandled();
+      }
+      if (isSharingScreenRef.current) {
+        stopScreenShare();
+      } else {
+        startScreenShare('screen');
+      }
+    };
+    window.addEventListener('nagah:desktop-toggle-screen-share', onDesktopToggleShare);
+    return () => window.removeEventListener('nagah:desktop-toggle-screen-share', onDesktopToggleShare);
+  }, []);
 
   // Toggle broadcasting current PDF slide to students (preserves existing pen/highlighter drawings!)
   const togglePdfBroadcast = () => {
@@ -1045,6 +1178,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       stopScreenShare();
       return;
     }
+    setStudioMode('pdf');
     isSharingScreenRef.current = true;
     setIsSharingScreen(true);
     const sent = broadcastCurrentPdfSnapshot('start', true);
@@ -1054,18 +1188,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     onShowToast('تم بث الشريحة الحالية لشاشات المعمل كاملة مع القلم والليزر!', 'success');
   };
 
-  // Save PDF once to Laptop IndexedDB tagged by Course
+  // Save PDF or PowerPoint once to Laptop IndexedDB tagged by Grade/Course
   const handleAddPdfToCourseLibrary = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
-      if (/\.(ppt|pptx)$/i.test(file.name)) {
-        setStudioMode('screen');
-        onShowToast('لعرض PowerPoint بالقلم العائم والتقاط الأسئلة تلقائياً: اضغط «بث باوربوينت» الآن أو احفظ الملف كـ PDF', 'info');
-      } else {
-        onShowToast('يرجى اختيار ملف PDF للعرض التفاعلي أو استخدام بث باوربوينت المباشر', 'warning');
-      }
+    const isPdfFile = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+    const isPptFile = /\.(ppt|pptx)$/i.test(file.name) || file.type.includes('powerpoint') || file.type.includes('presentationml');
+    if (!isPdfFile && !isPptFile) {
+      onShowToast('يرجى اختيار ملف PDF للعرض التفاعلي أو ملف باوربوينت (PPT / PPTX)', 'warning');
       return;
     }
 
@@ -1078,13 +1209,18 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         gradeKey: resolvedGradeKey,
         gradeLabel: resolvedGradeLabel,
         fileName: file.name,
-        fileType: 'pdf',
+        fileType: isPptFile ? 'ppt' : 'pdf',
         fileSize: file.size,
         blob: file
       });
       await refreshCourseFiles();
-      await openLocalPdfBlob(file, savedMeta);
-      onShowToast(`تم حفظ "${file.name}" في كتب ${resolvedGradeLabel} محلياً على جهازك`, 'success');
+      if (isPptFile) {
+        setStudioMode('screen');
+        onShowToast(`تم حفظ عرض الباوربوينت "${file.name}" في ملفات ${resolvedGradeLabel} — يمكنك إرساله للطلاب أو بث شاشته مباشرة`, 'success');
+      } else {
+        await openLocalPdfBlob(file, savedMeta);
+        onShowToast(`تم حفظ "${file.name}" في كتب ${resolvedGradeLabel} محلياً على جهازك`, 'success');
+      }
     } catch (err: any) {
       onShowToast(err?.message || 'تعذر حفظ الملف محلياً', 'error');
     } finally {
@@ -1141,18 +1277,24 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       onShowToast('الملف غير موجود على هذا الجهاز', 'warning');
       return;
     }
+    if (meta.fileType === 'ppt' || /\.(ppt|pptx)$/i.test(meta.fileName)) {
+      setStudioMode('screen');
+      onShowToast(`ملف باوربوينت "${meta.fileName}": افتحه على جهازك واضغط «بث باوربوينت»، أو اضغط زر الإرسال لفتحه عند الطلاب`, 'info');
+      return;
+    }
     await openLocalPdfBlob(record.blob, meta);
   };
 
-  // Auto-open the Grade's saved book automatically when entering PDF tab for that grade!
+  // Auto-open the Grade's saved PDF book automatically when entering PDF tab for that grade!
   useEffect(() => {
-    if (studioMode !== 'pdf' || courseFiles.length === 0) return;
+    const pdfCourseFiles = courseFiles.filter((f) => f.fileType !== 'ppt' && !/\.(ppt|pptx)$/i.test(f.fileName));
+    if (studioMode !== 'pdf' || pdfCourseFiles.length === 0) return;
     const gradeSessionKey = `${resolvedGradeKey}:${courseId}`;
-    const activeBelongsToGrade = activeFileMeta && courseFiles.some((f) => f.id === activeFileMeta.id);
+    const activeBelongsToGrade = activeFileMeta && pdfCourseFiles.some((f) => f.id === activeFileMeta.id);
     if (activeBelongsToGrade || autoOpenedGradeRef.current === gradeSessionKey) return;
     autoOpenedGradeRef.current = gradeSessionKey;
     const lastId = getLastOpenedBookId(resolvedGradeKey);
-    const preferred = courseFiles.find((f) => f.id === lastId) || courseFiles[0];
+    const preferred = pdfCourseFiles.find((f) => f.id === lastId) || pdfCourseFiles[0];
     if (preferred) {
       handleOpenSavedCourseFile(preferred);
     }
@@ -1688,7 +1830,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           questionImage: draftQuestion.questionImage,
           options: draftQuestion.options,
           correctAnswers: draftQuestion.correctAnswers,
-          defaultPoints: draftQuestion.defaultPoints || 10
+          defaultPoints: draftQuestion.defaultPoints || 10,
+          groupId: groupId || undefined,
+          groupName: groupName || undefined,
+          courseId: courseId || undefined,
+          gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
+          gradeLabel: resolvedGradeLabel || undefined
         })
       });
       const data = await res.json();
@@ -1772,7 +1919,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       const res = await fetch('/api/agent/open-url', {
         method: 'POST',
         headers: getStaffAuthHeaders(true),
-        body: JSON.stringify({ url: normalized, title: linkTitle.trim() || normalized })
+        body: JSON.stringify({
+          url: normalized,
+          title: linkTitle.trim() || normalized,
+          groupId: groupId || undefined,
+          groupName: groupName || undefined,
+          courseId: courseId || undefined,
+          gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
+          gradeLabel: resolvedGradeLabel || undefined
+        })
       });
       const data = await res.json();
       if (data?.success) {
@@ -1882,6 +2037,17 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       }
 
       // Save locally on trainer's device (IndexedDB) organized by Grade so books stay offline with zero DB bloat
+      const isPpt = /\.(ppt|pptx)$/i.test(file.name) || file.type.includes('powerpoint') || file.type.includes('presentationml');
+      const inferredMime =
+        file.type ||
+        (isPdf
+          ? 'application/pdf'
+          : finalFileName.toLowerCase().endsWith('.pptx')
+          ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+          : isPpt
+          ? 'application/vnd.ms-powerpoint'
+          : 'application/octet-stream');
+
       try {
         const savedMeta = await saveLocalCourseFile({
           courseId: courseId || 'general',
@@ -1890,7 +2056,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           gradeKey: resolvedGradeKey,
           gradeLabel: resolvedGradeLabel,
           fileName: finalFileName,
-          fileType: isPdf ? 'pdf' : isImg ? 'image' : 'other',
+          fileType: isPdf ? 'pdf' : isPpt ? 'ppt' : isImg ? 'image' : 'other',
           fileSize: file.size,
           blob: file
         });
@@ -1909,11 +2075,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         body: JSON.stringify({
           fileName: finalFileName,
           fileBase64: dataUrl,
-          fileType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+          fileType: inferredMime,
           courseId,
           courseName,
           groupId,
           groupName,
+          gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
+          gradeLabel: resolvedGradeLabel || undefined,
           trainerName,
           linkToRecap: linkPushToRecap,
           openImmediately: true
@@ -1926,8 +2094,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           setPushedFilesList(data.pushedFilesList);
         }
         sendBrowseControl();
+        refreshGroupMaterials();
         onShowToast(
-          `تم إرسال "${finalFileName}" للطلاب وحفظه في مجلد ${resolvedGradeLabel}${linkPushToRecap ? ' وملخصات المجموعة' : ''}!`,
+          `تم إرسال "${finalFileName}" لطلاب هذه المجموعة وحفظه في مجلد ${resolvedGradeLabel}${linkPushToRecap ? ' وملخصات المجموعة' : ''}!`,
           'success'
         );
       } else {
@@ -1943,7 +2112,118 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const handlePushActiveCoursePdf = async (meta: LocalCourseFileMeta) => {
     const rec = await getLocalCourseFile(meta.id);
     if (!rec) return;
-    await handlePushPdfFile(new File([rec.blob], rec.fileName, { type: 'application/pdf' }), pushCustomName || rec.fileName);
+    const low = rec.fileName.toLowerCase();
+    const mime =
+      low.endsWith('.pdf')
+        ? 'application/pdf'
+        : low.endsWith('.pptx')
+        ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+        : low.endsWith('.ppt')
+        ? 'application/vnd.ms-powerpoint'
+        : rec.blob.type || 'application/octet-stream';
+    await handlePushPdfFile(new File([rec.blob], rec.fileName, { type: mime }), pushCustomName || rec.fileName);
+  };
+
+  const handlePushServerMaterial = async (mat: GroupMaterialItem) => {
+    if (!mat.url) {
+      onShowToast('هذا العنصر ملخص نصي بدون مرفق ملف', 'info');
+      return;
+    }
+    setIsPushing(true);
+    try {
+      if (mat.kind === 'link' && /^https?:\/\//i.test(mat.url)) {
+        const res = await fetch('/api/agent/open-url', {
+          method: 'POST',
+          headers: getStaffAuthHeaders(true),
+          body: JSON.stringify({
+            url: mat.url,
+            title: mat.title || mat.fileName,
+            groupId: groupId || undefined,
+            groupName: groupName || undefined,
+            courseId: courseId || undefined,
+            gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
+            gradeLabel: resolvedGradeLabel || undefined
+          })
+        });
+        const data = await res.json();
+        if (data?.success) {
+          onShowToast(`تم إرسال "${mat.title}" لطلاب هذه المجموعة فوراً!`, 'success');
+        } else {
+          throw new Error(data?.error || 'فشل الإرسال');
+        }
+        return;
+      }
+
+      const low = `${mat.fileName} ${mat.url}`.toLowerCase();
+      const mime =
+        mat.fileType ||
+        (low.includes('.pdf')
+          ? 'application/pdf'
+          : low.includes('.pptx')
+          ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+          : low.includes('.ppt')
+          ? 'application/vnd.ms-powerpoint'
+          : 'application/octet-stream');
+
+      const res = await fetch('/api/agent/push-file', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          fileName: mat.fileName || mat.title,
+          fileUrl: mat.url,
+          fileType: mime,
+          courseId,
+          courseName,
+          groupId,
+          groupName,
+          gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
+          gradeLabel: resolvedGradeLabel || undefined,
+          trainerName,
+          linkToRecap: false,
+          openImmediately: true
+        })
+      });
+      const data = await res.json();
+      if (data?.success) {
+        if (Array.isArray(data.pushedFilesList)) {
+          setPushedFilesList(data.pushedFilesList);
+        }
+        onShowToast(`تم إرسال "${mat.fileName || mat.title}" لطلاب المجموعة فوراً!`, 'success');
+      } else {
+        throw new Error(data?.error || 'فشل الإرسال');
+      }
+    } catch (err: any) {
+      onShowToast(err?.message || 'تعذر إرسال الملف', 'error');
+    } finally {
+      setIsPushing(false);
+    }
+  };
+
+  const handleOpenServerMaterialPdf = async (mat: GroupMaterialItem) => {
+    if (!mat.url) return;
+    try {
+      setIsPdfLoading(true);
+      const res = await fetch(mat.url);
+      if (!res.ok) throw new Error('تعذر تحميل الملف');
+      const blob = await res.blob();
+      const meta: LocalCourseFileMeta = {
+        id: `srv_${mat.id}`,
+        courseId: courseId || 'general',
+        courseName,
+        groupName,
+        gradeKey: resolvedGradeKey,
+        gradeLabel: resolvedGradeLabel,
+        fileName: mat.fileName || mat.title,
+        fileType: 'pdf',
+        fileSize: blob.size,
+        savedAt: Date.now()
+      };
+      await openLocalPdfBlob(blob, meta);
+    } catch {
+      onShowToast('تعذر فتح الملف في العارض — يمكنك إرساله مباشرة للطلاب', 'warning');
+    } finally {
+      setIsPdfLoading(false);
+    }
   };
 
   const totalAnswers = liveQuestion ? Object.keys(liveQuestion.answers || {}).length : 0;
@@ -2043,8 +2323,124 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             <Zap className="w-3.5 h-3.5" />
             <span>سؤال سريع</span>
           </button>
+          <button
+            type="button"
+            onClick={() => stopAllStudentBroadcasts('تم إغلاق صالة البث وفصل كل العروض والملفات من عند المتدربين ✅')}
+            className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
+            title="فصل البث والملفات والسبورة والشاشة من عند كل المتدربين فوراً"
+          >
+            <StopCircle className="w-3.5 h-3.5" />
+            <span>إيقاف البث عن المتدربين</span>
+          </button>
         </div>
       </div>
+
+      {/* GROUP MATERIALS & PDF / POWERPOINT / RECAP QUICK PICKER BAR (Top of Screen & PDF & Push) */}
+      {(courseFiles.length > 0 || groupMaterials.length > 0 || loadingGroupMaterials) && (
+        <div className="bg-gradient-to-l from-indigo-50 via-white to-amber-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30 border border-indigo-200/90 dark:border-indigo-800/60 rounded-2xl p-2.5 sm:p-3 shadow-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <FolderOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                ملفات وعروض وملخصات {groupName || resolvedGradeLabel}
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
+                {courseFiles.length + groupMaterials.length} عنصر
+              </span>
+            </div>
+            {loadingGroupMaterials && (
+              <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                جاري التحديث...
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {courseFiles.map((meta) => {
+              const isPpt = meta.fileType === 'ppt' || /\.(ppt|pptx)$/i.test(meta.fileName);
+              return (
+                <div
+                  key={`local_${meta.id}`}
+                  className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSavedCourseFile(meta)}
+                    className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 cursor-pointer max-w-[175px]"
+                    title={isPpt ? 'عرض باوربوينت محفوظ للمجموعة' : 'فتح الكتاب في عارض الشرائح'}
+                  >
+                    {isPpt ? (
+                      <Presentation className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    )}
+                    <span className="truncate">{meta.fileName}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPushing}
+                    onClick={() => handlePushActiveCoursePdf(meta)}
+                    title="إرسال هذا الملف لطلاب هذه المجموعة فوراً"
+                    className="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-600 text-[10px] font-black cursor-pointer transition-colors"
+                  >
+                    إرسال
+                  </button>
+                </div>
+              );
+            })}
+
+            {groupMaterials.map((mat) => {
+              const isPpt = mat.kind === 'ppt';
+              const isPdf = mat.kind === 'pdf';
+              return (
+                <div
+                  key={`srv_${mat.source}_${mat.id}`}
+                  className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-indigo-200/80 dark:border-indigo-700/60 shadow-2xs text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isPdf && mat.url) {
+                        handleOpenServerMaterialPdf(mat);
+                      } else if (isPpt) {
+                        setStudioMode('screen');
+                        onShowToast(`"${mat.fileName || mat.title}" — افتح العرض ثم اضغط «بث باوربوينت» أو أرسله للطلاب`, 'info');
+                      } else if (mat.url) {
+                        handlePushServerMaterial(mat);
+                      }
+                    }}
+                    className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 cursor-pointer max-w-[185px]"
+                    title={mat.subtitle || mat.title}
+                  >
+                    {isPpt ? (
+                      <Presentation className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                    ) : isPdf ? (
+                      <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    ) : mat.kind === 'link' ? (
+                      <Link2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Layers className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    )}
+                    <span className="truncate">{mat.title || mat.fileName}</span>
+                  </button>
+                  {mat.url && (
+                    <button
+                      type="button"
+                      disabled={isPushing}
+                      onClick={() => handlePushServerMaterial(mat)}
+                      title="بث وإرسال هذا الملف لطلاب المجموعة الآن"
+                      className="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white dark:bg-indigo-500/20 dark:text-indigo-300 dark:hover:bg-indigo-600 text-[10px] font-black cursor-pointer transition-colors"
+                    >
+                      بث للطلاب
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* MODE 1: LIVE POWERPOINT / SCREEN SHARE (ZERO UPLOAD, ZERO QUOTA!) */}
       {studioMode === 'screen' && (
@@ -2406,7 +2802,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 <input
                   ref={pdfInputRef}
                   type="file"
-                  accept="application/pdf,.pdf"
+                  accept="application/pdf,.pdf,.ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                   onChange={handleAddPdfToCourseLibrary}
                   className="hidden"
                 />
@@ -2416,7 +2812,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>إضافة كتاب PDF للصف</span>
+                  <span>إضافة PDF / باوربوينت للصف</span>
                 </button>
               </div>
             </div>
@@ -2862,7 +3258,21 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
       {/* MODE 3: INSTANT PUSH FILE / LINK TO LAB STUDENTS */}
       {studioMode === 'push' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 rounded-2xl px-3.5 py-2.5">
+            <span className="text-xs font-bold text-rose-900 dark:text-rose-200">
+              عند إغلاق الشرح أو إنهاء العرض اضغط لإخفاء الملف/الرابط وفصل كل البث من شاشات المتدربين فوراً:
+            </span>
+            <button
+              type="button"
+              onClick={() => stopAllStudentBroadcasts('تم فصل عرض الملف والرابط وإغلاق كل البث عند المتدربين ✅')}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+            >
+              <StopCircle className="w-3.5 h-3.5" />
+              <span>إيقاف عرض الملف / الرابط عند الطلاب</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {/* Push Link Card */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
             <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -2923,7 +3333,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             <input
               ref={pushPdfInputRef}
               type="file"
-              accept="application/pdf,image/*,.pdf"
+              accept="application/pdf,image/*,.pdf,.ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
@@ -3048,6 +3458,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 </button>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}
@@ -4115,7 +4526,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               });
             }
           } else if (wasStarted && !isSharingScreen) {
-            relayScreenFrameToAll('stop');
+            stopAllStudentBroadcasts('تم إغلاق السبورة وفصل البث من عند المتدربين ✅');
           }
         }}
         defaultFullscreen={true}

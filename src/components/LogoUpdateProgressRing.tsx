@@ -86,47 +86,114 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
     };
     window.addEventListener('nagah-update-progress', onCustomEvent);
 
-    // Poll Electron desktop companion loopback status ONLY if running inside Nagah Desktop shell
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const bridge = (window as any).nagahLabAgent;
-    if (bridge && typeof bridge.getStatus === 'function') {
-      const pull = () => {
-        bridge
-          .getStatus()
+    // Receive live differential update progress forwarded from parent Electron shell (Nagah Lab / Nagah TR iframe)
+    const onParentMessage = (evt: MessageEvent) => {
+      const msg = evt?.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.source === 'nagah-desktop-update' && msg.type === 'nagah-update-progress' && msg.progress?.updatePhase) {
+        setLiveProgress(msg.progress as UpdateProgressInfo);
+      }
+    };
+    window.addEventListener('message', onParentMessage);
+
+    // Subscribe to Electron Desktop app live update progress (delta/blockmap auto-updater)
+    let unsubDesktop: (() => void) | null = null;
+    const desktopBridge = (window as any).nagahDesktop;
+    if (desktopBridge) {
+      if (typeof desktopBridge.onUpdateProgress === 'function') {
+        try {
+          unsubDesktop = desktopBridge.onUpdateProgress((p: any) => {
+            if (p && p.updatePhase) {
+              setLiveProgress(p as UpdateProgressInfo);
+            }
+          });
+        } catch {}
+      }
+      if (typeof desktopBridge.getReleaseStatus === 'function') {
+        desktopBridge
+          .getReleaseStatus()
           .then((s: any) => {
-            if (s?.updateProgress) setLiveProgress(s.updateProgress);
+            if (s?.updateProgress?.updatePhase) {
+              setLiveProgress(s.updateProgress as UpdateProgressInfo);
+            } else if (s?.updatePhase) {
+              setLiveProgress(s as UpdateProgressInfo);
+            }
           })
           .catch(() => {});
-      };
-      pull();
-      timer = setInterval(pull, 4000);
+      }
+    }
+
+    // Subscribe & poll Electron lab/trainer companion agent live differential update status
+    let unsubLabAgent: (() => void) | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const bridge = (window as any).nagahLabAgent;
+    if (bridge) {
+      if (typeof bridge.onUpdateProgress === 'function') {
+        try {
+          unsubLabAgent = bridge.onUpdateProgress((p: any) => {
+            if (p && p.updatePhase) setLiveProgress(p as UpdateProgressInfo);
+          });
+        } catch {}
+      }
+      if (typeof bridge.getUpdateProgress === 'function') {
+        bridge
+          .getUpdateProgress()
+          .then((p: any) => {
+            if (p?.updatePhase) setLiveProgress(p as UpdateProgressInfo);
+          })
+          .catch(() => {});
+      }
+      if (typeof bridge.getStatus === 'function') {
+        const pull = () => {
+          bridge
+            .getStatus()
+            .then((s: any) => {
+              if (s?.updateProgress) setLiveProgress(s.updateProgress);
+            })
+            .catch(() => {});
+        };
+        pull();
+        timer = setInterval(pull, 3000);
+      }
     }
 
     return () => {
       window.removeEventListener('nagah-update-progress', onCustomEvent);
+      window.removeEventListener('message', onParentMessage);
+      try { unsubDesktop?.(); } catch {}
+      try { unsubLabAgent?.(); } catch {}
       if (timer) clearInterval(timer);
     };
   }, [progressOverride]);
 
-  const { phase, displayPct, strokeColor, tooltip, isActive } = getUpdateRingVisuals(
+  const { phase, pct, displayPct, strokeColor, tooltip, isActive } = getUpdateRingVisuals(
     progressOverride || liveProgress
   );
 
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (circumference * displayPct) / 100;
-  const showBanner = showTopBanner && (phase === 'downloading' || phase === 'verifying' || phase === 'installing');
+  const isUpdatingNow = phase === 'downloading' || phase === 'verifying' || phase === 'installing';
+  const showBanner = showTopBanner && isUpdatingNow;
 
   return (
     <>
       {showBanner && (
         <div
           dir="rtl"
-          className="fixed top-0 inset-x-0 z-[1000] bg-gradient-to-l from-amber-500/90 via-amber-600/90 to-emerald-600/90 text-white text-[11px] font-black py-1 px-4 flex items-center justify-center gap-2 shadow-md backdrop-blur-sm"
+          className="fixed top-0 inset-x-0 z-[1000] bg-gradient-to-l from-amber-500/95 via-amber-600/95 to-emerald-600/95 text-white text-xs font-black py-1.5 px-4 flex flex-col items-center justify-center gap-1 shadow-lg backdrop-blur-sm"
         >
-          <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-          <span>يوجد تحديث جارٍ تثبيته</span>
-          <span className="font-mono opacity-95">({tooltip})</span>
+          <div className="flex items-center justify-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" />
+            <span>جاري تحديث التطبيق تلقائياً</span>
+            <span className="font-mono bg-black/20 px-2 py-0.5 rounded-full text-[11px]">{tooltip}</span>
+          </div>
+          <div className="w-full max-w-md h-1.5 rounded-full bg-white/25 overflow-hidden">
+            <div
+              className="h-full bg-white rounded-full transition-all duration-300"
+              style={{ width: `${Math.max(6, displayPct)}%` }}
+            />
+          </div>
         </div>
       )}
 
@@ -151,7 +218,7 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
             cy={size / 2}
             r={radius}
             fill="none"
-            stroke={isActive ? 'rgba(148,163,184,0.22)' : 'transparent'}
+            stroke={isActive ? 'rgba(148,163,184,0.28)' : 'transparent'}
             strokeWidth={strokeWidth}
           />
           {isActive && (
@@ -165,19 +232,47 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={dashOffset}
-              style={{ transition: 'stroke-dashoffset 0.45s ease, stroke 0.45s ease' }}
+              style={{ transition: 'stroke-dashoffset 0.35s ease, stroke 0.35s ease' }}
             />
           )}
         </svg>
+
+        {isUpdatingNow && (
+          <svg
+            width={size}
+            height={size}
+            viewBox={`0 0 ${size} ${size}`}
+            className="absolute inset-0 pointer-events-none animate-spin"
+            style={{ animationDuration: '1.35s' }}
+          >
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeOpacity={0.8}
+              strokeWidth={Math.max(1.8, strokeWidth - 0.5)}
+              strokeLinecap="round"
+              strokeDasharray={`${Math.max(8, circumference * 0.2)} ${circumference}`}
+            />
+          </svg>
+        )}
 
         <div className="relative z-10 flex items-center justify-center w-full h-full">
           {children}
         </div>
 
+        {isUpdatingNow && (
+          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-[1px] rounded-full bg-amber-500 text-slate-950 font-mono text-[9px] font-black leading-tight shadow border border-white pointer-events-none">
+            {phase === 'downloading' ? `${pct}%` : 'تثبيت'}
+          </span>
+        )}
+
         {hovered && isActive && (
           <div
             role="tooltip"
-            className="absolute top-full mt-1.5 right-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-black border border-slate-700 shadow-xl z-50 pointer-events-none"
+            className="absolute top-full mt-2 right-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-black border border-slate-700 shadow-xl z-50 pointer-events-none"
           >
             {tooltip}
           </div>

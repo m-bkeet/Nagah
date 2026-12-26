@@ -15,6 +15,7 @@ import {
   FileUp,
   Download,
   Maximize2,
+  Minimize2,
   RefreshCw,
   AlertCircle
 } from 'lucide-react';
@@ -58,6 +59,7 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
   })();
 
   const [activeTab, setActiveTab] = useState<TrackTab>(initialTrack);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Link vs Upload mode
   const [inputMode, setInputMode] = useState<'link' | 'upload'>('link');
@@ -381,8 +383,20 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm animate-fadeIn overflow-hidden">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-emerald-500/30 rounded-3xl shadow-2xl max-w-3xl w-full text-slate-800 dark:text-slate-100 max-h-[90vh] flex flex-col overflow-hidden">
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm animate-fadeIn overflow-hidden ${
+          isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+        }`}
+      >
+        <div
+          data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-emerald-500/30 shadow-2xl w-full text-slate-800 dark:text-slate-100 flex flex-col overflow-hidden ${
+            isFullscreen
+              ? 'w-screen max-w-none h-[100dvh] max-h-[100dvh] rounded-none border-0'
+              : 'max-w-[96vw] lg:max-w-5xl max-h-[94dvh] rounded-2xl sm:rounded-3xl'
+          }`}
+        >
           
           {/* Modal Header */}
           <div className="shrink-0 p-4 sm:p-5 flex items-start justify-between border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90">
@@ -391,15 +405,15 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
                 <BookOpen className="w-6 h-6" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-black text-lg text-slate-900 dark:text-white">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-black text-base sm:text-lg text-slate-900 dark:text-white">
                     إدارة مناهج ومذكرات {isCourse ? 'الدورة' : 'المجموعة'} (Google Drive)
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/40">
                     {isCourse ? 'على مستوى الدورة' : 'على مستوى المجموعة'}
                   </span>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
                   {isCourse ? (
                     <>الدورة: <span className="text-emerald-700 dark:text-emerald-300 font-bold">{(currentTarget as Course).name}</span> (كود: {(currentTarget as Course).code})</>
                   ) : (
@@ -408,16 +422,28 @@ export const CourseGroupMaterialsModal: React.FC<CourseGroupMaterialsModalProps>
                 </p>
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer border border-slate-200 dark:border-slate-700"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-modal-fs-toggle="true"
+                onClick={() => setIsFullscreen((f) => !f)}
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer border border-slate-200 dark:border-slate-700"
+                title={isFullscreen ? 'تصغير النافذة' : 'ملء الشاشة'}
+              >
+                {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+              </button>
+              <button
+                onClick={onClose}
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer border border-slate-200 dark:border-slate-700"
+                aria-label="إغلاق"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
           {/* Body Content */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 custom-scrollbar">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 custom-scrollbar">
 
             {/* Smart Track Tabs */}
             <div className="flex items-center gap-2 p-1.5 bg-slate-100 dark:bg-slate-950/80 rounded-2xl border border-slate-200 dark:border-slate-800">

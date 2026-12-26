@@ -400,6 +400,9 @@ export const getBlankRecapTemplate = (grade: string, groupName?: string): Partia
 interface LectureRecapManagerProps {
   currentGradeLevel?: string;
   studentGradeLevel?: string;
+  studentGroupId?: string;
+  studentGroupName?: string;
+  studentCourseId?: string;
   studentCode?: string;
   studentName?: string;
   mode?: 'trainer_admin' | 'student_view' | 'parent_view';
@@ -442,6 +445,9 @@ const getRecapAuthHeaders = (withJson = false): Record<string, string> => {
 export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
   currentGradeLevel,
   studentGradeLevel,
+  studentGroupId,
+  studentGroupName,
+  studentCourseId,
   studentCode,
   studentName,
   mode = 'student_view',
@@ -644,7 +650,18 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
 
   useEffect(() => {
     loadRecaps();
-  }, []);
+    const onLiveRecapChange = () => {
+      loadRecaps();
+    };
+    window.addEventListener('nagah:recap_updated', onLiveRecapChange);
+    window.addEventListener('nagah:broadcast_reset', onLiveRecapChange);
+    const pollTimer = mode !== 'trainer_admin' ? window.setInterval(loadRecaps, 25000) : null;
+    return () => {
+      window.removeEventListener('nagah:recap_updated', onLiveRecapChange);
+      window.removeEventListener('nagah:broadcast_reset', onLiveRecapChange);
+      if (pollTimer) window.clearInterval(pollTimer);
+    };
+  }, [mode, studentGroupId, studentGradeLevel, effectiveGroupId]);
 
   // When selectedGrade changes in Creator form, update default curriculum content seamlessly
   const handleGradeChangeInForm = (newGrade: string) => {
@@ -664,8 +681,18 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     setIsLoading(true);
     try {
       const authHeaders = getRecapAuthHeaders(false);
+      const qs = new URLSearchParams();
+      if (mode !== 'trainer_admin') {
+        qs.set('publishedOnly', '1');
+        if (studentGroupId) qs.set('groupId', studentGroupId);
+        if (studentCourseId) qs.set('courseId', studentCourseId);
+        if (studentGradeLevel || currentGradeLevel) {
+          qs.set('gradeLevel', String(studentGradeLevel || currentGradeLevel || '').trim());
+        }
+      }
+      const recapUrl = `/api/lecture-recaps${qs.toString() ? `?${qs.toString()}` : ''}`;
       const [res, coursesRes, groupsRes] = await Promise.all([
-        fetch('/api/lecture-recaps', { headers: authHeaders }).then(r => r.json()).catch(() => ({ success: false })),
+        fetch(recapUrl, { headers: authHeaders }).then(r => r.json()).catch(() => ({ success: false })),
         Array.isArray(scopedCourses)
           ? Promise.resolve(scopedCourses)
           : fetch('/api/courses', { headers: authHeaders }).then(r => r.json()).catch(() => []),
@@ -953,15 +980,39 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
       return rg.includes(tf) || rgn.includes(tf) || rc.includes(tf);
     }
 
+    if (recap.isPublished === false) return false;
+
+    const rGroupId = String((recap as any).groupId || '').trim();
+    const rGroupName = String(recap.groupName || '').trim().toLowerCase();
+    const sGroupId = String(studentGroupId || '').trim();
+    const sGroupName = String(studentGroupName || '').trim().toLowerCase();
+
+    // If a recap is scoped to a specific groupId, never show it to students of a different group
+    if (rGroupId && rGroupId !== 'all' && sGroupId && rGroupId !== sGroupId) {
+      return false;
+    }
+    if (rGroupName && sGroupName && !rGroupId && rGroupName !== sGroupName) {
+      // Allow same group if names overlap, otherwise block cross-group leak
+      if (!rGroupName.includes(sGroupName) && !sGroupName.includes(rGroupName)) {
+        return false;
+      }
+    }
+
     if (!effectiveGrade) return true;
 
     const target = effectiveGrade.toLowerCase();
-    const recapGrade = (recap.gradeLevel || '').toLowerCase();
-    const recapGroup = (recap.groupName || '').toLowerCase();
-    const recapCourse = ((recap as any).courseName || recap.subject || '').toLowerCase();
+    const recapGrade = (recap.gradeLevel || '').toLowerCase().trim();
+    const recapGroup = (recap.groupName || '').toLowerCase().trim();
+    const recapCourse = ((recap as any).courseName || recap.subject || '').toLowerCase().trim();
 
-    // Universal recaps explicitly marked for all groups
-    if (recapGrade.includes('جميع المجموعات') || recapGrade.includes('all') || recap.groupId === 'all') {
+    // Universal recaps explicitly marked for all groups (never match English words containing "all")
+    if (
+      recapGrade.includes('جميع المجموعات') ||
+      recapGrade.includes('كل الصفوف') ||
+      recapGrade === 'all' ||
+      recapGrade === 'all grades' ||
+      recap.groupId === 'all'
+    ) {
       return true;
     }
 
@@ -982,7 +1033,7 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
 
     // STRICT Prep 1 Check:
     const isTargetPrep1 = currKey === 'prep1' || target.includes('أول إعدادي') || target.includes('أولى إعدادي') || target.includes('اولي اعدادي') || target.includes('اول اعدادي') || target.includes('الأول الإعدادي') || target.includes('prep 1') || target.includes('prep1') || target.includes('ict-p1');
-    const isRecapPrep1 = recapGrade.includes('أول إعدادي') || recapGrade.includes('أولى إعدادي') || recapGrade.includes('اولي اعدادي') || recapGrade.includes('اول اعدادي') || recapGrade.includes('الأول الإعدادي') || recapGrade.includes('prep 1') || recapGroup.includes('إعدادي') || recapGroup.includes('prep 1') || recapCourse.includes('prep 1') || recapCourse.includes('ict-p1');
+    const isRecapPrep1 = recapGrade.includes('أول إعدادي') || recapGrade.includes('أولى إعدادي') || recapGrade.includes('اولي اعدادي') || recapGrade.includes('اول اعدادي') || recapGrade.includes('الأول الإعدادي') || recapGrade.includes('prep 1') || recapGroup.includes('أول إعدادي') || recapGroup.includes('prep 1') || recapCourse.includes('prep 1') || recapCourse.includes('ict-p1');
 
     // STRICT Prep 2 Check:
     const isTargetPrep2 = currKey === 'prep2' || target.includes('ثاني إعدادي') || target.includes('ثاني اعدادي') || target.includes('prep 2');
@@ -1320,6 +1371,26 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     }
   };
 
+  const handleTogglePublishRecap = async (recap: LectureRecap) => {
+    const nextPublished = recap.isPublished === false;
+    try {
+      const res = await fetch(`/api/lecture-recaps/${recap.id}`, {
+        method: 'PUT',
+        headers: getRecapAuthHeaders(true),
+        body: JSON.stringify({ isPublished: nextPublished })
+      });
+      const data = await res.json();
+      if (data.success && data.recap) {
+        setRecaps(prev => prev.map(r => (r.id === recap.id ? data.recap : r)));
+        window.dispatchEvent(new CustomEvent('nagah:recap_updated', { detail: { recapId: recap.id, isPublished: nextPublished } }));
+      } else {
+        alert(data.error || 'تعذر تحديث حالة البث');
+      }
+    } catch (err: any) {
+      alert('تعذر تحديث حالة البث: ' + err.message);
+    }
+  };
+
   const handleDeleteRecap = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!confirm('هل أنت متأكد من حذف ملخص وتكليف هذه المحاضرة؟')) return;
@@ -1558,6 +1629,25 @@ ${getPublicBaseUrl()}/?view=student_portal
                     <Share2 className="w-3.5 h-3.5 text-emerald-600" />
                     <span>نسخ للواتساب 📲</span>
                   </>
+                )}
+              </button>
+            )}
+
+            {mode === 'trainer_admin' && activeRecap && (
+              <button
+                type="button"
+                onClick={() => handleTogglePublishRecap(activeRecap)}
+                className={`px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer border ${
+                  activeRecap.isPublished === false
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-700'
+                    : 'bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border-rose-300'
+                }`}
+                title={activeRecap.isPublished === false ? 'إعادة نشر وبث هذا الملخص للطلاب المستهدفين' : 'إلغاء البث وإخفاء هذا الملخص عن جميع الطلاب فوراً'}
+              >
+                {activeRecap.isPublished === false ? (
+                  <span>📢 بث للطلاب</span>
+                ) : (
+                  <span>🛑 إيقاف البث عن الطلاب</span>
                 )}
               </button>
             )}

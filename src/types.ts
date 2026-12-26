@@ -649,6 +649,8 @@ export interface ExamQuestion {
   programmingLanguage?: 'python' | 'javascript' | 'html_css' | 'cpp' | 'sql';
   testCases?: CodingTestCase[];
   explanation?: string;
+  sourceRef?: string;
+  questionTranslationAr?: string;
 }
 
 export interface ProctorViolationEvent {
@@ -729,7 +731,12 @@ export interface ExamResult {
   ranking?: number;
   notes?: string;
   submittedAt?: string;
+  updatedAt?: string;
   submissionId?: string;
+  isAutoSavedProgress?: boolean;
+  stoppedAtQuestion?: number;
+  answeredCount?: number;
+  totalQuestions?: number;
   behavioralReport?: ExamBehavioralReport;
 }
 

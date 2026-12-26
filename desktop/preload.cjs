@@ -12,10 +12,57 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   copyText: (text) => ipcRenderer.invoke('nagah:copy-text', text),
   copyLabUrl: () => ipcRenderer.invoke('nagah:copy-lab-url'),
   checkForUpdates: () => ipcRenderer.invoke('nagah:check-for-updates'),
+  getReleaseStatus: () => ipcRenderer.invoke('nagah:get-release-status'),
+  onUpdateProgress: (cb) => {
+    const handler = (_event, payload) => {
+      if (typeof cb === 'function') cb(payload);
+    };
+    ipcRenderer.on('nagah:update-progress', handler);
+    return () => ipcRenderer.removeListener('nagah:update-progress', handler);
+  },
   clearCache: () => ipcRenderer.invoke('nagah:clear-cache'),
   openExternal: (url) => ipcRenderer.invoke('nagah:open-external', url),
   openStudentKiosk: () => ipcRenderer.invoke('nagah:open-student-kiosk'),
   openSettings: () => ipcRenderer.invoke('nagah:open-settings'),
+  showFloatingToolbar: () => ipcRenderer.invoke('nagah:show-bubble'),
+  minimizeToFloatingToolbar: () => ipcRenderer.invoke('nagah:minimize-to-floating'),
+  setBubblePinned: (pinned) => ipcRenderer.invoke('nagah:set-bubble-pinned', pinned),
+  hideFloatingToolbar: () => ipcRenderer.invoke('nagah:hide-bubble'),
+  restoreMainWindow: () => ipcRenderer.invoke('nagah:restore-main-window'),
+  hideBubble: () => ipcRenderer.invoke('nagah:hide-bubble'),
+  moveBubbleBy: (delta) => ipcRenderer.invoke('nagah:move-bubble-by', delta),
+  setOverlayMode: (mode) => ipcRenderer.invoke('nagah:set-overlay-mode', mode),
+  captureScreenSnapshot: () => ipcRenderer.invoke('nagah:capture-screen-snapshot'),
+  onOverlayModeChanged: (cb) => {
+    const handler = (_event, payload) => {
+      if (typeof cb === 'function') cb(payload);
+    };
+    ipcRenderer.on('nagah:overlay-mode-changed', handler);
+    return () => ipcRenderer.removeListener('nagah:overlay-mode-changed', handler);
+  },
+  onOverlayCursor: (cb) => {
+    const handler = (_event, pt) => {
+      if (typeof cb === 'function') cb(pt);
+    };
+    ipcRenderer.on('nagah:overlay-cursor', handler);
+    return () => ipcRenderer.removeListener('nagah:overlay-cursor', handler);
+  },
+  triggerTrainerAction: (action) => ipcRenderer.invoke('nagah:trainer-action', action),
+  onTrainerAction: (cb) => {
+    const handler = (_event, action) => {
+      if (typeof cb === 'function') cb(action);
+    };
+    ipcRenderer.on('nagah:trainer-action', handler);
+    return () => ipcRenderer.removeListener('nagah:trainer-action', handler);
+  },
+  downloadFile: (opts) => ipcRenderer.invoke('nagah:download-file', opts),
+  onDownloadProgress: (cb) => {
+    const handler = (_event, payload) => {
+      if (typeof cb === 'function') cb(payload);
+    };
+    ipcRenderer.on('nagah:download-progress', handler);
+    return () => ipcRenderer.removeListener('nagah:download-progress', handler);
+  },
   minimizeWindow: () => ipcRenderer.invoke('nagah:win-minimize'),
   toggleMaximizeWindow: () => ipcRenderer.invoke('nagah:win-toggle-maximize'),
   toggleFullscreen: () => ipcRenderer.invoke('nagah:win-toggle-fullscreen'),

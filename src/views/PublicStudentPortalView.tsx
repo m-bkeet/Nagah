@@ -12,6 +12,10 @@ import { StudentLabCeremonyModal, CeremonyBroadcastData } from '../components/St
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { getResolvedTraineePhoto } from '../utils/centerLogo';
 import { detectStudentGender, getPortalShellClass } from '../utils/portalThemeHelper';
+import { transliterateArabicToEnglish } from '../utils/certificateHelpers';
+import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
+import { StudentFloatingButton } from '../components/lab/StudentFloatingButton';
+import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { detectCurriculum, getGradeLessonsList } from '../domain/curriculumRegistry';
@@ -968,6 +972,53 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     }
   }, [student?.englishName]);
 
+  const studentEnglishName = useMemo(() => {
+    const explicit = String(
+      englishNameInput ||
+      student?.englishName ||
+      (student as any)?.englishTraineeName ||
+      student?.nameEn ||
+      ''
+    ).trim();
+    if (explicit && !/[\u0600-\u06FF]/.test(explicit)) return explicit;
+    const raw = String(student?.fullName || '').trim();
+    if (!raw) return 'Student';
+    const transliterated = transliterateArabicToEnglish(raw).trim();
+    return transliterated || raw;
+  }, [englishNameInput, student]);
+
+  const copyStudentEnglishName = useCallback(() => {
+    const val = studentEnglishName;
+    const copyFallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, val.length);
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {}
+    };
+    try {
+      const desktopBridge = (window as any).nagahDesktop;
+      if (desktopBridge && typeof desktopBridge.copyText === 'function') {
+        desktopBridge.copyText(val).catch(() => copyFallback());
+      } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(val).catch(() => copyFallback());
+      } else {
+        copyFallback();
+      }
+    } catch {
+      copyFallback();
+    }
+    showPortalToast(`📋 تم نسخ اسمك الإنجليزي (${val}) — الصقه (Ctrl+V) مباشرة عند الدخول للمسابقة!`, 'success');
+  }, [studentEnglishName]);
+
   const handleSaveEnglishName = async () => {
     if (!student) return;
     const cleanEn = englishNameInput.trim();
@@ -1099,6 +1150,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   // Tabs inside Student Portal
   const [activeTab, setActiveTab] = useState<'submit' | 'nagah_book' | 'history' | 'badges' | 'schedule' | 'certificates' | 'profile' | 'finance' | 'recap_tasks'>('submit');
+  const [isPortalPortfolioOpen, setIsPortalPortfolioOpen] = useState(false);
 
   const [myPayments, setMyPayments] = useState<any[]>([]);
 
@@ -2116,9 +2168,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <span className="hidden lg:inline">الرئيسية</span>
               </button>
             ) : null}
-            <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
-              <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
-            </div>
+            <LogoUpdateProgressRing size={40} strokeWidth={2.5} showTopBanner={true}>
+              <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
+                <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
+              </div>
+            </LogoUpdateProgressRing>
             <div className="min-w-0">
               <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
                 {isLoggedIn && student ? student.fullName : 'بوابة الطالب — النجاح'}
@@ -2276,8 +2330,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         ) : !isLoggedIn ? (
           <div className="max-w-md mx-auto my-6 sm:my-10 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xl space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 dark:bg-slate-800 p-2 border border-amber-300/60 shadow-sm flex items-center justify-center">
-                <img src="/logo.png" alt="مركز النجاح" className="w-full h-full object-contain" />
+              <div className="flex justify-center">
+                <LogoUpdateProgressRing size={74} strokeWidth={3}>
+                  <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-slate-800 p-2 border border-amber-300/60 shadow-sm flex items-center justify-center">
+                    <img src="/logo.png" alt="مركز النجاح" className="w-full h-full object-contain" />
+                  </div>
+                </LogoUpdateProgressRing>
               </div>
               <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">تسجيل دخول الطالب</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -2922,17 +2980,28 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-purple-800/60">
-                    <div className="text-xs text-purple-200 flex items-center gap-1.5">
-                      <span>اسمك المسجل:</span>
-                      <strong className="text-amber-300 bg-purple-950/90 px-2.5 py-1 rounded-lg border border-purple-700/60 font-black">
-                        {student?.fullName || 'الطالب'}
+                    <div className="text-xs text-purple-200 flex items-center gap-1.5 flex-wrap">
+                      <span>اسمك الإنجليزي للنسخ:</span>
+                      <strong dir="ltr" className="text-amber-300 bg-purple-950/90 px-2.5 py-1 rounded-lg border border-purple-700/60 font-mono font-black">
+                        {studentEnglishName}
                       </strong>
+                      <button
+                        type="button"
+                        onClick={copyStudentEnglishName}
+                        className="px-2.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/40 text-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>نسخ الاسم الإنجليزي</span>
+                      </button>
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
-                        onClick={() => setIsEmbeddedExternalModalOpen(true)}
+                        onClick={() => {
+                          copyStudentEnglishName();
+                          setIsEmbeddedExternalModalOpen(true);
+                        }}
                         className="px-4 py-2 bg-purple-800/90 hover:bg-purple-700 text-white font-bold text-xs rounded-xl transition-all border border-purple-400/40 flex items-center gap-1.5 cursor-pointer shadow-md"
                       >
                         <span>📱 تشغيل داخل الصفحة</span>
@@ -2944,18 +3013,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             ? (activeExternalBroadcast.gamePin ? `https://kahoot.it/?pin=${activeExternalBroadcast.gamePin}` : 'https://kahoot.it')
                             : (activeExternalBroadcast.platform || '').toLowerCase().includes('quizizz')
                             ? (activeExternalBroadcast.gamePin ? `https://quizizz.com/join?gc=${activeExternalBroadcast.gamePin}` : 'https://quizizz.com/join')
+                            : (activeExternalBroadcast.platform || '').toLowerCase().includes('classpoint')
+                            ? (activeExternalBroadcast.url || 'https://www.classpoint.app')
                             : activeExternalBroadcast.url || 'https://www.classpoint.app'
                         }
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={() => {
-                          try {
-                            navigator.clipboard.writeText(student?.fullName || '');
-                          } catch {}
-                        }}
+                        onClick={copyStudentEnglishName}
                         className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
                       >
-                        <span>🚀 الدخول المباشر للمسابقة الآن</span>
+                        <span>🚀 انسخ اسمي الإنجليزي وافتح المسابقة</span>
                         <ExternalLink className="w-4 h-4" />
                       </a>
                     </div>
@@ -4666,6 +4733,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 />
                 <LectureRecapManager
                   studentGradeLevel={student?.grade || student?.stage || student?.schoolGrade || student?.courseName || student?.groupName || ''}
+                  studentGroupId={student?.groupId}
+                  studentGroupName={student?.groupName}
+                  studentCourseId={student?.courseId}
                   studentName={student?.fullName || 'طالب متميز'}
                   studentCode={student?.code || 'STU-001'}
                   onNavigateToHomework={(taskTitle) => {
@@ -5586,50 +5656,77 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       )}
 
       {/* Embedded Live External Game Modal (Kahoot / ClassPoint) */}
-      {isEmbeddedExternalModalOpen && activeExternalBroadcast && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
-          <div className="bg-slate-900 border-2 border-purple-500/60 rounded-3xl w-full max-w-4xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-4 bg-purple-950/90 border-b border-purple-800 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">🎮</span>
-                <div>
-                  <h3 className="text-white font-black text-sm sm:text-base">
-                    {activeExternalBroadcast.title || 'مسابقة كاهوت التفاعلية'}
-                  </h3>
-                  <p className="text-xs text-purple-300">
-                    كود اللعبة (PIN): <strong className="text-amber-300 font-mono font-black">{activeExternalBroadcast.gamePin}</strong> | اسمك: <strong className="text-emerald-300">{student?.fullName}</strong>
-                  </p>
+      {isEmbeddedExternalModalOpen && activeExternalBroadcast && (() => {
+        const platLower = String(activeExternalBroadcast.platform || '').toLowerCase();
+        const resolvedUrl = platLower.includes('kahoot')
+          ? (activeExternalBroadcast.gamePin ? `https://kahoot.it/?pin=${activeExternalBroadcast.gamePin}` : 'https://kahoot.it')
+          : platLower.includes('classpoint')
+          ? (activeExternalBroadcast.url || 'https://www.classpoint.app')
+          : platLower.includes('quizizz')
+          ? (activeExternalBroadcast.gamePin ? `https://quizizz.com/join?gc=${activeExternalBroadcast.gamePin}` : 'https://quizizz.com/join')
+          : (activeExternalBroadcast.url || (activeExternalBroadcast.gamePin ? `https://kahoot.it/?pin=${activeExternalBroadcast.gamePin}` : 'https://www.classpoint.app'));
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
+            <div className="bg-slate-900 border-2 border-purple-500/60 rounded-3xl w-full max-w-4xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+              <div className="p-4 bg-purple-950/90 border-b border-purple-800 flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="text-2xl shrink-0">🎮</span>
+                  <div className="min-w-0">
+                    <h3 className="text-white font-black text-sm sm:text-base truncate">
+                      {activeExternalBroadcast.title || 'مسابقة تفاعلية مباشرة'}
+                    </h3>
+                    <p className="text-xs text-purple-300 flex items-center gap-2 flex-wrap">
+                      {activeExternalBroadcast.gamePin && (
+                        <span>
+                          كود اللعبة (PIN): <strong className="text-amber-300 font-mono font-black">{activeExternalBroadcast.gamePin}</strong>
+                        </span>
+                      )}
+                      <span>
+                        اسمك الإنجليزي: <strong dir="ltr" className="text-emerald-300 font-mono font-black">{studentEnglishName}</strong>
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={copyStudentEnglishName}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>نسخ الاسم الإنجليزي</span>
+                  </button>
+                  <a
+                    href={resolvedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={copyStudentEnglishName}
+                    className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white rounded-xl text-xs font-bold flex items-center gap-1"
+                  >
+                    <span>فتح بنافذة كاملة</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <button
+                    onClick={() => setIsEmbeddedExternalModalOpen(false)}
+                    className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <a
-                  href={activeExternalBroadcast.gamePin ? `https://kahoot.it/?pin=${activeExternalBroadcast.gamePin}` : (activeExternalBroadcast.url || 'https://kahoot.it')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white rounded-xl text-xs font-bold flex items-center gap-1"
-                >
-                  <span>فتح بنافذة كاملة</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-                <button
-                  onClick={() => setIsEmbeddedExternalModalOpen(false)}
-                  className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/10"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+              <div className="flex-1 bg-slate-950 relative">
+                <iframe
+                  src={resolvedUrl}
+                  className="w-full h-full border-0"
+                  title="Live Kahoot / ClassPoint Game"
+                  allow="fullscreen; clipboard-read; clipboard-write"
+                />
               </div>
             </div>
-            <div className="flex-1 bg-slate-950 relative">
-              <iframe
-                src={activeExternalBroadcast.gamePin ? `https://kahoot.it/?pin=${activeExternalBroadcast.gamePin}` : (activeExternalBroadcast.url || 'https://kahoot.it')}
-                className="w-full h-full border-0"
-                title="Live Kahoot Game"
-                allow="fullscreen; clipboard-read; clipboard-write"
-              />
-            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Session Celebration Overlay */}
       <SessionCelebrationOverlay
@@ -5783,6 +5880,48 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             );
           })}
         </nav>
+      )}
+
+      {/* Student Floating Companion Button + Portfolio Modal inside Student Portal */}
+      {student && (
+        <>
+          <StudentFloatingButton
+            student={{
+              ...student,
+              photoUrl: getResolvedTraineePhoto(student),
+              stats: {
+                stars: Math.max(0, Math.floor(Number((student as any)?.totalPoints ?? (student as any)?.points ?? 0) / 10)),
+                rank: Number((student as any)?.stats?.rank || 1),
+                totalPeers: Number((student as any)?.stats?.totalPeers || 1)
+              }
+            }}
+            onOpenFiles={() => {
+              setActiveTab('recap_tasks');
+              showPortalToast('تم فتح قسم الملخصات والملفات التعليمية', 'info');
+            }}
+            onOpenNotifications={() => {
+              setActiveTab('nagah_book');
+            }}
+            onOpenPortfolio={() => setIsPortalPortfolioOpen(true)}
+            onOpenLabInterface={() => {
+              window.location.href = '/lab';
+            }}
+            onToast={(msg, type) => showPortalToast(msg, type || 'info')}
+          />
+          <StudentPortfolioModal
+            isOpen={isPortalPortfolioOpen}
+            onClose={() => setIsPortalPortfolioOpen(false)}
+            student={{
+              ...student,
+              photoUrl: getResolvedTraineePhoto(student),
+              stats: {
+                stars: Math.max(0, Math.floor(Number((student as any)?.totalPoints ?? (student as any)?.points ?? 0) / 10)),
+                rank: Number((student as any)?.stats?.rank || 1),
+                totalPeers: Number((student as any)?.stats?.totalPeers || 1)
+              }
+            }}
+          />
+        </>
       )}
 
       {/* Interactive Graded Exam Review Modal for Students */}

@@ -2398,21 +2398,25 @@ export const HomeworksView: React.FC = () => {
       {/* MODAL 5: FULL LIVE KAHOOT STUDIO HOST MODAL              */}
       {/* ======================================================== */}
       {isLiveKahootStudioOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xl overflow-y-auto">
-          <div className="max-w-6xl w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-purple-800/80 rounded-3xl p-4 sm:p-6 my-auto shadow-2xl relative">
-            <button
-              onClick={() => setIsLiveKahootStudioOpen(false)}
-              className="absolute top-6 left-6 z-50 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
+        <div
+          data-no-autofit="true"
+          className="fixed inset-0 z-[110] flex items-center justify-center p-1.5 sm:p-2.5 bg-slate-950/92 h-[100dvh] w-screen overflow-hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsLiveKahootStudioOpen(false);
+          }}
+        >
+          <div
+            data-no-autofit="true"
+            className="w-full max-w-[99vw] h-[97dvh] min-h-0 overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
             <KahootStudio
               groups={groups}
               courses={courses}
               trainees={trainees}
               onShowToast={showToast}
               embeddedMode={true}
+              onClose={() => setIsLiveKahootStudioOpen(false)}
             />
           </div>
         </div>

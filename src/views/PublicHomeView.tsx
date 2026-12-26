@@ -19,6 +19,7 @@ import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { MobileShortcutPromptModal } from '../components/MobileShortcutPromptModal';
+import { PwaInstallPrompt } from '../components/PwaInstallPrompt';
 import nagahBookHeroImg from '../assets/images/nagah_book_hero_1798090903614.jpg';
 
 interface PublicHomeViewProps {
@@ -341,6 +342,8 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                 </button>
                 <ThemeQuickSwitcher />
               </div>
+
+              <PwaInstallPrompt className="hidden sm:flex py-1.5 sm:py-2 px-2.5 sm:px-3" />
 
               <button
                 type="button"

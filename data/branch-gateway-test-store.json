@@ -4,6 +4,19 @@
   "testAccessAccounts": [],
   "sandboxLogs": [
     {
+      "id": "sbx-1798246345662-509e",
+      "testAccessCode": "X900",
+      "roleType": "temp_lab_user",
+      "passMode": "temp_pc",
+      "branchId": "all",
+      "action": "quick_unlock_device",
+      "details": {
+        "deviceId": "WIN-LAB",
+        "kind": "quick"
+      },
+      "timestamp": "2026-12-26T00:52:25.662Z"
+    },
+    {
       "id": "sbx-1798225533214-83c0",
       "testAccessCode": "X700",
       "roleType": "temp_lab_user",
@@ -89,11 +102,11 @@
     "enabled": true,
     "label": "كود الفتح السريع الدائم لأجهزة المعمل",
     "updatedAt": "2026-12-25T17:31:32.082Z",
-    "lastUsedAt": "2026-12-25T19:05:33.214Z",
-    "usageCount": 6,
-    "testCode": "X800",
+    "lastUsedAt": "2026-12-26T00:52:25.661Z",
+    "usageCount": 7,
     "maintenanceCode": "X700",
     "maintenanceEnabled": true,
+    "testCode": "X800",
     "testEnabled": true,
     "allowTrainerCodeOnlyUnlock": true
   }

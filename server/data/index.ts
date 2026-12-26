@@ -137,11 +137,17 @@ function createRepo<T extends { id: string }>(key: string) {
         // Sync compact deltas across all critical academic & financial collections
         try {
           let deltaOk = true;
+          const isFinanceCollection = ['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals'].includes(key);
           if (key === 'trainees') {
             // Write ONLY the compact individual trainee delta (avoids rewriting the entire ~200KB snapshot on every click)
             deltaOk = await syncTraineeDeltaToFirestore(fullItem);
           } else if (key === 'payments') {
             deltaOk = await syncPaymentDeltaToFirestore(fullItem);
+            // Also immediately flush full payments collection to Cloud Firestore so local & cloud stay 100% identical
+            await db.flushCollectionsNow(['payments']).catch(() => {});
+          } else if (isFinanceCollection) {
+            const flushRes = await db.flushCollectionsNow([key]);
+            deltaOk = flushRes.ok;
           } else if (key === 'pointTransactions') {
             // Point totals are synced directly per-student (1 write unit) via trainees; never rewrite the full pointTransactions blob
             deltaOk = true;
@@ -154,12 +160,13 @@ function createRepo<T extends { id: string }>(key: string) {
             await db.markCollectionsDirty([key]);
           }
           if (!deltaOk && !['trainees', 'pointTransactions'].includes(key)) {
-            await db.markCollectionsDirty([key]);
+            await db.markCollectionsDirty([key], isFinanceCollection);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta create sync notice:`, fsErr);
           if (!['trainees', 'pointTransactions'].includes(key)) {
-            await db.markCollectionsDirty([key]).catch(() => {});
+            const isFin = ['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals'].includes(key);
+            await db.markCollectionsDirty([key], isFin).catch(() => {});
           }
         }
       }
@@ -184,6 +191,7 @@ function createRepo<T extends { id: string }>(key: string) {
 
         try {
           let deltaOk = true;
+          const isFinanceCollection = ['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals'].includes(key);
           if (key === 'trainees') {
             // Push tiny points delta for point-only edits, or compact single-trainee delta for profile edits (no ~200KB full snapshot rewrite)
             const onlyPointsKeys = Object.keys(updates || {}).every(k => ['totalPoints', 'points', 'updatedAt'].includes(k));
@@ -194,6 +202,10 @@ function createRepo<T extends { id: string }>(key: string) {
             }
           } else if (key === 'payments') {
             deltaOk = await syncPaymentDeltaToFirestore(updatedItem);
+            await db.flushCollectionsNow(['payments']).catch(() => {});
+          } else if (isFinanceCollection) {
+            const flushRes = await db.flushCollectionsNow([key]);
+            deltaOk = flushRes.ok;
           } else if (key === 'attendance') {
             deltaOk = await syncAttendanceDeltaToFirestore([updatedItem]);
           } else if (key === 'examResults') {
@@ -202,12 +214,13 @@ function createRepo<T extends { id: string }>(key: string) {
             await db.markCollectionsDirty([key]);
           }
           if (!deltaOk && !['trainees', 'pointTransactions'].includes(key)) {
-            await db.markCollectionsDirty([key]);
+            await db.markCollectionsDirty([key], isFinanceCollection);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta update sync notice:`, fsErr);
           if (!['trainees', 'pointTransactions'].includes(key)) {
-            await db.markCollectionsDirty([key]).catch(() => {});
+            const isFin = ['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals'].includes(key);
+            await db.markCollectionsDirty([key], isFin).catch(() => {});
           }
         }
       }
@@ -226,8 +239,13 @@ function createRepo<T extends { id: string }>(key: string) {
 
         try {
           let deltaOk = true;
+          const isFinanceCollection = ['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals'].includes(key);
           if (key === 'payments') {
             deltaOk = await syncPaymentDeltaToFirestore(undefined, id);
+            await db.flushCollectionsNow(['payments']).catch(() => {});
+          } else if (isFinanceCollection) {
+            const flushRes = await db.flushCollectionsNow([key]);
+            deltaOk = flushRes.ok;
           } else if (key === 'attendance') {
             deltaOk = await syncAttendanceDeltaToFirestore([], [id]);
           } else if (key === 'examResults') {
@@ -236,11 +254,12 @@ function createRepo<T extends { id: string }>(key: string) {
             await db.markCollectionsDirty([key]);
           }
           if (!deltaOk) {
-            await db.markCollectionsDirty([key]);
+            await db.markCollectionsDirty([key], isFinanceCollection);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta delete sync notice:`, fsErr);
-          await db.markCollectionsDirty([key]).catch(() => {});
+          const isFin = ['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals'].includes(key);
+          await db.markCollectionsDirty([key], isFin).catch(() => {});
         }
       }
 

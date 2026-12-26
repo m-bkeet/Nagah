@@ -65,6 +65,8 @@ class NagahLabService {
       currentStudentName: null,
       currentStudentPhoto: null,
       currentGroupId: null,
+      stars: 0,
+      rank: null,
       sessionActive: false,
       sessionLocked: false,
       focusLocked: false,
@@ -98,11 +100,16 @@ class NagahLabService {
           this.sessionState.screenShareActive = false;
           this.sessionState.currentStudentCode = null;
           this.sessionState.currentStudentName = null;
+          this.sessionState.currentStudentPhoto = null;
+          this.sessionState.stars = 0;
+          this.sessionState.rank = null;
           this.updateManager.runDeferredUpdateIfSafe(false).catch(() => {});
         }
       }
     });
     this.timer = null;
+    this.updateInitTimer = null;
+    this.updateIntervalTimer = null;
     this.ipcServer = null;
   }
 
@@ -119,6 +126,7 @@ class NagahLabService {
   async sendHeartbeatCycle() {
     let cfg = this.connectionManager.getConfig();
     if (!cfg.deviceId || !cfg.deviceToken) {
+      await this.connectionManager.probeActiveServer();
       await this.connectionManager.ensureAutoEnrolled(this.appRole, pkg.version);
       cfg = this.connectionManager.getConfig();
       if (!cfg.deviceId || !cfg.deviceToken) {
@@ -139,7 +147,7 @@ class NagahLabService {
       osVersion: `${os.type()} ${os.release()} (${os.arch()})`,
       agentVersion: pkg.version,
       connectionMode: cfg.mode,
-      activeServerUrl: this.connectionManager.activeEndpoint || cfg.localServerUrl,
+      activeServerUrl: this.connectionManager.activeEndpoint || this.connectionManager.getHubState().lastWorkingServerUrl || cfg.localServerUrl || cfg.cloudServerUrl,
       memoryPercent,
       currentStudentCode: this.sessionState.currentStudentCode,
       currentStudentName: this.sessionState.currentStudentName,
@@ -232,7 +240,7 @@ class NagahLabService {
             labName: cfg.labName,
             connectionMode: cfg.mode,
             activeChannel: this.connectionManager.activeChannel,
-            activeServerUrl: this.connectionManager.activeEndpoint || (cfg.mode === 'cloud' ? cfg.cloudServerUrl : cfg.localServerUrl),
+            activeServerUrl: this.connectionManager.activeEndpoint || this.connectionManager.getHubState().lastWorkingServerUrl || cfg.localServerUrl || cfg.cloudServerUrl,
             offlineQueueCount: this.connectionManager.offlineQueue.length,
             sessionState: this.sessionState,
             updateProgress: this.updateManager.getState(),
@@ -246,17 +254,34 @@ class NagahLabService {
 
       if (
         req.method === 'POST' &&
-        ['/session', '/register', '/workspace/provision', '/workspace/write', '/screen-frame', '/bubble-lab-action', '/student-action', '/unlock-verify', '/check-update'].includes(url)
+        ['/session', '/register', '/workspace/provision', '/workspace/write', '/screen-frame', '/bubble-lab-action', '/student-action', '/unlock-verify', '/check-update', '/retry-connection'].includes(url)
       ) {
         let raw = '';
         req.on('data', (chunk) => { raw += chunk; });
         req.on('end', async () => {
           try {
             const body = JSON.parse(raw || '{}');
+            if (url === '/retry-connection') {
+              const probe = await this.connectionManager.probeActiveServer();
+              const hb = await this.sendHeartbeatCycle().catch(() => ({ ok: false }));
+              const cfgNow = this.connectionManager.getConfig();
+              return res.end(JSON.stringify({
+                ok: Boolean(probe.ok || hb?.ok),
+                activeChannel: this.connectionManager.activeChannel,
+                activeServerUrl: this.connectionManager.activeEndpoint || this.connectionManager.getHubState().lastWorkingServerUrl || cfgNow.localServerUrl || cfgNow.cloudServerUrl,
+                registered: Boolean(cfgNow.deviceId && cfgNow.deviceToken),
+                deviceId: cfgNow.deviceId
+              }));
+            }
             if (url === '/unlock-verify') {
+              const cfgNow = this.connectionManager.getConfig();
+              const unlockPayload = {
+                ...body,
+                deviceId: body.deviceId || cfgNow.deviceId || 'WIN-LAB'
+              };
               const verifyRes = await this.connectionManager.requestJson('/api/temp-access/verify-unlock', {
                 method: 'POST',
-                body
+                body: unlockPayload
               });
               return res.end(JSON.stringify(verifyRes.data || { ok: false, error: verifyRes.error || 'فشل التحقق' }));
             }
@@ -274,10 +299,14 @@ class NagahLabService {
                 currentStudentName: body.studentName ?? null,
                 currentStudentPhoto: body.studentPhoto ?? this.sessionState.currentStudentPhoto ?? null,
                 currentGroupId: body.groupId ?? null,
+                stars: typeof body.stars === 'number' ? body.stars : Number(body.stars) || (body.sessionActive ? this.sessionState.stars : 0),
+                rank: body.rank !== undefined ? body.rank : (body.sessionActive ? this.sessionState.rank : null),
                 sessionActive: Boolean(body.sessionActive)
               };
               if (!this.sessionState.sessionActive) {
                 this.sessionState.currentStudentPhoto = null;
+                this.sessionState.stars = 0;
+                this.sessionState.rank = null;
                 this.updateManager.runDeferredUpdateIfSafe(false).catch(() => {});
               }
               return res.end(JSON.stringify({ ok: true, sessionState: this.sessionState }));
@@ -415,6 +444,22 @@ class NagahLabService {
       }
     };
     run();
+
+    // Zero-cloud-quota policy: when connected on local LAN, never poll cloud/Vercel periodically.
+    // Background update checks run strictly against the local LAN server when on LAN, and never hit cloud in background.
+    const runAutoUpdateCheck = () => {
+      const cfg = this.connectionManager.getConfig();
+      if (this.connectionManager.activeChannel !== 'local') return;
+      if (cfg.mode === 'local' || this.connectionManager.activeChannel === 'local') {
+        this.updateManager.checkAndApplyUpdate({
+          sessionActive: this.sessionState.sessionActive,
+          appRole: this.appRole,
+          localOnly: true
+        }).catch(() => {});
+      }
+    };
+    this.updateInitTimer = setTimeout(runAutoUpdateCheck, 15000);
+    this.updateIntervalTimer = setInterval(runAutoUpdateCheck, 30 * 60 * 1000);
   }
 
   stop() {
@@ -425,6 +470,14 @@ class NagahLabService {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
+    }
+    if (this.updateInitTimer) {
+      clearTimeout(this.updateInitTimer);
+      this.updateInitTimer = null;
+    }
+    if (this.updateIntervalTimer) {
+      clearInterval(this.updateIntervalTimer);
+      this.updateIntervalTimer = null;
     }
     if (this.ipcServer) {
       try { this.ipcServer.close(); } catch {}

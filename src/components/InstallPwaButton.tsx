@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Smartphone, Download } from 'lucide-react';
+import { getCurrentPwaScopeConfig } from '../utils/pwaContext';
 
 interface InstallPwaButtonProps {
   className?: string;
@@ -21,10 +22,19 @@ export function InstallPwaButton({
       setDeferredPrompt(e);
     };
 
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+    };
+
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
 
     try {
-      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+      if (
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true
+      ) {
         setIsInstalled(true);
       }
     } catch {
@@ -33,6 +43,7 @@ export function InstallPwaButton({
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
 
@@ -55,16 +66,18 @@ export function InstallPwaButton({
     return null;
   }
 
+  const scopeCfg = getCurrentPwaScopeConfig();
+
   if (variant === 'compact') {
     return (
       <button
         type="button"
         onClick={handleInstallClick}
-        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md transition-all ${className}`}
-        title="تثبيت التطبيق مباشرة على سطح المكتب أو الشاشة الرئيسية"
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md transition-all cursor-pointer ${className}`}
+        title={`${scopeCfg.installLabel} — ${scopeCfg.installSubtitle}`}
       >
         <Smartphone className="w-3.5 h-3.5" />
-        <span>تثبيت Nagah TC</span>
+        <span>{scopeCfg.installLabel}</span>
       </button>
     );
   }
@@ -73,11 +86,11 @@ export function InstallPwaButton({
     <button
       type="button"
       onClick={handleInstallClick}
-      className={`flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all ${className}`}
+      className={`flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition-all cursor-pointer ${className}`}
+      title={scopeCfg.installSubtitle}
     >
       <Download className="w-4 h-4" />
-      <span>تثبيت تطبيق النجاح للتدريب</span>
+      <span>{scopeCfg.installLabel}</span>
     </button>
   );
 }
-

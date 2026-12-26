@@ -1,10 +1,10 @@
 {
   "name": "معمل النجاح",
   "short_name": "معمل النجاح",
-  "description": "بوابة معمل الحاسب الذكي للطلاب — النجاح للتدريب والاستشارات",
-  "id": "/lab-portal",
-  "start_url": "/lab",
-  "scope": "/",
+  "description": "تطبيق معمل الحاسب الذكي للطلاب فقط — النجاح للتدريب والاستشارات",
+  "id": "/lab",
+  "start_url": "/lab?pwa_app=lab",
+  "scope": "/lab",
   "display": "standalone",
   "display_override": [
     "standalone",

@@ -21,7 +21,9 @@ import {
   MessageCircle,
   Sliders,
   ScanLine,
-  Video
+  Video,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useCenter } from '../context/CenterContext';
@@ -58,6 +60,7 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
 
   // Mode: 'capture' -> 'analyzing' -> 'results' -> 'saved'
   const [step, setStep] = useState<'capture' | 'analyzing' | 'results' | 'saved'>('capture');
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Input states
   const [selectedCourseId, setSelectedCourseId] = useState<string>(defaultCourseId || '');
@@ -390,41 +393,66 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-4xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-200 ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+      }`}
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`relative w-full bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col ${
+          isFullscreen
+            ? 'w-screen max-w-none h-[100dvh] max-h-[100dvh] rounded-none border-0'
+            : 'max-w-[96vw] lg:max-w-5xl max-h-[94dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
         
         {/* Modal Header */}
-        <div className="px-6 py-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white flex items-center justify-between shadow-md">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-white/15 rounded-2xl backdrop-blur-sm shadow-inner">
+        <div className="px-4 sm:px-6 py-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white flex items-center justify-between gap-2 shadow-md shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 bg-white/15 rounded-2xl backdrop-blur-sm shadow-inner shrink-0">
               <Sparkles className="w-6 h-6 text-amber-300 animate-pulse" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-xl font-bold tracking-tight">مصحح الواجبات والاختبارات بالذكاء الاصطناعي</h3>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base sm:text-xl font-bold tracking-tight">مصحح الواجبات والاختبارات بالذكاء الاصطناعي</h3>
                 <span className="text-xs bg-amber-400/90 text-slate-950 font-black px-2.5 py-0.5 rounded-full shadow-sm">
-                  Gemini Vision 3.7
+                  Gemini Vision
                 </span>
               </div>
-              <p className="text-xs text-emerald-100 mt-0.5">
+              <p className="text-xs sm:text-sm text-emerald-100 mt-0.5">
                 مسح صورة صفحة الكتاب أو الاختبار وتصحيحها ورصد الدرجات لسجل الطالب تلقائياً عبر الكود
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => {
-              stopCamera();
-              onClose();
-            }}
-            className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-full transition-colors"
-          >
-            <X className="w-6 h-6" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen((f) => !f)}
+              className="p-2 text-white/90 hover:text-white hover:bg-white/15 rounded-full transition-colors cursor-pointer"
+              title={isFullscreen ? 'تصغير النافذة' : 'ملء الشاشة'}
+            >
+              {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopCamera();
+                onClose();
+              }}
+              className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer"
+              aria-label="إغلاق"
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
 
           {/* STEP 1: CAPTURE / UPLOAD */}
           {step === 'capture' && (

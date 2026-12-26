@@ -175,26 +175,50 @@ app.use((req, res, next) => {
 app.use(async (req, res, next) => {
   try {
     const urlPath = (req.url || '').replace(/^\/api/, '');
+    const needsColdHydrationForLab =
+      urlPath.startsWith('/agent/student-login') ||
+      urlPath.startsWith('/agent/student-refresh') ||
+      urlPath.startsWith('/lab/trainer-preview-accounts') ||
+      urlPath.startsWith('/lab/trainer-student-portal-login') ||
+      urlPath.startsWith('/lab/active-activity/broadcast');
     const isLocalOnlyRoute =
-      urlPath.startsWith('/health') ||
-      urlPath.startsWith('/lab/') ||
-      urlPath.startsWith('/devices') ||
-      urlPath.startsWith('/kiosk/') ||
-      urlPath.startsWith('/agent/') ||
-      urlPath.startsWith('/classroom/') ||
-      urlPath.startsWith('/rtc/') ||
-      urlPath.startsWith('/system/quota') ||
-      urlPath.startsWith('/system/network-context') ||
-      urlPath.startsWith('/audit-logs') ||
-      urlPath.startsWith('/backup') ||
-      urlPath.startsWith('/notifications') ||
-      urlPath.startsWith('/public/exams/') ||
-      urlPath.startsWith('/public/trainees/') ||
-      urlPath.startsWith('/student/messages/');
+      !needsColdHydrationForLab && (
+        urlPath.startsWith('/health') ||
+        urlPath.startsWith('/lab/') ||
+        urlPath.startsWith('/lab-agents/') ||
+        urlPath.startsWith('/devices') ||
+        urlPath.startsWith('/kiosk/') ||
+        urlPath.startsWith('/agent/') ||
+        urlPath.startsWith('/classroom/') ||
+        urlPath.startsWith('/rtc/') ||
+        urlPath.startsWith('/system/quota') ||
+        urlPath.startsWith('/system/network-context') ||
+        urlPath.startsWith('/audit-logs') ||
+        urlPath.startsWith('/backup') ||
+        urlPath.startsWith('/notifications') ||
+        urlPath.startsWith('/public/exams/') ||
+        urlPath.startsWith('/public/trainees/') ||
+        urlPath.startsWith('/student/messages/')
+      );
 
-    if (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute)) {
+    if ((!isLocalOnlyRoute && (!db.isHydrated() || req.method === 'GET')) || (needsColdHydrationForLab && !db.isHydrated())) {
       const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';
-      await db.ensureHydrated(isFresh);
+      const hydratePromise = db.ensureHydrated(isFresh).catch((err) => {
+        console.warn('[Hydration Background Notice]', err?.message || err);
+      });
+      if (isServerless) {
+        // Hard 4.5s cap on serverless so slow Firestore cold starts never trigger FUNCTION_INVOCATION_TIMEOUT
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        await Promise.race([
+          hydratePromise,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 4500);
+          })
+        ]);
+        if (timer) clearTimeout(timer);
+      } else {
+        await hydratePromise;
+      }
     }
   } catch (e) {
     console.warn('[Hydration Middleware Notice]', e);

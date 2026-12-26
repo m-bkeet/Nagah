@@ -1,6 +1,6 @@
 {
   "name": "nagah",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Nagah - منصة النجاح بالكامل (المدير + بوابة المدربين + وضع المعمل المحلي LAN والسحابي Vercel)",
   "main": "main.cjs",
   "author": "Nagah Training Center",
@@ -34,6 +34,8 @@
       "main.cjs",
       "preload.cjs",
       "settings.html",
+      "floating-toolbar.html",
+      "screen-overlay.html",
       "icon.png",
       "icon.ico",
       "package.json"
@@ -71,6 +73,7 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "differentialPackage": true,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,

@@ -465,27 +465,52 @@ export function recognizeHandwrittenGlyph(strokes: DrawPoint[][]): RecognizedGly
   };
 }
 
-// Smart Bilingual Autocomplete Dictionary for Teachers & ICT Curriculum
+// Smart Bilingual Autocomplete Dictionary for Teachers, English & ICT Curriculum
 const SMART_DICTIONARY: string[] = [
-  // English ICT & Classroom Terms
-  'Magnetometer', 'Magnetic field', 'Ground Penetrating Radar', 'Global Positioning System',
-  'Bluetooth', 'Browser', 'Bandwidth', 'Backup', 'Binary', 'Bit', 'Byte',
-  'Computer', 'CPU', 'Central Processing Unit', 'Cable', 'Cyberbullying', 'Copyright', 'Cloud computing',
-  'Database', 'Digital', 'Download', 'Device', 'Domain', 'Detect', 'Data',
-  'Ethernet', 'Email', 'Encryption', 'External', 'Excel', 'Algorithm',
-  'Firewall', 'Folder', 'File', 'Flash memory', 'Feedback', 'Format',
-  'Hardware', 'Hyperlink', 'HTML', 'Hacker', 'Hard disk', 'HDMI',
-  'Internet', 'Intranet', 'Input', 'Output', 'Information', 'ICT', 'Icon', 'Identity',
-  'Keyboard', 'Keyword', 'Kilobyte', 'Laptop', 'LAN', 'Linux', 'Link',
-  'Malware', 'Monitor', 'Mouse', 'Motherboard', 'Memory', 'Microsoft', 'Measure', 'Metal', 'Mind Map',
-  'Network', 'Notification', 'Navigation', 'Operating system', 'Online', 'Offline',
-  'Password', 'Phishing', 'Port', 'Plug', 'Printer', 'Processor', 'Program', 'Python', 'Privacy', 'PowerPoint',
-  'Router', 'RAM', 'ROM', 'Resolution', 'Research', 'Recycle Bin',
-  'Software', 'Scanner', 'Screen', 'Search engine', 'Server', 'Spam', 'Spreadsheet', 'Speaker', 'Storage', 'Security',
-  'Technology', 'Touchscreen', 'Troubleshoot', 'Tablet', 'Transfer',
-  'Unwanted message', 'Upload', 'URL', 'USB', 'Username', 'Update',
-  'Virus', 'Video', 'Virtual reality', 'Website', 'Wi-Fi', 'Windows', 'Word', 'World Wide Web',
-  'Zoom', 'Zero', 'Zone', 'Question', 'Quiz', 'Answer', 'Example', 'Explain', 'Summary',
+  // English ICT, Programming & Computing Terms
+  'Algorithm', 'Antivirus', 'Application', 'Architecture', 'Array', 'Artificial Intelligence', 'Assignment', 'Authentication',
+  'Backup', 'Bandwidth', 'Binary', 'Bit', 'Bluetooth', 'Boolean', 'Branch', 'Browser', 'Bug', 'Button', 'Byte',
+  'Cable', 'Cache', 'Calculate', 'Camera', 'Canvas', 'Central Processing Unit', 'Character', 'Chart', 'Class', 'Click',
+  'Client', 'Cloud computing', 'Code', 'Command', 'Compiler', 'Component', 'Computer', 'Condition', 'Connect', 'Console',
+  'Constant', 'Control', 'Copy', 'Copyright', 'CPU', 'Cyberbullying', 'Cybersecurity',
+  'Data', 'Database', 'Debug', 'Decimal', 'Decode', 'Default', 'Delete', 'Design', 'Desktop', 'Detect', 'Developer',
+  'Device', 'Diagram', 'Digital', 'Directory', 'Display', 'Document', 'Domain', 'Download', 'Driver',
+  'Edit', 'Email', 'Encode', 'Encryption', 'Engine', 'Enter', 'Environment', 'Error', 'Ethernet', 'Evaluate', 'Event',
+  'Example', 'Excel', 'Execute', 'Exercise', 'Export', 'Expression', 'Extension', 'External',
+  'Feedback', 'File', 'Filter', 'Firewall', 'Firmware', 'Flash memory', 'Flowchart', 'Folder', 'Font', 'Format', 'Formula',
+  'Framework', 'Function',
+  'Gateway', 'Global Positioning System', 'Graphics', 'Grid', 'Ground Penetrating Radar',
+  'Hacker', 'Hard disk', 'Hardware', 'HDMI', 'Header', 'History', 'Home', 'Host', 'HTML', 'HTTP', 'Hyperlink',
+  'Icon', 'ICT', 'Identity', 'Image', 'Import', 'Index', 'Information', 'Input', 'Install', 'Integer', 'Interface',
+  'Internet', 'Intranet', 'IP Address',
+  'JavaScript', 'Join',
+  'Keyboard', 'Keyword', 'Kilobyte',
+  'LAN', 'Laptop', 'Laser', 'Layer', 'Layout', 'Lesson', 'Library', 'Line', 'Link', 'Linux', 'List', 'Local', 'Logic', 'Loop',
+  'Machine', 'Magnetic field', 'Magnetometer', 'Main', 'Malware', 'Measure', 'Memory', 'Menu', 'Message', 'Metal', 'Method',
+  'Microphone', 'Microsoft', 'Mind Map', 'Mobile', 'Model', 'Monitor', 'Motherboard', 'Mouse', 'Multimedia',
+  'Navigation', 'Network', 'Node', 'Notification', 'Number',
+  'Object', 'Offline', 'Online', 'Open', 'Operating system', 'Operator', 'Output', 'Overflow',
+  'Package', 'Page', 'Parameter', 'Password', 'Paste', 'Path', 'Pattern', 'Performance', 'Permission', 'Phishing', 'Pixel',
+  'Platform', 'Plug', 'Port', 'Power', 'PowerPoint', 'Practice', 'Presentation', 'Printer', 'Privacy', 'Problem', 'Process',
+  'Processor', 'Program', 'Programming', 'Project', 'Protocol', 'Python',
+  'Query', 'Question', 'Quiz',
+  'RAM', 'Random', 'Range', 'Read', 'Record', 'Recycle Bin', 'Refresh', 'Register', 'Remember', 'Remote', 'Remove', 'Repeat',
+  'Report', 'Request', 'Research', 'Reset', 'Resolution', 'Resource', 'Response', 'Restart', 'Result', 'Return', 'Robotics',
+  'ROM', 'Root', 'Router', 'Row', 'Runtime',
+  'Save', 'Scanner', 'Schedule', 'School', 'Scratch', 'Screen', 'Script', 'Search engine', 'Security', 'Select', 'Sensor',
+  'Server', 'Session', 'Settings', 'Setup', 'Share', 'Shortcut', 'Signal', 'Simple', 'Simulation', 'Slide', 'Smart Board',
+  'Software', 'Solution', 'Sort', 'Source', 'Speaker', 'Spreadsheet', 'Statement', 'Status', 'Storage', 'String', 'Student',
+  'Study', 'Submit', 'Summary', 'Switch', 'Syntax', 'System',
+  'Table', 'Tablet', 'Target', 'Task', 'Teacher', 'Technology', 'Template', 'Terminal', 'Test', 'Text', 'Theme', 'Tool',
+  'Touchscreen', 'Transfer', 'Translate', 'Tree', 'Troubleshoot', 'True', 'Tutorial', 'Type',
+  'Understand', 'Unit', 'Unwanted message', 'Update', 'Upload', 'URL', 'USB', 'User', 'Username', 'Utility',
+  'Validation', 'Value', 'Variable', 'Vector', 'Verify', 'Version', 'Video', 'Virtual reality', 'Virus', 'Visual', 'Voice',
+  'Warning', 'Website', 'Wi-Fi', 'Window', 'Windows', 'Wireless', 'Word', 'Workbook', 'Worksheet', 'World Wide Web', 'Write',
+  'Zero', 'Zone', 'Zoom',
+  // Common Classroom & Grammar Words
+  'Answer', 'Because', 'Between', 'Compare', 'Complete', 'Conclusion', 'Correct', 'Definition', 'Difference', 'Explain',
+  'False', 'Important', 'Introduction', 'Meaning', 'Method', 'Missing', 'Note', 'Objective', 'Output', 'Reason', 'Review',
+  'Steps', 'Topic',
   // Arabic Classroom & Curriculum Terms
   'المغناطيسي', 'مقياس المغناطيسية', 'الرادار المخترق للأرض', 'الإنترنت', 'الإنترانت', 'الشبكة المحلية',
   'البرمجيات', 'الأجهزة المادية', 'وحدة المعالجة المركزية', 'الذاكرة العشوائية', 'كلمة المرور', 'كلمات مفتاحية',
@@ -495,30 +520,50 @@ const SMART_DICTIONARY: string[] = [
   'تعريف', 'مثال', 'المقارنة', 'الفرق بين', 'مميزات', 'عيوب', 'الخطوات', 'الإجابة الصحيحة',
   'صح أم خطأ', 'اختر الإجابة', 'أكمل العبارة', 'توصيل', 'المنفذ', 'كابل الإيثرنت', 'البلوتوث',
   'المحول', 'الراوتر', 'محرك البحث', 'الموقع الإلكتروني', 'البريد الإلكتروني', 'تحميل', 'رفع ملف',
-  'النسخ الاحتياطي', 'الملف', 'المجلد', 'الشاشة', 'لوحة المفاتيح', 'الفأرة', 'الطابعة', 'الماسح الضوئي'
+  'النسخ الاحتياطي', 'الملف', 'المجلد', 'الشاشة', 'لوحة المفاتيح', 'الفأرة', 'الطابعة', 'الماسح الضوئي',
+  'السبورة الذكية', 'المعمل', 'التطبيق', 'النظام التشغيلي', 'المتصفح', 'الخادم', 'الأمن السيبراني',
+  'تشفير', 'كلمة السر', 'حساب', 'مشاركة', 'ملخص', 'واجب', 'اختبار', 'تدريب', 'شرح'
 ];
 
-export function getWordSuggestions(input: string, maxResults = 6, allowSingleChar = false): string[] {
+function normalizeAutocompleteToken(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه');
+}
+
+export function getWordSuggestions(input: string, maxResults = 8, allowSingleChar = false): string[] {
   const trimmed = String(input || '').trim();
   const minLen = allowSingleChar ? 1 : 2;
   if (trimmed.length < minLen) return [];
   const words = trimmed.split(/\s+/);
-  const currentWord = words[words.length - 1].toLowerCase();
+  const rawToken = words[words.length - 1];
+  const currentWord = normalizeAutocompleteToken(rawToken);
   if (currentWord.length < minLen) return [];
 
-  const startsWith: string[] = [];
+  const exactPrefix: string[] = [];
+  const secondWordPrefix: string[] = [];
   const contains: string[] = [];
+
   for (const term of SMART_DICTIONARY) {
-    const low = term.toLowerCase();
+    const low = normalizeAutocompleteToken(term);
     if (low === currentWord) continue;
-    if (low.startsWith(currentWord)) startsWith.push(term);
-    else if (low.includes(currentWord)) contains.push(term);
+    if (low.startsWith(currentWord)) {
+      exactPrefix.push(term);
+    } else if (low.split(/\s+/).some((part) => part.startsWith(currentWord))) {
+      secondWordPrefix.push(term);
+    } else if (currentWord.length >= 2 && low.includes(currentWord)) {
+      contains.push(term);
+    }
   }
-  return [...startsWith, ...contains].slice(0, maxResults);
+
+  return [...exactPrefix, ...secondWordPrefix, ...contains].slice(0, maxResults);
 }
 
 export function applySuggestionToText(currentInput: string, suggestion: string): string {
-  const parts = String(currentInput || '').split(/\s+/);
+  const parts = String(currentInput || '').trimEnd().split(/\s+/);
   parts.pop();
   return [...parts, suggestion].join(' ').trim() + ' ';
 }

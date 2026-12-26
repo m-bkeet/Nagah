@@ -35,6 +35,7 @@ import {
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { audioService } from '../services/audioService';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
 import {
   DrawPoint,
   HIGHLIGHTER_COLORS,
@@ -159,8 +160,14 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
   // Voice Dictation (Speech-to-Text onto Whiteboard right where the pen/cursor sits!)
   const [isListeningVoice, setIsListeningVoice] = useState<boolean>(false);
+  const [isTranslatingVoice, setIsTranslatingVoice] = useState<boolean>(false);
   const [voiceLang, setVoiceLang] = useState<'ar-EG' | 'en-US'>('ar-EG');
   const recognitionRef = useRef<any>(null);
+  const voiceListeningRef = useRef<boolean>(false);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const vadTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const activeStrokeRef = useRef<DrawPoint[]>([]);
   const baseSnapshotRef = useRef<ImageData | null>(null);
   const strokeCountRef = useRef<number>(0);
@@ -180,11 +187,11 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
     wordSnapshot: ImageData | null;
   } | null>(null);
 
-  // Text Stamp + Autocomplete State
+  // Text Stamp + Autocomplete State (fast 2-letter autocomplete!)
   const [textInputPos, setTextInputPos] = useState<{ x: number; y: number } | null>(null);
   const [textInputValue, setTextInputValue] = useState<string>('');
-  const wordSuggestions = getWordSuggestions(textInputValue, 6, true);
-  const smartWordSuggestions = smartWordAnchor ? getWordSuggestions(smartWordAnchor.text, 6, true) : [];
+  const wordSuggestions = getWordSuggestions(textInputValue, 8, false);
+  const smartWordSuggestions = smartWordAnchor ? getWordSuggestions(smartWordAnchor.text, 8, false) : [];
 
   const selectedHighlighter = HIGHLIGHTER_COLORS.find(h => h.id === highlighterColorId) || HIGHLIGHTER_COLORS[0];
 
@@ -738,7 +745,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
       if (hwConvertTimerRef.current) clearTimeout(hwConvertTimerRef.current);
       hwConvertTimerRef.current = setTimeout(() => {
         commitHandwritingGlyph();
-      }, 520);
+      }, 340);
       return;
     }
 
@@ -766,26 +773,279 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
     }
   };
 
+  const stampRecognizedTextOnBoard = React.useCallback((rawText: string) => {
+    const cleaned = String(rawText || '').trim();
+    if (!cleaned) return;
+
+    // 1. If floating text input box is open, insert there cleanly
+    if (textInputPos) {
+      setTextInputValue(prev => `${prev} ${cleaned}`.trim());
+      return;
+    }
+
+    // 2. If Smart Handwriting Word Anchor is open right under the pen, replace/insert directly there!
+    if (smartWordAnchor) {
+      stampSmartTextAtAnchor(
+        smartWordAnchor.wordSnapshot,
+        smartWordAnchor.x,
+        smartWordAnchor.baselineY,
+        smartWordAnchor.fontSize,
+        cleaned
+      );
+      setSmartWordAnchor(prev => (prev ? { ...prev, text: cleaned } : null));
+      audioService.playChime([660, 880]);
+      return;
+    }
+
+    // 3. Otherwise place right at the last clicked/touched pen spot on the board (or clean line)!
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    pushUndoSnapshot();
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+    const anchor = lastPenPosRef.current;
+    const hasArabic = /[\u0600-\u06FF]/.test(cleaned);
+    const targetX = anchor ? anchor.x : (hasArabic ? w - 48 : 48);
+    const targetY = anchor ? anchor.y : (72 + ((strokeCountRef.current % 8) * 44) % Math.max(120, h - 160));
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = `bold ${Math.max(20, brushSize * 5)}px 'Cairo', 'Segoe UI', Arial, sans-serif`;
+    ctx.fillStyle = boardBg === 'black' && brushColor === '#0f172a' ? '#ffffff' : boardBg === 'black' ? '#ffffff' : brushColor;
+    ctx.textAlign = hasArabic ? 'right' : 'left';
+    ctx.fillText(cleaned, targetX, targetY);
+    ctx.restore();
+    if (anchor) {
+      lastPenPosRef.current = { x: anchor.x, y: anchor.y + 38 };
+    }
+    strokeCountRef.current += 1;
+    emitLiveBroadcastFrame();
+    audioService.playChime([660, 880]);
+  }, [boardBg, brushColor, brushSize, smartWordAnchor, textInputPos]);
+
+  const stampRecognizedRef = useRef(stampRecognizedTextOnBoard);
+  useEffect(() => {
+    stampRecognizedRef.current = stampRecognizedTextOnBoard;
+  }, [stampRecognizedTextOnBoard]);
+
+  const stopAllVoiceListening = React.useCallback(() => {
+    voiceListeningRef.current = false;
+    setIsListeningVoice(false);
+    if (vadTimerRef.current) {
+      clearInterval(vadTimerRef.current);
+      vadTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try { mediaRecorderRef.current.stop(); } catch {}
+    }
+    mediaRecorderRef.current = null;
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try { audioCtxRef.current.close(); } catch {}
+      audioCtxRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      recognitionRef.current = null;
+    }
+  }, []);
+
+  const translateSpeechToEnglish = async (payload: { audioBase64?: string; mimeType?: string; text?: string }) => {
+    setIsTranslatingVoice(true);
+    try {
+      const res = await fetch('/api/smartboard/voice-english', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data?.success && typeof data.englishText === 'string' && data.englishText.trim()) {
+        stampRecognizedRef.current(data.englishText.trim());
+      } else if (!data?.success && data?.error) {
+        showToast(data.error, 'warning');
+      }
+    } catch {
+      showToast('تعذر تحويل الصوت للإنجليزية حالياً', 'warning');
+    } finally {
+      setIsTranslatingVoice(false);
+    }
+  };
+
   // Toggle Voice-to-Text Dictation directly onto the Whiteboard at exact pen/cursor coordinates!
-  const toggleVoiceDictation = () => {
+  const toggleVoiceDictation = async () => {
+    if (isListeningVoice || voiceListeningRef.current) {
+      stopAllVoiceListening();
+      return;
+    }
+
+    // ENGLISH MODE: Speak in Arabic, Mixed, or English -> translates & writes clean English on board!
+    if (voiceLang === 'en-US') {
+      if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          mediaStreamRef.current = stream;
+          voiceListeningRef.current = true;
+          setIsListeningVoice(true);
+
+          const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : MediaRecorder.isTypeSupported('audio/mp4')
+            ? 'audio/mp4'
+            : '';
+
+          let AudioCtxCtor: typeof AudioContext | undefined =
+            window.AudioContext || (window as any).webkitAudioContext;
+          let analyser: AnalyserNode | null = null;
+          let freqBuf: Uint8Array | null = null;
+          if (AudioCtxCtor) {
+            try {
+              const audioCtx = new AudioCtxCtor();
+              audioCtxRef.current = audioCtx;
+              const src = audioCtx.createMediaStreamSource(stream);
+              analyser = audioCtx.createAnalyser();
+              analyser.fftSize = 1024;
+              src.connect(analyser);
+              freqBuf = new Uint8Array(analyser.frequencyBinCount);
+            } catch {}
+          }
+
+          let speechStartedAt = 0;
+          let lastSpeechAt = 0;
+          let rotating = false;
+
+          const startPhraseRecorder = () => {
+            if (!voiceListeningRef.current || !mediaStreamRef.current) return;
+            const chunks: BlobPart[] = [];
+            speechStartedAt = 0;
+            lastSpeechAt = 0;
+            const mr = preferredMime
+              ? new MediaRecorder(mediaStreamRef.current, { mimeType: preferredMime })
+              : new MediaRecorder(mediaStreamRef.current);
+            mediaRecorderRef.current = mr;
+
+            mr.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+            };
+
+            mr.onstop = async () => {
+              rotating = false;
+              const mimeType = mr.mimeType || preferredMime || 'audio/webm';
+              const blob = new Blob(chunks, { type: mimeType });
+              const hadVoice = speechStartedAt > 0 || !analyser;
+              if (voiceListeningRef.current) {
+                startPhraseRecorder();
+              }
+              if (!hadVoice || blob.size < 1600) return;
+              try {
+                const base64 = await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onload = () => resolve(String(reader.result || ''));
+                  reader.onerror = reject;
+                  reader.readAsDataURL(blob);
+                });
+                await translateSpeechToEnglish({ audioBase64: base64, mimeType });
+              } catch {}
+            };
+
+            mr.start(250);
+          };
+
+          startPhraseRecorder();
+
+          vadTimerRef.current = setInterval(() => {
+            if (!voiceListeningRef.current || rotating) return;
+            const mr = mediaRecorderRef.current;
+            if (!mr || mr.state !== 'recording') return;
+            const now = Date.now();
+            if (analyser && freqBuf) {
+              analyser.getByteTimeDomainData(freqBuf);
+              let sumSq = 0;
+              for (let i = 0; i < freqBuf.length; i++) {
+                const norm = (freqBuf[i] - 128) / 128;
+                sumSq += norm * norm;
+              }
+              const rms = Math.sqrt(sumSq / freqBuf.length);
+              if (rms > 0.025) {
+                if (!speechStartedAt) speechStartedAt = now;
+                lastSpeechAt = now;
+              }
+              const spokeEnough = speechStartedAt > 0 && lastSpeechAt - speechStartedAt >= 260;
+              const quietLongEnough = speechStartedAt > 0 && now - lastSpeechAt >= 1050;
+              const tooLongChunk = speechStartedAt > 0 && now - speechStartedAt >= 7500;
+              if ((spokeEnough && quietLongEnough) || tooLongChunk) {
+                rotating = true;
+                try { mr.stop(); } catch {}
+              }
+            }
+          }, 180);
+
+          showToast('وضع الإنجليزية مفعّل 🎤 — تكلّم بالعربي أو الإنجليزي وسيُكتب على السبورة بالإنجليزية تلقائياً', 'success');
+          return;
+        } catch {
+          stopAllVoiceListening();
+          // Fall through cleanly to Web Speech -> translation fallback
+        }
+      }
+
+      // Fallback to Web Speech (recognizes Arabic OR English and translates via Gemini)
+      const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showToast('تعذر فتح الميكروفون أو الإملاء الصوتي في هذا المتصفح', 'warning');
+        return;
+      }
+      try {
+        const rec = new SpeechRec();
+        rec.lang = 'ar-EG';
+        rec.continuous = true;
+        rec.interimResults = false;
+        recognitionRef.current = rec;
+        voiceListeningRef.current = true;
+        rec.onresult = async (event: any) => {
+          let spoken = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            if (event.results[i].isFinal) {
+              spoken += event.results[i][0].transcript + ' ';
+            }
+          }
+          const cleaned = spoken.trim();
+          if (cleaned) {
+            await translateSpeechToEnglish({ text: cleaned });
+          }
+        };
+        rec.onerror = () => stopAllVoiceListening();
+        rec.onend = () => stopAllVoiceListening();
+        rec.start();
+        setIsListeningVoice(true);
+        showToast('تكلّم بالعربي أو الإنجليزي وسيُترجم ويُكتب إنجليزي في موضع القلم', 'success');
+      } catch {
+        stopAllVoiceListening();
+      }
+      return;
+    }
+
+    // ARABIC MODE: Fast native continuous SpeechRecognition
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
       showToast('الإملاء الصوتي غير مدعوم في هذا المتصفح (جرّب Google Chrome)', 'warning');
       return;
     }
 
-    if (isListeningVoice && recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
-      setIsListeningVoice(false);
-      return;
-    }
-
     try {
       const rec = new SpeechRec();
-      rec.lang = voiceLang;
+      rec.lang = 'ar-EG';
       rec.continuous = true;
       rec.interimResults = false;
       recognitionRef.current = rec;
+      voiceListeningRef.current = true;
 
       rec.onresult = (event: any) => {
         let finalText = '';
@@ -795,78 +1055,34 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
           }
         }
         const cleaned = finalText.trim();
-        if (!cleaned) return;
-
-        // 1. If floating text input box is open, insert there
-        if (textInputPos) {
-          setTextInputValue(prev => `${prev} ${cleaned}`.trim());
-          return;
+        if (cleaned) {
+          stampRecognizedRef.current(cleaned);
         }
-
-        // 2. If Smart Handwriting Word Anchor is open right under the pen, replace/insert directly there!
-        if (smartWordAnchor) {
-          const nextWord = cleaned;
-          stampSmartTextAtAnchor(
-            smartWordAnchor.wordSnapshot,
-            smartWordAnchor.x,
-            smartWordAnchor.baselineY,
-            smartWordAnchor.fontSize,
-            nextWord
-          );
-          setSmartWordAnchor(prev => (prev ? { ...prev, text: nextWord } : null));
-          audioService.playChime([660, 880]);
-          return;
-        }
-
-        // 3. Otherwise place right at the last clicked/touched pen spot on the board (or clean line)!
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        pushUndoSnapshot();
-        const dpr = window.devicePixelRatio || 1;
-        const w = canvas.width / dpr;
-        const h = canvas.height / dpr;
-        const anchor = lastPenPosRef.current;
-        const targetX = anchor ? anchor.x : (voiceLang === 'ar-EG' ? w - 48 : 48);
-        const targetY = anchor ? anchor.y : (72 + ((strokeCountRef.current % 8) * 44) % Math.max(120, h - 160));
-        ctx.save();
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.font = `bold ${Math.max(20, brushSize * 5)}px 'Cairo', sans-serif`;
-        ctx.fillStyle = boardBg === 'black' ? '#ffffff' : brushColor;
-        ctx.textAlign = /[\u0600-\u06FF]/.test(cleaned) ? 'right' : 'left';
-        ctx.fillText(cleaned, targetX, targetY);
-        ctx.restore();
-        if (anchor) {
-          lastPenPosRef.current = { x: anchor.x, y: anchor.y + 38 };
-        }
-        strokeCountRef.current += 1;
-        emitLiveBroadcastFrame();
-        audioService.playChime([660, 880]);
       };
 
-      rec.onerror = () => {
-        setIsListeningVoice(false);
-      };
-      rec.onend = () => {
-        setIsListeningVoice(false);
-      };
+      rec.onerror = () => stopAllVoiceListening();
+      rec.onend = () => stopAllVoiceListening();
 
       rec.start();
       setIsListeningVoice(true);
-      showToast(`تم تشغيل الإملاء الصوتي (${voiceLang === 'ar-EG' ? 'عربي' : 'English'}) — تكلّم وسيُكتب في موضع القلم`, 'success');
+      showToast('تم تشغيل الإملاء الصوتي (عربي) — تكلّم وسيُكتب في موضع القلم', 'success');
     } catch {
-      setIsListeningVoice(false);
+      stopAllVoiceListening();
     }
   };
 
-  // Stop voice recognition when closing modal
+  // Stop voice recognition when closing modal or unmounting
   useEffect(() => {
-    if (!isOpen && recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
-      setIsListeningVoice(false);
+    if (!isOpen) {
+      stopAllVoiceListening();
     }
-  }, [isOpen]);
+  }, [isOpen, stopAllVoiceListening]);
+
+  useEffect(() => {
+    return () => {
+      stopAllVoiceListening();
+    };
+  }, [stopAllVoiceListening]);
 
   // Commit Text to Canvas right at clicked pen location
   const handleCommitText = () => {
@@ -1391,23 +1607,37 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
               </div>
             )}
 
-            {/* Interactive Text Input Overlay Box with Smart Word Suggestions & Voice */}
+            {/* Live English Voice Translation Indicator */}
+            {isTranslatingVoice && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-indigo-600 text-white text-xs font-black shadow-xl flex items-center gap-2 animate-pulse">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>جاري التحويل والكتابة بالإنجليزية...</span>
+              </div>
+            )}
+
+            {/* Interactive Text Input Overlay Box with Fast 2-Letter Autocomplete & Voice */}
             {textInputPos && (
               <div
                 className="absolute z-30 p-2.5 bg-white dark:bg-slate-900 border-2 border-blue-500 rounded-xl shadow-2xl space-y-2 max-w-[92vw]"
                 style={{
-                  left: `${Math.min(textInputPos.x, Math.max(12, (containerRef.current?.clientWidth || 600) - 320))}px`,
-                  top: `${Math.min(textInputPos.y, Math.max(12, (containerRef.current?.clientHeight || 400) - 120))}px`
+                  left: `${Math.min(textInputPos.x, Math.max(12, (containerRef.current?.clientWidth || 600) - 340))}px`,
+                  top: `${Math.min(textInputPos.y, Math.max(12, (containerRef.current?.clientHeight || 400) - 135))}px`
                 }}
               >
                 <div className="flex items-center gap-1.5">
                   <input
                     type="text"
                     autoFocus
-                    placeholder="اكتب حرفاً أو كلمة لاقتراح الإكمال..."
+                    dir={voiceLang === 'en-US' && !/[\u0600-\u06FF]/.test(textInputValue) ? 'ltr' : 'auto'}
+                    placeholder="اكتب حرفين للإكمال السريع أو اضغط Tab..."
                     value={textInputValue}
                     onChange={e => setTextInputValue(e.target.value)}
                     onKeyDown={e => {
+                      if (e.key === 'Tab' && wordSuggestions.length > 0) {
+                        e.preventDefault();
+                        setTextInputValue(applySuggestionToText(textInputValue, wordSuggestions[0]));
+                        return;
+                      }
                       if (e.key === 'Enter') handleCommitText();
                       if (e.key === 'Escape') setTextInputPos(null);
                     }}
@@ -1416,35 +1646,39 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                   <button
                     type="button"
                     onClick={toggleVoiceDictation}
-                    className={`p-1.5 rounded-lg ${isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'}`}
-                    title="إملاء صوتي في نفس المكان"
+                    className={`p-1.5 rounded-lg cursor-pointer ${isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'}`}
+                    title={voiceLang === 'en-US' ? 'إملاء بالصوت (يتحول للإنجليزية تلقائياً)' : 'إملاء صوتي في نفس المكان'}
                   >
                     {isListeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                   </button>
                   <button
                     onClick={handleCommitText}
-                    className="p-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg"
+                    className="p-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg cursor-pointer"
                     title="تأكيد الكتابة"
                   >
                     <Check className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setTextInputPos(null)}
-                    className="p-1.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-lg"
+                    className="p-1.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-lg cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                {/* Auto-complete Word Suggestions Strip */}
+                {/* Fast 2-Letter Auto-complete Word Suggestions Strip */}
                 {wordSuggestions.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-200 dark:border-slate-800">
-                    {wordSuggestions.map((s) => (
+                  <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-slate-200 dark:border-slate-800">
+                    {wordSuggestions.map((s, idx) => (
                       <button
                         key={s}
                         type="button"
                         onClick={() => setTextInputValue(applySuggestionToText(textInputValue, s))}
-                        className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-600 hover:text-white dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors cursor-pointer ${
+                          idx === 0
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                            : 'bg-blue-50 hover:bg-blue-600 hover:text-white dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                        }`}
                       >
                         {s}
                       </button>
@@ -1547,19 +1781,43 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                 <button
                   type="button"
                   onClick={toggleVoiceDictation}
-                  className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all ${
+                  className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
                     isListeningVoice ? 'bg-rose-600 text-white animate-pulse shadow-md' : 'text-slate-300 hover:bg-slate-800'
                   }`}
-                  title="الكتابة بالصوت مباشرة على السبورة في موضع القلم"
+                  title={
+                    voiceLang === 'en-US'
+                      ? 'وضع الإنجليزية: تكلّم عربي أو إنجليزي وسيُترجم ويُكتب إنجليزي على السبورة'
+                      : 'الكتابة بالصوت مباشرة على السبورة في موضع القلم'
+                  }
                 >
                   {isListeningVoice ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                  <span className="hidden sm:inline">{isListeningVoice ? 'يسمعك...' : 'صوت'}</span>
+                  <span className="hidden sm:inline">
+                    {isTranslatingVoice ? 'ترجمة...' : isListeningVoice ? 'يسمعك...' : voiceLang === 'en-US' ? 'صوت→EN' : 'صوت'}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setVoiceLang(prev => (prev === 'ar-EG' ? 'en-US' : 'ar-EG'))}
-                  className="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[9px] font-mono font-black text-amber-300"
-                  title="تبديل لغة الإملاء الصوتي"
+                  onClick={() => {
+                    if (isListeningVoice || voiceListeningRef.current) {
+                      stopAllVoiceListening();
+                    }
+                    setVoiceLang(prev => {
+                      const next = prev === 'ar-EG' ? 'en-US' : 'ar-EG';
+                      showToast(
+                        next === 'en-US'
+                          ? 'تم التحويل لوضع الإنجليزية EN — تكلّم بالعربي أو الإنجليزي ليُكتب بالإنجليزية'
+                          : 'تم التحويل لوضع العربية AR',
+                        'info'
+                      );
+                      return next;
+                    });
+                  }}
+                  className={`px-1.5 py-1 rounded text-[9px] font-mono font-black cursor-pointer ${
+                    voiceLang === 'en-US'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-800 hover:bg-slate-700 text-amber-300'
+                  }`}
+                  title="تبديل لغة الإملاء الصوتي (EN يترجم كلامك العربي والإنجليزي إلى إنجليزي)"
                 >
                   {voiceLang === 'ar-EG' ? 'AR' : 'EN'}
                 </button>

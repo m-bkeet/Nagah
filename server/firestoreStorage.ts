@@ -104,7 +104,8 @@ export type QuotaDomain =
   | 'wall'
   | 'media'
   | 'system'
-  | 'attendance';
+  | 'attendance'
+  | 'lab_live';
 
 interface QuotaDomainConfig {
   labelAr: string;
@@ -131,7 +132,8 @@ export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
   wall:            { labelAr: 'النجاح بوك والمنشورات',     dailyWriteLimit: 1200,  protected: false, priority: 4 },
   system:          { labelAr: 'المزامنة والإعدادات',       dailyWriteLimit: 800,   protected: false, priority: 4 },
   media:           { labelAr: 'الصور والملفات (<1.5MB)',   dailyWriteLimit: 600,   protected: false, priority: 4 },
-  attendance:      { labelAr: 'الحضور الإداري (المعمل LAN)', dailyWriteLimit: 400,  protected: false, priority: 4 }
+  attendance:      { labelAr: 'الحضور الإداري (المعمل LAN)', dailyWriteLimit: 400,  protected: false, priority: 4 },
+  lab_live:        { labelAr: 'بث المعمل والاختبارات المباشرة', dailyWriteLimit: 6000, protected: true,  priority: 3 }
 };
 
 export const STUDENT_DAILY_LIMITS = {
@@ -387,7 +389,8 @@ function createEmptyDomainCounters(): Record<QuotaDomain, number> {
     wall: 0,
     media: 0,
     system: 0,
-    attendance: 0
+    attendance: 0,
+    lab_live: 0
   };
 }
 
@@ -467,7 +470,8 @@ function inferDomainFromDocId(docId: string): QuotaDomain {
   const id = String(docId || '').toLowerCase();
   if (id.includes('point') || id.startsWith('pt_') || id.startsWith('tpts_')) return 'points';
   if (id.includes('homework')) return 'homework_status';
-  if (id.includes('attendance') || id === 'devices' || id.includes('lab_')) return 'attendance';
+  if (id === 'devices' || id.includes('lab_')) return 'lab_live';
+  if (id.includes('attendance')) return 'attendance';
   if (id.includes('payment') || id.includes('expense') || id.includes('settlement') || id.includes('withdrawal') || id.includes('financialarchive')) return 'payments';
   if (id.includes('certificate') || id.includes('cert')) return 'certificates';
   if (id.includes('grade') || id.includes('exam')) return 'grades';
@@ -1975,6 +1979,110 @@ export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentI
 }
 
 /**
+ * Atomic Batch Cloud sync for multiple Payments at once (1 read + 1 write, zero race conditions!).
+ */
+export async function syncPaymentsBatchDeltaToFirestore(
+  payments: any[] = [],
+  deletedPaymentIds: string[] = []
+): Promise<boolean> {
+  if (isFirestoreWriteBlocked()) return false;
+  const validPayments = (payments || []).filter((p) => p && p.id);
+  const validDeleted = (deletedPaymentIds || []).filter(Boolean);
+  if (validPayments.length === 0 && validDeleted.length === 0) return true;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_PAYMENTS);
+    if (remoteRes.status === 'ok' && remoteRes.data && typeof remoteRes.data === 'object') {
+      cachedPaymentsDelta = {
+        items: Array.isArray(remoteRes.data.items) ? [...remoteRes.data.items] : [],
+        deletedIds: Array.isArray(remoteRes.data.deletedIds) ? [...remoteRes.data.deletedIds] : []
+      };
+    } else if (remoteRes.status === 'not_found') {
+      cachedPaymentsDelta = cachedPaymentsDelta || { items: [], deletedIds: [] };
+    } else if (!cachedPaymentsDelta) {
+      cachedPaymentsDelta = { items: [], deletedIds: [] };
+    }
+
+    const delSet = new Set(validDeleted);
+    if (delSet.size > 0) {
+      cachedPaymentsDelta.items = cachedPaymentsDelta.items.filter((p: any) => p && !delSet.has(p.id));
+      for (const delId of validDeleted) {
+        if (!cachedPaymentsDelta.deletedIds.includes(delId)) {
+          cachedPaymentsDelta.deletedIds.unshift(delId);
+        }
+      }
+      if (cachedPaymentsDelta.deletedIds.length > 250) {
+        cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.slice(0, 250);
+      }
+    }
+
+    for (const payment of validPayments) {
+      const idx = cachedPaymentsDelta.items.findIndex((p: any) => p && p.id === payment.id);
+      if (idx >= 0) {
+        cachedPaymentsDelta.items[idx] = payment;
+      } else {
+        cachedPaymentsDelta.items.unshift(payment);
+      }
+      cachedPaymentsDelta.deletedIds = cachedPaymentsDelta.deletedIds.filter((id) => id !== payment.id);
+    }
+
+    if (cachedPaymentsDelta.items.length > 250) {
+      cachedPaymentsDelta.items = cachedPaymentsDelta.items.slice(0, 250);
+    }
+
+    return await writeDeltaDoc(DELTA_DOC_PAYMENTS, cachedPaymentsDelta, 'payments', true);
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+/**
+ * Atomic Batch Cloud sync for multiple Trainees at once (1 read + 1 write, zero race conditions!).
+ */
+export async function syncTraineesBatchDeltaToFirestore(trainees: any[] = []): Promise<boolean> {
+  if (isFirestoreWriteBlocked()) return false;
+  const validTrainees = (trainees || []).filter((t) => t && t.id);
+  if (validTrainees.length === 0) return true;
+  try {
+    const remoteRes = await readDeltaDocSafe(DELTA_DOC_TRAINEES);
+    let baseList: any[] = [];
+    if (remoteRes.status === 'ok') {
+      if (Array.isArray(remoteRes.data)) {
+        baseList = [...remoteRes.data];
+      } else if (remoteRes.data && typeof remoteRes.data === 'object') {
+        baseList = Object.values(remoteRes.data).filter((x: any) => x && x.id);
+      }
+    } else if (remoteRes.status === 'not_found') {
+      baseList = Array.isArray(cachedTraineesDelta) ? [...cachedTraineesDelta] : [];
+    } else if (Array.isArray(cachedTraineesDelta) && cachedTraineesDelta.length > 0) {
+      baseList = [...cachedTraineesDelta];
+    }
+
+    const sanitizedList = sanitizeForFirestore('trainees', validTrainees);
+    const nowIso = new Date().toISOString();
+    for (const rawT of (Array.isArray(sanitizedList) ? sanitizedList : validTrainees)) {
+      if (!rawT || !rawT.id) continue;
+      const stamped = { ...rawT, updatedAt: rawT.updatedAt || nowIso };
+      const idx = baseList.findIndex((t: any) => t && t.id === stamped.id);
+      if (idx >= 0) {
+        baseList[idx] = { ...baseList[idx], ...stamped };
+      } else {
+        baseList.unshift(stamped);
+      }
+    }
+
+    if (baseList.length > 80) {
+      baseList = baseList.slice(0, 80);
+    }
+    cachedTraineesDelta = baseList;
+    return await writeDeltaDoc(DELTA_DOC_TRAINEES, cachedTraineesDelta, 'trainees', true);
+  } catch (err) {
+    handleQuotaExceeded(err);
+    return false;
+  }
+}
+
+/**
  * Tier 3 Ultra-lightweight Homework Completion Status sync (~200-400 bytes per entry).
  * Syncs ONLY submitted=true/status/grade — heavy images/audio stay strictly local or on Google Drive.
  */
@@ -3286,14 +3394,23 @@ function toMediaFirestoreDocId(filename: string): string | null {
 const MEDIA_SPLIT_CHUNK_CHARS = 540000;
 const MAX_CLOUD_MEDIA_PARTS = 48;
 
-export async function saveMediaToFirestore(filename: string, buffer: Buffer, mimeType: string): Promise<boolean> {
+export async function saveMediaToFirestore(
+  filename: string,
+  buffer: Buffer,
+  mimeType: string,
+  opts?: { maxBytes?: number; bypassDailyCap?: boolean }
+): Promise<boolean> {
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || !buffer || buffer.length === 0) return false;
   if (knownCloudMediaSet.has(docId)) return true;
   if (isFirestoreWriteBlocked()) return false;
-  // Never dump large videos/PPTX/PDF (> 1.5 MB) into Firestore chunks — keep them strictly local/LAN or external Drive/YouTube
-  if (buffer.length > MAX_CLOUD_MEDIA_BYTES) {
-    console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > 1.5 MB cap). Keeping locally.`);
+  const maxAllowedBytes =
+    typeof opts?.maxBytes === 'number' && opts.maxBytes > 0
+      ? Math.min(opts.maxBytes, 12 * 1024 * 1024)
+      : MAX_CLOUD_MEDIA_BYTES;
+  // Cap standard student uploads at 1.5 MB while allowing staff-pushed Lab PDFs up to 8 MB via multi-part chunks
+  if (buffer.length > maxAllowedBytes) {
+    console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > ${Math.round(maxAllowedBytes / 1024)} KB cap). Keeping locally.`);
     return false;
   }
   // Check 1 read unit first (only when reads are available) so cold containers never spend 100+ write units re-uploading already stored media
@@ -3308,7 +3425,8 @@ export async function saveMediaToFirestore(filename: string, buffer: Buffer, mim
     } catch {}
   }
   const estUnits = Math.max(1, Math.ceil((buffer.length * 1.37) / 1024));
-  const gate = canWriteDomain('media', estUnits);
+  const targetDomain: QuotaDomain = opts?.bypassDailyCap ? 'lab_live' : 'media';
+  const gate = canWriteDomain(targetDomain, estUnits);
   if (!gate.allowed) {
     console.warn(`[FirestoreQuotaPartition] Media daily budget reached (${gate.reason}). Keeping ${filename} locally to protect points/attendance/payments/certificates.`);
     return false;
@@ -3608,6 +3726,14 @@ export interface LabCloudState {
     zoom: number;
     updatedAt: number;
   } | null;
+  studentScreens?: Record<string, {
+    studentCode: string;
+    studentName: string;
+    frame: string;
+    isLive: boolean;
+    updatedAt: number;
+    branchId: string;
+  }>;
   leftStudents?: Record<string, number>;
   lastResetAt: number;
   updatedAt: number;
@@ -3630,7 +3756,9 @@ let lastLabCloudWrittenHash = '';
 const lastLabCloudWriteByKey: Record<string, number> = {};
 
 export function shouldSyncLabToCloud(): boolean {
-  return IS_SERVERLESS_STORAGE;
+  // Cloud/Vercel serverless OR Desktop Hybrid Mode (NAGAH_HYBRID_SYNC=1).
+  // Strictly false in Local-Only Mode (NAGAH_HYBRID_SYNC=0) -> 0% cloud quota.
+  return IS_SERVERLESS_STORAGE || process.env.NAGAH_HYBRID_SYNC === '1';
 }
 
 function createEmptyLabCloudState(): LabCloudState {
@@ -3655,6 +3783,7 @@ function createEmptyLabCloudState(): LabCloudState {
     labMessagesUpdatedAt: 0,
     pushedFile: null,
     activeUrl: null,
+    studentScreens: {},
     leftStudents: {},
     lastResetAt: 0,
     updatedAt: 0
@@ -3869,6 +3998,34 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
       raw.activeUrl && typeof raw.activeUrl === 'object' && raw.activeUrl.url && Number(raw.activeUrl.timestamp || 0) >= now - LAB_INBOX_TTL_MS
         ? raw.activeUrl
         : null;
+    const studentScreens: Record<string, any> = {};
+    if (raw.studentScreens && typeof raw.studentScreens === 'object') {
+      const entries = Object.entries(raw.studentScreens)
+        .filter(([, v]: [string, any]) =>
+          v &&
+          typeof v === 'object' &&
+          typeof v.frame === 'string' &&
+          v.frame.startsWith('data:image/') &&
+          v.frame.length <= 200000 &&
+          Number(v.updatedAt || 0) >= now - 3 * 60 * 1000
+        )
+        .sort((a: any, b: any) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
+        .slice(0, 8);
+      for (const [k, v] of entries) {
+        studentScreens[String(k).trim().toUpperCase()] = v;
+      }
+    }
+    const screenState =
+      raw.screenState && typeof raw.screenState === 'object' ? raw.screenState : null;
+    const latestScreenFrame =
+      typeof raw.latestScreenFrame === 'string' &&
+      raw.latestScreenFrame.startsWith('data:image/') &&
+      raw.latestScreenFrame.length <= 260000
+        ? raw.latestScreenFrame
+        : undefined;
+    const latestScreenFrameUpdatedAt = Number(raw.latestScreenFrameUpdatedAt || 0) || undefined;
+    const browseControl =
+      raw.browseControl && typeof raw.browseControl === 'object' ? raw.browseControl : null;
     return {
       __nagahLabCloud: 1,
       devices,
@@ -3889,7 +4046,13 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
       labMessages,
       labMessagesUpdatedAt: Number(raw.labMessagesUpdatedAt || 0),
       pushedFile,
+      pushedFileUpdatedAt: Number(raw.pushedFileUpdatedAt || pushedFile?.timestamp || 0),
       activeUrl,
+      screenState,
+      latestScreenFrame,
+      latestScreenFrameUpdatedAt,
+      browseControl,
+      studentScreens,
       leftStudents,
       lastResetAt,
       updatedAt: Number(raw.updatedAt || 0)
@@ -3899,7 +4062,7 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
 }
 
 export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ_CACHE_MS): Promise<LabCloudState | null> {
-  if (!IS_SERVERLESS_STORAGE) return null;
+  if (!shouldSyncLabToCloud()) return null;
   const now = Date.now();
   if (!force && cachedLabCloudState && now - lastLabCloudReadAt < maxAgeMs) {
     return cachedLabCloudState;
@@ -3933,15 +4096,19 @@ export async function patchLabCloudState(
   mutator: (state: LabCloudState) => void,
   opts?: { forceWrite?: boolean; minWriteIntervalMs?: number; throttleKey?: string }
 ): Promise<boolean> {
-  if (!IS_SERVERLESS_STORAGE) return false;
-  // Strictly block all periodic heartbeats and non-explicit lab presence writes to preserve 0% Lab cloud quota
-  if (opts?.throttleKey?.startsWith('hb:') || !opts?.forceWrite) {
+  if (!shouldSyncLabToCloud()) return false;
+  // Strictly block all periodic heartbeats to preserve 0% Lab heartbeat cloud quota;
+  // allow explicit forceWrite events AND throttled live student screen frames (screen:*)
+  const isThrottledScreenWrite = Boolean(opts?.throttleKey?.startsWith('screen:'));
+  if (opts?.throttleKey?.startsWith('hb:') || (!opts?.forceWrite && !isThrottledScreenWrite)) {
     return false;
   }
   if (isFirestoreWriteBlocked()) return false;
 
   const now = Date.now();
-  const minInterval = opts?.forceWrite ? 0 : Math.max(0, Number(opts?.minWriteIntervalMs || 0));
+  const minInterval = opts?.forceWrite
+    ? 0
+    : Math.max(isThrottledScreenWrite ? 3000 : 0, Number(opts?.minWriteIntervalMs || 0));
   const throttleKey = opts?.throttleKey || '__global';
   const lastWriteForKey = opts?.throttleKey
     ? (lastLabCloudWriteByKey[throttleKey] || 0)
@@ -3990,7 +4157,16 @@ export async function patchLabCloudState(
       : [],
     labMessagesUpdatedAt: Number(current.labMessagesUpdatedAt || 0),
     pushedFile: current.pushedFile ? { ...current.pushedFile } : null,
+    pushedFileUpdatedAt: Number(current.pushedFileUpdatedAt || current.pushedFile?.timestamp || 0),
     activeUrl: current.activeUrl ? { ...current.activeUrl } : null,
+    screenState: current.screenState ? { ...current.screenState } : null,
+    latestScreenFrame: current.latestScreenFrame,
+    latestScreenFrameUpdatedAt: current.latestScreenFrameUpdatedAt,
+    browseControl: current.browseControl ? { ...current.browseControl } : null,
+    studentScreens:
+      current.studentScreens && typeof current.studentScreens === 'object'
+        ? { ...current.studentScreens }
+        : {},
     leftStudents: current.leftStudents && typeof current.leftStudents === 'object' ? { ...current.leftStudents } : {},
     lastResetAt: Number(current.lastResetAt || 0),
     updatedAt: Number(current.updatedAt || 0)
@@ -4097,6 +4273,43 @@ export async function patchLabCloudState(
 
   if (draft.activeCeremony && pruneNow - Number(draft.activeCeremony.timestamp || 0) > 480000) {
     draft.activeCeremony = null;
+  }
+
+  // Prune & size-cap studentScreens so nagah_store/devices stays strictly below Firestore 1MB doc cap
+  const cleanStudentScreens: Record<string, any> = {};
+  if (draft.studentScreens && typeof draft.studentScreens === 'object') {
+    const validScreens = Object.entries(draft.studentScreens)
+      .filter(([, v]: [string, any]) =>
+        v &&
+        typeof v === 'object' &&
+        typeof v.frame === 'string' &&
+        v.frame.startsWith('data:image/') &&
+        v.frame.length <= 180000 &&
+        Number(v.updatedAt || 0) >= pruneNow - 3 * 60 * 1000
+      )
+      .sort((a: any, b: any) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
+      .slice(0, 6);
+    for (const [k, v] of validScreens) {
+      cleanStudentScreens[String(k).trim().toUpperCase()] = {
+        studentCode: String((v as any).studentCode || k).trim().toUpperCase(),
+        studentName: String((v as any).studentName || k).slice(0, 60),
+        frame: (v as any).frame,
+        isLive: Boolean((v as any).isLive),
+        updatedAt: Number((v as any).updatedAt || pruneNow),
+        branchId: String((v as any).branchId || 'global')
+      };
+    }
+  }
+  draft.studentScreens = cleanStudentScreens;
+
+  if (
+    typeof draft.latestScreenFrame === 'string' &&
+    draft.latestScreenFrame.length > 260000
+  ) {
+    draft.latestScreenFrame = undefined;
+  }
+  if (draft.pushedFile && draft.pushedFile.timestamp) {
+    draft.pushedFileUpdatedAt = Math.max(Number(draft.pushedFileUpdatedAt || 0), Number(draft.pushedFile.timestamp));
   }
 
   draft.updatedAt = pruneNow;

@@ -3,12 +3,16 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v21-fast-boot';
+const CACHE_NAME = 'nagah-pwa-v22-scoped-manifests';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [
-  '/manifest.json?v=3',
-  '/manifest-kiosk.json?v=3',
+  '/manifest.json?v=4',
+  '/manifest-kiosk.json?v=4',
+  '/manifest-admin.json?v=4',
+  '/manifest-trainer.json?v=4',
+  '/manifest-student.json?v=4',
+  '/manifest-parent.json?v=4',
   '/logo.png',
   '/icon-192.png?v=3',
   '/icon-512.png?v=3',

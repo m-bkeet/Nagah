@@ -63,6 +63,7 @@ import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOve
 import { InteractiveSessionsView } from './InteractiveSessionsView';
 import { TrainerAddStudentModal } from '../components/trainer/TrainerAddStudentModal';
 import { TrainerPasscodeModal } from '../components/TrainerPasscodeModal';
+import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { OfficialReceiptModal } from '../components/OfficialReceiptModal';
 import { TrainerCollectionCenter, TrainerCollectSubscriptionModal } from '../components/trainer/TrainerCollectionCenter';
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
@@ -195,7 +196,21 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [homeworkSubTab, setHomeworkSubTab] = useState<'recaps' | 'submissions' | 'nagah_cup'>('recaps');
   const [isBookletStudioOpen, setIsBookletStudioOpen] = useState<boolean>(false);
   const [isTrainerDispatchOpen, setIsTrainerDispatchOpen] = useState<boolean>(false);
-  const [sessionInitialTab, setSessionInitialTab] = useState<'roster' | 'studio' | 'activities' | 'recap' | 'calendar' | 'exams'>('roster');
+  const [sessionInitialTab, setSessionInitialTabState] = useState<'roster' | 'studio' | 'activities' | 'recap' | 'calendar' | 'exams'>(() => {
+    try {
+      const saved = sessionStorage.getItem('nagah_trainer_session_tab_v1');
+      if (saved === 'roster' || saved === 'studio' || saved === 'activities' || saved === 'recap' || saved === 'calendar' || saved === 'exams') {
+        return saved;
+      }
+    } catch {}
+    return 'roster';
+  });
+  const setSessionInitialTab = useCallback((tab: 'roster' | 'studio' | 'activities' | 'recap' | 'calendar' | 'exams') => {
+    setSessionInitialTabState(tab);
+    try {
+      sessionStorage.setItem('nagah_trainer_session_tab_v1', tab);
+    } catch {}
+  }, []);
   const [nagahHootSignal, setNagahHootSignal] = useState<number>(0);
   const [isLabInstallerModalOpen, setIsLabInstallerModalOpen] = useState<boolean>(false);
   const [isTrDownloadModalOpen, setIsTrDownloadModalOpen] = useState<boolean>(false);
@@ -1198,14 +1213,16 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 <span className="hidden sm:inline">الرئيسية</span>
               </button>
             )}
-            <div className="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-xs">
-              <img
-                src={portalSettings?.logoUrl || '/logo.png'}
-                alt="النجاح للتدريب"
-                onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
-                className="w-full h-full object-contain"
-              />
-            </div>
+            <LogoUpdateProgressRing size={42} strokeWidth={2.5} showTopBanner={true}>
+              <div className="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-xs">
+                <img
+                  src={portalSettings?.logoUrl || '/logo.png'}
+                  alt="النجاح للتدريب"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            </LogoUpdateProgressRing>
             <div className="min-w-0">
               <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
                 النجاح للتدريب والاستشارات
@@ -1403,16 +1420,20 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           ) : (
             <div className="max-w-md mx-auto my-12 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl dark:shadow-2xl space-y-6 animate-fade-in">
               <div className="text-center space-y-2">
-                <div
-                  onClick={handleHiddenAdminLogoTap}
-                  className="w-20 h-20 mx-auto rounded-3xl bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center p-2.5 shadow-md select-none cursor-default"
-                >
-                  <img
-                    src={portalSettings?.logoUrl || '/logo.png'}
-                    alt="شعار مركز النجاح"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
-                    className="w-full h-full object-contain pointer-events-none"
-                  />
+                <div className="flex justify-center">
+                  <LogoUpdateProgressRing size={88} strokeWidth={3.5}>
+                    <div
+                      onClick={handleHiddenAdminLogoTap}
+                      className="w-20 h-20 rounded-3xl bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center p-2.5 shadow-md select-none cursor-default"
+                    >
+                      <img
+                        src={portalSettings?.logoUrl || '/logo.png'}
+                        alt="شعار مركز النجاح"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
+                        className="w-full h-full object-contain pointer-events-none"
+                      />
+                    </div>
+                  </LogoUpdateProgressRing>
                 </div>
                 <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">تسجيل دخول المدرب والمحاسب (نجاح TR)</h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -1830,6 +1851,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
 
                 <InteractiveSessionsView
                   initialTab={sessionInitialTab}
+                  onActiveTabChange={setSessionInitialTab}
                   trainerScope={memoizedTrainerScope}
                   openNagahHootSignal={nagahHootSignal}
                 />

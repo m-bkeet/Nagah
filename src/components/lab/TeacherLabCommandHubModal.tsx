@@ -17,6 +17,7 @@ import {
   RefreshCw,
   CheckCircle2,
   Maximize2,
+  Minimize2,
   LayoutGrid,
   Rows3,
   BookOpen,
@@ -73,6 +74,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
   const [loading, setLoading] = useState(false);
 
   const [layoutMode, setLayoutMode] = useState<'grid' | 'rows'>('grid');
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedDevice, setSelectedDevice] = useState<any | null>(null);
   const [remoteActive, setRemoteActive] = useState(false);
   const [remoteKeyInput, setRemoteKeyInput] = useState('');
@@ -277,8 +279,21 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[1040] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4" dir="rtl">
-      <div className="w-full max-w-6xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-[1040] bg-slate-950/85 backdrop-blur-md flex items-center justify-center ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-3'
+      }`}
+      dir="rtl"
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden flex flex-col ${
+          isFullscreen
+            ? 'w-screen max-w-none h-[100dvh] max-h-[100dvh] rounded-none border-0'
+            : 'max-w-[96vw] xl:max-w-7xl h-[94dvh] max-h-[94dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
         {/* Header Bar */}
         <div className="px-5 py-4 bg-gradient-to-l from-slate-900 via-indigo-950 to-emerald-950 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
@@ -352,6 +367,16 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
 
             <button
               type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen((f) => !f)}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              title={isFullscreen ? 'تصغير النافذة' : 'ملء الشاشة'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
               className="p-2 rounded-xl bg-white/10 hover:bg-rose-600 text-white cursor-pointer"
               aria-label="إغلاق"
@@ -362,7 +387,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
         </div>
 
         {/* Main Workspace Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5">
           {/* Quick Command Strip: Push URL + Distribute File + Approved App */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
             <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center gap-2">

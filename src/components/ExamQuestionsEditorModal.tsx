@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Plus,
@@ -17,10 +18,13 @@ import {
   ChevronUp,
   FileCheck2,
   Check,
-  RefreshCw
+  RefreshCw,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import { Exam, ExamQuestion } from '../types';
 import { api } from '../services/api';
+import { extractQuestionSourceMeta } from '../utils/bilingualExamTranslator';
 import {
   ICT_CURRICULUM_DATA,
   SEC2_LESSONS_META,
@@ -46,6 +50,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
   onLaunchStudentPreview,
   showToast
 }) => {
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
@@ -132,9 +137,10 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
   };
 
   const handleStartEdit = (q: ExamQuestion) => {
+    const { cleanQuestionText } = extractQuestionSourceMeta(q);
     setEditingQuestionId(q.id);
     setIsAddingNew(false);
-    setQuestionText(q.questionText);
+    setQuestionText(cleanQuestionText || q.questionText);
     setQuestionType((q.questionType as any) || 'mcq');
     setOptions(q.options && q.options.length > 0 ? [...q.options] : ['', '', '', '']);
     setCorrectAnswer(q.correctAnswer || '');
@@ -297,39 +303,53 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[94dvh] overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+  const modalContent = (
+    <div
+      data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+      className={`fixed inset-0 z-[135] bg-slate-950/75 backdrop-blur-md flex items-center justify-center overflow-hidden ${
+        isFullscreen ? 'p-0' : 'p-1.5 sm:p-4'
+      }`}
+      dir="rtl"
+    >
+      <div
+        data-modal-fullscreen={isFullscreen ? 'true' : undefined}
+        className={`bg-white dark:bg-slate-900 w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden transition-all duration-150 ${
+          isFullscreen
+            ? 'w-screen h-[100dvh] max-w-none rounded-none border-0'
+            : 'max-w-[96vw] xl:max-w-7xl h-[94dvh] rounded-2xl sm:rounded-3xl'
+        }`}
+      >
         
         {/* Top Header */}
-        <div className="shrink-0 p-5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white flex flex-wrap items-center justify-between gap-3 shadow-md">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-white/20 backdrop-blur-sm rounded-2xl text-white">
+        <div className="shrink-0 px-4 sm:px-6 py-3.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white flex flex-wrap items-center justify-between gap-3 shadow-md">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 bg-white/20 backdrop-blur-sm rounded-2xl text-white shrink-0">
               <FileCheck2 className="w-6 h-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-black">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-xl font-black">
                   معاينة وتعديل أسئلة الاختبار 📝
                 </h2>
                 <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-white/20 text-white">
                   {questions.length} أسئلة
                 </span>
               </div>
-              <p className="text-xs text-blue-100 mt-0.5">
+              <p className="text-xs sm:text-sm text-blue-100 mt-0.5 truncate">
                 {examTitle} • ({durationMinutes} دقيقة | الدرجة الكلية: {totalMarks})
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             {/* Student Preview Button */}
             <button
+              type="button"
               onClick={() => {
                 onClose();
                 onLaunchStudentPreview(exam);
               }}
-              className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-amber-400/30 transition-all cursor-pointer"
+              className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-md shadow-amber-400/30 transition-all cursor-pointer"
               title="تجربة الاختبار في وضع الطالب"
             >
               <Eye className="w-4 h-4" />
@@ -337,8 +357,20 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
             </button>
 
             <button
+              type="button"
+              data-modal-fs-toggle="true"
+              onClick={() => setIsFullscreen(v => !v)}
+              className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer"
+              title={isFullscreen ? 'تصغير للوضع العادي' : 'تكبير لملء الشاشة بالكامل'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              <span>{isFullscreen ? 'حجم عادي' : 'ملء الشاشة'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
-              className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
+              className="p-2 text-white/80 hover:text-white hover:bg-white/15 rounded-xl transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -809,9 +841,22 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1.5 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="w-6 h-6 rounded-lg bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xs font-black">
-                          {idx + 1}
-                        </span>
+                        {(() => {
+                          const { sourceLabel } = extractQuestionSourceMeta(q);
+                          return (
+                            <span
+                              title={sourceLabel ? `المصدر: ${sourceLabel}` : `السؤال رقم ${idx + 1}`}
+                              className="group/qsrc relative w-6 h-6 rounded-lg bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xs font-black cursor-help"
+                            >
+                              {idx + 1}
+                              {sourceLabel && (
+                                <span className="pointer-events-none opacity-0 group-hover/qsrc:opacity-100 transition-opacity absolute bottom-full right-0 mb-1.5 z-50 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-amber-200 text-[11px] font-bold shadow-lg border border-amber-400/40">
+                                  📚 المصدر: {sourceLabel}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })()}
 
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 dark:bg-slate-750 text-slate-700 dark:text-slate-300">
                           {q.questionType === 'mcq' && 'اختيار من متعدد 🔘'}
@@ -827,7 +872,7 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
                       </div>
 
                       <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white pt-1">
-                        {q.questionText}
+                        {extractQuestionSourceMeta(q).cleanQuestionText}
                       </h4>
                     </div>
 
@@ -937,4 +982,6 @@ export const ExamQuestionsEditorModal: React.FC<ExamQuestionsEditorModalProps> =
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

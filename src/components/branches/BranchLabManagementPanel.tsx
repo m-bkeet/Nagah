@@ -29,7 +29,8 @@ import {
   History,
   Gauge,
   FileText,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Pencil
 } from 'lucide-react';
 import { Branch } from '../../types';
 import { LabAgentInstallerModal } from '../lab/LabAgentInstallerModal';
@@ -90,6 +91,9 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
   const [newAppRole, setNewAppRole] = useState<'nagah_lab' | 'nagah_tr' | 'nagah'>('nagah_lab');
   const [issuedCredentials, setIssuedCredentials] = useState<{ deviceId: string; deviceToken: string } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
+  const [editingDeviceName, setEditingDeviceName] = useState<string>('');
+  const [savingRename, setSavingRename] = useState(false);
 
   // Branch setup
   const [showBranchProvision, setShowBranchProvision] = useState(false);
@@ -518,6 +522,31 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
       }
     } catch {
       onToast?.('تعذر الإلغاء', 'error');
+    }
+  };
+
+  const handleRenameDevice = async (deviceId: string) => {
+    const trimmed = editingDeviceName.trim();
+    if (!trimmed) return;
+    setSavingRename(true);
+    try {
+      const res = await fetch(`/api/lab-agents/${encodeURIComponent(deviceId)}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ machineName: trimmed, labSeatLabel: trimmed })
+      }).then((r) => r.json());
+      if (res?.success) {
+        onToast?.('تم تحديث اسم الجهاز بنجاح', 'success');
+        setEditingDeviceId(null);
+        setEditingDeviceName('');
+        loadAll();
+      } else {
+        onToast?.(res?.error || 'تعذر تحديث الاسم', 'error');
+      }
+    } catch {
+      onToast?.('تعذر الاتصال بالخادم', 'error');
+    } finally {
+      setSavingRename(false);
     }
   };
 
@@ -1037,25 +1066,67 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
                       className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <LogoUpdateProgressRing
                             size={36}
                             strokeWidth={2.5}
                             showTopBanner={false}
-                            overrideProgress={pct}
-                            overridePhase={phase}
+                            progressOverride={{
+                              updatePhase: phase,
+                              downloadProgressPct: pct
+                            }}
                           >
-                            <div className="w-8 h-8 rounded-full bg-sky-600 text-white flex items-center justify-center">
+                            <div className={`w-8 h-8 rounded-full text-white flex items-center justify-center ${dev.status === 'online' ? 'bg-emerald-600' : 'bg-slate-500'}`}>
                               <Monitor className="w-4 h-4" />
                             </div>
                           </LogoUpdateProgressRing>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-black text-sm text-slate-900 dark:text-white truncate">{dev.machineName}</span>
-                              <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300">{appRoleLabel}</span>
-                            </div>
+                          <div className="min-w-0 flex-1">
+                            {editingDeviceId === dev.deviceId ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  value={editingDeviceName}
+                                  onChange={(e) => setEditingDeviceName(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleRenameDevice(dev.deviceId);
+                                    if (e.key === 'Escape') setEditingDeviceId(null);
+                                  }}
+                                  placeholder="اسم الجهاز..."
+                                  className="px-2 py-1 rounded-lg border border-sky-400 bg-white dark:bg-slate-900 text-xs font-black text-slate-900 dark:text-white flex-1 min-w-0"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingRename}
+                                  onClick={() => handleRenameDevice(dev.deviceId)}
+                                  className="p-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer disabled:opacity-50"
+                                  title="حفظ الاسم"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-black text-sm text-slate-900 dark:text-white truncate">
+                                  {dev.labSeatLabel || dev.machineName}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingDeviceId(dev.deviceId);
+                                    setEditingDeviceName(dev.labSeatLabel || dev.machineName || '');
+                                  }}
+                                  className="p-1 rounded-md text-slate-400 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950/50 cursor-pointer shrink-0"
+                                  title="تعديل اسم الجهاز"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                                <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300 shrink-0">{appRoleLabel}</span>
+                              </div>
+                            )}
                             <div className="text-[11px] text-slate-500 truncate">
                               {dev.branchName || dev.branchId} · {dev.labName}
+                              {dev.ipAddress ? ` · ${dev.ipAddress}` : ''}
+                              {dev.agentVersion ? ` · v${dev.agentVersion}` : ''}
                             </div>
                           </div>
                         </div>
@@ -1069,7 +1140,13 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
                           }`}
                         >
                           {dev.status === 'online' ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-                          <span>{dev.status === 'online' ? 'متصل' : dev.status === 'revoked' ? 'موقوف' : 'غير متصل'}</span>
+                          <span>
+                            {dev.status === 'online'
+                              ? '🟢 شغال (متصل)'
+                              : dev.status === 'revoked'
+                              ? 'موقوف'
+                              : '⚫ مقفول (غير متصل)'}
+                          </span>
                         </span>
                       </div>
 
@@ -1077,13 +1154,15 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
                         <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
                           <span className="text-slate-400 block">المستخدم الحالي</span>
                           <span className="font-black text-slate-800 dark:text-slate-100 truncate block">
-                            {dev.currentStudentName || dev.currentStudentCode || 'متاح'}
+                            {dev.currentStudentName || dev.currentStudentCode || (dev.status === 'online' ? 'شاشة القفل' : '—')}
                           </span>
                         </div>
                         <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
-                          <span className="text-slate-400 block">آخر ظهور</span>
+                          <span className="text-slate-400 block">آخر ظهور / حالة الطاقة</span>
                           <span className="font-mono font-bold text-slate-700 dark:text-slate-200 block">
-                            {dev.lastHeartbeatAt ? new Date(dev.lastHeartbeatAt).toLocaleTimeString('ar-EG') : '—'}
+                            {dev.lastHeartbeatAt
+                              ? `${new Date(dev.lastHeartbeatAt).toLocaleTimeString('ar-EG')} · ${dev.status === 'online' ? 'فيه باور' : 'بدون باور'}`
+                              : 'بدون باور'}
                           </span>
                         </div>
                       </div>

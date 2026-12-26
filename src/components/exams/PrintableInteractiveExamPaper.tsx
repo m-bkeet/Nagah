@@ -15,7 +15,7 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { evaluateAnswerByKeywords } from '../../utils/examAnswerEvaluator';
-import { renderHighlightedQuestionText, resolveArabicQuestionExplanation } from '../../utils/examKeywordHighlighter';
+import { renderHighlightedQuestionText, SmartQuestionTranslationBox } from '../../utils/examKeywordHighlighter';
 
 export type ExamPaperStyle = 'nagah_official' | 'review_violet';
 
@@ -1351,9 +1351,13 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                           </div>
                         </div>
                         {!blankPrintMode && isExplanationOpen(q.id) && (
-                          <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
-                            <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
-                            {resolveArabicQuestionExplanation(q)}
+                          <div className="nagah-no-print mt-1.5 animate-in fade-in">
+                            <SmartQuestionTranslationBox
+                              question={q}
+                              showAnswer={Boolean(isSubmitted)}
+                              autoFetch={true}
+                              compact={true}
+                            />
                           </div>
                         )}
                       </div>
@@ -1453,9 +1457,13 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                         )}
                       </div>
                       {!blankPrintMode && isExplanationOpen(q.id) && (
-                        <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
-                          <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
-                          {resolveArabicQuestionExplanation(q)}
+                        <div className="nagah-no-print mt-1.5 animate-in fade-in">
+                          <SmartQuestionTranslationBox
+                            question={q}
+                            showAnswer={Boolean(isSubmitted)}
+                            autoFetch={true}
+                            compact={true}
+                          />
                         </div>
                       )}
                       {!blankPrintMode && isSubmitted && res && !res.isCorrect && (
@@ -1667,9 +1675,13 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                         )}
                       </div>
                       {!blankPrintMode && isExplanationOpen(q.id) && (
-                        <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
-                          <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
-                          {resolveArabicQuestionExplanation(q)}
+                        <div className="nagah-no-print mt-1.5 animate-in fade-in">
+                          <SmartQuestionTranslationBox
+                            question={q}
+                            showAnswer={Boolean(isSubmitted)}
+                            autoFetch={true}
+                            compact={true}
+                          />
                         </div>
                       )}
                       {!blankPrintMode && isSubmitted && res && !res.isCorrect && (
@@ -1813,9 +1825,13 @@ export const PrintableInteractiveExamPaper: React.FC<PrintableInteractiveExamPap
                       </div>
                     </div>
                     {!blankPrintMode && isExplanationOpen(q.id) && (
-                      <div dir="rtl" className="nagah-no-print mt-1.5 p-2.5 rounded-xl bg-indigo-50/95 border border-indigo-200 text-xs font-medium text-indigo-950 text-right leading-relaxed shadow-xs animate-in fade-in">
-                        <span className="font-black text-indigo-700">💡 توضيح وترجمة السؤال بالعربي: </span>
-                        {resolveArabicQuestionExplanation(q)}
+                      <div className="nagah-no-print mt-1.5 animate-in fade-in">
+                        <SmartQuestionTranslationBox
+                          question={q}
+                          showAnswer={Boolean(isSubmitted)}
+                          autoFetch={true}
+                          compact={true}
+                        />
                       </div>
                     )}
                     {blankPrintMode ? (

@@ -33,6 +33,7 @@ export interface DesktopReleaseManifestItem {
   releasePageUrl: string;
   latestReleaseTag?: string | null;
   downloadAvailable?: boolean;
+  hasPublishedAsset?: boolean;
   githubSynced?: boolean;
   sha256: string;
   sizeBytes: number;
@@ -136,19 +137,80 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
 
   if (!isOpen) return null;
 
-  const friendlyName = titleOverride || manifest?.displayNameAr || APP_FRIENDLY_NAME[appKey];
+  const friendlyName = titleOverride || manifest?.displayNameAr || manifest?.productAr || APP_FRIENDLY_NAME[appKey];
   const hasRealHash = Boolean(manifest?.sha256 && /^[a-f0-9]{64}$/i.test(manifest.sha256.trim()));
-  const canDirectDownload = Boolean(manifest?.downloadAvailable && manifest?.downloadUrl);
+  const canDirectDownload = Boolean(manifest?.downloadUrl) && (manifest?.hasPublishedAsset !== false || manifest?.downloadAvailable === true);
 
-  const triggerBrowserSaveFallback = (url: string, fileName: string) => {
+  const proxyDownloadUrl = `/api/lab-agents/download?app=${encodeURIComponent(appKey)}`;
+
+  const triggerSameOriginDownload = (url: string, fileName: string) => {
+    // Avoid target="_blank" so iframe/Electron popup blockers never kill the download
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
+    window.setTimeout(() => {
+      try { document.body.removeChild(a); } catch {}
+    }, 500);
+  };
+
+  const handleElectronDownload = async (saveAs: boolean): Promise<boolean> => {
+    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+    if (!desktopBridge || typeof desktopBridge.downloadFile !== 'function' || !manifest) {
+      return false;
+    }
+    setIsDownloading(true);
+    setDownloadPct(0);
+    setDownloadedBytes(0);
+    setTotalBytes(manifest.sizeBytes || 0);
+    setDownloadError('');
+    setDownloadSuccessMsg('');
+
+    let unsub: (() => void) | null = null;
+    if (typeof desktopBridge.onDownloadProgress === 'function') {
+      unsub = desktopBridge.onDownloadProgress((p: any) => {
+        if (typeof p?.pct === 'number') setDownloadPct(p.pct);
+        if (typeof p?.received === 'number') setDownloadedBytes(p.received);
+        if (typeof p?.total === 'number' && p.total > 0) setTotalBytes(p.total);
+      });
+    }
+    try {
+      const res = await desktopBridge.downloadFile({
+        url: manifest.downloadUrl,
+        fileName: manifest.fileName,
+        saveAs
+      });
+      if (res?.ok) {
+        setDownloadPct(100);
+        setDownloadSuccessMsg(`تم حفظ ${manifest.fileName} بنجاح في: ${res.filePath || 'مجلد التنزيلات'} ✅`);
+      } else if (res?.canceled) {
+        setDownloadError('تم إلغاء اختيار مكان الحفظ.');
+      } else {
+        setDownloadError(res?.error || 'فشل تنزيل الملف — جرّب فتح صفحة الإصدارات.');
+      }
+    } catch {
+      setDownloadError('تعذر إتمام التنزيل المباشر — جرّب فتح صفحة الإصدارات.');
+    } finally {
+      try { unsub?.(); } catch {}
+      setIsDownloading(false);
+    }
+    return true;
+  };
+
+  const handleDirectSave = async () => {
+    if (!manifest || isDownloading) return;
+    if (!canDirectDownload) {
+      setDownloadError('لم يتم نشر ملف التثبيت (.exe) بعد في GitHub Releases — يمكنك فتح صفحة الإصدارات للتحقق.');
+      return;
+    }
+    if (await handleElectronDownload(false)) return;
+
+    setDownloadError('');
+    setDownloadPct(100);
+    triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
+    setDownloadSuccessMsg(`تم بدء تنزيل وحفظ ${manifest.fileName} في مجلد التنزيلات بجهازك ✅`);
   };
 
   const handleStartDownload = async () => {
@@ -157,6 +219,9 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
       setDownloadError('لم يتم نشر ملف التثبيت (.exe) بعد في GitHub Releases — يمكنك فتح صفحة الإصدارات للتحقق.');
       return;
     }
+
+    // Native Windows Save As dialog when running inside Nagah Desktop App
+    if (await handleElectronDownload(true)) return;
 
     setIsDownloading(true);
     setDownloadPct(0);
@@ -168,10 +233,45 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
     const controller = new AbortController();
     abortRef.current = controller;
 
+    const isVercelHost =
+      typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
+
+    // On Vercel serverless, streaming an 80MB .exe through Lambda exceeds the 4.5MB response limit;
+    // trigger the verified server redirect straight to GitHub's signed download asset instead.
+    if (isVercelHost) {
+      triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
+      setDownloadPct(100);
+      setDownloadSuccessMsg(`تم بدء تنزيل ${manifest.fileName} مباشرة عبر المتصفح — يمكنك اختيار مجلد الحفظ من إعدادات المتصفح ✅`);
+      setIsDownloading(false);
+      abortRef.current = null;
+      return;
+    }
+
     try {
-      const response = await fetch(manifest.downloadUrl, {
-        signal: controller.signal,
-        mode: 'cors'
+      // Prompt Save File Picker FIRST (must happen directly inside user gesture)
+      let fileHandle: any = null;
+      if (typeof (window as any).showSaveFilePicker === 'function') {
+        try {
+          fileHandle = await (window as any).showSaveFilePicker({
+            suggestedName: manifest.fileName,
+            types: [
+              {
+                description: 'Windows Installer (.exe)',
+                accept: { 'application/octet-stream': ['.exe'] }
+              }
+            ]
+          });
+        } catch (pickerErr: any) {
+          if (pickerErr?.name === 'AbortError') {
+            setDownloadError('تم إلغاء اختيار مكان الحفظ.');
+            return;
+          }
+          fileHandle = null;
+        }
+      }
+
+      const response = await fetch(`${proxyDownloadUrl}&mode=stream`, {
+        signal: controller.signal
       });
 
       if (!response.ok) {
@@ -182,16 +282,41 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
       setTotalBytes(contentLength);
 
       if (!response.body) {
-        triggerBrowserSaveFallback(manifest.downloadUrl, manifest.fileName);
+        triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
         setDownloadPct(100);
-        setDownloadSuccessMsg(`تم بدء تنزيل ${manifest.fileName} عبر المتصفح.`);
+        setDownloadSuccessMsg(`تم بدء تنزيل ${manifest.fileName} عبر المتصفح ✅`);
         return;
       }
 
       const reader = response.body.getReader();
-      const chunks: BlobPart[] = [];
       let received = 0;
 
+      if (fileHandle) {
+        const writable = await fileHandle.createWritable();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              await writable.write(value);
+              received += value.byteLength;
+              setDownloadedBytes(received);
+              if (contentLength > 0) {
+                setDownloadPct(Math.min(99, Math.round((received / contentLength) * 100)));
+              }
+            }
+          }
+          await writable.close();
+          setDownloadPct(100);
+          setDownloadSuccessMsg(`تم تنزيل وحفظ ${manifest.fileName} في المكان الذي اخترته بنجاح ✅`);
+          return;
+        } catch (writeErr) {
+          try { await writable.abort(); } catch {}
+          throw writeErr;
+        }
+      }
+
+      const chunks: BlobPart[] = [];
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -206,51 +331,21 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
       }
 
       const blob = new Blob(chunks, { type: 'application/octet-stream' });
-
-      // Prefer native Save File Picker on supported Windows desktop Chromium browsers
-      if (typeof (window as any).showSaveFilePicker === 'function') {
-        try {
-          const handle = await (window as any).showSaveFilePicker({
-            suggestedName: manifest.fileName,
-            types: [
-              {
-                description: 'Windows Installer (.exe)',
-                accept: { 'application/octet-stream': ['.exe'] }
-              }
-            ]
-          });
-          const writable = await handle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          setDownloadPct(100);
-          setDownloadSuccessMsg(`تم تنزيل وحفظ ${manifest.fileName} بنجاح ✅`);
-          return;
-        } catch (pickerErr: any) {
-          if (pickerErr?.name === 'AbortError') {
-            setDownloadError('تم إلغاء اختيار مكان الحفظ.');
-            return;
-          }
-          // Fall through to standard anchor download
-        }
-      }
-
       const objectUrl = URL.createObjectURL(blob);
-      triggerBrowserSaveFallback(objectUrl, manifest.fileName);
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+      triggerSameOriginDownload(objectUrl, manifest.fileName);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
       setDownloadPct(100);
-      setDownloadSuccessMsg(`تم اكتمال تنزيل ${manifest.fileName} بنجاح ✅`);
+      setDownloadSuccessMsg(`تم اكتمال تنزيل وحفظ ${manifest.fileName} بنجاح ✅`);
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         setDownloadError('تم إيقاف التنزيل.');
       } else {
-        // GitHub Releases assets redirect to objects.githubusercontent.com which may enforce CORS on fetch();
-        // Fallback to direct browser download cleanly!
         try {
-          triggerBrowserSaveFallback(manifest.downloadUrl, manifest.fileName);
+          triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
           setDownloadPct(100);
-          setDownloadSuccessMsg(`تم تحويل التنزيل مباشرة إلى مدير التنزيلات في المتصفح (${manifest.fileName}).`);
+          setDownloadSuccessMsg(`تم تحويل تنزيل ${manifest.fileName} إلى مدير التنزيلات بالمتصفح ✅`);
         } catch {
-          setDownloadError('فشل تنزيل الملف تلقائياً — جرّب فتح رابط GitHub Releases مباشرة.');
+          setDownloadError('فشل تنزيل الملف تلقائياً — جرّب فتح صفحة الإصدارات (GitHub) مباشرة.');
         }
       }
     } finally {
@@ -481,12 +576,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                 <button
                   type="button"
                   disabled={isDownloading || !canDirectDownload}
-                  onClick={() => {
-                    if (!manifest || !canDirectDownload) return;
-                    triggerBrowserSaveFallback(manifest.downloadUrl, manifest.fileName);
-                    setDownloadPct(100);
-                    setDownloadSuccessMsg(`تم بدء تنزيل وحفظ ${manifest.fileName} عبر المتصفح.`);
-                  }}
+                  onClick={handleDirectSave}
                   className="flex-1 min-w-[120px] py-3 px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors shadow-sm"
                 >
                   <Download className="w-4 h-4" />
@@ -507,10 +597,11 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                   href={manifest.releasePageUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  title="فتح صفحة الإصدارات الرسمية على GitHub Releases"
                   className="py-3 px-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs flex items-center gap-1.5"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>الإصدارات</span>
+                  <span>صفحة الإصدارات (GitHub)</span>
                 </a>
 
                 <button
