@@ -13,6 +13,7 @@ const PortalsQuickMenu = lazy(() => import('./PortalsQuickMenu').then((m) => ({ 
 const CloudQuotaMonitorModal = lazy(() => import('./CloudQuotaMonitorModal').then((m) => ({ default: m.CloudQuotaMonitorModal })));
 const PlatformGuideModal = lazy(() => import('./PlatformGuideModal').then((m) => ({ default: m.PlatformGuideModal })));
 const PortalControlModal = lazy(() => import('./PortalControlModal').then((m) => ({ default: m.PortalControlModal })));
+const DesktopUpdateCenterModal = lazy(() => import('./DesktopUpdateCenterModal').then((m) => ({ default: m.DesktopUpdateCenterModal })));
 import {
   usePortalControl,
   getClosedSummary,
@@ -81,6 +82,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [isPortalControlOpen, setIsPortalControlOpen] = useState(false);
+  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [showCalendarModal, setShowCalendarModal] = useState(false);
   const [calendarMonthDate, setCalendarMonthDate] = useState<Date>(() => {
     const parsed = selectedDate ? new Date(`${selectedDate}T12:00:00`) : new Date();
@@ -1310,7 +1312,25 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
               </div>
 
               {/* Desktop App Settings, Roles & Auto-Update Launcher */}
-              <div className="py-1.5 border-b border-slate-200 dark:border-slate-700">
+              <div className="py-1.5 border-b border-slate-200 dark:border-slate-700 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUserMenu(false);
+                    setIsUpdateModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
+                  title="التحقق من التحديثات وتطبيق الديسكتوب"
+                >
+                  <div className="flex items-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>التحقق من التحديثات (تحديث المنصة)</span>
+                  </div>
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    v1.3.0
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1328,7 +1348,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                 >
                   <div className="flex items-center gap-2">
                     <Laptop className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                    <span>إعدادات الديسكتوب والتحديثات</span>
+                    <span>إعدادات الديسكتوب والشبكة</span>
                   </div>
                   <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
                     Ctrl+Shift+Alt+S
@@ -1665,6 +1685,16 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </div>,
           document.body
         )}
+      {/* Desktop Update Center Modal */}
+      {isUpdateModalOpen && (
+        <Suspense fallback={null}>
+          <DesktopUpdateCenterModal
+            isOpen={isUpdateModalOpen}
+            onClose={() => setIsUpdateModalOpen(false)}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
     </header>
 
     {/* Slim Non-Blocking Warning Strip when Lab or any External Portal/Permission is Closed */}

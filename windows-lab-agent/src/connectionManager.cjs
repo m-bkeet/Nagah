@@ -106,30 +106,68 @@ class LabConnectionManager {
     writeJsonAtomic('agent-config.json', this.config);
   }
 
-  getCandidateServers() {
-    const localUrl = String(this.config.localServerUrl || '').replace(/\/+$/, '');
-    const cloudUrl = String(this.config.cloudServerUrl || '').replace(/\/+$/, '');
-    if (this.config.mode === 'local') {
-      return localUrl ? [{ channel: 'local', url: localUrl }] : [];
-    }
-    if (this.config.mode === 'cloud') {
-      return cloudUrl ? [{ channel: 'cloud', url: cloudUrl }] : [];
-    }
-    // Dual Mode: Local LAN priority with optional Cloud failover
-    const list = [];
-    if (this.config.localPriority !== false && localUrl) {
-      list.push({ channel: 'local', url: localUrl });
-    }
-    if (this.config.autoFailoverToCloud !== false && cloudUrl) {
-      list.push({ channel: 'cloud', url: cloudUrl });
-    }
-    if (this.config.localPriority === false && localUrl) {
-      list.push({ channel: 'local', url: localUrl });
-    }
-    return list;
+  getPrimaryMacAddress() {
+    try {
+      const nets = os.networkInterfaces();
+      for (const list of Object.values(nets)) {
+        for (const n of list || []) {
+          if (n && !n.internal && n.mac && n.mac !== '00:00:00:00:00:00') {
+            return n.mac;
+          }
+        }
+      }
+    } catch {}
+    return '00-00-00-00-00-00';
   }
 
-  async requestJson(apiPath, { method = 'POST', body, timeoutMs = 6000, idempotencyKey } = {}) {
+  async ensureAutoEnrolled(appRole, agentVersion) {
+    // If we already have a deviceToken and deviceId, verify via heartbeat or try auto-enroll if unauthorized
+    const candidates = this.getCandidateServers();
+    const macAddress = this.getPrimaryMacAddress();
+    const machineName = this.config.machineName || os.hostname();
+
+    for (const candidate of candidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch(`${candidate.url}/api/lab-agents/agent/auto-enroll`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceId: this.config.deviceId || `DEV-${machineName}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+            deviceToken: this.config.deviceToken || '',
+            machineName,
+            macAddress,
+            appRole: appRole || 'nagah_lab',
+            agentVersion: agentVersion || '1.4.0',
+            osVersion: `${os.type()} ${os.release()} (${os.arch()})`
+          }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.deviceId && data?.deviceToken) {
+          this.saveRegistration({
+            deviceId: data.deviceId,
+            deviceToken: data.deviceToken,
+            branchId: data.branchId || this.config.branchId || 'main',
+            labName: data.labName || this.config.labName || 'المعمل الرئيسي',
+            commandSigningSecret: data.commandSigningSecret || this.config.commandSigningSecret || ''
+          });
+          this.activeEndpoint = candidate.url;
+          this.activeChannel = candidate.channel;
+          this.consecutiveFailures = 0;
+          appendDiagnosticLog('INFO', 'ConnectionManager', 'Auto-enrolled device successfully', { deviceId: data.deviceId, channel: candidate.channel });
+          return true;
+        }
+      } catch (err) {
+        clearTimeout(timer);
+      }
+    }
+    return false;
+  }
+
+  async requestJson(apiPath, { method = 'POST', body, timeoutMs = 2500, idempotencyKey } = {}) {
     const candidates = this.getCandidateServers();
     let lastError = new Error('لا يوجد خادم متصل ضمن سياسة الاتصال الحالية');
 
@@ -162,8 +200,13 @@ class LabConnectionManager {
           this.consecutiveFailures = 0;
           return { ok: true, status: res.status, channel: candidate.channel, serverUrl: candidate.url, data };
         }
-        // Auth failure (401/403) should not failover silently
+        // Auth failure (401/403) -> try auto-enroll once
         if (res.status === 401 || res.status === 403) {
+          const enrolled = await this.ensureAutoEnrolled();
+          if (enrolled) {
+            // Retry request once with new token
+            return this.requestJson(apiPath, { method, body, timeoutMs, idempotencyKey });
+          }
           return { ok: false, status: res.status, channel: candidate.channel, serverUrl: candidate.url, data };
         }
         lastError = new Error(data?.error || `HTTP ${res.status}`);

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { verifyBranchPairingKey } from './branchGatewayAndTestStore.ts';
+import { loadLabAgentsHubCloud, saveLabAgentsHubCloud } from './firestoreStorage.ts';
 
 export type LabConnectionMode = 'cloud' | 'local' | 'dual';
 export type ReleaseChannel = 'stable' | 'testing';
@@ -258,7 +259,7 @@ function defaultPolicy(): LabConnectionPolicy {
     autoCloseSessionOnTimeout: true,
     sessionTimeoutMinutes: 90,
     allowedApps: ['NagahLabStudent', 'msedge.exe', 'chrome.exe', 'code.exe', 'notepad.exe'],
-    targetAgentVersion: '1.2.0',
+    targetAgentVersion: '1.4.0',
     releaseChannel: 'stable',
     silentUpdateEnabled: true,
     deferUpdateDuringActiveSession: true,
@@ -304,7 +305,7 @@ function loadHub(): LabAgentHubState {
   return hubState;
 }
 
-function persistHub() {
+function persistHub(forceCloud = false) {
   try {
     const h = loadHub();
     const filePath = getHubFilePath();
@@ -313,8 +314,42 @@ function persistHub() {
     fs.writeFileSync(tmp, JSON.stringify(h, null, 2), 'utf-8');
     fs.renameSync(tmp, filePath);
   } catch (err) {
-    console.warn('[LabAgentHub] Persist failed:', err);
+    // On Vercel serverless / read-only FS, local disk write is skipped gracefully
   }
+  try {
+    const h = loadHub();
+    saveLabAgentsHubCloud(h.devices, forceCloud).catch(() => {});
+  } catch {}
+}
+
+export async function syncLabAgentsHubFromCloud(force = false): Promise<void> {
+  try {
+    const cloudDevices = await loadLabAgentsHubCloud(force);
+    if (!cloudDevices || typeof cloudDevices !== 'object') return;
+    const h = loadHub();
+    let changed = false;
+    for (const [id, cd] of Object.entries(cloudDevices)) {
+      if (!cd || typeof cd !== 'object' || !id) continue;
+      const local = h.devices[id];
+      const cloudHb = Date.parse(String(cd.lastHeartbeatAt || '0')) || 0;
+      const localHb = local ? Date.parse(String(local.lastHeartbeatAt || '0')) || 0 : -1;
+      if (!local || cloudHb > localHb || (cd.status === 'revoked' && local.status !== 'revoked')) {
+        h.devices[id] = {
+          ...(local || {}),
+          ...cd,
+          deviceId: cd.deviceId || id
+        };
+        changed = true;
+      }
+    }
+    if (changed) {
+      try {
+        const filePath = getHubFilePath();
+        fs.mkdirSync(path.dirname(filePath), { recursive: true });
+        fs.writeFileSync(filePath, JSON.stringify(h, null, 2), 'utf-8');
+      } catch {}
+    }
+  } catch {}
 }
 
 export function appendLabAudit(entry: Omit<LabAgentAuditEntry, 'id' | 'timestamp'>) {
@@ -464,6 +499,7 @@ export function registerLabAgentDevice(params: {
     status: 'ok',
     details: `Registered ${record.machineName} (${record.labName}, role=${record.appRole}) in branch ${record.branchId}`
   });
+  persistHub(true);
 
   const { deviceTokenHash: _hidden, ...publicDevice } = record;
   return {
@@ -472,6 +508,152 @@ export function registerLabAgentDevice(params: {
     commandSigningSecret: deriveDeviceCommandKey(deviceId),
     policy: getLabConnectionPolicy()
   };
+}
+
+export async function autoEnrollLabAgentDevice(params: {
+  deviceId?: string;
+  machineName: string;
+  macAddress?: string;
+  ipAddress?: string;
+  osVersion?: string;
+  agentVersion?: string;
+  appRole?: DesktopAppRole;
+  branchId?: string;
+  branchName?: string;
+  labName?: string;
+}): Promise<{
+  device: Omit<LabAgentRecord, 'deviceTokenHash'>;
+  deviceToken: string;
+  commandSigningSecret: string;
+  policy: LabConnectionPolicy;
+  alreadyExisted: boolean;
+}> {
+  await syncLabAgentsHubFromCloud(false);
+  const h = loadHub();
+  const cleanMachine = String(params.machineName || 'LAB-PC').trim() || 'LAB-PC';
+  const normMac = String(params.macAddress || '').trim().toLowerCase();
+  const normRole = normalizeDesktopAppRole(params.appRole || 'nagah_lab');
+
+  const existing = Object.values(h.devices).find(
+    (d) =>
+      d.status !== 'revoked' &&
+      ((params.deviceId && d.deviceId === params.deviceId) ||
+        (normMac && d.macAddress && d.macAddress.toLowerCase() === normMac) ||
+        (d.machineName.toLowerCase() === cleanMachine.toLowerCase() &&
+          normalizeDesktopAppRole(d.appRole) === normRole))
+  );
+
+  const safeHostSlug = cleanMachine.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase().slice(0, 14) || 'PC';
+  const deviceId =
+    existing?.deviceId ||
+    (params.deviceId && /^WIN-/i.test(params.deviceId) ? params.deviceId : null) ||
+    `WIN-${normRole === 'nagah_tr' ? 'TR' : 'LAB'}-${safeHostSlug}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+  const rawDeviceToken = `nglab_${crypto.randomBytes(24).toString('base64url')}`;
+  const nowIso = new Date().toISOString();
+
+  const record: LabAgentRecord = {
+    deviceId,
+    machineName: existing?.machineName || cleanMachine,
+    labSeatLabel: existing?.labSeatLabel || cleanMachine,
+    branchId: existing?.branchId || params.branchId || 'branch-1',
+    branchName: existing?.branchName || params.branchName || 'الفرع الرئيسي',
+    labName: existing?.labName || params.labName || 'المعمل الرئيسي',
+    macAddress: params.macAddress || existing?.macAddress || '',
+    ipAddress: params.ipAddress || existing?.ipAddress || '',
+    osVersion: params.osVersion || existing?.osVersion || 'Windows 10/11 x64',
+    agentVersion: params.agentVersion || existing?.agentVersion || h.policy.targetAgentVersion,
+    appRole: normRole,
+    connectionMode: existing?.connectionMode || h.policy.mode,
+    activeServerUrl: existing?.activeServerUrl || h.policy.cloudServerUrl,
+    status: 'online',
+    registeredAt: existing?.registeredAt || nowIso,
+    lastHeartbeatAt: nowIso,
+    currentStudentCode: existing?.currentStudentCode || null,
+    currentStudentName: existing?.currentStudentName || null,
+    currentStudentPhoto: existing?.currentStudentPhoto || null,
+    currentGroupId: existing?.currentGroupId || null,
+    sessionActive: existing?.sessionActive || false,
+    sessionLocked: existing?.sessionLocked || false,
+    focusLocked: existing?.focusLocked || false,
+    updateStatus: existing?.updateStatus || 'up_to_date',
+    updatePhase: existing?.updatePhase || 'idle',
+    downloadProgressPct: existing?.downloadProgressPct || 0,
+    alerts: existing?.alerts || [],
+    deviceTokenHash: hashDeviceToken(rawDeviceToken)
+  };
+
+  h.devices[deviceId] = record;
+  appendLabAudit({
+    action: existing ? 'device_auto_reconnected' : 'device_auto_enrolled',
+    deviceId,
+    branchId: record.branchId,
+    actorId: deviceId,
+    actorName: record.machineName,
+    actorRole: 'windows_agent',
+    status: 'ok',
+    details: `${existing ? 'Reconnected' : 'Auto-enrolled'} ${record.machineName} (${normRole}, IP=${record.ipAddress || 'n/a'})`
+  });
+  persistHub(true);
+
+  const { deviceTokenHash: _hidden, ...publicDevice } = record;
+  return {
+    device: publicDevice,
+    deviceToken: rawDeviceToken,
+    commandSigningSecret: deriveDeviceCommandKey(deviceId),
+    policy: getLabConnectionPolicy(),
+    alreadyExisted: Boolean(existing)
+  };
+}
+
+export function renameLabAgentDevice(
+  deviceId: string,
+  patch: { machineName?: string; labSeatLabel?: string; labName?: string; branchId?: string; branchName?: string },
+  actor: { id: string; name: string; role: string }
+): Omit<LabAgentRecord, 'deviceTokenHash'> | null {
+  const h = loadHub();
+  const dev = h.devices[deviceId];
+  if (!dev) return null;
+  if (patch.machineName && patch.machineName.trim()) dev.machineName = patch.machineName.trim();
+  if (patch.labSeatLabel !== undefined) dev.labSeatLabel = patch.labSeatLabel.trim() || dev.machineName;
+  if (patch.labName && patch.labName.trim()) dev.labName = patch.labName.trim();
+  if (patch.branchId && patch.branchId.trim()) dev.branchId = patch.branchId.trim();
+  if (patch.branchName !== undefined) dev.branchName = patch.branchName.trim();
+  appendLabAudit({
+    action: 'device_renamed',
+    deviceId,
+    branchId: dev.branchId,
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    status: 'ok',
+    details: `Updated device ${deviceId} -> ${dev.labSeatLabel || dev.machineName} (${dev.labName})`
+  });
+  persistHub(true);
+  const { deviceTokenHash: _hidden, ...pub } = dev;
+  return pub;
+}
+
+export function touchLabAgentSession(
+  deviceId: string,
+  session: {
+    studentCode?: string | null;
+    studentName?: string | null;
+    studentPhoto?: string | null;
+    sessionActive?: boolean;
+  }
+) {
+  if (!deviceId) return;
+  const h = loadHub();
+  const dev = h.devices[deviceId];
+  if (!dev || dev.status === 'revoked') return;
+  dev.status = 'online';
+  dev.lastHeartbeatAt = new Date().toISOString();
+  if (session.studentCode !== undefined) dev.currentStudentCode = session.studentCode;
+  if (session.studentName !== undefined) dev.currentStudentName = session.studentName;
+  if (session.studentPhoto !== undefined) dev.currentStudentPhoto = session.studentPhoto;
+  if (typeof session.sessionActive === 'boolean') dev.sessionActive = session.sessionActive;
+  persistHub(true);
 }
 
 export function authenticateLabAgentToken(deviceId: string, bearerToken: string): LabAgentRecord | null {
@@ -506,6 +688,7 @@ export function revokeLabAgentDevice(deviceId: string, actor: { id: string; name
     status: 'ok',
     details: `Revoked & unregistered device ${dev.machineName}`
   });
+  persistHub(true);
   return true;
 }
 
@@ -552,6 +735,9 @@ export function processLabAgentHeartbeat(
   }
 
   const now = Date.now();
+  const prevLastMs = Date.parse(String(dev.lastHeartbeatAt || '0')) || 0;
+  const prevWasOffline = dev.status !== 'online' || now - prevLastMs > HEARTBEAT_ONLINE_WINDOW_MS;
+  const prevStudent = dev.currentStudentCode || '';
   const nowIso = new Date(now).toISOString();
   dev.status = 'online';
   dev.lastHeartbeatAt = nowIso;
@@ -598,7 +784,8 @@ export function processLabAgentHeartbeat(
     }
   }
 
-  persistHub();
+  const studentChanged = prevStudent !== (dev.currentStudentCode || '');
+  persistHub(prevWasOffline || studentChanged);
   return {
     policy: getLabConnectionPolicy(),
     pendingCommands,
@@ -824,7 +1011,7 @@ const CANONICAL_APP_DEFS: Record<
     filePrefix: 'Nagah-Setup',
     legacyPrefixes: ['Nagah-Admin-Desktop-Setup'],
     packageJsonRel: 'desktop/package.json',
-    defaultVersion: '1.1.1',
+    defaultVersion: '1.2.0',
     notesAr: [
       'لوحة الإدارة الكاملة مع أوضاع التشغيل المحلي LAN والسحابي والمزدوج Hybrid',
       'حفظ قواعد البيانات والبيانات المحلية في مجلد المستخدم الدائم مع نسخة احتياطية قبل التحديث',
@@ -851,7 +1038,7 @@ const CANONICAL_APP_DEFS: Record<
     filePrefix: 'Nagah-Lab-Setup',
     legacyPrefixes: ['Nagah-Student-Companion-Setup', 'Nagah-Lab-Agent-Setup'],
     packageJsonRel: 'windows-lab-agent/package.json',
-    defaultVersion: '1.3.0',
+    defaultVersion: '1.4.0',
     notesAr: [
       'شاشة طالب مخصصة للمعمل مع دعم الكود العادي وكود المحاضرة الواحدة وحساب الطالب المؤقت',
       'مزامنة ذكية للمناهج والتدريبات والتسليمات مع عمل بدون إنترنت داخل الشبكة المحلية',
@@ -878,7 +1065,7 @@ const CANONICAL_APP_DEFS: Record<
     filePrefix: 'Nagah-TR-Setup',
     legacyPrefixes: ['Nagah-Teacher-Companion-Setup', 'Nagah-Accountant-Desktop-Setup'],
     packageJsonRel: 'windows-lab-agent/package.json',
-    defaultVersion: '1.3.0',
+    defaultVersion: '1.4.0',
     notesAr: [
       'تطبيق ويندوز واحد يجمع أدوات المدرب والمحاسب مع تحقّق صلاحيات صارم من السيرفر',
       'شريط أدوات المعلم العائم + إدارة المعمل والدرجات والواجبات والحصص التفاعلية',

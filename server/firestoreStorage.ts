@@ -4127,4 +4127,112 @@ export async function patchLabCloudState(
   return ok;
 }
 
+// =========================================================================
+// PERMANENT REGISTERED WINDOWS LAB PCs CLOUD SYNC (nagah_store/devices_p9)
+// Persists devices registered once forever so admins always see Power ON/OFF
+// across Vercel Serverless cold starts & Desktop server restarts.
+// =========================================================================
+const LAB_AGENTS_HUB_CLOUD_DOC = 'devices_p9';
+let cachedLabAgentsHubCloud: Record<string, any> | null = null;
+let lastLabAgentsHubReadAt = 0;
+let lastLabAgentsHubWriteAt = 0;
+let lastLabAgentsHubWriteHash = '';
+
+export async function loadLabAgentsHubCloud(force = false): Promise<Record<string, any> | null> {
+  const now = Date.now();
+  if (!force && cachedLabAgentsHubCloud && now - lastLabAgentsHubReadAt < 8000) {
+    return cachedLabAgentsHubCloud;
+  }
+  if (isFirestoreReadBlocked()) return cachedLabAgentsHubCloud;
+  try {
+    const res = await readDeltaDocSafe(LAB_AGENTS_HUB_CLOUD_DOC);
+    lastLabAgentsHubReadAt = Date.now();
+    if (res.status === 'ok' && res.data && typeof res.data === 'object') {
+      const devices = res.data.devices && typeof res.data.devices === 'object' ? res.data.devices : {};
+      cachedLabAgentsHubCloud = devices;
+      return devices;
+    }
+    if (res.status === 'not_found') {
+      cachedLabAgentsHubCloud = {};
+      return {};
+    }
+    return cachedLabAgentsHubCloud;
+  } catch {
+    return cachedLabAgentsHubCloud;
+  }
+}
+
+export async function saveLabAgentsHubCloud(devices: Record<string, any>, force = false): Promise<boolean> {
+  if (isFirestoreWriteBlocked()) return false;
+  const now = Date.now();
+  // Compact snapshot (strip volatile large arrays if any, keep deviceTokenHash & status/lastHeartbeatAt)
+  const compactDevices: Record<string, any> = {};
+  for (const [id, d] of Object.entries(devices || {})) {
+    if (!d || typeof d !== 'object') continue;
+    compactDevices[id] = {
+      deviceId: d.deviceId || id,
+      machineName: d.machineName || id,
+      labSeatLabel: d.labSeatLabel || d.machineName || id,
+      branchId: d.branchId || 'branch-1',
+      branchName: d.branchName || '',
+      labName: d.labName || 'المعمل الرئيسي',
+      macAddress: d.macAddress || '',
+      ipAddress: d.ipAddress || '',
+      osVersion: d.osVersion || '',
+      agentVersion: d.agentVersion || '1.4.0',
+      appRole: d.appRole || 'nagah_lab',
+      connectionMode: d.connectionMode || 'dual',
+      activeServerUrl: d.activeServerUrl || '',
+      status: d.status || 'offline',
+      registeredAt: d.registeredAt || new Date(now).toISOString(),
+      lastHeartbeatAt: d.lastHeartbeatAt || new Date(now).toISOString(),
+      memoryPercent: d.memoryPercent,
+      currentStudentCode: d.currentStudentCode ?? null,
+      currentStudentName: d.currentStudentName ?? null,
+      currentGroupId: d.currentGroupId ?? null,
+      sessionActive: Boolean(d.sessionActive),
+      sessionLocked: Boolean(d.sessionLocked),
+      focusLocked: Boolean(d.focusLocked),
+      remoteControlActive: Boolean(d.remoteControlActive),
+      updateStatus: d.updateStatus || 'up_to_date',
+      updatePhase: d.updatePhase || 'idle',
+      downloadProgressPct: Number(d.downloadProgressPct || 0),
+      stagedVersion: d.stagedVersion || undefined,
+      updateMessage: d.updateMessage || '',
+      deviceTokenHash: d.deviceTokenHash || '',
+      revokedAt: d.revokedAt || undefined,
+      alerts: Array.isArray(d.alerts) ? d.alerts.slice(0, 5) : []
+    };
+  }
+
+  // Hash ignores minor heartbeat timestamp jitter unless force=true or >35s elapsed
+  const structural = Object.fromEntries(
+    Object.entries(compactDevices).map(([k, v]) => [
+      k,
+      { ...v, lastHeartbeatAt: force ? v.lastHeartbeatAt : Math.floor(Date.parse(v.lastHeartbeatAt || '0') / 35000) }
+    ])
+  );
+  const nextHash = hashPayload(structural);
+  if (!force && nextHash === lastLabAgentsHubWriteHash) {
+    return true;
+  }
+  if (!force && now - lastLabAgentsHubWriteAt < 25000) {
+    return false;
+  }
+
+  const ok = await writeDeltaDoc(
+    LAB_AGENTS_HUB_CLOUD_DOC,
+    { devices: compactDevices, updatedAt: now },
+    'devices',
+    false
+  );
+  if (ok) {
+    cachedLabAgentsHubCloud = compactDevices;
+    lastLabAgentsHubWriteAt = now;
+    lastLabAgentsHubWriteHash = nextHash;
+  }
+  return ok;
+}
+
+
 

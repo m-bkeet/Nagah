@@ -3462,8 +3462,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       
       {/* FLUID RESPONSIVE 4 | CENTER | 4 HEADER (Zero horizontal scroll on laptop/desktop) */}
       <div className="bg-gradient-to-b from-white via-slate-50/70 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950/90 border border-slate-200/90 dark:border-slate-700/80 border-b-[3px] border-b-indigo-200/90 dark:border-b-indigo-900/80 px-2 py-1.5 rounded-2xl shadow-[0_4px_14px_-6px_rgba(79,70,229,0.16)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.45)] flex flex-col gap-1.5 relative z-30 w-full min-w-0">
-        {/* Desktop & Laptop Fluid Single-Row Layout */}
-        <div className="hidden md:flex flex-wrap lg:flex-nowrap items-center justify-between gap-1 xl:gap-1.5 w-full min-w-0 py-0.5">
+        {/* Desktop & Laptop Fluid Single-Row Layout (Strictly no wrapping) */}
+        <div className="hidden md:flex flex-nowrap items-center justify-between gap-1 xl:gap-1.5 w-full min-w-0 py-0.5 overflow-x-auto">
           {/* RIGHT WING: تلقائي | الحضور | البث | الأنشطة */}
           <div className="flex flex-nowrap items-center gap-1 min-w-0 shrink">
             <select

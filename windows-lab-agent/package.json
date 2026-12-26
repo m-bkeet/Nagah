@@ -1,6 +1,6 @@
 {
   "name": "nagah-windows-lab-agent",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Nagah Windows Companion Apps — «نجاح لاب» (Lab & Student) + «نجاح TR» (Unified Trainer & Accountant)",
   "main": "src/main.cjs",
   "author": "Nagah Training & Consulting Center",

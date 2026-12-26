@@ -31,6 +31,10 @@ import {
   getLabConnectionPolicy,
   updateLabConnectionPolicy,
   registerLabAgentDevice,
+  autoEnrollLabAgentDevice,
+  renameLabAgentDevice,
+  syncLabAgentsHubFromCloud,
+  touchLabAgentSession,
   authenticateLabAgentToken,
   revokeLabAgentDevice,
   processLabAgentHeartbeat,
@@ -293,7 +297,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     });
   });
 
-  apiRouter.get('/lab-agents/overview', requireRole(LAB_OPERATIONAL_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  apiRouter.get('/lab-agents/overview', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
     const requestedBranch = String(req.query.branchId || 'all');
     const userBranch = req.user?.branchId;
     // Non-admins cannot query foreign branches
@@ -306,6 +310,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         error: '403 Forbidden: غير مصرح لك بالوصول إلى معمل فرع آخر.'
       });
     }
+    await syncLabAgentsHubFromCloud(req.query.refresh === '1' || req.query.refresh === 'true');
     return res.json({ success: true, ...listLabAgentsSummary(effectiveBranch) });
   });
 
@@ -362,6 +367,61 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
     }
     return res.json({ success: true });
+  });
+
+  apiRouter.put('/lab-agents/:deviceId', requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
+    const { machineName, labSeatLabel, labName, branchId, branchName } = req.body || {};
+    const updated = renameLabAgentDevice(
+      String(req.params.deviceId || ''),
+      {
+        machineName: machineName ? String(machineName) : undefined,
+        labSeatLabel: labSeatLabel !== undefined ? String(labSeatLabel) : undefined,
+        labName: labName ? String(labName) : undefined,
+        branchId: branchId ? String(branchId) : undefined,
+        branchName: branchName !== undefined ? String(branchName) : undefined
+      },
+      {
+        id: req.user!.id,
+        name: req.user!.fullName || req.user!.username,
+        role: req.user!.role
+      }
+    );
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
+    }
+    return res.json({ success: true, device: updated });
+  });
+
+  // Zero-touch automatic enrollment for Windows Lab PCs (registers ONCE permanently by MAC/hostname)
+  const autoEnrollLimiter = createRateLimiter({ windowMs: 60_000, max: 30, name: 'agent_auto_enroll' });
+  apiRouter.post('/lab-agents/agent/auto-enroll', autoEnrollLimiter, async (req: Request, res: Response) => {
+    try {
+      const { deviceId, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
+      const cleanName = String(machineName || '').trim();
+      if (!cleanName) {
+        return res.status(400).json({ success: false, error: 'اسم الجهاز مطلوب للتسجيل التلقائي.' });
+      }
+      const branchesList: any[] = Array.isArray(db.getData().branches) ? db.getData().branches : [];
+      const defaultBranch = branchesList[0];
+      const resolvedBranchId = String(branchId || defaultBranch?.id || 'branch-1').trim();
+      const matchedBranch = branchesList.find((b) => b && String(b.id) === resolvedBranchId) || defaultBranch;
+
+      const enrolled = await autoEnrollLabAgentDevice({
+        deviceId: deviceId ? String(deviceId) : undefined,
+        machineName: cleanName,
+        macAddress: macAddress ? String(macAddress) : undefined,
+        ipAddress: ipAddress ? String(ipAddress) : undefined,
+        osVersion: osVersion ? String(osVersion) : undefined,
+        agentVersion: agentVersion ? String(agentVersion) : undefined,
+        appRole: normalizeDesktopAppRole(appRole),
+        branchId: resolvedBranchId,
+        branchName: matchedBranch?.name || 'الفرع الرئيسي',
+        labName: labName ? String(labName) : 'المعمل الرئيسي'
+      });
+      return res.json({ success: true, ...enrolled });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'تعذر التسجيل التلقائي للجهاز.' });
+    }
   });
 
   apiRouter.post('/lab-agents/:deviceId/commands', requireRole(LAB_OPERATIONAL_ROLES), (req: AuthenticatedRequest, res: Response) => {
@@ -448,14 +508,19 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   });
 
   // Agent-to-server authenticated heartbeat & command ACK (per-device revocable token)
-  apiRouter.post('/lab-agents/agent/heartbeat', agentHeartbeatLimiter, (req: Request, res: Response) => {
+  apiRouter.post('/lab-agents/agent/heartbeat', agentHeartbeatLimiter, async (req: Request, res: Response) => {
     const deviceId = String(req.headers['x-lab-device-id'] || req.body?.deviceId || '').trim();
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!deviceId || !token) {
       return res.status(401).json({ success: false, error: '401 Unauthorized: بيانات مصادقة الجهاز مفقودة.' });
     }
-    const dev = authenticateLabAgentToken(deviceId, token);
+    let dev = authenticateLabAgentToken(deviceId, token);
+    if (!dev) {
+      // On cold serverless instance, hydrate registered devices from cloud before rejecting
+      await syncLabAgentsHubFromCloud(true);
+      dev = authenticateLabAgentToken(deviceId, token);
+    }
     if (!dev) {
       return res.status(401).json({ success: false, error: '401 Unauthorized: الجهاز غير مسجل أو تم إلغاء صلاحيته.' });
     }
@@ -942,29 +1007,35 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     });
   });
 
-  // Unified Lab Device Unlock Verification (Fixed Quick Code | Active Temp Code | Admin Override | Trainer Override)
-  const labUnlockLimiter = createRateLimiter({ windowMs: 60_000, max: 30, name: 'lab_device_unlock' });
+  // Unified Lab Device Unlock Verification (Student Code | Quick Visitor Code | Active Temp Code | Trainer | Silent Admin/Maintenance)
+  const labUnlockLimiter = createRateLimiter({ windowMs: 60_000, max: 40, name: 'lab_device_unlock' });
   apiRouter.post('/temp-access/verify-unlock', labUnlockLimiter, async (req: Request, res: Response) => {
     try {
-      const rawCode = String(req.body?.code || '').trim();
-      const rawPassword = String(req.body?.password || '').trim();
+      const normalizeDigits = (val: string) =>
+        String(val || '')
+          .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+          .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+          .trim();
+
+      const rawCode = normalizeDigits(req.body?.code || '');
+      const rawPassword = normalizeDigits(req.body?.password || '');
       const deviceId = String(req.body?.deviceId || 'WIN-LAB').trim();
       if (!rawCode) {
-        return res.status(400).json({ success: false, error: 'أدخل كود الدخول أو كلمة admin.' });
+        return res.status(400).json({ success: false, error: 'أدخل كود الطالب أو كود الزيارة أولاً.' });
       }
 
-      // 1. Admin Override ("admin" + real admin passcode or admin user password — zero hardcoded secrets)
+      // 1. Silent Admin Override ("admin" + real admin passcode or admin user password — zero visible hints)
       if (rawCode.toLowerCase() === 'admin') {
         if (!rawPassword) {
           return res.status(200).json({
             success: false,
             requiresPassword: true,
             unlockRole: 'admin',
-            message: 'أدخل رمز الإدارة السري أو كلمة مرور المدير لفتح الجهاز.'
+            message: 'أدخل كلمة المرور للمتابعة.'
           });
         }
         const settings: any = db.getData().settings || {};
-        const adminPasscode = String(settings.adminPasscode || settings.entryPasscode || '').trim();
+        const adminPasscode = normalizeDigits(settings.adminPasscode || settings.entryPasscode || '');
         const passcodeMatch = adminPasscode && constantTimeEqual(adminPasscode, rawPassword);
 
         let userMatch = false;
@@ -981,7 +1052,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           }
         }
         if (!passcodeMatch && !userMatch) {
-          return res.status(401).json({ success: false, error: 'رمز الإدارة أو كلمة المرور غير صحيحة.' });
+          return res.status(401).json({ success: false, error: 'كلمة المرور غير صحيحة.' });
         }
         appendLabAudit({
           action: 'lab_device_admin_unlock',
@@ -992,13 +1063,14 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           status: 'ok',
           details: `Admin unlocked lab device ${deviceId}`
         });
+        touchLabAgentSession(deviceId, { studentCode: null, studentName: 'الإدارة', sessionActive: true });
         return res.json({
           success: true,
           unlocked: true,
           unlockRole: 'admin',
           desktopMode: 'admin',
           hideBubbleDefault: true,
-          displayName: 'المدير / الإدارة',
+          displayName: 'الإدارة',
           allowDesktopFree: true,
           allowSettings: true,
           lockPause: getLabLockPauseState('all')
@@ -1010,21 +1082,27 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (quickCheck.matched && quickCheck.kind) {
         const isMaint = quickCheck.kind === 'maintenance';
         const isTest = quickCheck.kind === 'test';
+        const matchedCode = isMaint ? quickCheck.config.maintenanceCode : isTest ? quickCheck.config.testCode : quickCheck.config.code;
         recordSandboxActivity(
-          isMaint ? quickCheck.config.maintenanceCode : isTest ? quickCheck.config.testCode : quickCheck.config.code,
+          matchedCode,
           'all',
           isMaint ? 'maintenance_unlock_device' : isTest ? 'test_unlock_device' : 'quick_unlock_device',
           { deviceId, kind: quickCheck.kind },
           { roleType: 'temp_lab_user', passMode: 'temp_pc' }
         );
+        touchLabAgentSession(deviceId, {
+          studentCode: matchedCode,
+          studentName: isMaint ? 'وضع الصيانة' : isTest ? 'اختبار المعمل' : 'زائر / ضيف',
+          sessionActive: true
+        });
         return res.json({
           success: true,
           unlocked: true,
           unlockRole: isMaint ? 'maintenance' : isTest ? 'test' : 'quick_visitor',
           desktopMode: isMaint ? 'maintenance' : isTest ? 'test' : 'lab',
           hideBubbleDefault: isMaint,
-          code: isMaint ? quickCheck.config.maintenanceCode : isTest ? quickCheck.config.testCode : quickCheck.config.code,
-          displayName: isMaint ? 'وضع الصيانة (سطح مكتب كامل)' : isTest ? 'وضع اختبار المعمل' : 'فتح سريع للزائر',
+          code: matchedCode,
+          displayName: isMaint ? 'وضع الصيانة (سطح مكتب كامل)' : isTest ? 'وضع اختبار المعمل' : 'زائر المعمل',
           allowDesktopFree: true,
           allowSettings: false
         });
@@ -1035,8 +1113,14 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (tempPreview) {
         const tempCheck = verifyTemporaryAccessCode(rawCode, { deviceId });
         if (!tempCheck.valid || !tempCheck.account) {
-          return res.status(403).json({ success: false, error: tempCheck.reason || 'الكود المؤقت غير صالح حالياً.' });
+          return res.status(403).json({ success: false, error: tempCheck.reason || 'كود الزيارة غير صالح حالياً.' });
         }
+        const displayName = tempCheck.account.visitorName || tempCheck.account.label || 'ضيف المعمل';
+        touchLabAgentSession(deviceId, {
+          studentCode: tempCheck.account.code,
+          studentName: displayName,
+          sessionActive: true
+        });
         return res.json({
           success: true,
           unlocked: true,
@@ -1044,13 +1128,98 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           desktopMode: tempCheck.account.roleType === 'trainer' ? 'trainer' : 'lab',
           hideBubbleDefault: false,
           code: tempCheck.account.code,
-          displayName: tempCheck.account.visitorName || tempCheck.account.label || 'مستخدم مؤقت',
+          studentCode: tempCheck.account.roleType === 'trainer' ? undefined : tempCheck.account.code,
+          studentName: displayName,
+          displayName,
           allowDesktopFree: true,
           allowSettings: false
         });
       }
 
-      // 4. Trainer Local Lab Unlock (e.g. DR01 / TR01) — code-only when enabled, strictly NO admin rights or portal token
+      // 4. Registered Student / Trainee Code Match (e.g. A001, 001, 00001, B015, phone, or ID)
+      const trainees = await TraineeRepo.getAll().catch(() => []);
+      const cleanQ = rawCode.toLowerCase().replace(/[\s\-_]/g, '');
+      const qDigits = cleanQ.replace(/\D/g, '');
+      const qPrefixRaw = cleanQ.replace(/[0-9]/g, '');
+      const normArPrefix = (p: string) => {
+        if (p === 'أ' || p === 'ا' || p === 'إ' || p === 'آ') return 'a';
+        if (p === 'ب') return 'b';
+        if (p === 'ج') return 'c';
+        if (p === 'د') return 'd';
+        return p;
+      };
+      const qPrefix = normArPrefix(qPrefixRaw);
+      const qNum = qDigits ? parseInt(qDigits, 10) : NaN;
+
+      // Pass 4a: Exact code / cleanCode / id / nationalId / phone / prefix+number
+      let matchedStudent = (trainees || []).find((t: any) => {
+        if (!t) return false;
+        const tCode = normalizeDigits(t.code || '').toLowerCase();
+        const tClean = tCode.replace(/[\s\-_]/g, '');
+        const tId = String(t.id || '').trim().toLowerCase();
+        const tPhone = normalizeDigits(t.phone || '').replace(/\D/g, '');
+        const tParentPhone = normalizeDigits(t.parentPhone || '').replace(/\D/g, '');
+        if (tCode === rawCode.toLowerCase() || tClean === cleanQ || tId === rawCode.toLowerCase()) return true;
+        if (qDigits.length >= 8 && (tPhone === qDigits || tParentPhone === qDigits)) return true;
+        if (qPrefix && !Number.isNaN(qNum)) {
+          const tPref = normArPrefix(tClean.replace(/[0-9]/g, ''));
+          const tDig = tClean.replace(/\D/g, '');
+          if (tPref === qPrefix && tDig && parseInt(tDig, 10) === qNum) return true;
+        }
+        return false;
+      });
+
+      // Pass 4b: Pure numeric shorthand like "001" or "00001" or "1" -> match numeric part of code (e.g. A001)
+      if (!matchedStudent && !qPrefix && !Number.isNaN(qNum) && qNum > 0) {
+        const numericMatches = (trainees || []).filter((t: any) => {
+          if (!t || !t.code) return false;
+          const tDig = normalizeDigits(t.code).replace(/\D/g, '');
+          return Boolean(tDig) && parseInt(tDig, 10) === qNum;
+        });
+        if (numericMatches.length === 1) {
+          matchedStudent = numericMatches[0];
+        } else if (numericMatches.length > 1) {
+          // Prefer prefix A (primary active cohort) if multiple cohorts share number
+          matchedStudent =
+            numericMatches.find((t: any) => /^a/i.test(String(t.code || '').trim())) || numericMatches[0];
+        }
+      }
+
+      if (matchedStudent) {
+        const sCode = String(matchedStudent.code || matchedStudent.id || rawCode).trim().toUpperCase();
+        const sName = String(matchedStudent.fullName || sCode).trim();
+        touchLabAgentSession(deviceId, {
+          studentCode: sCode,
+          studentName: sName,
+          studentPhoto: matchedStudent.photoUrl || null,
+          sessionActive: true
+        });
+        appendLabAudit({
+          action: 'lab_device_student_unlock',
+          branchId: String(matchedStudent.branchId || 'all'),
+          actorId: String(matchedStudent.id || sCode),
+          actorName: sName,
+          actorRole: 'student',
+          status: 'ok',
+          details: `Student ${sCode} unlocked lab device ${deviceId}`
+        });
+        return res.json({
+          success: true,
+          unlocked: true,
+          unlockRole: 'student',
+          desktopMode: 'lab',
+          hideBubbleDefault: false,
+          code: sCode,
+          studentCode: sCode,
+          studentName: sName,
+          studentPhoto: matchedStudent.photoUrl || null,
+          displayName: sName,
+          allowDesktopFree: true,
+          allowSettings: false
+        });
+      }
+
+      // 5. Trainer Local Lab Unlock (e.g. DR01 / TR01) — code-only when enabled, strictly NO admin rights or portal token
       const trainers = await TrainerRepo.getAll().catch(() => []);
       const matchedTrainer = (trainers || []).find(
         (tr: any) => tr && String(tr.code || '').trim().toUpperCase() === rawCode.toUpperCase()
@@ -1063,7 +1232,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
             success: false,
             requiresPassword: true,
             unlockRole: 'trainer',
-            message: `أدخل كلمة مرور المدرب (${matchedTrainer.name}) لفتح الجهاز.`
+            message: `أدخل كلمة مرور المدرب (${matchedTrainer.name}) للمتابعة.`
           });
         }
         if (rawPassword || !codeOnlyAllowed) {
@@ -1078,7 +1247,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
                   String(matchedTrainer.phone).replace(/\D/g, '') === rawPassword.replace(/\D/g, '')
               );
           if (!okPwd) {
-            return res.status(401).json({ success: false, error: 'كلمة مرور المدرب غير صحيحة.' });
+            return res.status(401).json({ success: false, error: 'كلمة المرور غير صحيحة.' });
           }
         }
         appendLabAudit({
@@ -1089,6 +1258,11 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           actorRole: 'trainer',
           status: 'ok',
           details: `Trainer ${String(matchedTrainer.code || '').toUpperCase()} unlocked lab device ${deviceId} (codeOnly=${!rawPassword})`
+        });
+        touchLabAgentSession(deviceId, {
+          studentCode: String(matchedTrainer.code || '').toUpperCase(),
+          studentName: `المدرب: ${matchedTrainer.name || ''}`,
+          sessionActive: true
         });
         return res.json({
           success: true,
@@ -1103,9 +1277,12 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         });
       }
 
-      return res.status(403).json({ success: false, error: 'الكود غير صحيح أو غير مفعّل. استخدم كود الدخول أو كود الصيانة أو كود الاختبار أو admin.' });
+      return res.status(403).json({
+        success: false,
+        error: 'الكود غير صحيح أو غير مسجل — تأكد من كود الطالب أو اطلب كود الزيارة من المدرب.'
+      });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'تعذر التحقق من كود فتح الجهاز.' });
+      return res.status(500).json({ success: false, error: err?.message || 'تعذر التحقق من الكود حالياً.' });
     }
   });
 

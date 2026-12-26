@@ -117,9 +117,13 @@ class NagahLabService {
   }
 
   async sendHeartbeatCycle() {
-    const cfg = this.connectionManager.getConfig();
+    let cfg = this.connectionManager.getConfig();
     if (!cfg.deviceId || !cfg.deviceToken) {
-      return { ok: false, reason: 'unregistered' };
+      await this.connectionManager.ensureAutoEnrolled(this.appRole, pkg.version);
+      cfg = this.connectionManager.getConfig();
+      if (!cfg.deviceId || !cfg.deviceToken) {
+        return { ok: false, reason: 'unregistered' };
+      }
     }
 
     const totalMem = os.totalmem();
@@ -242,13 +246,27 @@ class NagahLabService {
 
       if (
         req.method === 'POST' &&
-        ['/session', '/register', '/workspace/provision', '/workspace/write', '/screen-frame', '/bubble-lab-action', '/student-action'].includes(url)
+        ['/session', '/register', '/workspace/provision', '/workspace/write', '/screen-frame', '/bubble-lab-action', '/student-action', '/unlock-verify', '/check-update'].includes(url)
       ) {
         let raw = '';
         req.on('data', (chunk) => { raw += chunk; });
         req.on('end', async () => {
           try {
             const body = JSON.parse(raw || '{}');
+            if (url === '/unlock-verify') {
+              const verifyRes = await this.connectionManager.requestJson('/api/temp-access/verify-unlock', {
+                method: 'POST',
+                body
+              });
+              return res.end(JSON.stringify(verifyRes.data || { ok: false, error: verifyRes.error || 'فشل التحقق' }));
+            }
+            if (url === '/check-update') {
+              const updateRes = await this.updateManager.checkAndApplyUpdate({
+                sessionActive: this.sessionState.sessionActive,
+                appRole: this.appRole
+              });
+              return res.end(JSON.stringify(updateRes));
+            }
             if (url === '/session') {
               this.sessionState = {
                 ...this.sessionState,

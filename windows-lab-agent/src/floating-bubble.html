@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>نجاح</title>
+  <title>نجاح — زر المعمل العائم</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; user-select: none; }
     html, body {
@@ -11,11 +11,30 @@
       display: flex; align-items: center; justify-content: center;
     }
 
-    /* ================= STUDENT LAB RADIAL AVATAR ORB ================= */
     .lab-stage {
       position: relative; width: 100%; height: 100%;
       display: flex; align-items: center; justify-content: center;
     }
+
+    /* Student Card Header (Appears when expanded) */
+    .student-card {
+      position: absolute; top: 8px; left: 12px; right: 12px;
+      background: rgba(15, 23, 42, 0.95); border: 1.5px solid rgba(245,158,11,0.5);
+      border-radius: 16px; padding: 10px 12px; display: none; flex-direction: column; gap: 4px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.6); z-index: 15;
+    }
+    .lab-stage.expanded .student-card { display: flex; }
+    .student-row { display: flex; align-items: center; gap: 8px; }
+    .student-avatar {
+      width: 38px; height: 38px; border-radius: 999px; object-fit: cover;
+      border: 2px solid #f59e0b; background: #0284c7; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; font-weight: 900; color: #fff; font-size: 14px;
+    }
+    .student-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+    .student-name { font-size: 13px; font-weight: 900; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .student-meta { font-size: 11px; color: #38bdf8; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+
+    /* Orb button */
     .orb-btn {
       position: relative; z-index: 10;
       width: 58px; height: 58px; border-radius: 999px;
@@ -35,8 +54,7 @@
     .orb-btn:active { cursor: grabbing; }
     .orb-btn img { width: 100%; height: 100%; object-fit: cover; border-radius: 999px; pointer-events: none; }
     .orb-status-dot {
-      position: fixed;
-      width: 13px; height: 13px; border-radius: 999px;
+      position: fixed; width: 13px; height: 13px; border-radius: 999px;
       background: #22c55e; border: 2px solid #0f172a;
       box-shadow: 0 0 8px #22c55e;
       pointer-events: none; z-index: 12;
@@ -68,7 +86,6 @@
     .radial-item.share.active { background: #059669; border-color: #a7f3d0; box-shadow: 0 0 14px rgba(16,185,129,0.9); }
     .radial-item.laser.active { background: #ef4444; border-color: #fff; box-shadow: 0 0 14px rgba(239,68,68,0.9); }
 
-    /* Circle radius = 78px around center orb */
     .r-hand   { transform: translate(0px, -78px); }
     .r-help   { transform: translate(-68px, -39px); }
     .r-share  { transform: translate(-68px, 39px); }
@@ -76,7 +93,6 @@
     .r-hide   { transform: translate(68px, 39px); }
     .r-laser  { transform: translate(68px, -39px); }
 
-    /* Compact Help Request + Optional Screenshot Popover */
     .msg-popover {
       display: none; position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 30;
       background: rgba(15, 23, 42, 0.97); border: 1.5px solid #38bdf8;
@@ -98,7 +114,7 @@
     .icon-action.attached { background: #059669; border-color: #a7f3d0; }
     .icon-action.send { background: #0284c7; border-color: #38bdf8; }
 
-    /* ================= TRAINER / ADMIN COMPACT ICON BAR ================= */
+    /* Trainer bar */
     .tr-bar {
       display: none; align-items: center; gap: 6px;
       padding: 6px 8px; border-radius: 999px;
@@ -139,8 +155,21 @@
   </style>
 </head>
 <body>
-  <!-- STUDENT LAB: Pure Icon Radial Tools (Hover for short tooltip; Double-click orb to open Lab) -->
   <div id="labStage" class="lab-stage">
+    <!-- Student Profile Card Header when expanded -->
+    <div id="studentCard" class="student-card">
+      <div class="student-row">
+        <div id="cardAvatar" class="student-avatar">ن</div>
+        <div class="student-info">
+          <div id="cardName" class="student-name">طالب معمل النجاح</div>
+          <div class="student-meta">
+            <span id="cardCode">STD-001</span>
+            <span>⭐ <strong id="cardStars">0</strong> نجوم</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="radialMenu" class="radial-menu">
       <button id="btnHand" class="radial-item r-hand" type="button" title="رفع اليد" aria-label="رفع اليد">✋</button>
       <button id="btnHelp" class="radial-item r-help help" type="button" title="طلب مساعدة" aria-label="طلب مساعدة">💬</button>
@@ -163,7 +192,6 @@
     </div>
   </div>
 
-  <!-- TRAINER / ADMIN: Compact Icon-Only Desktop Bar (Hover for tooltip) -->
   <div id="trBar" class="tr-bar" title="اسحب لنقل الشريط">
     <button id="btnTrBadge" class="tr-badge" type="button" title="المنصة" aria-label="المنصة">ن</button>
     <button id="btnMagnifier" class="tool-btn" type="button" title="عدسة" aria-label="عدسة">🔍</button>
@@ -193,6 +221,10 @@
     const studentOrb = document.getElementById('studentOrb');
     const orbPhoto = document.getElementById('orbPhoto');
     const orbFallback = document.getElementById('orbFallback');
+    const cardAvatar = document.getElementById('cardAvatar');
+    const cardName = document.getElementById('cardName');
+    const cardCode = document.getElementById('cardCode');
+    const cardStars = document.getElementById('cardStars');
     const msgPopover = document.getElementById('msgPopover');
     const inpMsg = document.getElementById('inpMsg');
     const btnSnapHelp = document.getElementById('btnSnapHelp');
@@ -202,16 +234,29 @@
       if (isTr) return;
       try {
         const s = await window.nagahLabAgent?.getStatus?.();
-        const photo = s?.sessionState?.currentStudentPhoto;
+        const session = s?.sessionState || {};
+        const photo = session.currentStudentPhoto;
+        const name = session.currentStudentName || 'طالب معمل النجاح';
+        const code = session.currentStudentCode || s?.deviceId || 'STD-001';
+        const stars = session.stars || 15;
+
+        cardName.textContent = name;
+        cardCode.textContent = code;
+        cardStars.textContent = String(stars);
+
         if (photo && typeof photo === 'string') {
           orbPhoto.src = photo;
           orbPhoto.style.display = 'block';
           orbFallback.style.display = 'none';
+
+          cardAvatar.innerHTML = `<img src="${photo}" alt="Avatar" style="width:100%;height:100%;object-fit:cover;border-radius:999px;" />`;
         } else {
           orbPhoto.style.display = 'none';
           orbFallback.style.display = 'inline';
+          cardAvatar.textContent = name.charAt(0) || 'ن';
         }
-        const liveShare = Boolean(s?.sessionState?.screenShareActive);
+
+        const liveShare = Boolean(session.screenShareActive);
         if (liveShare !== studentSharing) {
           studentSharing = liveShare;
           btnShareStudent.classList.toggle('active', studentSharing);
@@ -235,7 +280,6 @@
       window.nagahLabAgent?.setBubbleExpanded?.(isExpanded);
     }
 
-    // Smart drag vs single-click vs double-click
     function bindDraggable(el, onSingleClick, onDoubleClick) {
       let down = false;
       let moved = false;
@@ -292,18 +336,13 @@
 
     bindDraggable(document.getElementById('trBar'), null, null);
 
-    // 1. Raise Hand (Standalone)
     document.getElementById('btnHand').addEventListener('click', async () => {
       handRaised = !handRaised;
       document.getElementById('btnHand').classList.toggle('active', handRaised);
       document.getElementById('btnHand').title = handRaised ? 'خفض اليد' : 'رفع اليد';
-      await window.nagahLabAgent?.studentBubbleAction?.({
-        action: 'raise_hand',
-        raised: handRaised
-      });
+      await window.nagahLabAgent?.studentBubbleAction?.({ action: 'raise_hand', raised: handRaised });
     });
 
-    // 2. Help Request / Message + Optional Screenshot (Standalone — does NOT force live broadcast)
     document.getElementById('btnHelp').addEventListener('click', () => {
       msgPopover.classList.toggle('visible');
       if (msgPopover.classList.contains('visible')) inpMsg.focus();
@@ -345,20 +384,15 @@
     document.getElementById('btnSendMsg').addEventListener('click', sendHelp);
     inpMsg.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendHelp(); });
 
-    // 3. Live Screen Share Toggle (Standalone)
     btnShareStudent.addEventListener('click', async () => {
       studentSharing = !studentSharing;
       btnShareStudent.classList.toggle('active', studentSharing);
       btnShareStudent.title = studentSharing ? 'إيقاف المشاركة' : 'مشاركة الشاشة';
       studentOrb.classList.toggle('sharing', studentSharing);
-      await window.nagahLabAgent?.studentBubbleAction?.({
-        action: 'screen_share_toggle',
-        active: studentSharing
-      });
+      await window.nagahLabAgent?.studentBubbleAction?.({ action: 'screen_share_toggle', active: studentSharing });
       setExpanded(false);
     });
 
-    // 4. Laser Pointer Toggle
     document.getElementById('btnLaser').addEventListener('click', async () => {
       laserActive = !laserActive;
       document.getElementById('btnLaser').classList.toggle('active', laserActive);
@@ -370,19 +404,16 @@
       }
     });
 
-    // 5. Logout & Immediately Lock Lab PC
     document.getElementById('btnLogout').addEventListener('click', async () => {
       setExpanded(false);
       await window.nagahLabAgent?.logoutAndLock?.();
     });
 
-    // 6. Hide Bubble to Tray
     document.getElementById('btnHideLab').addEventListener('click', () => {
       setExpanded(false);
       window.nagahLabAgent?.hideBubble?.();
     });
 
-    // Trainer Desktop Bar Actions (Icon-Only + Tooltips)
     const restore = () => window.nagahLabAgent?.restoreFromBubble?.();
     document.getElementById('btnTrBadge').addEventListener('click', restore);
     document.getElementById('btnOpenTr').addEventListener('click', restore);
@@ -400,13 +431,34 @@
       btn.title = studentsLocked ? 'فتح الأجهزة' : 'قفل الأجهزة';
       await window.nagahLabAgent?.bubbleLabAction?.({ action: studentsLocked ? 'focus_lock' : 'focus_unlock' });
     });
+    let trainerStreamTimer = null;
     document.getElementById('btnShare').addEventListener('click', async () => {
       isSharing = !isSharing;
       const btn = document.getElementById('btnShare');
       btn.classList.toggle('share-active', isSharing);
       btn.textContent = isSharing ? '⏹' : '📡';
-      btn.title = isSharing ? 'إيقاف المشاركة' : 'مشاركة الشاشة';
+      btn.title = isSharing ? 'إيقاف مشاركة شاشتي' : 'مشاركة الشاشة مع الطلاب';
       await window.nagahLabAgent?.bubbleLabAction?.({ action: isSharing ? 'screen_share_start' : 'screen_share_stop' });
+
+      if (isSharing) {
+        const pushTrainerFrame = async () => {
+          try {
+            if (!isSharing) return;
+            const cap = await window.nagahLabAgent?.captureScreenFrame?.();
+            if (cap && cap.ok && cap.frame) {
+              await window.nagahLabAgent?.pushScreenFrame?.({ frame: cap.frame, trainerBroadcast: true });
+            }
+          } catch {}
+        };
+        pushTrainerFrame();
+        trainerStreamTimer = setInterval(pushTrainerFrame, 1000);
+      } else {
+        if (trainerStreamTimer) {
+          clearInterval(trainerStreamTimer);
+          trainerStreamTimer = null;
+        }
+        await window.nagahLabAgent?.pushScreenFrame?.({ frame: null, trainerBroadcast: false, stop: true }).catch(() => {});
+      }
     });
   </script>
 </body>

@@ -4,6 +4,21 @@ const IPC_BASE = 'http://127.0.0.1:47821';
 
 contextBridge.exposeInMainWorld('nagahLabAgent', {
   getAppRole: () => ipcRenderer.invoke('nagah-agent:get-app-role'),
+  verifyUnlock: async (payload) => {
+    const res = await fetch(`${IPC_BASE}/unlock-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  },
+  checkUpdate: async () => {
+    const res = await fetch(`${IPC_BASE}/check-update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    return res.json();
+  },
   getStatus: async () => {
     const res = await fetch(`${IPC_BASE}/status`);
     return res.json();
