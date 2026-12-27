@@ -76,6 +76,7 @@ import { LabAgentInstallerModal } from '../components/lab/LabAgentInstallerModal
 import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
 import { MobileShortcutPromptModal } from '../components/MobileShortcutPromptModal';
 import { UserPlus } from 'lucide-react';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 interface PublicTrainerPortalViewProps {
   onBack?: () => void;
@@ -1942,10 +1943,14 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                         {groups.length === 0 ? (
                           <option value="">لا توجد مجموعات مسندة</option>
                         ) : (
-                          groups.map(g => (
-                            <option key={g.id} value={g.id}>
-                              {g.name} ({g.days?.join('، ') || 'مواعيد محددة'})
-                            </option>
+                          buildStructuredGroupOptgroups(groups, courses).map((sec) => (
+                            <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                              {sec.groups.map((g) => (
+                                <option key={g.id} value={g.id}>
+                                  {g.name} ({g.days?.join('، ') || 'مواعيد محددة'})
+                                </option>
+                              ))}
+                            </optgroup>
                           ))
                         )}
                       </select>

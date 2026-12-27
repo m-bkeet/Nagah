@@ -3,6 +3,8 @@ import { X, Star, Users, Search, Target, Zap, ShieldCheck, CheckSquare, Square, 
 import { api } from '../services/api';
 import { Trainee, Group } from '../types';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { useCenter } from '../context/CenterContext';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 interface FloatingPointsModalProps {
   isOpen: boolean;
@@ -10,6 +12,7 @@ interface FloatingPointsModalProps {
 }
 
 export const FloatingPointsModal: React.FC<FloatingPointsModalProps> = ({ isOpen, onClose }) => {
+  const { courses } = useCenter();
   const [trainees, setTrainees] = useState<Trainee[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -97,7 +100,7 @@ export const FloatingPointsModal: React.FC<FloatingPointsModalProps> = ({ isOpen
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-md animate-in fade-in dir-rtl" onClick={onClose}>
+    <div className="fixed inset-0 z-[100025] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-md animate-in fade-in dir-rtl" onClick={onClose}>
       <div 
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100" 
         onClick={e => e.stopPropagation()}
@@ -145,10 +148,14 @@ export const FloatingPointsModal: React.FC<FloatingPointsModalProps> = ({ isOpen
                 className="bg-transparent text-amber-700 dark:text-amber-300 font-bold w-full focus:outline-none"
               >
                 <option value="all">جميع المجموعات ({trainees.length})</option>
-                {groups.map(g => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
+                {buildStructuredGroupOptgroups(groups, courses).map(sec => (
+                  <optgroup key={sec.key} label={sec.label}>
+                    {sec.groups.map(g => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>

@@ -27,6 +27,7 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
 }) => {
   const [isChecking, setIsChecking] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [currentAppVersion, setCurrentAppVersion] = useState<string>('...');
   const [updateStatus, setUpdateStatus] = useState<{
     type: 'idle' | 'up_to_date' | 'update_available' | 'downloading' | 'error';
     version: string;
@@ -36,72 +37,129 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
     errorText?: string;
   }>({
     type: 'idle',
-    version: '1.3.0'
+    version: '...'
   });
 
   const isElectron = typeof window !== 'undefined' && Boolean((window as any).nagahDesktop);
 
+  const openExternalSafely = (url: string) => {
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {}
+  };
+
+  const resolveCurrentVersion = async (): Promise<string> => {
+    try {
+      const desktopBridge = (window as any).nagahDesktop;
+      if (desktopBridge && typeof desktopBridge.getAppVersion === 'function') {
+        const v = await desktopBridge.getAppVersion();
+        if (v) return String(v).replace(/^v/i, '').trim();
+      }
+      if (desktopBridge && typeof desktopBridge.getReleaseStatus === 'function') {
+        const s = await desktopBridge.getReleaseStatus();
+        if (s?.currentVersion) return String(s.currentVersion).replace(/^v/i, '').trim();
+      }
+    } catch {}
+    return '1.3.0';
+  };
+
   const handleCheckForUpdates = async () => {
     setIsChecking(true);
     setUpdateStatus((prev) => ({ ...prev, type: 'idle', errorText: undefined }));
+    const detectedVersion = await resolveCurrentVersion();
+    setCurrentAppVersion(detectedVersion);
     try {
       const desktopBridge = (window as any).nagahDesktop;
       if (desktopBridge && typeof desktopBridge.checkForUpdates === 'function') {
         const res = await desktopBridge.checkForUpdates();
+        const currentVer = String(res?.currentVersion || detectedVersion).replace(/^v/i, '');
+        setCurrentAppVersion(currentVer);
         if (res?.updateAvailable) {
           setUpdateStatus({
             type: 'update_available',
-            version: res.latestVersion || '1.3.1',
+            version: String(res.latestVersion || currentVer).replace(/^v/i, ''),
             releaseNotes: res.releaseNotes || 'تحديث جديد لتحسين استقرار المعمل والاتصال وتحديث بنك الأسئلة.',
             downloadUrl: res.downloadUrl
           });
-          onShowToast?.(`تم اكتشاف إصدار جديد: v${res.latestVersion || '1.3.1'}`, 'success');
+          onShowToast?.(`تم اكتشاف إصدار جديد: v${res.latestVersion || currentVer}`, 'success');
         } else {
           setUpdateStatus({
             type: 'up_to_date',
-            version: res?.currentVersion || '1.3.0'
+            version: currentVer
           });
-          onShowToast?.('تطبيق الديسكتوب محدث لأحدث إصدار (v1.3.0)', 'info');
+          onShowToast?.(`تطبيق الديسكتوب محدث لأحدث إصدار (v${currentVer})`, 'info');
         }
-      } else {
-        // Fallback check against GitHub releases API or Vercel deployed endpoint
-        const res = await fetch('https://api.github.com/repos/m-bkeet/Nagah/releases/latest', {
-          headers: { Accept: 'application/vnd.github.v3+json' }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const latestTag = String(data?.tag_name || 'v1.3.0').replace(/^v/, '');
-          const currentVersion = '1.3.0';
-          if (latestTag !== currentVersion) {
+        return;
+      }
+
+      // Check local/cloud release endpoint first (avoids GitHub 403 rate limits)
+      try {
+        const manifestRes = await fetch('/api/lab-agents/release/nagah', { cache: 'no-store' });
+        if (manifestRes.ok) {
+          const manifest = await manifestRes.json();
+          const latestVer = String(manifest?.version || manifest?.release?.version || detectedVersion).replace(/^v/i, '');
+          const releaseUrl = manifest?.downloadUrl || manifest?.release?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases';
+          const releaseNotes = manifest?.notes || manifest?.release?.notes || 'أحدث إصدار رسمي معتمد من منصة النجاح.';
+          if (latestVer && latestVer !== detectedVersion) {
             setUpdateStatus({
               type: 'update_available',
-              version: latestTag,
-              releaseNotes: data?.body || 'تحديث جديد متوفر للتحميل من قنوات الإصدار.',
-              downloadUrl: data?.html_url || 'https://github.com/m-bkeet/Nagah/releases'
+              version: latestVer,
+              releaseNotes,
+              downloadUrl: releaseUrl
             });
-            onShowToast?.(`تحديث جديد متوفر: v${latestTag}`, 'success');
+            onShowToast?.(`تحديث جديد متوفر: v${latestVer}`, 'success');
           } else {
+            setCurrentAppVersion(latestVer || detectedVersion);
             setUpdateStatus({
               type: 'up_to_date',
-              version: currentVersion
+              version: latestVer || detectedVersion
             });
-            onShowToast?.('أنت تستخدم أحدث إصدار من المنصة', 'info');
+            onShowToast?.(`الإصدار محدث بالكامل (v${latestVer || detectedVersion})`, 'info');
           }
+          return;
+        }
+      } catch {}
+
+      // Secondary fallback: GitHub releases API
+      const res = await fetch('https://api.github.com/repos/m-bkeet/Nagah/releases/latest', {
+        headers: { Accept: 'application/vnd.github.v3+json' }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const latestTag = String(data?.tag_name || detectedVersion).replace(/^v/i, '');
+        if (latestTag !== detectedVersion) {
+          setUpdateStatus({
+            type: 'update_available',
+            version: latestTag,
+            releaseNotes: data?.body || 'تحديث جديد متوفر للتحميل من قنوات الإصدار.',
+            downloadUrl: data?.html_url || 'https://github.com/m-bkeet/Nagah/releases'
+          });
+          onShowToast?.(`تحديث جديد متوفر: v${latestTag}`, 'success');
         } else {
-          // Simulate simulated check for offline/cloud standalone mode
-          await new Promise((r) => setTimeout(r, 1000));
           setUpdateStatus({
             type: 'up_to_date',
-            version: '1.3.0'
+            version: detectedVersion
           });
-          onShowToast?.('تطبيق الديسكتوب محدث بالكامل (v1.3.0)', 'info');
+          onShowToast?.('أنت تستخدم أحدث إصدار من المنصة', 'info');
         }
+      } else {
+        setUpdateStatus({
+          type: 'up_to_date',
+          version: detectedVersion
+        });
+        onShowToast?.(`الإصدار الحالي محدث (v${detectedVersion})`, 'info');
       }
     } catch {
       setUpdateStatus({
         type: 'error',
-        version: '1.3.0',
-        errorText: 'تعذر الاتصال بخادم التحديثات — تأكد من اتصال الإنترنت أو حمل التحديث مباشرة من ميكروسوفت/جيت هاب.'
+        version: detectedVersion,
+        errorText: 'تعذر الاتصال بخادم التحديثات — تأكد من اتصال الإنترنت أو حمل التحديث مباشرة من صفحة الإصدارات الرسمية.'
       });
       onShowToast?.('تعذر التحقق من التحديثات', 'error');
     } finally {
@@ -117,13 +175,9 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
         desktopBridge.startUpdate();
         return;
       }
-      if (updateStatus.downloadUrl) {
-        window.open(updateStatus.downloadUrl, '_blank');
-        onShowToast?.('تم فتح صفحة التنزيل المباشر للتحديث', 'success');
-      } else {
-        window.open('https://release-assets.githubusercontent.com/github-production-release-asset/1351240661/bed3c7eb-2871-423f-8357-415750d457c6?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-25T23%3A58%3A20Z&rscd=attachment%3B+filename%3DNagah-Lab-Setup-1.3.0.exe&rsct=application%2Foctet-stream&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-25T22%3A57%3A24Z&ske=2026-12-25T23%3A58%3A20Z&sks=b&skv=2018-11-09&sig=0vvx5GpZZHt6c7V%2Bnd8UwJailKvxdLYalalumetJ4pI%3D', '_blank');
-        onShowToast?.('جاري بدء تحميل أحدث إعداد للتطبيق...', 'success');
-      }
+      const targetUrl = updateStatus.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest';
+      openExternalSafely(targetUrl);
+      onShowToast?.('تم فتح صفحة التنزيل الرسمي للتحديث', 'success');
     } finally {
       setIsUpdating(false);
     }
@@ -160,7 +214,7 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
                 تحديث تطبيق الديسكتوب والمنصة المحلية
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                الإصدار الحالي: <strong className="font-mono text-indigo-600 dark:text-indigo-400">v1.3.0</strong>
+                الإصدار الحالي: <strong className="font-mono text-indigo-600 dark:text-indigo-400">v{currentAppVersion}</strong>
                 {isElectron ? ' (تطبيق ويندوز رسمي)' : ' (متصفح الويب / سحابي)'}
               </p>
             </div>

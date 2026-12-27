@@ -54,6 +54,32 @@ if ('serviceWorker' in navigator) {
 
   if (import.meta.env.PROD && !isPreviewOrLocal) {
     window.addEventListener('load', () => {
+      let sawSwUpdate = false;
+      const emitUpdateProgress = (
+        updatePhase: string,
+        downloadProgressPct: number,
+        tooltipText?: string
+      ) => {
+        window.dispatchEvent(
+          new CustomEvent('nagah-update-progress', {
+            detail: { updatePhase, downloadProgressPct, tooltipText }
+          })
+        );
+      };
+
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'SW_PROGRESS' && msg.updatePhase) {
+          sawSwUpdate = true;
+          emitUpdateProgress(msg.updatePhase, Number(msg.downloadProgressPct) || 50);
+        } else if (msg.type === 'SW_ACTIVATED') {
+          if (sawSwUpdate) {
+            emitUpdateProgress('installed', 100, 'تم تحديث المنصة بنجاح');
+          }
+        }
+      });
+
       navigator.serviceWorker
         .register('/sw.js')
         .then((reg) => {
@@ -73,10 +99,20 @@ if ('serviceWorker' in navigator) {
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing;
             if (newWorker) {
+              if (navigator.serviceWorker.controller) {
+                sawSwUpdate = true;
+                emitUpdateProgress('downloading', 25, 'جارٍ تنزيل تحديث جديد 25%');
+              }
               newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                if (newWorker.state === 'installing' && navigator.serviceWorker.controller) {
+                  emitUpdateProgress('downloading', 60, 'جارٍ تنزيل تحديث جديد 60%');
+                } else if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
                   console.log('[PWA] New version detected, updating immediately...');
+                  sawSwUpdate = true;
+                  emitUpdateProgress('installing', 90, 'جارٍ تثبيت التحديث...');
                   newWorker.postMessage({ type: 'SKIP_WAITING' });
+                } else if (newWorker.state === 'activated' && sawSwUpdate) {
+                  emitUpdateProgress('installed', 100, 'تم تحديث المنصة بنجاح');
                 }
               });
             }
@@ -84,12 +120,13 @@ if ('serviceWorker' in navigator) {
         })
         .catch((err) => console.error('[PWA] Registration failed:', err));
 
-      // Reload smoothly when new Service Worker assumes control
+      // Reload smoothly ONLY when a real new Service Worker update assumed control
       let refreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!refreshing) {
+        if (sawSwUpdate && !refreshing) {
           refreshing = true;
-          window.location.reload();
+          emitUpdateProgress('installed', 100, 'تم التحديث — جارٍ إعادة التحميل');
+          window.setTimeout(() => window.location.reload(), 650);
         }
       });
     });

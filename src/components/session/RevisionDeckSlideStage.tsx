@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   PenTool,
@@ -10,19 +10,37 @@ import {
   Download,
   ChevronRight,
   ChevronLeft,
-  Sparkles,
   FileText,
   Maximize2,
   Minimize2,
   Eye,
   Crosshair,
   X,
-  ArrowUpDown
+  Lock,
+  Unlock,
+  Dices,
+  Star,
+  Zap,
+  Layers
 } from 'lucide-react';
 import { RevisionSlide } from '../../data/grade6IctFinalRevision';
-import { exportRevisionDeckToPptx, renderRevisionSlideToDataUrl } from '../../utils/revisionPptxExporter';
+import {
+  drawRevisionSlideToCanvas,
+  exportRevisionDeckToPptx,
+  renderRevisionSlideToDataUrl
+} from '../../utils/revisionPptxExporter';
 import { connectLabWebSocket, LabWsConnection } from '../../utils/labRealtimeClient';
 import { getStaffAuthHeaders } from '../../utils/authHeaders';
+import { SmartLaserController } from '../../utils/smartLaserEngine';
+import { SmartWhiteboardModal } from '../SmartWhiteboardModal';
+import {
+  DrawPoint,
+  HIGHLIGHTER_OPACITY_PRESETS,
+  drawRecognizedShape,
+  hexToRgba,
+  renderSmoothStroke,
+  snapToStraightLine
+} from '../../utils/smartDrawEngine';
 
 export interface RevisionSlideBroadcastMeta {
   groupId?: string;
@@ -43,11 +61,22 @@ interface RevisionDeckSlideStageProps {
   pptxFileName?: string;
   sourcePdfUrl?: string;
   isBroadcasting?: boolean;
-  onBroadcastSlide?: (dataUrl: string, slide: RevisionSlide, index: number, total: number) => void;
+  onBroadcastSlide?: (
+    dataUrl: string,
+    slide: RevisionSlide,
+    index: number,
+    total: number,
+    options?: { allowStudentAnnotations?: boolean }
+  ) => void;
   onStopBroadcast?: () => void;
+  onBroadcastWhiteboardFrame?: (dataUrl: string) => void;
+  onOpenWheel?: () => void;
   broadcastMeta?: RevisionSlideBroadcastMeta;
   compact?: boolean;
 }
+
+const SLIDE_W = 1440;
+const SLIDE_H = 810;
 
 const PEN_COLORS = [
   { id: 'red', hex: '#ef4444', label: 'أحمر' },
@@ -66,6 +95,8 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   isBroadcasting: externalIsBroadcasting,
   onBroadcastSlide,
   onStopBroadcast,
+  onBroadcastWhiteboardFrame,
+  onOpenWheel,
   broadcastMeta,
   compact = false
 }) => {
@@ -73,25 +104,40 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   const slide = slides[safeIndex];
   const [drawTool, setDrawTool] = useState<'none' | 'pen' | 'highlighter' | 'eraser' | 'laser'>('none');
   const [penColor, setPenColor] = useState<string>('#ef4444');
+  const [highlighterOpacity, setHighlighterOpacity] = useState<number>(0.25);
+  const [straightHighlighter, setStraightHighlighter] = useState<boolean>(true);
   const [exportingPptx, setExportingPptx] = useState(false);
   const [isPresenting, setIsPresenting] = useState(false);
+  const [showPreviewDrawPopover, setShowPreviewDrawPopover] = useState(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [internalBroadcasting, setInternalBroadcasting] = useState(false);
   const [broadcastFeedback, setBroadcastFeedback] = useState<string>('');
+  const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
+  // Student drawing/laser tools are OFF (locked) by default until the trainer explicitly enables them!
+  const [allowStudentAnnotations, setAllowStudentAnnotations] = useState<boolean>(false);
 
+  const slideCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const slideScrollRef = useRef<HTMLDivElement | null>(null);
+  const laserCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const laserCtrlRef = useRef<SmartLaserController | null>(null);
   const isDrawingRef = useRef(false);
+  const isLaserDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const hlStrokePointsRef = useRef<DrawPoint[]>([]);
+  const hlSnapshotRef = useRef<ImageData | null>(null);
   const lastBroadcastAtRef = useRef<number>(0);
+  const lastLaserFramePushAtRef = useRef<number>(0);
+  const wasLaserActiveOnBroadcastRef = useRef<boolean>(false);
+  const lastLaserSentAtRef = useRef<number>(0);
   const internalWsRef = useRef<LabWsConnection | null>(null);
+  const whiteboardStartedRef = useRef<boolean>(false);
 
   const isBroadcasting =
     typeof externalIsBroadcasting === 'boolean' ? externalIsBroadcasting : internalBroadcasting;
+  const isBroadcastingRef = useRef(isBroadcasting);
+  isBroadcastingRef.current = isBroadcasting;
 
-  // Built-in self-sufficient Lab WebSocket broadcaster whenever parent did not supply callbacks
   const ensureInternalWs = useCallback(() => {
-    if (onBroadcastSlide) return null;
     if (internalWsRef.current) return internalWsRef.current;
     const authHeader = getStaffAuthHeaders(false).Authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -104,7 +150,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     });
     internalWsRef.current = ws;
     return ws;
-  }, [onBroadcastSlide, broadcastMeta?.branchId]);
+  }, [broadcastMeta?.branchId]);
 
   useEffect(() => {
     return () => {
@@ -115,10 +161,28 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     };
   }, []);
 
+  // Re-render the exact 1440x810 vector infographic slide whenever slide, index, or fullscreen state changes
+  useEffect(() => {
+    if (!slide) return;
+    const drawNow = () => {
+      const base = slideCanvasRef.current;
+      if (!base) return;
+      const ctx = base.getContext('2d');
+      if (!ctx) return;
+      drawRevisionSlideToCanvas(ctx, slide, SLIDE_W, SLIDE_H, safeIndex, slides.length);
+    };
+    drawNow();
+    // Re-draw once fonts finish loading (Cairo / Plus Jakarta Sans) so Arabic/English crispness is exact
+    if (typeof document !== 'undefined' && (document as any).fonts?.ready) {
+      (document as any).fonts.ready.then(drawNow).catch(() => {});
+    }
+  }, [slide, safeIndex, slides.length, isPresenting]);
+
   const broadcastSlideFrame = useCallback(
-    (frameDataUrl: string, targetSlide: RevisionSlide, idx: number, total: number) => {
+    (frameDataUrl: string, targetSlide: RevisionSlide, idx: number, total: number, allowTools?: boolean) => {
+      const nextAllow = typeof allowTools === 'boolean' ? allowTools : allowStudentAnnotations;
       if (onBroadcastSlide) {
-        onBroadcastSlide(frameDataUrl, targetSlide, idx, total);
+        onBroadcastSlide(frameDataUrl, targetSlide, idx, total, { allowStudentAnnotations: nextAllow });
         return;
       }
       setInternalBroadcasting(true);
@@ -134,7 +198,8 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
         courseName: broadcastMeta?.courseName || undefined,
         gradeKey: broadcastMeta?.gradeKey || undefined,
         gradeLabel: broadcastMeta?.gradeLabel || undefined,
-        allowUnassignedLab: true
+        allowUnassignedLab: true,
+        allowStudentAnnotations: nextAllow
       };
       const ws = ensureInternalWs();
       ws?.send('trainer:screen_start', payload);
@@ -144,11 +209,31 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify({ action: 'start', frame: frameDataUrl, ...payload })
       }).catch(() => {});
-      setBroadcastFeedback('يتم البث المباشر للطلاب الآن (مع رسومات القلم)');
+      setBroadcastFeedback('يتم البث المباشر للطلاب الآن — نفس الشريحة والرسومات بدقة 100%');
       window.setTimeout(() => setBroadcastFeedback(''), 3000);
     },
-    [onBroadcastSlide, broadcastMeta, ensureInternalWs]
+    [onBroadcastSlide, broadcastMeta, ensureInternalWs, allowStudentAnnotations]
   );
+
+  const toggleStudentAnnotations = useCallback(() => {
+    setAllowStudentAnnotations((prev) => {
+      const next = !prev;
+      const ws = ensureInternalWs();
+      ws?.send('trainer:screen_student_tools', { allowStudentAnnotations: next });
+      fetch('/api/agent/trainer-screen-frame', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({ action: 'student_tools', allowStudentAnnotations: next })
+      }).catch(() => {});
+      setBroadcastFeedback(
+        next
+          ? 'تم فتح أدوات الرسم والقلم للطلاب الآن'
+          : 'تم قفل أدوات الرسم عند جميع الطلاب (عرض فقط)'
+      );
+      window.setTimeout(() => setBroadcastFeedback(''), 2800);
+      return next;
+    });
+  }, [ensureInternalWs]);
 
   const stopSlideBroadcast = useCallback(() => {
     if (onStopBroadcast) {
@@ -165,35 +250,68 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     setBroadcastFeedback('');
   }, [onStopBroadcast]);
 
-  // Clear whiteboard overlay & reset scroll when slide changes
+  const handleBroadcastWhiteboardFrame = useCallback(
+    (frameDataUrl: string) => {
+      if (!frameDataUrl) return;
+      if (onBroadcastWhiteboardFrame) {
+        onBroadcastWhiteboardFrame(frameDataUrl);
+        return;
+      }
+      setInternalBroadcasting(true);
+      const isFirst = !whiteboardStartedRef.current;
+      whiteboardStartedRef.current = true;
+      const payload = {
+        sourceType: 'whiteboard',
+        title: `السبورة البيضاء — ${slide?.titleAr || deckTitle}`,
+        trainerName: broadcastMeta?.trainerName || 'المدرب',
+        groupId: broadcastMeta?.groupId || undefined,
+        groupName: broadcastMeta?.groupName || undefined,
+        courseId: broadcastMeta?.courseId || undefined,
+        courseName: broadcastMeta?.courseName || undefined,
+        gradeKey: broadcastMeta?.gradeKey || undefined,
+        gradeLabel: broadcastMeta?.gradeLabel || undefined,
+        allowUnassignedLab: true,
+        allowStudentAnnotations
+      };
+      const ws = ensureInternalWs();
+      if (isFirst) {
+        ws?.send('trainer:screen_start', payload);
+      }
+      ws?.send('trainer:screen_frame', { frame: frameDataUrl });
+      fetch('/api/agent/trainer-screen-frame', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          action: isFirst ? 'start' : 'frame',
+          frame: frameDataUrl,
+          ...payload
+        })
+      }).catch(() => {});
+    },
+    [onBroadcastWhiteboardFrame, slide?.titleAr, deckTitle, broadcastMeta, allowStudentAnnotations, ensureInternalWs]
+  );
+
+  // Clear whiteboard & Smart Laser annotations when switching slides
   useEffect(() => {
     const c = canvasRef.current;
     if (c) {
       const ctx = c.getContext('2d');
       if (ctx) ctx.clearRect(0, 0, c.width, c.height);
     }
-    if (slideScrollRef.current) {
-      slideScrollRef.current.scrollTop = 0;
-    }
+    laserCtrlRef.current?.clearAll();
   }, [slide?.id]);
 
-  // Lock page background scroll & sync browser fullscreen cleanly while presenting
+  // Lock page background scroll while presenting
   useEffect(() => {
     if (!isPresenting) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-
-    const onFsChange = () => {
-      // Allow user to stay in full-viewport overlay even if browser fullscreen is declined or exited via Esc
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
     return () => {
       document.body.style.overflow = prevOverflow;
-      document.removeEventListener('fullscreenchange', onFsChange);
     };
   }, [isPresenting]);
 
-  // Keyboard navigation in Presentation Mode (Arrow keys + Escape + PageUp/PageDown)
+  // Keyboard navigation in Presentation Mode
   useEffect(() => {
     if (!isPresenting) return;
     const onKey = (e: KeyboardEvent) => {
@@ -205,16 +323,6 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
         onChangeSlideIndex(Math.max(0, safeIndex - 1));
-      } else if (e.key === 'ArrowDown') {
-        if (slideScrollRef.current && slideScrollRef.current.scrollHeight > slideScrollRef.current.clientHeight + 4) {
-          e.preventDefault();
-          slideScrollRef.current.scrollBy({ top: 120, behavior: 'smooth' });
-        }
-      } else if (e.key === 'ArrowUp') {
-        if (slideScrollRef.current && slideScrollRef.current.scrollTop > 0) {
-          e.preventDefault();
-          slideScrollRef.current.scrollBy({ top: -120, behavior: 'smooth' });
-        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -222,30 +330,79 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPresenting, safeIndex, slides.length, onChangeSlideIndex]);
 
+  const latestFrameSyncRef = useRef<() => void>(() => {});
+  latestFrameSyncRef.current = () => {
+    if (!slide) return;
+    const frame = renderRevisionSlideToDataUrl(
+      slide,
+      SLIDE_W,
+      SLIDE_H,
+      canvasRef.current,
+      safeIndex,
+      slides.length,
+      laserCanvasRef.current
+    );
+    if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length);
+  };
+
+  useEffect(() => {
+    const ctrl = new SmartLaserController(
+      () => laserCanvasRef.current?.getContext('2d') ?? null,
+      {
+        maxItems: 4,
+        ttlMs: 5000,
+        fadeMs: 850,
+        overflowFadeMs: 450,
+        digitPauseMs: 950,
+        defaultColor: penColor,
+        lineWidth: 6,
+        onFrameRendered: () => {
+          if (!isBroadcastingRef.current) return;
+          const activeNow = ctrl.hasVisibleContent();
+          const now = Date.now();
+          if (activeNow) {
+            wasLaserActiveOnBroadcastRef.current = true;
+            if (now - lastLaserFramePushAtRef.current >= 120) {
+              lastLaserFramePushAtRef.current = now;
+              latestFrameSyncRef.current();
+            }
+          } else if (wasLaserActiveOnBroadcastRef.current) {
+            wasLaserActiveOnBroadcastRef.current = false;
+            lastLaserFramePushAtRef.current = now;
+            latestFrameSyncRef.current();
+          }
+        }
+      }
+    );
+    laserCtrlRef.current = ctrl;
+    return () => {
+      ctrl.destroy();
+      if (laserCtrlRef.current === ctrl) laserCtrlRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    laserCtrlRef.current?.setColor(penColor);
+  }, [penColor]);
+
   // Auto-push updated slide when switching slides while already broadcasting
   useEffect(() => {
     if (!isBroadcasting || !slide) return;
     const t = window.setTimeout(() => {
-      const frame = renderRevisionSlideToDataUrl(slide, 1280, 720, canvasRef.current);
+      const frame = renderRevisionSlideToDataUrl(
+        slide,
+        SLIDE_W,
+        SLIDE_H,
+        canvasRef.current,
+        safeIndex,
+        slides.length,
+        laserCanvasRef.current
+      );
       if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length);
-    }, 90);
+    }, 80);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slide?.id, isBroadcasting]);
-
-  // Compute adaptive vertical density so dense slides fit cleanly on 1366x768 laptops with ZERO clipping
-  const densityLevel = useMemo<'normal' | 'medium' | 'dense'>(() => {
-    if (!slide) return 'normal';
-    const totalBullets = slide.sections.reduce((acc, s) => acc + s.bullets.length, 0);
-    const totalChars = slide.sections.reduce(
-      (acc, s) => acc + s.bullets.reduce((bAcc, b) => bAcc + b.length, 0),
-      0
-    );
-    const tableRows = slide.table?.rows?.length || 0;
-    if (tableRows >= 5 || totalBullets >= 10 || totalChars >= 700) return 'dense';
-    if (tableRows >= 3 || totalBullets >= 6 || totalChars >= 420) return 'medium';
-    return 'normal';
-  }, [slide]);
 
   if (!slide) {
     return (
@@ -256,7 +413,15 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   }
 
   const pushCurrentSlideFrame = () => {
-    const frame = renderRevisionSlideToDataUrl(slide, 1280, 720, canvasRef.current);
+    const frame = renderRevisionSlideToDataUrl(
+      slide,
+      SLIDE_W,
+      SLIDE_H,
+      canvasRef.current,
+      safeIndex,
+      slides.length,
+      laserCanvasRef.current
+    );
     if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length);
   };
 
@@ -276,11 +441,18 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     setIsPresenting(false);
     setLaserPos(null);
     setDrawTool('none');
+    if (isBroadcasting) {
+      internalWsRef.current?.send('trainer:screen_laser', { pos: null });
+    }
     try {
       if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
     } catch {}
+  };
+
+  const dispatchQuickTeachingTool = (tool: 'stars' | 'quick_question' | 'whiteboard') => {
+    window.dispatchEvent(new CustomEvent('nagah:open_teaching_tool', { detail: { tool } }));
   };
 
   const getCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -294,19 +466,45 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (drawTool === 'none' || drawTool === 'laser') return;
+    if (drawTool === 'none') return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = getCanvasCoords(e);
+    if (drawTool === 'laser') {
+      isLaserDrawingRef.current = true;
+      laserCtrlRef.current?.startStroke(pt, penColor);
+      return;
+    }
     isDrawingRef.current = true;
-    lastPointRef.current = getCanvasCoords(e);
+    lastPointRef.current = pt;
+    if (drawTool === 'highlighter') {
+      hlStrokePointsRef.current = [pt];
+      const c = canvasRef.current;
+      const ctx = c?.getContext('2d');
+      try {
+        hlSnapshotRef.current = c && ctx ? ctx.getImageData(0, 0, c.width, c.height) : null;
+      } catch {
+        hlSnapshotRef.current = null;
+      }
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (drawTool === 'laser') {
       const rect = e.currentTarget.getBoundingClientRect();
-      setLaserPos({
-        x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100,
-        y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100
-      });
+      const nx = Math.max(0, Math.min(100, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100));
+      const ny = Math.max(0, Math.min(100, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100));
+      setLaserPos({ x: nx, y: ny });
+      if (isLaserDrawingRef.current) {
+        laserCtrlRef.current?.moveStroke(getCanvasCoords(e));
+      }
+      if (isBroadcasting) {
+        const now = Date.now();
+        if (now - lastLaserSentAtRef.current >= 55) {
+          lastLaserSentAtRef.current = now;
+          const ws = ensureInternalWs();
+          ws?.send('trainer:screen_laser', { pos: { x: nx, y: ny }, mode: 'laser' });
+        }
+      }
       return;
     }
     if (!isDrawingRef.current || drawTool === 'none') return;
@@ -315,20 +513,39 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     if (!c || !ctx || !lastPointRef.current) return;
     const pt = getCanvasCoords(e);
 
+    if (drawTool === 'highlighter') {
+      hlStrokePointsRef.current.push(pt);
+      if (hlSnapshotRef.current) {
+        ctx.putImageData(hlSnapshotRef.current, 0, 0);
+      }
+      const rgba = hexToRgba(penColor, highlighterOpacity);
+      const line = straightHighlighter ? snapToStraightLine(hlStrokePointsRef.current) : null;
+      if (line) {
+        drawRecognizedShape(ctx, line, rgba, 30, { isHighlighter: true, compositeOverride: 'source-over' });
+      } else {
+        renderSmoothStroke(ctx, hlStrokePointsRef.current, rgba, 30, true, 'source-over');
+      }
+      lastPointRef.current = pt;
+      if (isBroadcasting) {
+        const now = Date.now();
+        if (now - lastBroadcastAtRef.current >= 190) {
+          lastBroadcastAtRef.current = now;
+          pushCurrentSlideFrame();
+        }
+      }
+      return;
+    }
+
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     if (drawTool === 'eraser') {
       ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = 34;
-    } else if (drawTool === 'highlighter') {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = `${penColor}55`;
-      ctx.lineWidth = 26;
+      ctx.lineWidth = 42;
     } else {
       ctx.globalCompositeOperation = 'source-over';
       ctx.strokeStyle = penColor;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 5.5;
     }
     ctx.beginPath();
     ctx.moveTo(lastPointRef.current.x, lastPointRef.current.y);
@@ -340,7 +557,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
 
     if (isBroadcasting) {
       const now = Date.now();
-      if (now - lastBroadcastAtRef.current >= 220) {
+      if (now - lastBroadcastAtRef.current >= 190) {
         lastBroadcastAtRef.current = now;
         pushCurrentSlideFrame();
       }
@@ -348,18 +565,30 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   };
 
   const handlePointerUp = () => {
+    if (isLaserDrawingRef.current) {
+      isLaserDrawingRef.current = false;
+      laserCtrlRef.current?.endStroke();
+      return;
+    }
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
+    if (drawTool === 'highlighter' && straightHighlighter) {
+      const c = canvasRef.current;
+      const ctx = c?.getContext('2d');
+      const line = snapToStraightLine(hlStrokePointsRef.current);
+      if (c && ctx && line && hlSnapshotRef.current) {
+        ctx.putImageData(hlSnapshotRef.current, 0, 0);
+        drawRecognizedShape(ctx, line, hexToRgba(penColor, highlighterOpacity), 30, {
+          isHighlighter: true,
+          compositeOverride: 'source-over'
+        });
+      }
+    }
+    hlStrokePointsRef.current = [];
+    hlSnapshotRef.current = null;
     lastPointRef.current = null;
     if (isBroadcasting) {
       pushCurrentSlideFrame();
-    }
-  };
-
-  // CRITICAL FIX: Forward wheel scroll from canvas overlay to the scrollable slide body so trainer can scroll EVEN while Pen/Highlighter is selected!
-  const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (slideScrollRef.current) {
-      slideScrollRef.current.scrollTop += e.deltaY;
     }
   };
 
@@ -367,6 +596,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     const c = canvasRef.current;
     const ctx = c?.getContext('2d');
     if (c && ctx) ctx.clearRect(0, 0, c.width, c.height);
+    laserCtrlRef.current?.clearAll();
     if (isBroadcasting) pushCurrentSlideFrame();
   };
 
@@ -379,259 +609,80 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     }
   };
 
-  // Shared slide surface (TRUE LTR for English content, crisp bright light-mode, adaptive auto-fit typography + smooth scroll!)
-  const renderSlideCanvas = (fullscreen: boolean) => {
-    const bulletTextClass = fullscreen
-      ? densityLevel === 'dense'
-        ? 'space-y-1.5 text-sm sm:text-base lg:text-lg font-bold leading-snug'
-        : densityLevel === 'medium'
-        ? 'space-y-2 text-base sm:text-lg lg:text-xl font-bold leading-snug'
-        : 'space-y-2.5 text-lg sm:text-xl lg:text-2xl font-bold leading-relaxed'
-      : compact
-      ? 'space-y-1.5 text-sm sm:text-base font-semibold leading-relaxed'
-      : 'space-y-2 text-sm sm:text-lg font-semibold leading-relaxed';
-
-    const secHeadingClass = fullscreen
-      ? densityLevel === 'dense'
-        ? 'text-base sm:text-lg'
-        : 'text-lg sm:text-xl lg:text-2xl'
-      : 'text-sm sm:text-base';
-
-    const cardPaddingClass = fullscreen
-      ? densityLevel === 'dense'
-        ? 'p-3.5 sm:p-4 space-y-2'
-        : 'p-4 sm:p-5 space-y-2.5'
-      : 'p-4 space-y-2.5';
-
-    return (
+  /**
+   * 100% Pixel-Identical 16:9 Slide Stage (exact same 1440x810 canvas rendered locally AND broadcast to students!)
+   */
+  const renderSlideCanvas = (fullscreen: boolean) => (
+    <div
+      className={`relative w-full flex items-center justify-center ${
+        fullscreen
+          ? 'flex-1 min-h-0 bg-slate-100 dark:bg-slate-950 p-1.5 sm:p-2 overflow-hidden'
+          : 'rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 overflow-hidden shadow-sm'
+      }`}
+    >
       <div
-        className={`relative w-full overflow-hidden bg-white dark:bg-slate-900 ${
-          fullscreen
-            ? 'flex-1 min-h-0 flex flex-col'
-            : 'rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm'
+        className={`relative bg-white shadow-md overflow-hidden ${
+          fullscreen ? 'max-w-full max-h-full rounded-xl border border-slate-200/80' : 'w-full'
         }`}
+        style={
+          fullscreen
+            ? {
+                aspectRatio: '16 / 9',
+                width: 'min(100%, calc((100vh - 64px) * 16 / 9))'
+              }
+            : { aspectRatio: '16 / 9' }
+        }
       >
-        {/* Crisp Light-Accent Slide Header (LTR English main title!) */}
-        <div
-          style={{
-            background: `linear-gradient(90deg, ${slide.themeColor || '#2563eb'} 0%, #1d4ed8 100%)`
-          }}
-          className={`text-white flex items-center justify-between gap-4 shrink-0 ${
-            fullscreen ? 'px-6 py-3 sm:px-8 sm:py-3.5' : compact ? 'px-4 py-3' : 'px-6 py-4'
-          }`}
-          dir="ltr"
-        >
-          <div className="min-w-0 text-left flex-1">
-            <div
-              className={`font-extrabold text-white/85 uppercase tracking-wider ${
-                fullscreen ? 'text-xs sm:text-sm' : 'text-[11px]'
-              }`}
-            >
-              {slide.subtitle || `Unit ${slide.unitNumber} · Lesson ${slide.lessonNumber}`}
-            </div>
-            <h3
-              className={`font-black leading-tight text-white ${
-                fullscreen
-                  ? densityLevel === 'dense'
-                    ? 'text-xl sm:text-2xl lg:text-3xl'
-                    : 'text-2xl sm:text-3xl lg:text-4xl'
-                  : compact
-                  ? 'text-lg sm:text-xl'
-                  : 'text-xl sm:text-3xl'
-              }`}
-            >
-              {slide.titleEn}
-            </h3>
-          </div>
-          <div className="text-right shrink-0" dir="rtl">
-            <span
-              className={`inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-white font-black ${
-                fullscreen ? 'text-xs sm:text-sm mb-0.5' : 'text-[11px]'
-              }`}
-            >
-              {safeIndex + 1} / {slides.length}
-            </span>
-            <div
-              className={`font-black text-white/95 ${
-                fullscreen ? 'text-base sm:text-lg' : compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
-              }`}
-            >
-              {slide.titleAr}
-            </div>
-          </div>
-        </div>
+        {/* Base 16:9 Infographic Slide Canvas */}
+        <canvas
+          ref={slideCanvasRef}
+          width={SLIDE_W}
+          height={SLIDE_H}
+          className="block w-full h-full select-none"
+        />
 
-        {/* Scrollable Slide Body WITH anchored drawing canvas inside so scrolling works seamlessly & drawings stick to content! */}
-        <div
-          ref={slideScrollRef}
-          dir="ltr"
-          className={`relative bg-white dark:bg-slate-900 text-left ${
-            fullscreen ? 'flex-1 min-h-0 overflow-y-auto' : ''
-          }`}
-        >
+        {/* Laser Pointer Visual Dot (1:1 aligned coordinates with students!) */}
+        {drawTool === 'laser' && laserPos && (
           <div
-            className={`relative min-h-full ${
-              fullscreen
-                ? densityLevel === 'dense'
-                  ? 'px-6 py-3.5 sm:px-8 sm:py-4 space-y-3'
-                  : 'px-6 py-4 sm:px-8 sm:py-5 space-y-4'
-                : compact
-                ? 'p-4 space-y-3'
-                : 'p-5 sm:p-6 space-y-4'
-            }`}
-          >
-            <div
-              className={`grid grid-cols-1 ${
-                slide.sections.length >= 2 && !slide.table ? 'md:grid-cols-2' : ''
-              } ${fullscreen ? (densityLevel === 'dense' ? 'gap-3.5' : 'gap-4') : 'gap-3.5'}`}
-            >
-              {slide.sections.map((sec, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-2xl bg-slate-50/90 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 ${cardPaddingClass}`}
-                >
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-700 pb-1.5">
-                    <span className={`font-black text-indigo-700 dark:text-indigo-300 text-left ${secHeadingClass}`}>
-                      {sec.heading}
-                    </span>
-                    {sec.headingAr && (
-                      <span
-                        dir="rtl"
-                        className={`font-bold text-slate-500 dark:text-slate-300 shrink-0 ${
-                          fullscreen ? 'text-sm sm:text-base' : 'text-xs'
-                        }`}
-                      >
-                        {sec.headingAr}
-                      </span>
-                    )}
-                  </div>
-                  <ul className={`text-slate-900 dark:text-slate-100 text-left ${bulletTextClass}`}>
-                    {sec.bullets.map((b, bi) => (
-                      <li key={bi} className="flex items-start gap-2.5">
-                        <span
-                          className={`rounded-full bg-indigo-600 shrink-0 ${
-                            fullscreen && densityLevel !== 'dense' ? 'w-2.5 h-2.5 mt-2.5' : 'w-2 h-2 mt-2'
-                          }`}
-                        />
-                        <span className="flex-1">{b}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+            className="pointer-events-none absolute z-30 w-5 h-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500/90 ring-4 ring-rose-300/60 shadow-[0_0_20px_rgba(244,63,94,0.9)]"
+            style={{ left: `${laserPos.x}%`, top: `${laserPos.y}%` }}
+          />
+        )}
 
-            {slide.table && (
-              <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
-                <table
-                  className={`w-full text-left ${
-                    fullscreen
-                      ? densityLevel === 'dense'
-                        ? 'text-sm sm:text-base'
-                        : 'text-base sm:text-lg'
-                      : 'text-xs sm:text-base'
-                  }`}
-                >
-                  <thead>
-                    <tr style={{ backgroundColor: slide.themeColor || '#2563eb' }} className="text-white">
-                      {slide.table.headers.map((h, hi) => (
-                        <th
-                          key={hi}
-                          className={
-                            fullscreen
-                              ? densityLevel === 'dense'
-                                ? 'px-4 py-2 font-black'
-                                : 'px-5 py-2.5 font-black'
-                              : 'px-3.5 py-2.5 font-black'
-                          }
-                        >
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                    {slide.table.rows.map((row, ri) => (
-                      <tr
-                        key={ri}
-                        className={
-                          ri % 2 === 0 ? 'bg-slate-50/80 dark:bg-slate-800/60' : 'bg-white dark:bg-slate-900/40'
-                        }
-                      >
-                        {row.map((cell, ci) => (
-                          <td
-                            key={ci}
-                            className={`${
-                              fullscreen
-                                ? densityLevel === 'dense'
-                                  ? 'px-4 py-2'
-                                  : 'px-5 py-2.5'
-                                : 'px-3.5 py-2.5'
-                            } ${
-                              ci === 0
-                                ? 'font-black text-indigo-700 dark:text-indigo-300'
-                                : 'font-semibold text-slate-800 dark:text-slate-200'
-                            }`}
-                          >
-                            {cell}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+        {/* Smart Glowing Laser Ink Canvas Overlay (auto-snapping shapes, arrows, digits & 5s FIFO fade) */}
+        <canvas
+          ref={laserCanvasRef}
+          width={SLIDE_W}
+          height={SLIDE_H}
+          className="pointer-events-none absolute inset-0 w-full h-full z-[25]"
+        />
 
-            {/* Crisp Light Key Takeaway Strip */}
-            <div
-              dir="rtl"
-              className={`rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex items-center gap-2.5 font-black text-amber-950 dark:text-amber-100 ${
-                fullscreen
-                  ? densityLevel === 'dense'
-                    ? 'px-4 py-2.5 text-sm sm:text-base'
-                    : 'px-5 py-3 text-base sm:text-lg'
-                  : 'px-4 py-2.5 text-xs sm:text-sm'
-              }`}
-            >
-              <Sparkles className={`${fullscreen ? 'w-5 h-5' : 'w-4 h-4'} text-amber-500 shrink-0`} />
-              <span>الخلاصة: {slide.keyTakeawayAr}</span>
-            </div>
-
-            {/* Laser Pointer Visual Dot */}
-            {drawTool === 'laser' && laserPos && (
-              <div
-                className="pointer-events-none absolute z-30 w-5 h-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500/90 ring-4 ring-rose-300/60 shadow-[0_0_20px_rgba(244,63,94,0.9)]"
-                style={{ left: `${laserPos.x}%`, top: `${laserPos.y}%` }}
-              />
-            )}
-
-            {/* Transparent Interactive Whiteboard Canvas Overlay anchored to full scrollable slide content */}
-            <canvas
-              ref={canvasRef}
-              width={1280}
-              height={720}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              onWheel={handleCanvasWheel}
-              onPointerLeave={() => {
-                if (drawTool === 'laser') setLaserPos(null);
-              }}
-              className={`absolute inset-0 w-full h-full z-20 ${
-                drawTool === 'none'
-                  ? 'pointer-events-none'
-                  : drawTool === 'laser'
-                  ? 'pointer-events-auto cursor-none touch-none'
-                  : 'pointer-events-auto cursor-crosshair touch-none'
-              }`}
-            />
-          </div>
-        </div>
+        {/* Transparent Interactive Whiteboard Canvas Overlay locked 1:1 on the 1440x810 frame */}
+        <canvas
+          ref={canvasRef}
+          width={SLIDE_W}
+          height={SLIDE_H}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={() => {
+            if (drawTool === 'laser') {
+              setLaserPos(null);
+              if (isBroadcasting) internalWsRef.current?.send('trainer:screen_laser', { pos: null });
+            }
+          }}
+          className={`absolute inset-0 w-full h-full z-20 ${
+            drawTool === 'none'
+              ? 'pointer-events-none'
+              : drawTool === 'laser'
+              ? 'pointer-events-auto cursor-none touch-none'
+              : 'pointer-events-auto cursor-crosshair touch-none'
+          }`}
+        />
       </div>
-    );
-  };
+    </div>
+  );
 
   // Reusable Smart Drawing Toolbar
   const renderDrawingControls = (isFullscreenBar: boolean) => (
@@ -644,7 +695,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
             ? 'bg-indigo-600 text-white border-indigo-600'
             : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50'
         }`}
-        title="قلم للكتابة على الشريحة (عجلة الماوس تعمل للتمرير حتى أثناء التحديد)"
+        title="قلم للكتابة على الشريحة (يظهر في نفس المكان بالضبط عند الطلاب)"
       >
         <PenTool className="w-3.5 h-3.5" />
         <span>قلم</span>
@@ -670,10 +721,10 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
             ? 'bg-rose-600 text-white border-rose-600'
             : 'bg-white text-slate-700 border-slate-200 hover:bg-rose-50'
         }`}
-        title="مؤشر ليزر"
+        title="ليزر ذكي: يميّز الكلمات العربية والإنجليزية والأرقام والأشكال الهندسية تلقائياً ويتلاشى خلال ٥ ثوانٍ (يصل للطلاب 1:1)"
       >
         <Crosshair className="w-3.5 h-3.5" />
-        <span>ليزر</span>
+        <span>ليزر ذكي</span>
       </button>
       <button
         type="button"
@@ -688,14 +739,14 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
         <Eraser className="w-3.5 h-3.5" />
         <span>ممحاة</span>
       </button>
-      <div className="flex items-center gap-1 px-1.5">
+      <div className="flex items-center gap-1 px-1">
         {PEN_COLORS.map((c) => (
           <button
             key={c.id}
             type="button"
             onClick={() => {
               setPenColor(c.hex);
-              if (drawTool === 'none' || drawTool === 'eraser' || drawTool === 'laser') setDrawTool('pen');
+              if (drawTool === 'none' || drawTool === 'eraser') setDrawTool('pen');
             }}
             title={c.label}
             style={{ backgroundColor: c.hex }}
@@ -705,6 +756,37 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
           />
         ))}
       </div>
+      {drawTool === 'highlighter' && (
+        <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-amber-50 border border-amber-200">
+          {HIGHLIGHTER_OPACITY_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() => setHighlighterOpacity(p.value)}
+              className={`px-1.5 py-0.5 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                Math.abs(highlighterOpacity - p.value) < 0.02
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-amber-900 hover:bg-amber-200/70'
+              }`}
+              title={`درجة شفافية التمييز ${p.label}`}
+            >
+              {p.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setStraightHighlighter((v) => !v)}
+            className={`px-1.5 py-0.5 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+              straightHighlighter
+                ? 'bg-indigo-600 text-white'
+                : 'bg-white text-slate-600 border border-slate-200'
+            }`}
+            title="تسوية خط التمييز تلقائياً كالمسطرة"
+          >
+            {straightHighlighter ? 'مستقيم' : 'حر'}
+          </button>
+        </div>
+      )}
       <button
         type="button"
         onClick={handleClearBoard}
@@ -713,61 +795,106 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
       >
         <Trash2 className={isFullscreenBar ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
       </button>
-      {isFullscreenBar && drawTool !== 'none' && (
-        <button
-          type="button"
-          onClick={() => setDrawTool('none')}
-          className="px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-black flex items-center gap-1 cursor-pointer"
-          title="إلغاء القلم للتمرير الحر"
-        >
-          <ArrowUpDown className="w-3.5 h-3.5" />
-          <span>تمرير</span>
-        </button>
-      )}
+
+      {/* Trainer-controlled Student Drawing Tools Lock (Default OFF / Locked!) */}
+      <button
+        type="button"
+        onClick={toggleStudentAnnotations}
+        className={`px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer border transition-colors ${
+          allowStudentAnnotations
+            ? 'bg-emerald-600 text-white border-emerald-600'
+            : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+        }`}
+        title="تحكم المدرب في فتح أو قفل القلم والليزر عند الطلاب (مغلق افتراضياً)"
+      >
+        {allowStudentAnnotations ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+        <span>{allowStudentAnnotations ? 'أدوات الطلاب: مفعلة' : 'أدوات الطلاب: مغلقة'}</span>
+      </button>
     </div>
   );
 
-  // TRUE FULL-VIEWPORT FULLSCREEN POWERPOINT OVERLAY PORTALED TO document.body (ZERO background bleed!)
+  // FULLSCREEN POWERPOINT OVERLAY (z-[9000] so FloatingTeachingToolsOverlay at z-[9995] stays cleanly ON TOP!)
   const fullscreenOverlay = isPresenting ? (
     <div
-      className="fixed inset-0 z-[99999] w-screen h-screen bg-white dark:bg-slate-950 flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[9000] w-screen h-screen bg-slate-100 dark:bg-slate-950 flex flex-col overflow-hidden"
       dir="rtl"
     >
       {/* Slide Canvas occupies 100% of available height above the sleek bottom dock */}
       {renderSlideCanvas(true)}
 
-      {/* Sleek Light Floating Presentation Control Dock */}
-      <div className="bg-slate-50/98 dark:bg-slate-900/98 border-t border-slate-200 dark:border-slate-700 px-4 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        {/* Navigation */}
-        <div className="flex items-center gap-2">
+      {/* Sleek Light Bottom Presentation & Teaching Control Dock */}
+      <div className="bg-white/98 dark:bg-slate-900/98 border-t border-slate-200 dark:border-slate-700 px-3 py-1.5 shadow-lg flex flex-wrap items-center justify-between gap-2 shrink-0">
+        {/* Slide Navigation */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={safeIndex <= 0}
             onClick={() => onChangeSlideIndex(Math.max(0, safeIndex - 1))}
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-200 text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-200 text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
             <span>السابقة</span>
           </button>
-          <span className="px-3 py-1 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-black tabular-nums border border-indigo-200">
-            شريحة {safeIndex + 1} / {slides.length}
+          <span className="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-black tabular-nums border border-indigo-200">
+            {safeIndex + 1} / {slides.length}
           </span>
           <button
             type="button"
             disabled={safeIndex >= slides.length - 1}
             onClick={() => onChangeSlideIndex(Math.min(slides.length - 1, safeIndex + 1))}
-            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer"
           >
             <span>التالية</span>
             <ChevronLeft className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Drawing Tools */}
+        {/* Trainer Drawing + Student Tools Lock */}
         {renderDrawingControls(true)}
 
-        {/* Broadcast + Exit */}
-        <div className="flex items-center gap-2">
+        {/* Quick Teaching Actions + Broadcast + Exit (ALL open ON TOP without leaving presentation!) */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {onOpenWheel && (
+            <button
+              type="button"
+              onClick={() => onOpenWheel()}
+              className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
+              title="فتح عجلة حظ الأسئلة وبثها على شاشات الطلاب فوق العرض التقديمي مباشرة"
+            >
+              <Dices className="w-3.5 h-3.5" />
+              <span>عجلة الحظ</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => dispatchQuickTeachingTool('stars')}
+            className="px-3 py-1.5 rounded-xl bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 border border-amber-500 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
+            title="منح نجوم للحاضرين أو لطلاب محددين فوق العرض مباشرة"
+          >
+            <Star className="w-3.5 h-3.5 fill-slate-950 text-slate-950" />
+            <span>نجوم للحاضرين</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => dispatchQuickTeachingTool('quick_question')}
+            className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black flex items-center gap-1 cursor-pointer"
+            title="إرسال سؤال سريع مباشر للطلاب فوق العرض التقديمي"
+          >
+            <Zap className="w-3.5 h-3.5 text-indigo-600" />
+            <span>سؤال سريع</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              whiteboardStartedRef.current = false;
+              setIsWhiteboardOpen(true);
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
+            title="فتح السبورة البيضاء للشرح فوق العرض التقديمي مع البث المباشر للطلاب"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>السبورة البيضاء</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -777,23 +904,22 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
                 pushCurrentSlideFrame();
               }
             }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs ${
               isBroadcasting
                 ? 'bg-rose-600 hover:bg-rose-500 text-white'
                 : 'bg-sky-600 hover:bg-sky-500 text-white'
             }`}
           >
             {isBroadcasting ? <MonitorOff className="w-4 h-4" /> : <MonitorUp className="w-4 h-4" />}
-            <span>{isBroadcasting ? 'إيقاف بث الطلاب' : 'بث الآن للطلاب'}</span>
+            <span>{isBroadcasting ? 'إيقاف البث' : 'بث للطلاب'}</span>
           </button>
-
           <button
             type="button"
             onClick={handleExitPresentation}
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-black flex items-center gap-1 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-black flex items-center gap-1 cursor-pointer"
           >
             <Minimize2 className="w-4 h-4" />
-            <span>إنهاء العرض</span>
+            <span>إنهاء</span>
           </button>
           <button
             type="button"
@@ -808,73 +934,101 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     </div>
   ) : null;
 
-  // NORMAL PREVIEW MODE (+ Portaled Fullscreen Overlay when active)
   return (
     <div className="space-y-2.5" dir="rtl">
       {fullscreenOverlay && typeof document !== 'undefined'
         ? createPortal(fullscreenOverlay, document.body)
         : fullscreenOverlay}
 
-      {/* Light Clean Preview Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-black">
-            <Eye className="w-3.5 h-3.5" />
-            وضع المعاينة
-          </span>
-          {renderDrawingControls(false)}
-        </div>
+      <SmartWhiteboardModal
+        isOpen={isWhiteboardOpen}
+        onClose={() => {
+          setIsWhiteboardOpen(false);
+          whiteboardStartedRef.current = false;
+          if (isBroadcasting) {
+            window.setTimeout(() => pushCurrentSlideFrame(), 60);
+          }
+        }}
+        defaultFullscreen={true}
+        autoBroadcast={isBroadcasting}
+        onBroadcastFrame={handleBroadcastWhiteboardFrame}
+      />
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => handleStartLivePresentation(true)}
-            className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
-            title="تكبير الشريحة على كامل الشاشة في وضع العرض التقديمي مع بث مباشر للطلاب"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-            <span>عرض ملء الشاشة وبث للطلاب</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (isBroadcasting) stopSlideBroadcast();
-              else pushCurrentSlideFrame();
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer ${
-              isBroadcasting
-                ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                : 'bg-sky-600 hover:bg-sky-500 text-white'
-            }`}
-          >
-            {isBroadcasting ? <MonitorOff className="w-3.5 h-3.5" /> : <MonitorUp className="w-3.5 h-3.5" />}
-            <span>{isBroadcasting ? 'إيقاف البث' : 'بث للطلاب'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportPptx}
-            disabled={exportingPptx}
-            className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 disabled:opacity-60 text-xs font-black flex items-center gap-1 cursor-pointer"
-            title={`تنزيل ${deckTitle} كملف باوربوينت (.pptx)`}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{exportingPptx ? 'جاري...' : 'PPTX'}</span>
-          </button>
-
-          {sourcePdfUrl && (
-            <a
-              href={sourcePdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-rose-400 text-xs font-black flex items-center gap-1"
+      {/* Single-Line Clean Preview Toolbar */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 overflow-x-auto flex-nowrap">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-black whitespace-nowrap">
+              <Eye className="w-3.5 h-3.5" />
+              معاينة
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowPreviewDrawPopover((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                showPreviewDrawPopover || drawTool !== 'none'
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-indigo-50'
+              }`}
+              title="أدوات القلم والتمييز والليزر السريعة"
             >
-              <FileText className="w-3.5 h-3.5 text-rose-500" />
-              <span>PDF</span>
-            </a>
-          )}
+              <PenTool className="w-3 h-3" />
+              <span>أدوات الشرح</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleStartLivePresentation(true)}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap"
+              title="عرض الشريحة ملء الشاشة وبث مباشر للطلاب مع ظهور كل أدوات الشرح والنجوم وعجلة الحظ"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>عرض ملء الشاشة وبث للطلاب</span>
+            </button>
+
+            {isBroadcasting && (
+              <button
+                type="button"
+                onClick={stopSlideBroadcast}
+                className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <MonitorOff className="w-3.5 h-3.5" />
+                <span>إيقاف البث</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleExportPptx}
+              disabled={exportingPptx}
+              className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 disabled:opacity-60 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title={`تنزيل ${deckTitle} كملف باوربوينت (.pptx)`}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exportingPptx ? 'جاري...' : 'PPTX'}</span>
+            </button>
+
+            {sourcePdfUrl && (
+              <a
+                href={sourcePdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-rose-400 text-xs font-black flex items-center gap-1 whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5 text-rose-500" />
+                <span>PDF</span>
+              </a>
+            )}
+          </div>
         </div>
+
+        {showPreviewDrawPopover && (
+          <div className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-sm">
+            {renderDrawingControls(false)}
+          </div>
+        )}
       </div>
 
       {broadcastFeedback && (
@@ -884,7 +1038,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
         </div>
       )}
 
-      {/* Preview Slide Stage */}
+      {/* Exact 16:9 Infographic Preview Slide Stage */}
       {renderSlideCanvas(false)}
 
       {/* Compact Slide Frame Strip */}
@@ -915,7 +1069,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
                 title={s.titleEn}
               >
                 <span className="block text-[10px] opacity-80">L{s.lessonNumber}.{s.slideIndexInLesson}</span>
-                <span className="block max-w-[110px] truncate">{s.titleEn}</span>
+                <span className="block max-w-[115px] truncate">{s.titleEn}</span>
               </button>
             ))}
           </div>

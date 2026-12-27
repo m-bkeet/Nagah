@@ -7,6 +7,7 @@ import {
 import { Exam, Course, Group, ExamPolicyConfig } from '../types';
 import { api } from '../services/api';
 import { useCenter } from '../context/CenterContext';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 interface EditExamModalProps {
   isOpen: boolean;
@@ -236,8 +237,12 @@ export const EditExamModal: React.FC<EditExamModalProps> = ({
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
                   >
                     <option value="">جميع مجموعات الدورة (متاح عام)</option>
-                    {filteredGroups.map(g => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
+                    {buildStructuredGroupOptgroups(filteredGroups, courses).map((sec) => (
+                      <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                        {sec.groups.map((g) => (
+                          <option key={g.id} value={g.id}>{g.name}</option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>

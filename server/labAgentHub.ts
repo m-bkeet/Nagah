@@ -716,6 +716,7 @@ export function touchLabAgentSession(
   if (session.studentPhoto !== undefined) dev.currentStudentPhoto = session.studentPhoto;
   if (typeof session.sessionActive === 'boolean') dev.sessionActive = session.sessionActive;
   persistHub(true);
+  persistLabAgentsHubToCloud(true).catch(() => {});
 }
 
 export function authenticateLabAgentToken(deviceId: string, bearerToken: string): LabAgentRecord | null {
@@ -788,6 +789,7 @@ export function processLabAgentHeartbeat(
   policy: LabConnectionPolicy;
   pendingCommands: SignedLabCommand[];
   releaseManifest: LabReleaseManifest;
+  needsImmediateCloudSync: boolean;
 } | null {
   const h = loadHub();
   const dev = h.devices[deviceId];

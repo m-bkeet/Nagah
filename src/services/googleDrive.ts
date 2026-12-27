@@ -2,6 +2,7 @@
 import { GoogleDriveBackupFile } from '../types';
 import { getGoogleDriveThumbnailUrl } from '../utils/googleDriveHelper';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { getWorkspaceAccessToken } from './googleWorkspace';
 
 declare global {
   interface Window {
@@ -1012,6 +1013,90 @@ export class GoogleDriveService {
 
     const data = await response.json();
     return data.files || [];
+  }
+
+  /**
+   * Silent non-destructive cloud mirror to Google Drive (Nagah/Backups).
+   * Only runs when an active in-session OAuth token already exists (never spawns popups or stores tokens in localStorage).
+   */
+  static async syncImmutableCloudMirrorBackup(
+    backupData: any,
+    options?: { minIntervalMs?: number; force?: boolean }
+  ): Promise<{ synced: boolean; skippedReason?: string; fileId?: string; fileName?: string; syncedAt?: string }> {
+    if (typeof window === 'undefined') {
+      return { synced: false, skippedReason: 'non_browser' };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { synced: false, skippedReason: 'offline' };
+    }
+    if (!backupData || typeof backupData !== 'object') {
+      return { synced: false, skippedReason: 'invalid_payload' };
+    }
+    const hasCoreRecords =
+      (Array.isArray(backupData.trainees) && backupData.trainees.length > 0) ||
+      (Array.isArray(backupData.exams) && backupData.exams.length > 0) ||
+      (Array.isArray(backupData.courses) && backupData.courses.length > 0);
+    if (!hasCoreRecords) {
+      return { synced: false, skippedReason: 'empty_payload' };
+    }
+
+    const token = this.getStoredToken() || (await getWorkspaceAccessToken().catch(() => null));
+    if (!token) {
+      return { synced: false, skippedReason: 'no_active_token' };
+    }
+
+    const META_KEY = 'nagah_drive_last_mirror_meta';
+    const minIntervalMs = options?.minIntervalMs ?? 15 * 60 * 1000;
+    const checksum = [
+      Array.isArray(backupData.trainees) ? backupData.trainees.length : 0,
+      Array.isArray(backupData.payments) ? backupData.payments.length : 0,
+      Array.isArray(backupData.expenses) ? backupData.expenses.length : 0,
+      Array.isArray(backupData.exams) ? backupData.exams.length : 0,
+      Array.isArray(backupData.questions) ? backupData.questions.length : 0,
+      Array.isArray(backupData.examResults) ? backupData.examResults.length : 0,
+      Array.isArray(backupData.attendance) ? backupData.attendance.length : 0
+    ].join(':');
+
+    try {
+      const rawMeta = window.localStorage.getItem(META_KEY);
+      if (rawMeta && !options?.force) {
+        const meta = JSON.parse(rawMeta);
+        const lastMs = meta?.syncedAt ? new Date(meta.syncedAt).getTime() : 0;
+        const elapsed = Date.now() - lastMs;
+        if (elapsed >= 0 && elapsed < minIntervalMs && meta?.checksum === checksum) {
+          return { synced: false, skippedReason: 'throttled_unchanged' };
+        }
+        if (elapsed >= 0 && elapsed < 3 * 60 * 1000) {
+          return { synced: false, skippedReason: 'throttled_recent' };
+        }
+      }
+    } catch {}
+
+    try {
+      const uploadRes = await this.uploadBackup(backupData, token);
+      const syncedAt = new Date().toISOString();
+      try {
+        window.localStorage.setItem(
+          META_KEY,
+          JSON.stringify({
+            syncedAt,
+            checksum,
+            fileId: uploadRes.fileId,
+            fileName: uploadRes.fileName,
+            sizeBytes: uploadRes.sizeBytes || 0
+          })
+        );
+        window.dispatchEvent(new Event('nagah-local-vault-updated'));
+      } catch {}
+      return {
+        synced: true,
+        fileId: uploadRes.fileId,
+        fileName: uploadRes.fileName,
+        syncedAt
+      };
+    } catch (err: any) {
+      return { synced: false, skippedReason: String(err?.message || 'upload_failed') };
+    }
   }
 
   // Download a backup snapshot from Google Drive

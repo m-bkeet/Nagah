@@ -447,7 +447,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const [excludedWheelIds, setExcludedWheelIds] = useState<string[]>([]);
   const [wheelWinnerAutoRemoved, setWheelWinnerAutoRemoved] = useState(false);
   const [dockRevealed, setDockRevealed] = useState(true);
-  const [dockPinned, setDockPinned] = useState(false);
+  const [dockPinned, setDockPinned] = useState(true);
   const dockHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quickWheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quickWheelTickTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
@@ -4532,6 +4532,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 forceHttp: true
               });
             }
+          } else if (isSharingScreen && studioMode === 'screen') {
+            relayScreenFrameToAll('start', {
+              sourceType: shareSourceType,
+              title: shareSourceType === 'powerpoint' ? 'عرض باوربوينت مباشر' : 'شاشة المدرب المباشرة',
+              forceHttp: true
+            });
           } else if (wasStarted && !isSharingScreen) {
             stopAllStudentBroadcasts('تم إغلاق السبورة وفصل البث من عند المتدربين ✅');
           }

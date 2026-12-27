@@ -1,361 +1,491 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
-<head>
-  <meta charset="UTF-8" />
-  <title>شريط أدوات النجاح العائم</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: transparent;
-      font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
-    }
-    .toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      width: 492px;
-      height: 52px;
-      margin: 4px auto;
-      padding: 4px 9px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 27, 75, 0.96));
-      border: 1.5px solid rgba(245, 158, 11, 0.78);
-      box-shadow: 0 8px 26px rgba(2, 6, 23, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-      cursor: grab;
-    }
-    .toolbar:active { cursor: grabbing; }
-    .logo-wrap {
-      position: relative;
-      width: 42px;
-      height: 42px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .update-ring-svg {
-      position: absolute;
-      inset: 0;
-      width: 42px;
-      height: 42px;
-      transform: rotate(-90deg);
-      pointer-events: none;
-    }
-    .update-ring-spin {
-      animation: nagahSpinRing 1.4s linear infinite;
-      transform-origin: center;
-    }
-    @keyframes nagahSpinRing {
-      from { transform: rotate(-90deg); }
-      to { transform: rotate(270deg); }
-    }
-    .update-pct-badge {
-      position: absolute;
-      bottom: -3px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 0 4px;
-      border-radius: 999px;
-      background: #f59e0b;
-      color: #0f172a;
-      font-size: 8.5px;
-      font-weight: 900;
-      line-height: 13px;
-      display: none;
-      direction: ltr;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-    }
-    .logo-btn {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      border: 2px solid #fbbf24;
-      background: linear-gradient(135deg, #f59e0b, #d97706);
-      color: #0f172a;
-      font-weight: 900;
-      font-size: 15px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      flex-shrink: 0;
-      overflow: hidden;
-      box-shadow: 0 0 10px rgba(251, 191, 36, 0.45);
-      transition: transform 0.14s ease;
-    }
-    .logo-btn img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      pointer-events: none;
-    }
-    .logo-btn:hover { transform: scale(1.07); }
-    .actions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .divider {
-      width: 1px;
-      height: 24px;
-      background: rgba(148, 163, 184, 0.28);
-      margin: 0 1px;
-    }
-    .btn {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      border: 1px solid rgba(148, 163, 184, 0.32);
-      background: rgba(30, 41, 59, 0.92);
-      color: #f8fafc;
-      font-size: 15px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
-    }
-    .btn:hover {
-      transform: translateY(-1px);
-      background: rgba(51, 65, 85, 0.98);
-      border-color: rgba(251, 191, 36, 0.8);
-    }
-    .btn.active-red {
-      background: linear-gradient(135deg, #ef4444, #dc2626);
-      border-color: #fca5a5;
-      color: #ffffff;
-    }
-    .btn.active-amber {
-      background: linear-gradient(135deg, #f59e0b, #d97706);
-      border-color: #fde68a;
-      color: #0f172a;
-    }
-    .btn.active-blue {
-      background: linear-gradient(135deg, #2563eb, #1d4ed8);
-      border-color: #93c5fd;
-      color: #ffffff;
-    }
-    .btn.restore {
-      background: linear-gradient(135deg, #059669, #047857);
-      border-color: #6ee7b7;
-      color: #ffffff;
-    }
-    .btn.close {
-      background: rgba(15, 23, 42, 0.78);
-      border-color: rgba(248, 113, 113, 0.45);
-      color: #fca5a5;
-      font-size: 12px;
-      font-weight: 800;
-    }
-  </style>
-</head>
-<body>
-  <div class="toolbar" id="toolbar">
-    <div class="logo-wrap" id="logoWrap" title="استعادة منصة النجاح">
-      <svg class="update-ring-svg" id="updateRingSvg" viewBox="0 0 42 42">
-        <circle cx="21" cy="21" r="19" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="2.6" id="ringTrack" style="opacity:0;" />
-        <circle cx="21" cy="21" r="19" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="119.38" id="ringArc" style="opacity:0;transition:stroke-dashoffset 0.35s ease,stroke 0.35s ease;" />
-      </svg>
-      <svg class="update-ring-svg" id="updateSpinSvg" viewBox="0 0 42 42" style="opacity:0;">
-        <circle cx="21" cy="21" r="19" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="24 119.38" />
-      </svg>
-      <button class="logo-btn" id="logoBtn" title="استعادة منصة النجاح">
-        <img src="./icon.png" alt="النجاح" onerror="this.onerror=null;this.src='../public/icon-192.png';" />
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>شريط أدوات النجاح</title>
+    <style>
+      :root {
+        --glass-bg: rgba(255, 255, 255, 0.80);
+        --glass-border: rgba(255, 255, 255, 0.85);
+        --glass-edge: rgba(148, 163, 184, 0.36);
+        --glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        --text-main: #0f172a;
+        --text-sub: #475569;
+        --btn-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(226, 232, 240, 0.82));
+        --btn-border: rgba(148, 163, 184, 0.42);
+        --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 10px rgba(15, 23, 42, 0.12);
+        --btn-hover: linear-gradient(155deg, #ffffff, #e2e8f0);
+        --divider: rgba(148, 163, 184, 0.35);
+        --peek-bg: rgba(255, 255, 255, 0.82);
+        --peek-border: rgba(148, 163, 184, 0.45);
+      }
+      html[data-theme="night"] {
+        --glass-bg: rgba(15, 23, 42, 0.78);
+        --glass-border: rgba(255, 255, 255, 0.18);
+        --glass-edge: rgba(148, 163, 184, 0.22);
+        --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        --text-main: #f8fafc;
+        --text-sub: #cbd5e1;
+        --btn-bg: linear-gradient(155deg, rgba(51, 65, 85, 0.88), rgba(15, 23, 42, 0.86));
+        --btn-border: rgba(255, 255, 255, 0.16);
+        --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 12px rgba(0, 0, 0, 0.42);
+        --btn-hover: linear-gradient(155deg, rgba(71, 85, 105, 0.95), rgba(30, 41, 59, 0.95));
+        --divider: rgba(255, 255, 255, 0.14);
+        --peek-bg: rgba(15, 23, 42, 0.82);
+        --peek-border: rgba(255, 255, 255, 0.22);
+      }
+
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        font-family: 'Segoe UI', Tahoma, sans-serif;
+        user-select: none;
+      }
+
+      .stage {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 2px 4px;
+      }
+
+      /* Collapsed Peek Handle (when top-edge auto-hidden) */
+      .peek-handle {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        height: 24px;
+        padding: 0 14px;
+        border-radius: 0 0 14px 14px;
+        background: var(--peek-bg);
+        border: 1px solid var(--peek-border);
+        border-top: none;
+        backdrop-filter: blur(18px) saturate(165%);
+        -webkit-backdrop-filter: blur(18px) saturate(165%);
+        box-shadow: var(--glass-shadow);
+        color: var(--text-main);
+        font-size: 11px;
+        font-weight: 800;
+        cursor: pointer;
+        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+      }
+      .peek-handle .mini-logo {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #fff;
+        padding: 1px;
+        object-fit: contain;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+      }
+      .peek-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #10b981;
+        box-shadow: 0 0 8px rgba(16, 185, 129, 0.75);
+      }
+
+      /* Expanded 3D Glassmorphism Bar */
+      .dock {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: var(--glass-bg);
+        border: 1px solid var(--glass-edge);
+        outline: 1px solid var(--glass-border);
+        outline-offset: -2px;
+        backdrop-filter: blur(22px) saturate(175%);
+        -webkit-backdrop-filter: blur(22px) saturate(175%);
+        box-shadow: var(--glass-shadow);
+        color: var(--text-main);
+        transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .logo-chip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px 3px 5px;
+        border-radius: 999px;
+        cursor: grab;
+        background: var(--btn-bg);
+        border: 1px solid var(--btn-border);
+        box-shadow: var(--btn-shadow);
+        transition: transform 0.16s ease, box-shadow 0.16s ease;
+      }
+      .logo-chip:hover {
+        transform: translateY(-1px);
+      }
+      .logo-chip:active {
+        cursor: grabbing;
+        transform: scale(0.97);
+      }
+      .logo-frame {
+        position: relative;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 30% 30%, #ffffff, #f1f5f9);
+        padding: 2px;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 3px 8px rgba(15, 23, 42, 0.18);
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .logo-frame img {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: contain;
+      }
+      .logo-title {
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: -0.01em;
+        color: var(--text-main);
+        white-space: nowrap;
+      }
+      .brand-sub {
+        font-size: 9px;
+        font-weight: 700;
+        color: var(--text-sub);
+        display: block;
+        line-height: 1;
+      }
+
+      .divider {
+        width: 1px;
+        height: 24px;
+        background: var(--divider);
+        margin: 0 2px;
+        flex-shrink: 0;
+      }
+
+      .btn {
+        border: 1px solid var(--btn-border);
+        background: var(--btn-bg);
+        color: var(--text-main);
+        height: 34px;
+        min-width: 34px;
+        padding: 0 9px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 800;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        box-shadow: var(--btn-shadow);
+        transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease, color 0.14s ease;
+        white-space: nowrap;
+      }
+      .btn:hover {
+        background: var(--btn-hover);
+        transform: translateY(-2px);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 7px 14px rgba(15, 23, 42, 0.22);
+      }
+      .btn:active {
+        transform: translateY(0) scale(0.95);
+        box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.20);
+      }
+      .btn.active {
+        background: linear-gradient(145deg, #fbbf24, #d97706);
+        border-color: #fde68a;
+        color: #0f172a;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), 0 6px 16px rgba(245, 158, 11, 0.42);
+      }
+      .btn-stars {
+        background: linear-gradient(145deg, rgba(254, 243, 199, 0.92), rgba(253, 230, 138, 0.85));
+        border-color: rgba(245, 158, 11, 0.45);
+        color: #92400e;
+      }
+      html[data-theme="night"] .btn-stars {
+        background: linear-gradient(145deg, rgba(120, 53, 15, 0.72), rgba(69, 26, 3, 0.85));
+        border-color: rgba(251, 191, 36, 0.35);
+        color: #fde68a;
+      }
+      .btn-primary {
+        background: linear-gradient(145deg, #6366f1, #4338ca);
+        border-color: rgba(165, 180, 252, 0.45);
+        color: #ffffff;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.38), 0 5px 14px rgba(79, 70, 229, 0.35);
+      }
+      .btn-primary:hover {
+        background: linear-gradient(145deg, #818cf8, #4f46e5);
+      }
+      .btn-pin.active {
+        background: linear-gradient(145deg, #10b981, #047857);
+        border-color: rgba(167, 243, 208, 0.5);
+        color: #ffffff;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.38), 0 5px 12px rgba(16, 185, 129, 0.38);
+      }
+      .btn-icon {
+        width: 32px;
+        min-width: 32px;
+        padding: 0;
+        font-size: 13px;
+      }
+      .btn-close {
+        width: 28px;
+        min-width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        padding: 0;
+        font-size: 11px;
+        color: #e11d48;
+      }
+      html[data-theme="night"] .btn-close {
+        color: #fda4af;
+      }
+
+      /* Compact Floating Orb Mode */
+      body.compact-orb .dock {
+        padding: 5px 8px;
+        gap: 4px;
+      }
+      body.compact-orb .hide-in-orb {
+        display: none !important;
+      }
+
+      /* Collapsed state */
+      body.collapsed .dock {
+        display: none !important;
+      }
+      body.collapsed .peek-handle {
+        display: inline-flex !important;
+      }
+
+      /* Progress Ring */
+      .logo-ring-svg {
+        position: absolute;
+        inset: -3px;
+        width: calc(100% + 6px);
+        height: calc(100% + 6px);
+        transform: rotate(-90deg);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.2s;
+      }
+      .logo-frame.updating .logo-ring-svg {
+        opacity: 1;
+      }
+      .logo-ring-fg {
+        transition: stroke-dashoffset 0.35s ease;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage" id="stageRoot">
+      <!-- Sleek Top-Edge Peek Handle when auto-hidden -->
+      <button type="button" class="peek-handle" id="peekHandle" title="مرر أو اضغط لإظهار شريط أدوات النجاح">
+        <span class="peek-dot"></span>
+        <img src="./icon.png" alt="النجاح" class="mini-logo" onerror="this.style.display='none'" />
+        <span>أدوات النجاح</span>
       </button>
-      <span class="update-pct-badge" id="updatePctBadge">0%</span>
+
+      <!-- Full 3D Frosted Glassmorphism Top Bar -->
+      <div class="dock" id="toolbarDock">
+        <div class="logo-chip" id="dragHandle" title="اسحب لتحريك الشريط • اضغط مرتين للرجوع للمنصة">
+          <div class="logo-frame" id="logoWrap">
+            <img src="./icon.png" alt="النجاح" onerror="this.style.display='none'" />
+            <svg class="logo-ring-svg" viewBox="0 0 38 38">
+              <circle cx="19" cy="19" r="16.5" fill="none" stroke="rgba(16,185,129,0.22)" stroke-width="2.5" />
+              <circle class="logo-ring-fg" id="logoProgressArc" cx="19" cy="19" r="16.5" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="103.67" stroke-dashoffset="103.67" />
+            </svg>
+          </div>
+          <div class="hide-in-orb">
+            <span class="logo-title">النجاح</span>
+            <span class="brand-sub" id="modeBadgeLabel">علوي ذكي</span>
+          </div>
+        </div>
+
+        <button class="btn hide-in-orb" id="btnPen" data-tool="pen" title="قلم رسم على أي برنامج">🖊️ قلم</button>
+        <button class="btn hide-in-orb" id="btnHighlighter" data-tool="highlighter" title="قلم تمييز شفاف">🖍️ تمييز</button>
+        <button class="btn hide-in-orb" id="btnLaser" data-tool="laser" title="ليزر ذكي يتلاشى فوق الشاشة">🔴 ليزر</button>
+        <button class="btn hide-in-orb" id="btnMagnifier" data-tool="magnifier" title="عدسة مكبرة حية">🔍 عدسة</button>
+        <button class="btn hide-in-orb" id="btnWhiteboard" data-tool="whiteboard" title="سبورة ذكية للشرح">⬜ سبورة</button>
+
+        <div class="divider hide-in-orb"></div>
+
+        <button class="btn btn-stars" id="btnStars" title="منح النجوم للطلاب الحاضرين">⭐ <span class="hide-in-orb">نجوم</span></button>
+        <button class="btn hide-in-orb" id="btnWheel" title="عجلة الحظ">🎡</button>
+        <button class="btn btn-primary" id="btnRestore" title="الرجوع لنافذة النجاح">🏠 <span class="hide-in-orb">المنصة</span></button>
+
+        <div class="divider hide-in-orb"></div>
+
+        <button class="btn btn-icon hide-in-orb" id="btnTheme" title="تبديل المظهر النهاري / الليلي">🌙</button>
+        <button class="btn btn-icon" id="btnCompactMode" title="تبديل بين الشريط العلوي والأيقونة العائمة">🔘</button>
+        <button class="btn btn-pin btn-icon hide-in-orb" id="btnPin" title="تثبيت الشريط مفتوحاً (إيقاف الإخفاء التلقائي)">📌</button>
+        <button class="btn btn-close hide-in-orb" id="btnHide" title="إخفاء الشريط">✕</button>
+      </div>
     </div>
 
-    <div class="actions">
-      <!-- Core Trainer Classroom Tools -->
-      <button class="btn" id="starsBtn" title="منح نجوم ونقاط تشجيع سريعة للطلاب">⭐</button>
-      <button class="btn" id="wheelBtn" title="تشغيل عجلة الحظ الذكية">🎡</button>
+    <script>
+      const desk = window.nagahDesktop;
+      const dragHandle = document.getElementById('dragHandle');
+      const stageRoot = document.getElementById('stageRoot');
+      const peekHandle = document.getElementById('peekHandle');
+      const btnPin = document.getElementById('btnPin');
+      const btnTheme = document.getElementById('btnTheme');
+      const btnCompactMode = document.getElementById('btnCompactMode');
+      const modeBadgeLabel = document.getElementById('modeBadgeLabel');
 
-      <div class="divider"></div>
+      let pinned = false;
+      let activeMode = 'none';
+      let isCompactOrb = false;
+      let isCollapsed = false;
+      let collapseTimer = null;
 
-      <!-- System-Wide Screen Tools (work over ANY open Windows app!) -->
-      <button class="btn" id="laserBtn" title="مؤشر الليزر فوق أي تطبيق">🔴</button>
-      <button class="btn" id="penBtn" title="قلم رسم وتحديد فوق أي تطبيق">✏️</button>
-      <button class="btn" id="highlighterBtn" title="ماركر تظليل فوسفوري فوق أي تطبيق">🖍️</button>
-      <button class="btn" id="zoomBtn" title="عدسة مكبرة حية (ضغطتين أو بكرة الماوس للتكبير فوق أي تطبيق)">🔍</button>
+      // Theme persistence (Day by default)
+      const savedTheme = localStorage.getItem('nagah_bar_theme') || 'day';
+      const applyTheme = (t) => {
+        document.documentElement.setAttribute('data-theme', t);
+        if (btnTheme) btnTheme.textContent = t === 'night' ? '☀️' : '🌙';
+        try { localStorage.setItem('nagah_bar_theme', t); } catch {}
+      };
+      applyTheme(savedTheme);
 
-      <div class="divider"></div>
+      btnTheme?.addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme') === 'night' ? 'day' : 'night';
+        applyTheme(cur);
+      });
 
-      <!-- Screen Share + Lab Control + Restore -->
-      <button class="btn" id="shareBtn" title="مشاركة الشاشة مع طلاب المعمل">📺</button>
-      <button class="btn" id="labHubBtn" title="لوحة تحكم المعمل">🖥️</button>
-      <button class="btn restore" id="restoreBtn" title="العودة إلى منصة النجاح">↩️</button>
-      <button class="btn close" id="hideBtn" title="إخفاء الشريط العائم">✕</button>
-    </div>
-  </div>
+      const setCollapsed = (next) => {
+        if (isCompactOrb) next = false;
+        if (pinned || activeMode !== 'none') next = false;
+        if (isCollapsed === next) return;
+        isCollapsed = next;
+        document.body.classList.toggle('collapsed', next);
+        desk?.setBubbleCollapsed?.(next);
+      };
 
-  <script>
-    const toolbar = document.getElementById('toolbar');
-    let dragging = false;
-    let moved = false;
-    let lastX = 0;
-    let lastY = 0;
-    let activeOverlay = 'none';
+      const expandNow = () => {
+        if (collapseTimer) {
+          clearTimeout(collapseTimer);
+          collapseTimer = null;
+        }
+        setCollapsed(false);
+      };
 
-    toolbar.addEventListener('mousedown', (e) => {
-      if (e.target.closest('button') && e.target.closest('button') !== document.getElementById('logoBtn')) return;
-      dragging = true;
-      moved = false;
-      lastX = e.screenX;
-      lastY = e.screenY;
-    });
+      const scheduleCollapse = () => {
+        if (pinned || activeMode !== 'none' || isCompactOrb) return;
+        if (collapseTimer) clearTimeout(collapseTimer);
+        collapseTimer = setTimeout(() => {
+          setCollapsed(true);
+        }, 650);
+      };
 
-    window.addEventListener('mousemove', (e) => {
-      if (!dragging) return;
-      const dx = e.screenX - lastX;
-      const dy = e.screenY - lastY;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-      lastX = e.screenX;
-      lastY = e.screenY;
-      if (dx !== 0 || dy !== 0) {
-        window.nagahDesktop?.moveBubbleBy?.({ dx, dy });
+      stageRoot?.addEventListener('mouseenter', expandNow);
+      stageRoot?.addEventListener('mouseleave', scheduleCollapse);
+      peekHandle?.addEventListener('mouseenter', expandNow);
+      peekHandle?.addEventListener('click', expandNow);
+
+      // Drag window smoothly
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      let didDrag = false;
+      dragHandle?.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        dragging = true;
+        didDrag = false;
+        lastX = e.screenX;
+        lastY = e.screenY;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging || !desk?.moveBubbleBy) return;
+        const dx = e.screenX - lastX;
+        const dy = e.screenY - lastY;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didDrag = true;
+        if (dx === 0 && dy === 0) return;
+        lastX = e.screenX;
+        lastY = e.screenY;
+        desk.moveBubbleBy({ dx, dy });
+      });
+      window.addEventListener('mouseup', () => {
+        dragging = false;
+      });
+      dragHandle?.addEventListener('dblclick', () => {
+        if (!didDrag) desk?.restoreMainWindow?.();
+      });
+
+      function refreshToolButtons() {
+        document.querySelectorAll('[data-tool]').forEach((btn) => {
+          const tool = btn.getAttribute('data-tool');
+          btn.classList.toggle('active', tool === activeMode);
+        });
       }
-    });
 
-    window.addEventListener('mouseup', () => {
-      dragging = false;
-    });
+      document.querySelectorAll('[data-tool]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tool = btn.getAttribute('data-tool');
+          const next = activeMode === tool ? 'none' : tool;
+          activeMode = next;
+          refreshToolButtons();
+          expandNow();
+          await desk?.setOverlayMode?.(next);
+        });
+      });
 
-    const laserBtn = document.getElementById('laserBtn');
-    const penBtn = document.getElementById('penBtn');
-    const highlighterBtn = document.getElementById('highlighterBtn');
-    const zoomBtn = document.getElementById('zoomBtn');
+      desk?.onOverlayModeChanged?.((payload) => {
+        activeMode = payload?.mode || 'none';
+        refreshToolButtons();
+        if (activeMode !== 'none') expandNow();
+      });
 
-    function syncOverlayButtons(mode) {
-      activeOverlay = mode || 'none';
-      laserBtn.classList.toggle('active-red', activeOverlay === 'laser');
-      penBtn.classList.toggle('active-amber', activeOverlay === 'pen');
-      highlighterBtn.classList.toggle('active-amber', activeOverlay === 'highlighter');
-      zoomBtn.classList.toggle('active-blue', activeOverlay === 'magnifier');
-    }
+      btnPin?.addEventListener('click', async () => {
+        pinned = !pinned;
+        btnPin.classList.toggle('active', pinned);
+        btnPin.title = pinned ? 'مثبت مفتوحاً فوق النوافذ' : 'تثبيت الشريط مفتوحاً (إيقاف الإخفاء التلقائي)';
+        if (modeBadgeLabel) modeBadgeLabel.textContent = isCompactOrb ? 'أيقونة' : pinned ? 'مثبّت' : 'علوي ذكي';
+        await desk?.setBubblePinned?.(pinned);
+        if (pinned) expandNow();
+      });
 
-    function toggleOverlay(mode) {
-      const next = activeOverlay === mode ? 'none' : mode;
-      syncOverlayButtons(next);
-      window.nagahDesktop?.setOverlayMode?.(next);
-    }
+      btnCompactMode?.addEventListener('click', async () => {
+        isCompactOrb = !isCompactOrb;
+        document.body.classList.toggle('compact-orb', isCompactOrb);
+        if (isCompactOrb) setCollapsed(false);
+        if (modeBadgeLabel) modeBadgeLabel.textContent = isCompactOrb ? 'أيقونة' : pinned ? 'مثبّت' : 'علوي ذكي';
+        btnCompactMode.title = isCompactOrb ? 'توسيع كشريط زجاجي علوي' : 'تصغير إلى أيقونة عائمة';
+        await desk?.setBubbleMode?.(isCompactOrb ? 'compact_orb' : 'top_auto_hide');
+      });
 
-    document.getElementById('logoBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (moved) return;
-      window.nagahDesktop?.restoreMainWindow?.();
-    });
+      document.getElementById('btnRestore')?.addEventListener('click', () => desk?.restoreMainWindow?.());
+      document.getElementById('btnStars')?.addEventListener('click', () => desk?.triggerTrainerAction?.('open_quick_stars'));
+      document.getElementById('btnWheel')?.addEventListener('click', () => desk?.triggerTrainerAction?.('open_fortune_wheel'));
+      document.getElementById('btnHide')?.addEventListener('click', () => {
+        activeMode = 'none';
+        refreshToolButtons();
+        desk?.setOverlayMode?.('none');
+        desk?.hideBubble?.();
+      });
 
-    document.getElementById('restoreBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      window.nagahDesktop?.setOverlayMode?.('none');
-      window.nagahDesktop?.restoreMainWindow?.();
-    });
-
-    document.getElementById('hideBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      window.nagahDesktop?.setOverlayMode?.('none');
-      window.nagahDesktop?.hideBubble?.();
-    });
-
-    document.getElementById('starsBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      window.nagahDesktop?.setOverlayMode?.('none');
-      window.nagahDesktop?.restoreMainWindow?.();
-      window.nagahDesktop?.triggerTrainerAction?.('open_quick_stars');
-    });
-
-    document.getElementById('wheelBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      window.nagahDesktop?.setOverlayMode?.('none');
-      window.nagahDesktop?.restoreMainWindow?.();
-      window.nagahDesktop?.triggerTrainerAction?.('open_fortune_wheel');
-    });
-
-    laserBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleOverlay('laser');
-    });
-
-    penBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleOverlay('pen');
-    });
-
-    highlighterBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleOverlay('highlighter');
-    });
-
-    zoomBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleOverlay('magnifier');
-    });
-
-    document.getElementById('shareBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      e.currentTarget.classList.toggle('active-blue');
-      window.nagahDesktop?.triggerTrainerAction?.('toggle_screen_share');
-    });
-
-    document.getElementById('labHubBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      window.nagahDesktop?.setOverlayMode?.('none');
-      window.nagahDesktop?.restoreMainWindow?.();
-      window.nagahDesktop?.triggerTrainerAction?.('open_lab_hub');
-    });
-
-    window.nagahDesktop?.onOverlayModeChanged?.((payload) => {
-      const m = typeof payload === 'string' ? payload : (payload?.mode || 'none');
-      syncOverlayButtons(m);
-    });
-
-    // Live circular update progress ring around the Nagah logo
-    const ringSvg = document.getElementById('updateRingSvg');
-    const spinSvg = document.getElementById('updateSpinSvg');
-    const ringTrack = document.getElementById('ringTrack');
-    const ringArc = document.getElementById('ringArc');
-    const pctBadge = document.getElementById('updatePctBadge');
-    const logoWrap = document.getElementById('logoWrap');
-    const CIRC = 2 * Math.PI * 19;
-
-    function renderUpdateRing(info) {
-      const phase = info?.updatePhase || 'idle';
-      const pct = Math.max(0, Math.min(100, Math.round(Number(info?.downloadProgressPct) || 0)));
-      const active = phase !== 'idle';
-      const updatingNow = phase === 'downloading' || phase === 'verifying' || phase === 'installing';
-      ringTrack.style.opacity = active ? '1' : '0';
-      ringArc.style.opacity = active ? '1' : '0';
-      if (!active) {
-        spinSvg.style.opacity = '0';
-        spinSvg.classList.remove('update-ring-spin');
-        pctBadge.style.display = 'none';
-        logoWrap.title = 'استعادة منصة النجاح';
-        return;
-      }
-      const displayPct = phase === 'installed' ? 100 : Math.max(10, pct);
-      ringArc.style.strokeDashoffset = String(CIRC - (CIRC * displayPct) / 100);
-      ringArc.style.stroke = phase === 'installed' ? '#10b981' : (phase === 'failed' || phase === 'rollback') ? '#ef4444' : (phase === 'downloading' && pct < 45 ? '#f87171' : '#f59e0b');
-      if (updatingNow) {
-        spinSvg.style.opacity = '1';
-        spinSvg.classList.add('update-ring-spin');
-      } else {
-        spinSvg.style.opacity = '0';
-        spinSvg.classList.remove('update-ring-spin');
-      }
-      pctBadge.style.display = 'inline-block';
-      pctBadge.textContent = phase === 'installed' ? '✓' : (phase === 'verifying' || phase === 'installing' ? 'تثبيت' : `${pct}%`);
-      pctBadge.style.background = phase === 'installed' ? '#10b981' : '#f59e0b';
-      logoWrap.title = info?.tooltipText || `تحديث تفاضلي سريع ${pct}%`;
-    }
-
-    window.nagahDesktop?.onUpdateProgress?.(renderUpdateRing);
-    window.nagahDesktop?.getReleaseStatus?.().then((st) => {
-      if (st?.updateProgress) renderUpdateRing(st.updateProgress);
-    }).catch(() => {});
-  </script>
-</body>
+      // Logo progress ring during automatic silent desktop updates
+      const logoWrap = document.getElementById('logoWrap');
+      const logoProgressArc = document.getElementById('logoProgressArc');
+      const CIRC = 2 * Math.PI * 16.5;
+      desk?.onUpdateProgress?.((p) => {
+        if (!logoWrap || !logoProgressArc) return;
+        const pct = Math.max(0, Math.min(100, Number(p?.progressPercent) || 0));
+        const active = p?.updatePhase === 'downloading' || p?.updatePhase === 'checking' || p?.updatePhase === 'installing';
+        logoWrap.classList.toggle('updating', active);
+        logoProgressArc.style.strokeDashoffset = String(CIRC * (1 - pct / 100));
+      });
+    </script>
+  </body>
 </html>

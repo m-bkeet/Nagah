@@ -122,6 +122,7 @@ import {
   encryptStudentUsbBundle,
   saveEncryptedStudentUsbFile
 } from '../utils/studentUsbExport';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 const getTraineePhoto = (t: any): string => {
   if (!t) return '';
@@ -6492,14 +6493,18 @@ export const TraineesView: React.FC = () => {
                 className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-3 text-sm text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
               >
                 <option value="">اختر المجموعة...</option>
-                {groups.map(g => {
-                  const course = courses.find(c => c.id === g.courseId);
-                  return (
-                    <option key={g.id} value={g.id}>
-                      {g.name} ({course?.name || "بدون دورة"})
-                    </option>
-                  );
-                })}
+                {buildStructuredGroupOptgroups(groups, courses).map((sec) => (
+                  <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                    {sec.groups.map((g) => {
+                      const course = courses.find(c => c.id === g.courseId);
+                      return (
+                        <option key={g.id} value={g.id}>
+                          {g.name} ({course?.name || 'بدون دورة'})
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                ))}
               </select>
             </div>
             <div className="flex gap-2">

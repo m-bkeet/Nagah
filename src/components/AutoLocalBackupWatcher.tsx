@@ -8,6 +8,13 @@ import {
   saveFullBackupToLaptop,
   verifyDirectoryPermission
 } from '../services/laptopLocalStorage';
+import {
+  attachQuotaGatewayLifecycle,
+  clearSyncedOutbox,
+  drainQuotaOutbox,
+  getQuotaOutboxSummary
+} from '../services/quotaGatewayService';
+import { GoogleDriveService } from '../services/googleDrive';
 
 const ALLOWED_BACKUP_ROLES = new Set(['super_admin', 'admin', 'branch_manager', 'accountant']);
 const AUTO_SAVE_INTERVAL_MS = 5 * 60 * 1000; // Silently refresh laptop backup every 5 minutes
@@ -113,6 +120,27 @@ export const AutoLocalBackupWatcher: React.FC = () => {
     if (role && !ALLOWED_BACKUP_ROLES.has(role)) return;
 
     requestPersistentBrowserStorage().catch(() => {});
+    attachQuotaGatewayLifecycle();
+
+    const triggerBootOutboxDrain = () => {
+      try {
+        if (getQuotaOutboxSummary().pendingCount === 0) return;
+        const tok =
+          sessionStorage.getItem('success_v7_token') ||
+          localStorage.getItem('success_v7_token') ||
+          sessionStorage.getItem('token') ||
+          localStorage.getItem('token');
+        const hdrs: Record<string, string> = tok ? { Authorization: `Bearer ${tok}` } : {};
+        drainQuotaOutbox(hdrs, { force: false })
+          .then((r) => {
+            if (r.flushed > 0) {
+              clearSyncedOutbox();
+              window.dispatchEvent(new Event('nagah-local-vault-updated'));
+            }
+          })
+          .catch(() => {});
+      } catch {}
+    };
 
     let cleanupReauthListener: (() => void) | null = null;
     let isDisposed = false;
@@ -203,6 +231,39 @@ export const AutoLocalBackupWatcher: React.FC = () => {
         const res = await saveFullBackupToLaptop(backupData, false);
         const savedAt = new Date().toISOString();
 
+        // Non-blocking cloud mirror backup to Google Drive (only when session OAuth token exists)
+        GoogleDriveService.syncImmutableCloudMirrorBackup(backupData).catch(() => {});
+
+        if (res.savedToDiskBridge || res.savedToFolder) {
+          try {
+            const tok =
+              sessionStorage.getItem('success_v7_token') ||
+              localStorage.getItem('success_v7_token') ||
+              sessionStorage.getItem('token') ||
+              localStorage.getItem('token');
+            let masterDevId = localStorage.getItem('nagah_master_device_id');
+            if (!masterDevId) {
+              masterDevId = 'MASTER-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+              localStorage.setItem('nagah_master_device_id', masterDevId);
+            }
+            if (tok) {
+              fetch('/api/system/master-lease', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${tok}`
+                },
+                body: JSON.stringify({
+                  masterDeviceId: masterDevId,
+                  hostLabel: res.folderName || res.diskBridgeDir || user?.fullName || 'جهاز الماستر المحلي',
+                  mode: 'local_gateway',
+                  ttlMs: 300_000
+                })
+              }).catch(() => {});
+            }
+          } catch {}
+        }
+
         if (!res.savedToDiskBridge && res.hasHandle && res.needsPermission) {
           armOneShotFolderReauth();
         } else if (res.savedToDiskBridge || res.savedToFolder) {
@@ -265,6 +326,7 @@ export const AutoLocalBackupWatcher: React.FC = () => {
 
     // 1. Reconcile device <-> server/cloud & save shortly after login/boot
     const bootTimer = setTimeout(() => {
+      triggerBootOutboxDrain();
       runSilentSyncAndSave(true, true);
     }, 2500);
 

@@ -364,8 +364,14 @@ class LabConnectionManager {
         method: 'GET',
         signal: controller.signal
       });
+      if (!res.ok || res.status === 404) {
+        clearTimeout(timer);
+        return false;
+      }
+      const txt = await res.text().catch(() => '');
       clearTimeout(timer);
-      return Boolean(res.ok && res.status !== 404);
+      if (!txt || /<html/i.test(txt)) return false;
+      return txt.includes('ok') || txt.includes('healthy') || txt.includes('status') || txt.startsWith('{');
     } catch {
       clearTimeout(timer);
       return false;

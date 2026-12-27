@@ -267,6 +267,7 @@ if (APP_ROLE === 'lab' && getActiveLocalLockPause().active) {
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
+  process.exit(0);
 } else {
   app.on('second-instance', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -864,7 +865,28 @@ ipcMain.handle('nagah-agent:open-os-app', async (_evt, payload) => {
   }
 });
 
+ipcMain.handle('nagah-agent:get-build-info', () => {
+  const pkgPath = path.join(__dirname, '..', 'package.json');
+  let version = '1.5.1';
+  let buildDate = new Date();
+  try {
+    const pkgData = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    if (pkgData?.version) version = String(pkgData.version);
+    const stat = fs.statSync(pkgPath);
+    if (stat?.mtime) buildDate = stat.mtime;
+  } catch {}
+  const pad = (n) => String(n).padStart(2, '0');
+  const buildTimeFormatted = `${buildDate.getFullYear()}-${pad(buildDate.getMonth() + 1)}-${pad(buildDate.getDate())} ${pad(buildDate.getHours())}:${pad(buildDate.getMinutes())}:${pad(buildDate.getSeconds())}`;
+  return {
+    version,
+    appRole: APP_ROLE,
+    buildTimeIso: buildDate.toISOString(),
+    buildTimeFormatted
+  };
+});
+
 app.whenReady().then(() => {
+  if (!gotLock) return;
   try {
     session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
       desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {

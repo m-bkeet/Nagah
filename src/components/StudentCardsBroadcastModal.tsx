@@ -32,6 +32,7 @@ import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
 import { resolveTraineePhotoUrl } from '../utils/googleDriveHelper';
 import { formatArabicDateWithDay } from '../utils/paymentUtils';
 import { captureElementToCanvas } from '../utils/captureUtils';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 function formatWhatsappPhone(raw?: string): string {
   if (!raw) return '';
@@ -1228,10 +1229,14 @@ export const StudentCardsBroadcastModal: React.FC<StudentCardsBroadcastModalProp
                     className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:border-amber-500"
                   >
                     <option value="all">جميع المجموعات</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
+                    {buildStructuredGroupOptgroups(groups, courses).map((sec) => (
+                      <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                        {sec.groups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>

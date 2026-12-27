@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Play,
   Pause,
@@ -23,7 +24,15 @@ import {
   Layers,
   Printer,
   Loader2,
-  X
+  X,
+  Radio,
+  UserPlus,
+  Maximize2,
+  Minimize2,
+  ThumbsUp,
+  ArrowLeft,
+  Star,
+  Zap
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -41,6 +50,7 @@ import { connectLabWebSocket, LabWsConnection } from '../../utils/labRealtimeCli
 import { getStaffAuthHeaders } from '../../utils/authHeaders';
 import { audioService } from '../../services/audioService';
 import { getGradeShortCode, isArabicTrackGroup } from '../../utils/groupHierarchy';
+import { speakRevisionQuestion, stopRevisionSpeech } from '../../utils/revisionSpeech';
 
 export interface RevisionStudentItem {
   id: string;
@@ -55,6 +65,8 @@ export interface RevisionStudentItem {
 interface FinalRevisionStudioProps {
   pack?: RevisionPack | null;
   students: RevisionStudentItem[];
+  extraOnlineStudents?: RevisionStudentItem[];
+  onAddGuestStudent?: (student: RevisionStudentItem) => void;
   groupId?: string;
   groupName?: string;
   courseId?: string;
@@ -146,6 +158,8 @@ function shortFirstName(name: string): string {
 export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
   pack = null,
   students,
+  extraOnlineStudents = [],
+  onAddGuestStudent,
   groupId = '',
   groupName = '',
   courseId = '',
@@ -222,6 +236,8 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
     <ActiveFinalRevisionStudio
       pack={effectivePack}
       students={students}
+      extraOnlineStudents={extraOnlineStudents}
+      onAddGuestStudent={onAddGuestStudent}
       groupId={groupId}
       groupName={groupName}
       courseId={courseId}
@@ -242,6 +258,8 @@ interface ActiveFinalRevisionStudioProps extends Omit<FinalRevisionStudioProps, 
 const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   pack,
   students,
+  extraOnlineStudents = [],
+  onAddGuestStudent,
   groupId = '',
   groupName = '',
   courseId = '',
@@ -334,6 +352,9 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   const [liveArena, setLiveArena] = useState<any>({ phase: 'idle' });
   const [cheerFeed, setCheerFeed] = useState<Array<{ id: string; text: string; emoji: string; giftPoints: number }>>([]);
   const [awardedRoundKey, setAwardedRoundKey] = useState<string>('');
+  const [isWheelPresentationOpen, setIsWheelPresentationOpen] = useState<boolean>(false);
+  const [autoReadMode, setAutoReadMode] = useState<boolean>(false);
+  const autoCreditedKeysRef = useRef<Set<string>>(new Set());
 
   const activeStage = stages[stageIndex] || stages[0];
 
@@ -540,14 +561,159 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     };
   }, [branchId]);
 
+  const [localGuests, setLocalGuests] = useState<RevisionStudentItem[]>([]);
+
+  // Dual-channel (WS + HTTP/Cloud fallback) host action dispatcher so Wheel & Q&A work on both LAN and Vercel!
+  const sendRevisionHostAction = useCallback((event: string, data: Record<string, any> = {}) => {
+    try {
+      wsRef.current?.send(event, data);
+    } catch {}
+    fetch('/api/lab/revision/host', {
+      method: 'POST',
+      headers: getStaffAuthHeaders(true),
+      body: JSON.stringify({ event, data })
+    })
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.success && json.state) {
+          setLiveArena(json.state);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Poll live arena state via HTTP every 1.5s while active (so student answers/rescues arrive live on Vercel too!)
+  useEffect(() => {
+    const phase = liveArena?.phase || liveArena?.stage || 'idle';
+    if (phase === 'idle') return;
+    const t = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetch('/api/lab/revision/state?role=trainer', { headers: getStaffAuthHeaders(false) })
+        .then((r) => r.json())
+        .then((json) => {
+          if (json?.success && json.state) {
+            setLiveArena(json.state);
+          }
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => window.clearInterval(t);
+  }, [liveArena?.phase, liveArena?.stage]);
+
+  // Helper: Resolve Trainee object for point crediting
+  const creditStudentOnce = useCallback(
+    (dedupeKey: string, studentCode: string, studentName: string, points: number, reason: string) => {
+      if (!onAwardPointsToStudent || !dedupeKey || points <= 0) return;
+      if (autoCreditedKeysRef.current.has(dedupeKey)) return;
+      autoCreditedKeysRef.current.add(dedupeKey);
+      const upper = String(studentCode || '').trim().toUpperCase();
+      const match = [...students, ...localGuests].find(
+        (s) => String(s.code || s.id).trim().toUpperCase() === upper
+      );
+      onAwardPointsToStudent(
+        match?.raw || { id: match?.id || upper, code: upper, fullName: studentName || upper },
+        points,
+        reason
+      );
+    },
+    [onAwardPointsToStudent, students, localGuests]
+  );
+
+  // Automatic, idempotent point crediting on spotlight correct (+10), peer likes (+1) & hearts (+2), and peer rescue (+5)
+  useEffect(() => {
+    const phase = String(liveArena?.phase || liveArena?.stage || 'idle');
+    const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '').trim();
+    const sp = liveArena?.spotlightStudent;
+    const spCode = String(sp?.studentCode || sp?.code || '').trim().toUpperCase();
+    const spName = String(sp?.studentName || sp?.name || spCode || 'البطل');
+    if (!qId) return;
+
+    if (phase === 'spotlight_correct' && spCode) {
+      creditStudentOnce(
+        `sp_win:${qId}:${spCode}`,
+        spCode,
+        spName,
+        10,
+        'إجابة صحيحة في عجلة المراجعة النهائية (+10)'
+      );
+    }
+
+    if (spCode && Array.isArray(liveArena?.cheers)) {
+      liveArena.cheers.forEach((c: any) => {
+        const gift = Number(c?.giftPoints || 0);
+        const fromCode = String(c?.fromCode || '').trim().toUpperCase();
+        if ((gift === 1 || gift === 2) && fromCode) {
+          creditStudentOnce(
+            `sp_gift:${qId}:${spCode}:${fromCode}`,
+            spCode,
+            spName,
+            gift,
+            gift === 2
+              ? `مكافأة قلب من زميلك ${c.fromName || fromCode} (+2)`
+              : `مكافأة إعجاب من زميلك ${c.fromName || fromCode} (+1)`
+          );
+        }
+      });
+    }
+
+    const rescueMap = (liveArena?.peerRescueAnswers || liveArena?.rescueAnswers || {}) as Record<string, any>;
+    Object.values(rescueMap).forEach((ans: any) => {
+      if (ans?.isCorrect && ans?.studentCode) {
+        const rCode = String(ans.studentCode).trim().toUpperCase();
+        creditStudentOnce(
+          `rescue_win:${qId}:${rCode}`,
+          rCode,
+          String(ans.studentName || rCode),
+          5,
+          'إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+5)'
+        );
+      }
+    });
+  }, [liveArena, creditStudentOnce]);
+
+  useEffect(() => {
+    return () => {
+      stopRevisionSpeech();
+    };
+  }, []);
+
+  const allMergedStudents = useMemo(() => {
+    const byCode = new Map<string, RevisionStudentItem>();
+    [...students, ...localGuests].forEach((s) => {
+      const k = String(s.code || s.id || s.fullName).trim().toUpperCase();
+      if (!k) return;
+      if (!byCode.has(k)) byCode.set(k, s);
+    });
+    return Array.from(byCode.values());
+  }, [students, localGuests]);
+
+  const availableGuestOnlineStudents = useMemo(() => {
+    const existingCodes = new Set(
+      allMergedStudents.map((s) => String(s.code || s.id).trim().toUpperCase())
+    );
+    return (extraOnlineStudents || []).filter((g) => {
+      const c = String(g.code || g.id).trim().toUpperCase();
+      return c && !existingCodes.has(c);
+    });
+  }, [extraOnlineStudents, allMergedStudents]);
+
   const wheelStudents = useMemo(() => {
-    const base = students.filter((s) => s.code || s.fullName);
+    const base = allMergedStudents.filter((s) => s.code || s.fullName);
     const presentOrOnline = base.filter((s) => s.isOnlineInLab || s.isPresent);
     const pool = presentOrOnline.length >= 2 ? presentOrOnline : base;
     if (!excludePicked) return pool;
     const unpicked = pool.filter((s) => !pickedCodesHistory.includes(String(s.code || s.id).toUpperCase()));
     return unpicked.length > 0 ? unpicked : pool;
-  }, [students, excludePicked, pickedCodesHistory]);
+  }, [allMergedStudents, excludePicked, pickedCodesHistory]);
+
+  const handleAddOnlineGuestToWheel = (guest: RevisionStudentItem) => {
+    setLocalGuests((prev) => {
+      const exists = prev.some((x) => String(x.code || x.id).toUpperCase() === String(guest.code || guest.id).toUpperCase());
+      return exists ? prev : [...prev, { ...guest, isPresent: true, isOnlineInLab: true }];
+    });
+    onAddGuestStudent?.(guest);
+    onShowToast(`➕ تمت إضافة ${guest.fullName} إلى عجلة الحظ والمجموعة الآن!`, 'success');
+  };
 
   const activeQuestion: RevisionQuestion | undefined =
     lessonQuestions[selectedQuestionIdx] || lessonQuestions[0];
@@ -587,22 +753,99 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     }).catch(() => {});
   };
 
-  const handleReadAloudQuestion = (text: string, lang: 'en' | 'ar') => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      onShowToast('ميزة القراءة الصوتية غير مدعومة في هذا المتصفح', 'warning');
+  const handleReadAloudQuestion = useCallback(
+    async (text: string, lang: 'en' | 'ar', broadcastToStudents = false) => {
+      const targetText = String(text || '').trim();
+      if (!targetText) {
+        onShowToast('لا يوجد نص سؤال للقراءة حالياً', 'warning');
+        return;
+      }
+      if (broadcastToStudents) {
+        sendRevisionHostAction('revision:read_question', {
+          text: targetText,
+          displayLang: lang
+        });
+      }
+      await speakRevisionQuestion(targetText, lang, {
+        onError: (reason) => {
+          onShowToast(`تعذر القراءة الصوتية على هذا الجهاز (${reason})`, 'warning');
+        }
+      });
+    },
+    [onShowToast, sendRevisionHostAction]
+  );
+
+  const handleToggleQuestionLang = useCallback(
+    (nextLang: 'en' | 'ar') => {
+      setQuestionLang(nextLang);
+      if (liveArena?.phase && liveArena.phase !== 'idle') {
+        sendRevisionHostAction('revision:set_options', { displayLang: nextLang });
+      }
+    },
+    [liveArena?.phase, sendRevisionHostAction]
+  );
+
+  const handleToggleAutoRead = useCallback(
+    (nextVal?: boolean) => {
+      const val = typeof nextVal === 'boolean' ? nextVal : !autoReadMode;
+      setAutoReadMode(val);
+      if (liveArena?.phase && liveArena.phase !== 'idle') {
+        sendRevisionHostAction('revision:set_options', { autoRead: val, displayLang: questionLang });
+      }
+      onShowToast(
+        val ? '🔊 تم تفعيل وضع القراءة التلقائية عند بث كل سؤال' : 'تم إيقاف القراءة التلقائية',
+        'info'
+      );
+    },
+    [autoReadMode, liveArena?.phase, questionLang, sendRevisionHostAction, onShowToast]
+  );
+
+  const serializeWheelRoster = useCallback(
+    () =>
+      wheelStudents.map((s) => ({
+        code: String(s.code || s.id).toUpperCase(),
+        name: s.fullName
+      })),
+    [wheelStudents]
+  );
+
+  const handleBroadcastOpenWheel = useCallback((openPresentation = true) => {
+    if (wheelStudents.length === 0) {
+      onShowToast('لا يوجد طلاب في المجموعة الحالية لبث العجلة', 'warning');
       return;
     }
-    try {
-      window.speechSynthesis.cancel();
-      const cleaned = text.replace(/[….]{3,}/g, lang === 'ar' ? ' فراغ ' : ' blank ');
-      const utter = new SpeechSynthesisUtterance(cleaned);
-      utter.lang = lang === 'ar' ? 'ar-EG' : 'en-US';
-      utter.rate = 0.92;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      onShowToast('تعذر تشغيل الصوت الآن', 'warning');
+    if (openPresentation) {
+      setIsWheelPresentationOpen(true);
     }
-  };
+    sendRevisionHostAction('revision:open_wheel', {
+      wheelStudents: serializeWheelRoster(),
+      wheelRotation,
+      displayLang: questionLang,
+      autoRead: autoReadMode,
+      unitNumber: activeUnit.unitNumber,
+      lessonNumber: activeLesson.lessonNumber,
+      lessonTitleAr: activeLesson.titleAr,
+      groupId: groupId || undefined,
+      groupName: groupName || undefined,
+      gradeKey: pack.gradeKey,
+      allowUnassignedLab: true
+    });
+    onShowToast('🎡 تم بث عجلة الحظ بوضع العرض التقديمي على شاشات جميع الطلاب!', 'success');
+  }, [
+    wheelStudents.length,
+    sendRevisionHostAction,
+    serializeWheelRoster,
+    wheelRotation,
+    questionLang,
+    autoReadMode,
+    activeUnit.unitNumber,
+    activeLesson.lessonNumber,
+    activeLesson.titleAr,
+    groupId,
+    groupName,
+    pack.gradeKey,
+    onShowToast
+  ]);
 
   const handleSpinWheel = () => {
     if (isSpinning) return;
@@ -620,6 +863,21 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     const nextRot = wheelRotation + extraSpins + (360 - ((wheelRotation + targetSliceCenter) % 360));
     setWheelRotation(nextRot);
 
+    const roster = serializeWheelRoster();
+    // Broadcast live spinning wheel to ALL student monitors immediately!
+    sendRevisionHostAction('revision:spin_start', {
+      wheelStudents: roster,
+      wheelRotation: nextRot,
+      spinDurationMs: 3200,
+      unitNumber: activeUnit.unitNumber,
+      lessonNumber: activeLesson.lessonNumber,
+      lessonTitleAr: activeLesson.titleAr,
+      groupId: groupId || undefined,
+      groupName: groupName || undefined,
+      gradeKey: pack.gradeKey,
+      allowUnassignedLab: true
+    });
+
     try {
       audioService.playWheelTick?.();
     } catch {}
@@ -628,9 +886,11 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       setIsSpinning(false);
       const code = String(winner.code || winner.id).toUpperCase();
       setPickedCodesHistory((prev) => (prev.includes(code) ? prev : [...prev, code]));
-      wsRef.current?.send('revision:spin_pick', {
+      sendRevisionHostAction('revision:spin_pick', {
         studentCode: code,
         studentName: winner.fullName,
+        wheelStudents: roster,
+        wheelRotation: nextRot,
         unitNumber: activeUnit.unitNumber,
         lessonNumber: activeLesson.lessonNumber,
         lessonTitleAr: activeLesson.titleAr,
@@ -643,7 +903,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         audioService.playCelebrationCheer();
         confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });
       } catch {}
-      onShowToast(`تم اختيار البطل: ${winner.fullName}! اختر السؤال وابثّه الآن`, 'success');
+      onShowToast(`تم اختيار البطل: ${winner.fullName}! اضغط «بدء السؤال» لإرساله للشاشات`, 'success');
     }, 3200);
   };
 
@@ -654,7 +914,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     }
     setUsedQuestionIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
     setAwardedRoundKey('');
-    wsRef.current?.send('revision:show_question', {
+    sendRevisionHostAction('revision:show_question', {
       questionId: q.id,
       type: q.type,
       text: q.text,
@@ -664,6 +924,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       correctAnswer: q.correctAnswer,
       explanationAr: q.explanationAr,
       thinkingSeconds: q.thinkingSeconds,
+      displayLang: questionLang,
+      autoRead: autoReadMode,
       unitNumber: q.unit,
       lessonNumber: q.lesson,
       lessonTitleAr: activeLesson.titleAr,
@@ -672,49 +934,59 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       gradeKey: pack.gradeKey,
       allowUnassignedLab: true
     });
+    if (autoReadMode) {
+      const txt = questionLang === 'ar' && q.textAr ? q.textAr : q.text;
+      speakRevisionQuestion(txt, questionLang).catch(() => {});
+    }
     onShowToast(`تم بث السؤال لجميع الشاشات (الإجابة مفعّلة للبطل ${liveArena.spotlightStudent.studentName} فقط)`, 'success');
   };
 
   const handleAwardSpotlightWin = () => {
     const sp = liveArena?.spotlightStudent;
     if (!sp || !onAwardPointsToStudent) return;
-    const roundKey = `sp-${sp.studentCode}-${liveArena?.question?.questionId || ''}`;
-    if (awardedRoundKey === roundKey) return;
-    const match = students.find((s) => String(s.code || s.id).toUpperCase() === String(sp.studentCode).toUpperCase());
-    const giftBonus = Number(liveArena?.giftedPointsTotal || 0);
-    const totalPts = 10 + giftBonus;
-    onAwardPointsToStudent(
-      match?.raw || { id: match?.id || sp.studentCode, code: sp.studentCode, fullName: sp.studentName },
-      totalPts,
-      `إجابة صحيحة في عجلة المراجعة النهائية (+10${giftBonus > 0 ? ` + ${giftBonus} هدية زملاء` : ''})`
-    );
+    const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '');
+    const spCode = String(sp.studentCode || sp.code || '').toUpperCase();
+    const roundKey = `sp_win:${qId}:${spCode}`;
+    if (autoCreditedKeysRef.current.has(roundKey) || awardedRoundKey === roundKey) {
+      onShowToast(`تم اعتماد +10 نقاط تلقائياً بالفعل للبطل ${sp.studentName}`, 'info');
+      return;
+    }
+    creditStudentOnce(roundKey, spCode, sp.studentName, 10, 'إجابة صحيحة في عجلة المراجعة النهائية (+10)');
     setAwardedRoundKey(roundKey);
-    onShowToast(`تم اعتماد +${totalPts} نقطة للبطل ${sp.studentName}!`, 'success');
+    onShowToast(`تم اعتماد +10 نقاط للبطل ${sp.studentName}!`, 'success');
   };
 
   const handleAwardAllRescuers = () => {
     if (!onAwardPointsToStudent) return;
+    const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '');
     const answers = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>).filter((a) => a.isCorrect);
     if (answers.length === 0) {
       onShowToast('لا توجد إجابات إنقاذ صحيحة بعد', 'info');
       return;
     }
-    const roundKey = `rescue-${liveArena?.question?.questionId || ''}-${answers.length}`;
-    if (awardedRoundKey === roundKey) return;
+    let newlyCredited = 0;
     answers.forEach((a) => {
-      const match = students.find((s) => String(s.code || s.id).toUpperCase() === String(a.studentCode).toUpperCase());
-      onAwardPointsToStudent(
-        match?.raw || { id: match?.id || a.studentCode, code: a.studentCode, fullName: a.studentName },
-        5,
-        `مساعدة زميلك في مسابقة الإنقاذ بالمراجعة النهائية (+5)`
-      );
+      const rCode = String(a.studentCode || '').toUpperCase();
+      const key = `rescue_win:${qId}:${rCode}`;
+      if (!autoCreditedKeysRef.current.has(key)) {
+        creditStudentOnce(key, rCode, a.studentName, 5, 'إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+5)');
+        newlyCredited++;
+      }
     });
-    setAwardedRoundKey(roundKey);
-    onShowToast(`تم منح +5 نقاط لـ ${answers.length} بطل ساعدوا زميلهم!`, 'success');
+    onShowToast(
+      newlyCredited > 0
+        ? `تم منح +5 نقاط لـ ${newlyCredited} بطل!`
+        : `تم احتساب +5 تلقائياً لجميع الأبطال (${answers.length}) بالفعل ✓`,
+      'success'
+    );
   };
 
   const handleFinishRoundAndNext = () => {
-    wsRef.current?.send('revision:finish_round', {});
+    stopRevisionSpeech();
+    sendRevisionHostAction('revision:finish_round', {
+      wheelStudents: serializeWheelRoster(),
+      wheelRotation
+    });
     if (selectedQuestionIdx + 1 < lessonQuestions.length) {
       setSelectedQuestionIdx(selectedQuestionIdx + 1);
     }
@@ -888,18 +1160,57 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               isBroadcasting={isBroadcastingSlide}
               onBroadcastSlide={handleBroadcastSlide}
               onStopBroadcast={handleStopSlideBroadcast}
+              onBroadcastWhiteboardFrame={(dataUrl) => {
+                setIsBroadcastingSlide(true);
+                const payload = {
+                  sourceType: 'whiteboard',
+                  title: `السبورة البيضاء — ${activeLesson.titleAr}`,
+                  trainerName,
+                  groupId: groupId || undefined,
+                  groupName: groupName || undefined,
+                  courseId: courseId || undefined,
+                  courseName: courseName || undefined,
+                  gradeKey: pack.gradeKey,
+                  gradeLabel: pack.gradeLabel,
+                  allowUnassignedLab: true
+                };
+                wsRef.current?.send('trainer:screen_start', payload);
+                wsRef.current?.send('trainer:screen_frame', { frame: dataUrl });
+                fetch('/api/agent/trainer-screen-frame', {
+                  method: 'POST',
+                  headers: getStaffAuthHeaders(true),
+                  body: JSON.stringify({ action: 'start', frame: dataUrl, ...payload })
+                }).catch(() => {});
+              }}
+              onOpenWheel={() => {
+                handleBroadcastOpenWheel(true);
+              }}
+              broadcastMeta={{
+                groupId: groupId || undefined,
+                groupName: groupName || undefined,
+                courseId: courseId || undefined,
+                courseName: courseName || undefined,
+                gradeKey: pack.gradeKey,
+                gradeLabel: pack.gradeLabel,
+                trainerName,
+                branchId
+              }}
               compact={subView === 'split'}
             />
           </div>
         )}
 
         {/* PANEL B: INTERACTIVE FORTUNE WHEEL + LESSON QUESTIONS (10+) + PEER RESCUE */}
-        {(subView === 'split' || subView === 'wheel') && (
+        {(subView === 'split' || subView === 'wheel') && (() => {
+          const isQuestionStageActive = ['question_spotlight', 'spotlight_correct', 'rescue_countdown', 'rescue_open'].includes(
+            String(liveArena?.phase || liveArena?.stage || 'idle')
+          );
+          return (
           <div className={`${subView === 'split' ? 'xl:col-span-6' : ''} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-4`}>
-            {/* Top Row: Wheel + Picked Hero Status */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-              <div className="sm:col-span-5 flex flex-col items-center gap-2.5">
-                <div className="relative w-48 h-48 sm:w-52 sm:h-52 select-none">
+            {/* Top Row: Side-Shrink Wheel + Picked Hero & Live Question Status */}
+            <div className={`grid grid-cols-1 ${isQuestionStageActive ? 'lg:grid-cols-12' : 'sm:grid-cols-12'} gap-4 items-center`}>
+              <div className={`${isQuestionStageActive ? 'lg:col-span-4' : 'sm:col-span-5'} flex flex-col items-center gap-2.5 transition-all`}>
+                <div className={`relative select-none transition-all duration-300 ${isQuestionStageActive ? 'w-32 h-32 sm:w-36 sm:h-36' : 'w-48 h-48 sm:w-52 sm:h-52'}`}>
                   <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[18px] border-t-amber-500 drop-shadow" />
                   <svg
                     viewBox="0 0 220 220"
@@ -961,6 +1272,25 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                 <div className="flex items-center gap-1.5 flex-wrap justify-center">
                   <button
                     type="button"
+                    disabled={wheelStudents.length === 0}
+                    onClick={() => handleBroadcastOpenWheel(true)}
+                    className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    title="إظهار عجلة الحظ بوضع العرض التقديمي على شاشتك وشاشات جميع الطلاب"
+                  >
+                    <Radio className="w-3.5 h-3.5 text-amber-300" />
+                    <span>بث العجلة للطلاب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsWheelPresentationOpen(true)}
+                    className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-black flex items-center gap-1 cursor-pointer"
+                    title="فتح العجلة في وضع العرض التقديمي ملء الشاشة"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>عرض تقديمي</span>
+                  </button>
+                  <button
+                    type="button"
                     disabled={isSpinning || wheelStudents.length === 0}
                     onClick={handleSpinWheel}
                     className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
@@ -987,26 +1317,70 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   />
                   <span>بدون تكرار ({wheelStudents.length} متاح)</span>
                 </label>
+
+                {/* 1-Click Add Online Lab Guest Student from Another Group */}
+                {availableGuestOnlineStudents.length > 0 && (
+                  <div className="w-full p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
+                    <div className="text-[11px] font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-1">
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>طلاب حاضرون بالمعمل من مجموعات أخرى (اضغط للإضافة للعجلة):</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {availableGuestOnlineStudents.map((g) => (
+                        <button
+                          key={g.code || g.id}
+                          type="button"
+                          onClick={() => handleAddOnlineGuestToWheel(g)}
+                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-600 hover:text-white border border-emerald-300 dark:border-emerald-700 text-[11px] font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <span>+ {g.fullName}</span>
+                          <span className="text-[10px] opacity-75 font-mono">({g.code})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Picked Hero & Live Arena Control Card */}
-              <div className="sm:col-span-7 space-y-2.5">
-                <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 space-y-2">
+              {/* Picked Hero & Live Arena Control Card (Expands when Question is Active) */}
+              <div className={`${isQuestionStageActive ? 'lg:col-span-8' : 'sm:col-span-7'} space-y-2.5`}>
+                <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 flex items-center gap-1">
                       <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                      البطل المختار حالياً
+                      {liveArena?.phase === 'wheel_ready'
+                        ? 'العجلة مبثوثة على شاشات الجميع الآن'
+                        : liveArena?.phase === 'spinning'
+                        ? 'العجلة تدور مباشرة على شاشات الجميع...'
+                        : 'البطل المختار حالياً'}
                     </span>
                     {liveArena?.phase && liveArena.phase !== 'idle' && (
                       <button
                         type="button"
-                        onClick={() => wsRef.current?.send('revision:close', {})}
+                        onClick={() => sendRevisionHostAction('revision:close', {})}
                         className="text-[10px] font-black text-rose-600 hover:underline cursor-pointer"
                       >
                         إغلاق المسابقة
                       </button>
                     )}
                   </div>
+
+                  {/* Active Broadcast Question Preview right inside the enlarged panel */}
+                  {isQuestionStageActive && liveArena?.question?.text && (
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 space-y-1.5">
+                      <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
+                        السؤال المعروض الآن على شاشات جميع الطلاب:
+                      </div>
+                      <div dir="ltr" className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-snug">
+                        {liveArena.question.text}
+                      </div>
+                      {liveArena.question.textAr && (
+                        <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                          {liveArena.question.textAr}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {liveArena?.spotlightStudent ? (
                     <div className="space-y-1.5">
@@ -1024,11 +1398,11 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       {liveArena.phase === 'question_spotlight' && (
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                           <span className="text-xs font-black text-sky-700 dark:text-sky-300">
-                            بانتظار إجابة البطل...
+                            بانتظار إجابة البطل (أزرار باقي الطلاب مقفولة للتشجيع)...
                           </span>
                           <button
                             type="button"
-                            onClick={() => wsRef.current?.send('revision:force_rescue', {})}
+                            onClick={() => sendRevisionHostAction('revision:force_rescue', {})}
                             className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
                           >
                             فتح الإنقاذ الآن
@@ -1112,7 +1486,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     </div>
                   ) : (
                     <div className="text-xs font-bold text-slate-600 dark:text-slate-400">
-                      اضغط «تدوير العجلة» لاختيار طالب وبدء الجولة التفاعلية.
+                      اضغط «بث العجلة للطلاب» ثم «تدوير العجلة» ليشاهد جميع الطلاب العجلة تدور مباشرة على شاشاتهم!
                     </div>
                   )}
                 </div>
@@ -1145,12 +1519,12 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <span>أسئلة الدرس {activeLesson.lessonNumber} ({lessonQuestions.length} سؤالاً)</span>
                 </div>
 
-                {/* Instant Zero-Latency Offline Language Switch */}
+                    {/* Instant Zero-Latency Offline Language Switch */}
                 <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
                   <Languages className="w-3.5 h-3.5 text-indigo-600 mx-1" />
                   <button
                     type="button"
-                    onClick={() => setQuestionLang('en')}
+                    onClick={() => handleToggleQuestionLang('en')}
                     className={`px-2 py-0.5 rounded-lg text-[11px] font-black cursor-pointer ${
                       questionLang === 'en' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
@@ -1159,7 +1533,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setQuestionLang('ar')}
+                    onClick={() => handleToggleQuestionLang('ar')}
                     className={`px-2 py-0.5 rounded-lg text-[11px] font-black cursor-pointer ${
                       questionLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
@@ -1204,7 +1578,21 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
-                        onClick={() => handleReadAloudQuestion(displayedQuestionText || '', questionLang)}
+                        onClick={() => handleToggleAutoRead()}
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-black flex items-center gap-1 cursor-pointer ${
+                          autoReadMode
+                            ? 'bg-sky-600 border-sky-600 text-white'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                        title="تفعيل القراءة الصوتية التلقائية عند بث أي سؤال"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>قراءة تلقائية</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleReadAloudQuestion(displayedQuestionText || '', questionLang, Boolean(liveArena?.question))}
                         className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-400 text-xs font-black flex items-center gap-1 cursor-pointer"
                       >
                         <Volume2 className="w-3.5 h-3.5 text-sky-600" />
@@ -1278,7 +1666,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* ==================================================================== */}
@@ -1590,6 +1979,553 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             </div>
           </div>
         );
+      })()}
+
+      {/* ==================================================================== */}
+      {/* FULLSCREEN POWERPOINT-STYLE FORTUNE WHEEL PRESENTATION MODE         */}
+      {/* ==================================================================== */}
+      {isWheelPresentationOpen && (() => {
+        const phase = String(liveArena?.phase || liveArena?.stage || 'idle');
+        const hasPickedOrQuestion = ['picked', 'question_spotlight', 'spotlight_correct', 'rescue_countdown', 'rescue_open'].includes(phase);
+        const spStudent = liveArena?.spotlightStudent;
+        const liveQ = liveArena?.question;
+        const activePromptText = liveQ
+          ? (questionLang === 'ar' && liveQ.textAr ? liveQ.textAr : liveQ.text)
+          : displayedQuestionText;
+        const activeOptionsList: Array<{ original: string; label: string; isCorrect: boolean }> = liveQ
+          ? (Array.isArray(liveQ.options) ? liveQ.options : []).map((opt: string, idx: number) => ({
+              original: opt,
+              label:
+                questionLang === 'ar'
+                  ? liveQ.type === 'true_false'
+                    ? /^true$/i.test(opt) ? 'صح' : 'خطأ'
+                    : liveQ.optionsAr?.[idx] || opt
+                  : opt,
+              isCorrect:
+                String(opt).trim().toLowerCase() === String(liveQ.correctAnswer || '').trim().toLowerCase()
+            }))
+          : displayedOptions;
+
+        const wheelOverlayNode = (
+          <div
+            className="fixed inset-0 z-[100010] bg-gradient-to-br from-slate-50 via-white to-indigo-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 flex flex-col overflow-hidden"
+            dir="rtl"
+          >
+            {/* Slim Top Presentation Toolbar */}
+            <div className="px-4 sm:px-6 py-2.5 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <Dices className={`w-4 h-4 ${isSpinning ? 'animate-spin' : ''}`} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
+                    🎡 مسابقة عجلة الأبطال — الدرس {activeLesson.lessonNumber}: {activeLesson.titleAr}
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    {pack.gradeLabel} · {wheelStudents.length} طالب متاح · سؤال {selectedQuestionIdx + 1} من {lessonQuestions.length}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('nagah:open_teaching_tool', { detail: { tool: 'stars' } }))
+                  }
+                  className="px-2.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 border border-amber-500 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
+                  title="منح نجوم للحاضرين أو لطلاب محددين فوق العجلة مباشرة"
+                >
+                  <Star className="w-3.5 h-3.5 fill-slate-950 text-slate-950" />
+                  <span>نجوم</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('nagah:open_teaching_tool', { detail: { tool: 'quick_question' } }))
+                  }
+                  className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black flex items-center gap-1 cursor-pointer"
+                  title="إطلاق سؤال سريع للطلاب"
+                >
+                  <Zap className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>سؤال سريع</span>
+                </button>
+                {/* Language Switch */}
+                <div className="inline-flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <Languages className="w-3.5 h-3.5 text-indigo-600 mx-1" />
+                  <button
+                    type="button"
+                    onClick={() => handleToggleQuestionLang('en')}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                      questionLang === 'en' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    EN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleQuestionLang('ar')}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                      questionLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    عربي
+                  </button>
+                </div>
+
+                {/* Auto Read Toggle */}
+                <button
+                  type="button"
+                  onClick={() => handleToggleAutoRead()}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+                    autoReadMode
+                      ? 'bg-sky-600 border-sky-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>قراءة تلقائية</span>
+                </button>
+
+                {/* Read Question Now */}
+                {activePromptText && (
+                  <button
+                    type="button"
+                    onClick={() => handleReadAloudQuestion(activePromptText, questionLang, Boolean(liveQ))}
+                    className="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 text-xs font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-sky-600" />
+                    <span>قراءة السؤال</span>
+                  </button>
+                )}
+
+                {/* Answer Reveal Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setShowAnswers((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1 cursor-pointer ${
+                    showAnswers
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-amber-50 border-amber-300 text-amber-800'
+                  }`}
+                >
+                  {showAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span>{showAnswers ? 'إخفاء الإجابة' : 'الإجابة'}</span>
+                </button>
+
+                {/* Close / Exit Presentation */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopRevisionSpeech();
+                    setIsWheelPresentationOpen(false);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-700 border border-slate-200 dark:border-slate-700 text-xs font-black flex items-center gap-1 cursor-pointer"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>خروج من العرض</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Presentation Main Stage */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col">
+              {!hasPickedOrQuestion ? (
+                /* STAGE 1: FULL-VIEWPORT HERO WHEEL PRESENTATION */
+                <div className="flex-1 flex flex-col items-center justify-center gap-5 max-w-4xl mx-auto w-full">
+                  <div className="relative w-[min(430px,54vh)] h-[min(430px,54vh)] select-none transition-all duration-500">
+                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[16px] border-l-transparent border-r-[16px] border-r-transparent border-t-[28px] border-t-amber-500 drop-shadow-lg" />
+                    <svg
+                      viewBox="0 0 220 220"
+                      className="w-full h-full drop-shadow-2xl"
+                      style={{
+                        transform: `rotate(${wheelRotation}deg)`,
+                        transition: isSpinning ? 'transform 3.2s cubic-bezier(0.16, 0.88, 0.22, 1)' : 'none'
+                      }}
+                    >
+                      {wheelStudents.length === 0 ? (
+                        <circle cx="110" cy="110" r="102" fill="#e2e8f0" />
+                      ) : wheelStudents.length === 1 ? (
+                        <>
+                          <circle cx="110" cy="110" r="102" fill="#2563eb" />
+                          <text x="110" y="114" textAnchor="middle" fill="#ffffff" fontSize="14" fontWeight="900">
+                            {shortFirstName(wheelStudents[0].fullName)}
+                          </text>
+                        </>
+                      ) : (
+                        wheelStudents.map((st, idx) => {
+                          const slice = 360 / wheelStudents.length;
+                          const start = idx * slice;
+                          const end = start + slice;
+                          const mid = start + slice / 2;
+                          const rad = ((mid - 90) * Math.PI) / 180;
+                          const tx = 110 + 64 * Math.cos(rad);
+                          const ty = 110 + 64 * Math.sin(rad);
+                          return (
+                            <g key={st.id || idx}>
+                              <path
+                                d={describeSlice(110, 110, 102, start, end)}
+                                fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
+                                stroke="#ffffff"
+                                strokeWidth="1.8"
+                              />
+                              <text
+                                x={tx}
+                                y={ty}
+                                fill="#ffffff"
+                                fontSize={wheelStudents.length > 10 ? '8.5' : '10.5'}
+                                fontWeight="900"
+                                textAnchor="middle"
+                                dominantBaseline="middle"
+                                transform={`rotate(${mid}, ${tx}, ${ty})`}
+                              >
+                                {shortFirstName(st.fullName)}
+                              </text>
+                            </g>
+                          );
+                        })
+                      )}
+                      <circle cx="110" cy="110" r="21" fill="#ffffff" stroke="#f59e0b" strokeWidth="4" />
+                      <text x="110" y="114" textAnchor="middle" fill="#4f46e5" fontSize="10" fontWeight="900">
+                        GO
+                      </text>
+                    </svg>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      disabled={isSpinning || wheelStudents.length === 0}
+                      onClick={handleSpinWheel}
+                      className="px-8 py-3.5 rounded-2xl bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 disabled:opacity-50 text-slate-950 text-base sm:text-lg font-black flex items-center gap-2.5 cursor-pointer shadow-xl active:scale-95 transition-transform"
+                    >
+                      <Dices className={`w-6 h-6 ${isSpinning ? 'animate-spin' : ''}`} />
+                      <span>{isSpinning ? 'العجلة تدور لاختيار البطل...' : 'أدِر العجلة لاختيار بطل السؤال'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleBroadcastOpenWheel(false)}
+                      className="px-4 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-black flex items-center gap-2 cursor-pointer shadow-md"
+                    >
+                      <Radio className="w-4 h-4 text-amber-300" />
+                      <span>تحديث البث للطلاب</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPickedCodesHistory([])}
+                      className="px-4 py-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-black cursor-pointer"
+                    >
+                      تصفير الأسماء ({pickedCodesHistory.length})
+                    </button>
+                  </div>
+
+                  {availableGuestOnlineStudents.length > 0 && (
+                    <div className="w-full max-w-2xl p-3 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-center gap-2">
+                      <span className="text-xs font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-1">
+                        <UserPlus className="w-4 h-4" />
+                        طلاب حاضرون من مجموعات أخرى:
+                      </span>
+                      {availableGuestOnlineStudents.map((g) => (
+                        <button
+                          key={g.code || g.id}
+                          type="button"
+                          onClick={() => handleAddOnlineGuestToWheel(g)}
+                          className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-600 hover:text-white border border-emerald-300 text-xs font-black text-emerald-800 cursor-pointer"
+                        >
+                          + {g.fullName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* STAGE 2: DOCKED CORNER WHEEL + ENLARGED STUDENT SPOTLIGHT & LIVE QUESTION */
+                <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 max-w-7xl mx-auto w-full items-start">
+                  {/* Left/Side Docked Mini Wheel Corner Card */}
+                  <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-md flex flex-col items-center gap-3">
+                    <div className="text-xs font-black text-indigo-600 dark:text-indigo-400">
+                      🎡 العجلة (مصغّرة)
+                    </div>
+                    <div className="relative w-36 h-36 select-none">
+                      <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[14px] border-t-amber-500" />
+                      <svg
+                        viewBox="0 0 220 220"
+                        className="w-full h-full drop-shadow"
+                        style={{
+                          transform: `rotate(${wheelRotation}deg)`,
+                          transition: isSpinning ? 'transform 3.2s cubic-bezier(0.16, 0.88, 0.22, 1)' : 'none'
+                        }}
+                      >
+                        {wheelStudents.map((st, idx) => {
+                          const slice = 360 / Math.max(1, wheelStudents.length);
+                          const start = idx * slice;
+                          const end = start + slice;
+                          const mid = start + slice / 2;
+                          const rad = ((mid - 90) * Math.PI) / 180;
+                          const tx = 110 + 64 * Math.cos(rad);
+                          const ty = 110 + 64 * Math.sin(rad);
+                          return (
+                            <g key={st.id || idx}>
+                              <path
+                                d={describeSlice(110, 110, 102, start, end)}
+                                fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
+                                stroke="#ffffff"
+                                strokeWidth="1.8"
+                              />
+                              <text
+                                x={tx}
+                                y={ty}
+                                fill="#ffffff"
+                                fontSize={wheelStudents.length > 10 ? '8.5' : '10.5'}
+                                fontWeight="800"
+                                textAnchor="middle"
+                                dominantBaseline="middle"
+                                transform={`rotate(${mid}, ${tx}, ${ty})`}
+                              >
+                                {shortFirstName(st.fullName)}
+                              </text>
+                            </g>
+                          );
+                        })}
+                        <circle cx="110" cy="110" r="20" fill="#ffffff" stroke="#f59e0b" strokeWidth="3.5" />
+                      </svg>
+                    </div>
+
+                    <div className="w-full space-y-2">
+                      <button
+                        type="button"
+                        onClick={handleFinishRoundAndNext}
+                        className="w-full px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                        <span>التالي (تكبير العجلة)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleBroadcastOpenWheel(true)}
+                        className="w-full px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black cursor-pointer"
+                      >
+                        إعادة التدوير لطالب آخر
+                      </button>
+                    </div>
+
+                    {cheerFeed.length > 0 && (
+                      <div className="w-full p-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 space-y-1">
+                        <div className="text-[11px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1">
+                          <Heart className="w-3.5 h-3.5" />
+                          <span>مكافآت الزملاء:</span>
+                        </div>
+                        <div className="space-y-0.5 max-h-28 overflow-y-auto">
+                          {cheerFeed.map((c) => (
+                            <div key={c.id} className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                              {c.emoji} {c.text}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right/Center Main Stage: Hero + Question + Results */}
+                  <div className="lg:col-span-9 space-y-4">
+                    {/* Spotlight Hero Header */}
+                    <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-700 shadow-lg flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                          <Trophy className="w-7 h-7" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-black text-indigo-600 dark:text-indigo-400">
+                            البطل المختار على الشاشة
+                          </div>
+                          <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
+                            <span>🌟 {spStudent?.studentName || 'الطالب'}</span>
+                            {spStudent?.studentCode && (
+                              <span className="text-xs font-mono px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {spStudent.studentCode}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {phase === 'picked' && activeQuestion && (
+                          <button
+                            type="button"
+                            onClick={() => handleBroadcastQuestionToSpotlight(activeQuestion)}
+                            className="px-6 py-3 rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shadow-lg"
+                          >
+                            <Send className="w-5 h-5" />
+                            <span>بدء / إظهار السؤال للجميع</span>
+                          </button>
+                        )}
+                        {phase === 'question_spotlight' && (
+                          <button
+                            type="button"
+                            onClick={() => sendRevisionHostAction('revision:force_rescue', { immediate: true })}
+                            className="px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
+                          >
+                            فتح الإجابة لجميع الطلاب الآن
+                          </button>
+                        )}
+                        {(phase === 'spotlight_correct' || phase === 'rescue_open') && (
+                          <button
+                            type="button"
+                            onClick={handleFinishRoundAndNext}
+                            className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shadow-lg"
+                          >
+                            <span>السؤال التالي</span>
+                            <ArrowLeft className="w-5 h-5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Phase Status Alert Banner */}
+                    {phase === 'spotlight_correct' && (
+                      <div className="p-4 sm:p-5 rounded-3xl bg-emerald-600 text-white shadow-lg flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <CheckCircle2 className="w-8 h-8 text-amber-300 shrink-0" />
+                          <div>
+                            <div className="text-lg sm:text-xl font-black">
+                              🏆 إجابة صحيحة! تم إضافة +10 نقاط تلقائياً لـ {spStudent?.studentName}
+                            </div>
+                            <div className="text-xs sm:text-sm font-bold text-emerald-100 flex items-center gap-3">
+                              <span>الزملاء يمكنهم الآن مكافأته بـ 👍 لايك (+1) أو ❤️ قلب (+2)</span>
+                              {liveArena.giftedPointsTotal > 0 && (
+                                <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">
+                                  هدايا مستلمة تلقائياً: +{liveArena.giftedPointsTotal} ⭐
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {phase === 'rescue_open' && (
+                      <div className="p-4 sm:p-5 rounded-3xl bg-violet-600 text-white shadow-lg space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-base sm:text-lg font-black">
+                            ⚡ أخطأ البطل — أُغلقت محاولته بدون كشف اختياره، وفُتحت الإجابة لباقي الطلاب الآن (+5 نقاط لكل إجابة صحيحة تلقائياً)!
+                          </div>
+                          <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black">
+                            الصح: {correctRescuers.length} / {peerRescueList.length}
+                          </span>
+                        </div>
+                        {correctRescuers.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {correctRescuers.map((r: any) => (
+                              <span
+                                key={r.studentCode}
+                                className="px-3 py-1 rounded-xl bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
+                              >
+                                <ThumbsUp className="w-3.5 h-3.5" />
+                                <span>{r.studentName} (+5 تم اعتمادها)</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Picked Phase: Quick Question Chooser */}
+                    {phase === 'picked' && (
+                      <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-black text-slate-600 dark:text-slate-300">
+                            اختر رقم السؤال لإرساله على شاشة {spStudent?.studentName} وشاشات الجميع:
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {lessonQuestions.map((q, idx) => {
+                              const used = usedQuestionIds.includes(q.id);
+                              return (
+                                <button
+                                  key={q.id}
+                                  type="button"
+                                  onClick={() => setSelectedQuestionIdx(idx)}
+                                  className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-black cursor-pointer ${
+                                    idx === selectedQuestionIdx
+                                      ? 'bg-indigo-600 text-white'
+                                      : used
+                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {idx + 1}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Large Slide-Style Question Card */}
+                    {(activePromptText || liveQ) && (
+                      <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 shadow-xl space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-black">
+                            {(liveQ?.type || activeQuestion?.type) === 'mcq' ? 'اختيار من متعدد' : 'صح أم خطأ'}
+                            {phase === 'question_spotlight' ? ' · الإجابة متاحة للبطل فقط والبقية مقفولة' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleReadAloudQuestion(activePromptText || '', questionLang, Boolean(liveQ))}
+                            className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Volume2 className="w-4 h-4" />
+                            <span>قراءة السؤال</span>
+                          </button>
+                        </div>
+
+                        <div
+                          dir={questionLang === 'ar' ? 'rtl' : 'ltr'}
+                          className={`text-xl sm:text-3xl font-black text-slate-900 dark:text-white leading-relaxed ${
+                            questionLang === 'ar' ? 'text-right' : 'text-left'
+                          }`}
+                        >
+                          {activePromptText}
+                        </div>
+
+                        <div
+                          dir={questionLang === 'ar' ? 'rtl' : 'ltr'}
+                          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                        >
+                          {activeOptionsList.map((opt, oi) => {
+                            const revealCorrect = showAnswers && opt.isCorrect;
+                            const isTrueReveal = phase === 'spotlight_correct' && opt.isCorrect;
+                            return (
+                              <div
+                                key={oi}
+                                className={`p-4 sm:p-5 rounded-2xl border-2 text-base sm:text-xl font-black flex items-center justify-between gap-3 transition-colors ${
+                                  revealCorrect || isTrueReveal
+                                    ? 'bg-emerald-600 border-emerald-500 text-white shadow-md'
+                                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
+                                }`}
+                              >
+                                <span>
+                                  {(liveQ?.type || activeQuestion?.type) === 'mcq' ? `${String.fromCharCode(97 + oi)}. ` : ''}
+                                  {opt.label}
+                                </span>
+                                {(revealCorrect || isTrueReveal) && <CheckCircle2 className="w-6 h-6 shrink-0" />}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+        return typeof document !== 'undefined' ? createPortal(wheelOverlayNode, document.body) : wheelOverlayNode;
       })()}
     </div>
   );

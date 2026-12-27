@@ -15,7 +15,8 @@ import {
   GraduationCap,
   ShieldCheck,
   Languages,
-  Printer
+  Printer,
+  Radio
 } from 'lucide-react';
 import {
   ALL_REVISION_PACKS,
@@ -31,7 +32,13 @@ import { PrintableInteractiveExamPaper, PaperQuestion } from './PrintableInterac
 import { getStaffAuthHeaders } from '../../utils/authHeaders';
 import { getGradeShortCode, isArabicTrackGroup } from '../../utils/groupHierarchy';
 import { ACTIVE_GROUP_CHANGE_EVENT, getSavedActiveGroupId } from '../../utils/activeGroupSync';
-import { Course, Exam, Group } from '../../types';
+import {
+  getDeterministicRevisionModelId,
+  saveExamsToLocalVault,
+  saveLocalExamQuestions
+} from '../../utils/localExamsVault';
+import { audioService } from '../../services/audioService';
+import { Course, Exam, ExamQuestion, Group } from '../../types';
 
 interface RevisionSummariesHubPanelProps {
   exams: Exam[];
@@ -96,12 +103,29 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
   const [slideIdx, setSlideIdx] = useState<number>(0);
   const [publishingAll, setPublishingAll] = useState(false);
   const [publishingModelId, setPublishingModelId] = useState<string | null>(null);
+  const [broadcastingModelId, setBroadcastingModelId] = useState<string | null>(null);
+  const [activeBroadcastExamId, setActiveBroadcastExamId] = useState<string | null>(null);
   const [previewModel, setPreviewModel] = useState<RevisionExamModel | null>(null);
   const [previewTab, setPreviewTab] = useState<'direct' | 'booklet'>('direct');
   const [previewLang, setPreviewLang] = useState<'en' | 'ar'>('en');
   const [previewShowAnswers, setPreviewShowAnswers] = useState<boolean>(false);
   const [bookletAnswers, setBookletAnswers] = useState<Record<string, string>>({});
   const [exportingFullPptx, setExportingFullPptx] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/lab/active-activity/status')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active) return;
+        const exId = d?.activity?.platform === 'NagahExam' ? String(d.activity.examId || '') : '';
+        setActiveBroadcastExamId(exId || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activePack: RevisionPack = useMemo(
     () => ALL_REVISION_PACKS.find((p) => p.id === selectedPackId) || ALL_REVISION_PACKS[0],
@@ -209,26 +233,127 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
     model: RevisionExamModel,
     targetGroupId?: string,
     silent = false
-  ): Promise<boolean> => {
-    if (!effectiveCourseId) {
+  ): Promise<{ ok: boolean; exam?: Exam; questions?: ExamQuestion[] }> => {
+    const fallbackCourseId = effectiveCourseId || courses[0]?.id || 'course-default';
+    if (!effectiveCourseId && courses.length === 0) {
       if (!silent) onShowToast(`اختر دورة ${activePack.gradeLabel} أولاً لنشر النموذج عليها`, 'warning');
-      return false;
+      return { ok: false };
     }
+    const detId = getDeterministicRevisionModelId(activePack.gradeKey, model.modelNumber);
     const payload = buildInteractiveExamPayloadForModel(model, {
-      courseId: effectiveCourseId,
+      courseId: fallbackCourseId,
       groupId: targetGroupId,
       branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'branch-1'
     });
     const res = await fetch('/api/exams/create-full', {
       method: 'POST',
       headers: getStaffAuthHeaders(true),
-      body: JSON.stringify(payload)
-    }).then((r) => r.json());
+      body: JSON.stringify({
+        ...payload,
+        exam: { ...payload.exam, id: detId }
+      })
+    }).then((r) => r.json()).catch(() => null);
     if (!res?.success) {
       if (!silent) onShowToast(res?.error || `تعذر نشر ${model.title}`, 'error');
-      return false;
+      return { ok: false };
     }
-    return true;
+    const savedExam: Exam = res.exam || ({ ...payload.exam, id: detId } as Exam);
+    const savedQs: ExamQuestion[] = payload.questions.map((q, idx) => ({
+      id: `${savedExam.id}-q-${idx + 1}`,
+      examId: savedExam.id,
+      ...q
+    } as ExamQuestion));
+    saveExamsToLocalVault([savedExam]);
+    saveLocalExamQuestions(savedExam.id, savedQs);
+    return { ok: true, exam: savedExam, questions: savedQs };
+  };
+
+  const handleStopModelBroadcast = async () => {
+    try {
+      const res = await fetch('/api/lab/active-activity/clear', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true)
+      }).then((r) => r.json()).catch(() => null);
+      if (res?.success) {
+        setActiveBroadcastExamId(null);
+        onShowToast('تم إيقاف البث المباشر للاختبار على شاشات المعمل', 'info');
+      } else {
+        onShowToast(res?.error || 'تعذر إيقاف البث حالياً', 'error');
+      }
+    } catch {
+      onShowToast('تعذر الاتصال بالسيرفر لإيقاف البث', 'error');
+    }
+  };
+
+  const handleBroadcastModelNow = async (model: RevisionExamModel) => {
+    setBroadcastingModelId(model.id);
+    try {
+      const targetGroup = activeGroupObj || matchedGroups[0] || null;
+      const ensured = await publishSingleModel(model, targetGroup?.id, true);
+      const detId = getDeterministicRevisionModelId(activePack.gradeKey, model.modelNumber);
+      const examObj = ensured.exam || exams.find((e) => e.id === detId || String(e.title || '').trim().toLowerCase() === model.title.toLowerCase());
+      const finalExamId = examObj?.id || detId;
+      const payload = buildInteractiveExamPayloadForModel(model, {
+        courseId: effectiveCourseId || courses[0]?.id || 'course-default',
+        groupId: targetGroup?.id,
+        branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'branch-1'
+      });
+      const sanitizedQs = payload.questions.slice(0, 60).map((q, idx) => ({
+        id: `${finalExamId}-q-${idx + 1}`,
+        questionType: q.questionType || 'mcq',
+        questionText: String(q.questionText || '').slice(0, 1500),
+        options: Array.isArray(q.options) ? q.options.slice(0, 10) : [],
+        marks: Number(q.marks) || 1,
+        ...(q.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr) } : {})
+      }));
+      const res = await fetch('/api/lab/active-activity/broadcast', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          title: model.title,
+          platform: 'NagahExam',
+          url: `/?view=interactive-exam&examId=${encodeURIComponent(finalExamId)}`,
+          examId: finalExamId,
+          groupId: targetGroup?.id || undefined,
+          groupName: targetGroup?.name || undefined,
+          courseId: effectiveCourseId || undefined,
+          gradeKey: activePack.gradeKey,
+          gradeLabel: activePack.gradeLabel,
+          mode: 'live',
+          examSnapshot: {
+            exam: {
+              id: finalExamId,
+              title: model.title,
+              courseId: effectiveCourseId || courses[0]?.id || 'course-default',
+              groupId: targetGroup?.id || undefined,
+              grade: activePack.gradeKey,
+              gradeLabel: activePack.gradeLabel,
+              durationMinutes: model.durationMinutes || 20,
+              totalMarks: payload.exam.totalMarks || model.questions.length,
+              passingMarks: payload.exam.passingMarks || Math.ceil(model.questions.length * 0.5),
+              instructions: payload.exam.instructions,
+              language: payload.exam.language || 'en',
+              policy: payload.exam.policy
+            },
+            questions: sanitizedQs
+          }
+        })
+      }).then((r) => r.json()).catch(() => null);
+
+      if (res?.success) {
+        setActiveBroadcastExamId(finalExamId);
+        audioService.playFanfare();
+        await onExamsCreated();
+        onShowToast(
+          `🚀 تم بث "${model.title}" مباشرة على شاشات طلاب ${targetGroup?.name || activePack.gradeLabel}!`,
+          'success'
+        );
+      } else {
+        onShowToast(res?.error || 'تعذر بث النموذج على شاشات المعمل', 'error');
+      }
+    } finally {
+      setBroadcastingModelId(null);
+    }
   };
 
   const handlePublishOneModel = async (model: RevisionExamModel) => {
@@ -243,8 +368,8 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
             ((g && ex.groupId === g.id) || (!g && !ex.groupId))
         );
         if (alreadyExists) continue;
-        const ok = await publishSingleModel(model, g?.id, targets.length > 1);
-        if (ok) created += 1;
+        const result = await publishSingleModel(model, g?.id, targets.length > 1);
+        if (result.ok) created += 1;
       }
       await onExamsCreated();
       onShowToast(
@@ -280,8 +405,8 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
             skippedCount += 1;
             continue;
           }
-          const ok = await publishSingleModel(model, g?.id, true);
-          if (ok) createdCount += 1;
+          const result = await publishSingleModel(model, g?.id, true);
+          if (result.ok) createdCount += 1;
         }
       }
       await onExamsCreated();
@@ -501,26 +626,46 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
         {/* Model Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {activePack.models.map((model) => {
-            const isPublished = publishedModelTitleSet.has(model.title.toLowerCase());
+            const detId = getDeterministicRevisionModelId(activePack.gradeKey, model.modelNumber);
+            const matchingExam = exams.find(
+              (ex) =>
+                String(ex.id) === detId ||
+                String(ex.title || '').trim().toLowerCase() === model.title.toLowerCase()
+            );
+            const isPublished = Boolean(matchingExam) || publishedModelTitleSet.has(model.title.toLowerCase());
+            const isLiveNow = Boolean(
+              activeBroadcastExamId &&
+                (activeBroadcastExamId === detId || (matchingExam && activeBroadcastExamId === matchingExam.id))
+            );
             const isBusy = publishingModelId === model.id;
+            const isBroadcastBusy = broadcastingModelId === model.id;
             const mcqCount = model.questions.filter((q) => q.type === 'mcq').length;
             const tfCount = model.questions.filter((q) => q.type === 'true_false').length;
             return (
               <div
                 key={model.id}
-                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-3"
+                className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 transition-all ${
+                  isLiveNow
+                    ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-400 dark:border-rose-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-900/70 border-slate-200 dark:border-slate-700'
+                }`}
               >
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11px] font-black text-indigo-600 dark:text-indigo-400">
                       نموذج #{model.modelNumber}
                     </span>
-                    {isPublished && (
+                    {isLiveNow ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black text-rose-600 dark:text-rose-400 animate-pulse">
+                        <Radio className="w-3 h-3" />
+                        مباشر الآن
+                      </span>
+                    ) : isPublished ? (
                       <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         منشور
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <div dir="ltr" className="text-xs font-black text-slate-900 dark:text-white leading-snug">
                     {model.title}
@@ -530,37 +675,58 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 pt-1">
+                <div className="space-y-1.5 pt-1">
                   <button
                     type="button"
-                    onClick={() => openModelPreview(model, 'direct')}
-                    className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-black text-slate-700 dark:text-slate-200 hover:border-indigo-400 flex items-center justify-center gap-1 cursor-pointer"
-                    title="معاينة مباشرة"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>معاينة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openModelPreview(model, 'booklet')}
-                    className="px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
-                    title="عرض ورقة البوكليت"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isBusy || publishingAll}
-                    onClick={() => handlePublishOneModel(model)}
-                    className={`flex-1 px-2 py-1.5 rounded-lg text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer ${
-                      isPublished
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                        : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                    disabled={isBroadcastBusy}
+                    onClick={() => (isLiveNow ? handleStopModelBroadcast() : handleBroadcastModelNow(model))}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all ${
+                      isLiveNow
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-gradient-to-l from-indigo-600 to-violet-600 hover:brightness-110 text-white'
                     }`}
+                    title="بث هذا النموذج فوراً على شاشات الطلاب المتصلين في الجلسة الحالية"
                   >
-                    {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                    <span>{isPublished ? 'تحديث' : 'نشر'}</span>
+                    {isBroadcastBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Radio className={`w-3.5 h-3.5 ${isLiveNow ? 'animate-pulse' : ''}`} />
+                    )}
+                    <span>{isBroadcastBusy ? 'جاري البث...' : isLiveNow ? 'إيقاف البث المباشر' : 'بث للجلسة الآن'}</span>
                   </button>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openModelPreview(model, 'direct')}
+                      className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-black text-slate-700 dark:text-slate-200 hover:border-indigo-400 flex items-center justify-center gap-1 cursor-pointer"
+                      title="معاينة مباشرة"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>معاينة</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openModelPreview(model, 'booklet')}
+                      className="px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                      title="عرض ورقة البوكليت"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy || publishingAll}
+                      onClick={() => handlePublishOneModel(model)}
+                      className={`flex-1 px-2 py-1.5 rounded-lg text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer ${
+                        isPublished
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                          : 'bg-slate-800 hover:bg-slate-700 text-white'
+                      }`}
+                    >
+                      {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                      <span>{isPublished ? 'تحديث' : 'نشر'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -641,6 +807,26 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
                     <span>{previewShowAnswers ? 'إخفاء الإجابات' : 'إظهار الإجابات'}</span>
                   </button>
                 )}
+
+                {(() => {
+                  const previewDetId = getDeterministicRevisionModelId(activePack.gradeKey, previewModel.modelNumber);
+                  const previewIsLive = Boolean(activeBroadcastExamId && activeBroadcastExamId === previewDetId);
+                  return (
+                    <button
+                      type="button"
+                      disabled={broadcastingModelId === previewModel.id}
+                      onClick={() => (previewIsLive ? handleStopModelBroadcast() : handleBroadcastModelNow(previewModel))}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer shadow-xs ${
+                        previewIsLive
+                          ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                          : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                      }`}
+                    >
+                      <Radio className={`w-3.5 h-3.5 ${previewIsLive ? 'animate-pulse' : ''}`} />
+                      <span>{previewIsLive ? 'إيقاف البث' : 'بث للجلسة الآن'}</span>
+                    </button>
+                  );
+                })()}
 
                 <button
                   type="button"

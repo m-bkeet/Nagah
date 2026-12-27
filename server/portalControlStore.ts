@@ -27,10 +27,27 @@ export interface BlockedAttemptEntry {
   userHint?: string;
 }
 
+export interface CloudFirewallConfig {
+  enabled: boolean;
+  invitedDeviceIds: string[];
+  invitedStudentCodes: string[];
+  allowRegisteredStudents: boolean;
+}
+
+export interface MasterGatewayLease {
+  masterDeviceId: string;
+  hostLabel: string;
+  mode: 'local_gateway' | 'cloud_fallback';
+  updatedAt: number;
+  expiresAt: number;
+}
+
 export interface PortalControlState {
   portals: PortalFlags;
   permissions: PortalPermissionFlags;
   maintenanceMessage: string;
+  cloudFirewall: CloudFirewallConfig;
+  masterLease?: MasterGatewayLease | null;
   updatedAt: string;
   updatedBy: string;
   totalBlockedAttempts: number;
@@ -48,6 +65,13 @@ const isServerlessRuntime = Boolean(
 const STATE_FILE = isServerlessRuntime
   ? path.join(os.tmpdir(), 'nagah_data', 'portal_control.json')
   : path.join(process.cwd(), 'data', 'portal_control.json');
+
+const DEFAULT_FIREWALL: CloudFirewallConfig = {
+  enabled: false,
+  invitedDeviceIds: [],
+  invitedStudentCodes: [],
+  allowRegisteredStudents: true
+};
 
 const DEFAULT_STATE: PortalControlState = {
   portals: {
@@ -67,6 +91,8 @@ const DEFAULT_STATE: PortalControlState = {
     allowProfileEdit: true
   },
   maintenanceMessage: 'المنصة في فترة راحة وتحديث مؤقت الآن — سنعود قريباً بإذن الله.',
+  cloudFirewall: { ...DEFAULT_FIREWALL },
+  masterLease: null,
   updatedAt: new Date().toISOString(),
   updatedBy: 'النظام',
   totalBlockedAttempts: 0,
@@ -75,6 +101,33 @@ const DEFAULT_STATE: PortalControlState = {
 
 let state: PortalControlState = loadFromDisk();
 const attemptThrottleMap = new Map<string, number>();
+
+function normalizeStringList(list: unknown, upper = false, cap = 80): string[] {
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    let val = String(raw || '').trim();
+    if (!val) continue;
+    if (upper) val = val.toUpperCase();
+    val = val.slice(0, 64);
+    if (!seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
+function normalizeFirewall(raw: any): CloudFirewallConfig {
+  return {
+    enabled: Boolean(raw?.enabled),
+    invitedDeviceIds: normalizeStringList(raw?.invitedDeviceIds, false, 80),
+    invitedStudentCodes: normalizeStringList(raw?.invitedStudentCodes, true, 120),
+    allowRegisteredStudents: raw?.allowRegisteredStudents !== false
+  };
+}
 
 function loadFromDisk(): PortalControlState {
   try {
@@ -88,6 +141,8 @@ function loadFromDisk(): PortalControlState {
             typeof parsed.maintenanceMessage === 'string' && parsed.maintenanceMessage.trim()
               ? parsed.maintenanceMessage.trim().slice(0, 260)
               : DEFAULT_STATE.maintenanceMessage,
+          cloudFirewall: normalizeFirewall(parsed.cloudFirewall),
+          masterLease: parsed.masterLease && typeof parsed.masterLease === 'object' ? parsed.masterLease : null,
           updatedAt: parsed.updatedAt || DEFAULT_STATE.updatedAt,
           updatedBy: parsed.updatedBy || DEFAULT_STATE.updatedBy,
           totalBlockedAttempts: Number(parsed.totalBlockedAttempts) || 0,
@@ -107,12 +162,50 @@ function saveToDisk() {
   } catch {}
 }
 
+export function getEffectiveMasterLease(): MasterGatewayLease {
+  const now = Date.now();
+  const lease = state.masterLease;
+  if (lease && Number(lease.expiresAt || 0) > now) {
+    return lease;
+  }
+  return {
+    masterDeviceId: lease?.masterDeviceId || '',
+    hostLabel: lease?.hostLabel || 'السحابة الاحتياطية (وضع الاستعداد)',
+    mode: 'cloud_fallback',
+    updatedAt: lease?.updatedAt || now,
+    expiresAt: 0
+  };
+}
+
+export function renewMasterGatewayLease(params: {
+  masterDeviceId: string;
+  hostLabel?: string;
+  mode?: 'local_gateway' | 'cloud_fallback';
+  ttlMs?: number;
+}): MasterGatewayLease {
+  const now = Date.now();
+  const ttl = Math.max(30_000, Math.min(5 * 60_000, Number(params.ttlMs || 150_000)));
+  const nextLease: MasterGatewayLease = {
+    masterDeviceId: String(params.masterDeviceId || 'master-pc').slice(0, 80),
+    hostLabel: String(params.hostLabel || 'جهاز الماستر الرئيسي').slice(0, 80),
+    mode: params.mode === 'cloud_fallback' ? 'cloud_fallback' : 'local_gateway',
+    updatedAt: now,
+    expiresAt: now + ttl
+  };
+  state.masterLease = nextLease;
+  saveToDisk();
+  return nextLease;
+}
+
 export function getPortalControlState(includeAudit = false) {
+  const effectiveLease = getEffectiveMasterLease();
   if (includeAudit) {
     return {
       ...state,
       portals: { ...state.portals },
       permissions: { ...state.permissions },
+      cloudFirewall: normalizeFirewall(state.cloudFirewall),
+      masterLease: effectiveLease,
       blockedAttempts: state.blockedAttempts.slice(-30)
     };
   }
@@ -120,9 +213,63 @@ export function getPortalControlState(includeAudit = false) {
     portals: { ...state.portals },
     permissions: { ...state.permissions },
     maintenanceMessage: state.maintenanceMessage,
+    cloudFirewall: {
+      enabled: Boolean(state.cloudFirewall?.enabled),
+      allowRegisteredStudents: state.cloudFirewall?.allowRegisteredStudents !== false,
+      invitedDeviceIds: [],
+      invitedStudentCodes: []
+    },
+    masterLease: effectiveLease,
     updatedAt: state.updatedAt,
     updatedBy: state.updatedBy
   };
+}
+
+export function exportPortalControlCloudSnapshot() {
+  return {
+    portals: { ...state.portals },
+    permissions: { ...state.permissions },
+    maintenanceMessage: state.maintenanceMessage,
+    cloudFirewall: normalizeFirewall(state.cloudFirewall),
+    masterLease: state.masterLease || null,
+    updatedAt: state.updatedAt,
+    updatedBy: state.updatedBy
+  };
+}
+
+export function mergePortalControlCloudSnapshot(remote: any): boolean {
+  if (!remote || typeof remote !== 'object') return false;
+  const remoteTs = remote.updatedAt ? Date.parse(String(remote.updatedAt)) || 0 : 0;
+  const localTs = state.updatedAt ? Date.parse(String(state.updatedAt)) || 0 : 0;
+  let changed = false;
+
+  if (remote.masterLease && typeof remote.masterLease === 'object') {
+    const rLeaseTs = Number(remote.masterLease.updatedAt || 0);
+    const lLeaseTs = Number(state.masterLease?.updatedAt || 0);
+    if (rLeaseTs > lLeaseTs) {
+      state.masterLease = remote.masterLease;
+      changed = true;
+    }
+  }
+
+  if (remoteTs > localTs && remote.portals) {
+    state.portals = { ...state.portals, ...remote.portals };
+    if (remote.permissions) {
+      state.permissions = { ...state.permissions, ...remote.permissions };
+    }
+    if (typeof remote.maintenanceMessage === 'string' && remote.maintenanceMessage.trim()) {
+      state.maintenanceMessage = remote.maintenanceMessage.trim().slice(0, 260);
+    }
+    if (remote.cloudFirewall) {
+      state.cloudFirewall = normalizeFirewall(remote.cloudFirewall);
+    }
+    state.updatedAt = remote.updatedAt;
+    state.updatedBy = String(remote.updatedBy || state.updatedBy || 'النظام').slice(0, 80);
+    changed = true;
+  }
+
+  if (changed) saveToDisk();
+  return changed;
 }
 
 export function updatePortalControlState(
@@ -130,6 +277,7 @@ export function updatePortalControlState(
     portals?: Partial<PortalFlags>;
     permissions?: Partial<PortalPermissionFlags>;
     maintenanceMessage?: string;
+    cloudFirewall?: Partial<CloudFirewallConfig>;
     updatedBy?: string;
   },
   labOnly = false
@@ -157,11 +305,53 @@ export function updatePortalControlState(
       const cleaned = patch.maintenanceMessage.trim().slice(0, 260);
       state.maintenanceMessage = cleaned || DEFAULT_STATE.maintenanceMessage;
     }
+    if (patch.cloudFirewall && typeof patch.cloudFirewall === 'object') {
+      const nextFw = normalizeFirewall({
+        ...state.cloudFirewall,
+        ...patch.cloudFirewall,
+        invitedDeviceIds:
+          patch.cloudFirewall.invitedDeviceIds !== undefined
+            ? patch.cloudFirewall.invitedDeviceIds
+            : state.cloudFirewall.invitedDeviceIds,
+        invitedStudentCodes:
+          patch.cloudFirewall.invitedStudentCodes !== undefined
+            ? patch.cloudFirewall.invitedStudentCodes
+            : state.cloudFirewall.invitedStudentCodes
+      });
+      state.cloudFirewall = nextFw;
+    }
   }
   state.updatedAt = new Date().toISOString();
   state.updatedBy = (patch.updatedBy || 'الإدارة').slice(0, 80);
   saveToDisk();
   return getPortalControlState(true) as PortalControlState;
+}
+
+export function checkCloudFirewallAccess(params: {
+  deviceId?: string;
+  studentCode?: string;
+  isRegisteredStudent?: boolean;
+}): { allowed: boolean; reason?: string } {
+  const fw = state.cloudFirewall;
+  if (!fw || !fw.enabled) return { allowed: true };
+
+  const cleanDev = String(params.deviceId || '').trim();
+  const cleanCode = String(params.studentCode || '').trim().toUpperCase();
+
+  if (cleanDev && fw.invitedDeviceIds.includes(cleanDev)) {
+    return { allowed: true };
+  }
+  if (cleanCode && fw.invitedStudentCodes.includes(cleanCode)) {
+    return { allowed: true };
+  }
+  if (fw.allowRegisteredStudents && params.isRegisteredStudent) {
+    return { allowed: true };
+  }
+
+  return {
+    allowed: false,
+    reason: '🛡️ الدخول السحابي مقيد حالياً على الأجهزة والطلاب المصرح لهم فقط من بوابة الإدارة.'
+  };
 }
 
 export function recordBlockedPortalAttempt(

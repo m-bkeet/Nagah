@@ -16,6 +16,7 @@ import { transliterateArabicToEnglish } from '../utils/certificateHelpers';
 import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { StudentFloatingButton } from '../components/lab/StudentFloatingButton';
 import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
+import { StudentDailyQuotaStrip, StudentDailyQuotaInfo } from '../components/lab/StudentDailyQuotaStrip';
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { detectCurriculum, getGradeLessonsList } from '../domain/curriculumRegistry';
@@ -820,6 +821,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             if (data.liveLecture !== undefined) {
               setLiveLecture(sanitizeStudentLiveLecture(data.liveLecture));
             }
+            if (data.dailyQuota && typeof data.dailyQuota === 'object') {
+              setDailyQuota(data.dailyQuota);
+            }
             if (data.token) {
               sessionStorage.setItem('nagah_student_portal_token', data.token);
               localStorage.setItem('nagah_student_portal_token', data.token);
@@ -1167,6 +1171,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [speedBadgeWonAlert, setSpeedBadgeWonAlert] = useState(false);
   const [previewZoomImage, setPreviewZoomImage] = useState<string | null>(null);
   const [hwQuota, setHwQuota] = useState<{ usedToday: number; maxPerDay: number; remainingToday: number; maxPages: number } | null>(null);
+  const [dailyQuota, setDailyQuota] = useState<StudentDailyQuotaInfo | null>(null);
 
   useEffect(() => {
     if (!student?.id) {
@@ -1274,6 +1279,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           if (data.homeworks) setHomeworks(data.homeworks);
           if (data.exams) setExams(mergeLocalExamBackups(data.exams, student?.code));
           if (data.portalMessages) setPortalMessages(data.portalMessages);
+          if (data.dailyQuota && typeof data.dailyQuota === 'object') setDailyQuota(data.dailyQuota);
         }
       } catch (e) {
         // Silent sync catch
@@ -1588,6 +1594,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setPortalMessages(data.portalMessages || []);
         setLatestSessionSummary(data.latestSessionSummary || null);
         setLiveLecture(sanitizeStudentLiveLecture(data.liveLecture || null));
+        if (data.dailyQuota && typeof data.dailyQuota === 'object') {
+          setDailyQuota(data.dailyQuota);
+        }
 
         if (data.token) {
           sessionStorage.setItem('nagah_student_portal_token', data.token);
@@ -1623,7 +1632,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         return;
       }
 
-      if (res.status === 404 || res.status === 401 || res.status === 429) {
+      if (res.status === 404 || res.status === 403 || res.status === 401 || res.status === 429) {
         setLoginError(data?.error || 'بيانات الدخول غير متطابقة. يرجى التأكد والمحاولة مجدداً.');
         setIsLoggingIn(false);
         return;
@@ -2681,6 +2690,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 </div>
               </div>
             </div>
+
+            {dailyQuota && !isLabTrainerPreview && (
+              <StudentDailyQuotaStrip quota={dailyQuota} />
+            )}
 
             {/* Security Prompt Banner when using default first-time phone login */}
             {!isLabTrainerPreview && student && (student.mustChangePassword || student.hasPassword === false) && (

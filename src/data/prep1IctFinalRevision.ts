@@ -25,24 +25,37 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
     titleAr: 'التكنولوجيا الخضراء ومصادر الطاقة المتجددة',
     subtitle: 'Prep 1 · Lesson 1 (Part 1)',
     themeColor: '#059669',
-    keyTakeawayAr: 'التكنولوجيا الخضراء (المستدامة / النظيفة) تحمي البيئة وترشّد الموارد مثل السيارات الكهربائية والطاقة المتجددة.',
+    keyTakeawayAr: 'التكنولوجيا الخضراء (المستدامة / النظيفة) تحمي البيئة وترشّد الموارد مثل السيارات الكهربائية ومصادر الطاقة المتجددة الخمسة.',
+    radialHub: {
+      centerEn: '5 Renewable\nEnergy Fields',
+      centerAr: 'الطاقة المتجددة',
+      nodes: [
+        { title: 'Solar Energy', subtitle: 'Sunlight -> Solar panels', color: '#f59e0b' },
+        { title: 'Wind Power', subtitle: 'Wind -> Turbines', color: '#0284c7' },
+        { title: 'Hydropower', subtitle: 'Water movement -> Dams', color: '#2563eb' },
+        { title: 'Geothermal', subtitle: 'Earth’s internal heat', color: '#dc2626' },
+        { title: 'Bioenergy', subtitle: 'Soybeans & corn (organic)', color: '#16a34a' }
+      ]
+    },
     sections: [
       {
         heading: 'Definition & Electric Vehicles in Egypt',
-        headingAr: 'التعريف والسيارات الكهربائية في مصر',
+        headingAr: 'التعريف والسيارات الكهربائية',
         accent: 'emerald',
         bullets: [
-          'Green Technology (Sustainable / Clean Technology): Technological tools that protect the environment and optimize resource use.',
-          'Electric Vehicles in Egypt: Aim to reduce harmful emissions & fuel consumption; operate using batteries and charging stations.'
+          'Green Technology (Sustainable / Clean Tech): Tools that protect the environment & optimize natural resources.',
+          'Electric Vehicles Aim: Reduce harmful emissions & fuel consumption.',
+          'Operation: Use rechargeable batteries & charging stations.'
         ]
       },
       {
-        heading: 'Fields 1 & 2: Renewable Energy & Energy Rationalization',
-        headingAr: 'الطاقة المتجددة وترشيد استهلاك الطاقة',
+        heading: 'Energy Consumption Rationalization',
+        headingAr: 'ترشيد استهلاك الطاقة',
         accent: 'sky',
         bullets: [
-          'Renewable Energy: Solar (solar panels), Wind (turbines), Hydropower (water dams), Geothermal (Earth’s internal heat), Bioenergy (organic materials like soybeans & corn).',
-          'Energy Rationalization: Green Buildings (eco-friendly materials, ventilation & insulation), Energy-efficient Appliances, and Smart Transportation (electric vehicles).'
+          'Green Buildings: Eco-friendly materials, better ventilation & insulation.',
+          'Energy-Efficient Appliances: High-efficiency computers & devices.',
+          'Smart Transportation: Electric vehicles to boost energy efficiency.'
         ]
       }
     ]
@@ -56,25 +69,38 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
     titleAr: 'إعادة التدوير ومعالجة المياه والمستشعرات الذكية',
     subtitle: 'Prep 1 · Lesson 1 (Part 2)',
     themeColor: '#047857',
-    keyTakeawayAr: 'المستشعرات ترشّد الماء والكهرباء وتنظم الحرارة والإضاءة وتكتشف دخان الحرائق، والسماد العضوي (Compost) ينتج من تدوير المخلفات العضوية.',
+    keyTakeawayAr: 'المستشعرات ترشّد الماء والكهرباء وتنظم الحرارة والإضاءة وتكتشف دخان الحرائق، والسماد العضوي (Compost) ينتج من المخلفات العضوية.',
+    radialHub: {
+      centerEn: 'Benefits &\nSmart Sensors',
+      centerAr: 'الفوائد والمستشعرات',
+      nodes: [
+        { title: 'Less CO2 & Warming', subtitle: 'Environmental preservation', color: '#059669' },
+        { title: 'Body Sensors', subtitle: 'Stop water taps automatically', color: '#0284c7' },
+        { title: 'Photovoltaic Panels', subtitle: 'Convert sunlight to electricity', color: '#d97706' },
+        { title: 'Temperature Control', subtitle: 'Smart thermal regulation', color: '#ea580c' },
+        { title: 'Lighting Control', subtitle: 'Auto energy-saving lights', color: '#7c3aed' },
+        { title: 'Fire Smoke Detection', subtitle: 'Instant safety warning', color: '#e11d48' }
+      ]
+    },
     sections: [
       {
-        heading: 'Fields 3 & 4: Waste Recycling & Water Treatment',
-        headingAr: 'إعادة تدوير المخلفات ومعالجة المياه',
+        heading: 'Field 3: Waste Recycling',
+        headingAr: 'إعادة تدوير المخلفات',
         accent: 'amber',
         bullets: [
-          'Waste Recycling: Material recycling (paper, plastic, metals), Organic waste -> Compost (improves soil fertility), Waste reduction (reusing & repairing).',
-          'Water Treatment: Purification for reuse/drinking, Efficient smart irrigation (drip irrigation), Water-saving devices & repairing leaks.'
+          'Material Recycling: Turn paper, plastic & metals into new products.',
+          'Organic Waste -> Compost: Enhances soil fertility naturally.',
+          'Waste Reduction: Reusing and repairing products instead of throwing them away.'
         ]
       },
       {
-        heading: 'Benefits & Sensors Usages',
-        headingAr: 'الفوائد واستخدامات المستشعرات',
+        heading: 'Field 4: Water Treatment',
+        headingAr: 'معالجة وترشيد المياه',
         accent: 'indigo',
         bullets: [
-          'Environmental Preservation: Reduces CO2 emissions, global warming, and pollution.',
-          'Resource Conservation: Body sensors stop water taps automatically & optimize electricity; Photovoltaic solar panels convert sunlight to electricity.',
-          'Sensors Usages: Temperature Regulation · Lighting Control · Fire Smoke Detection.'
+          'Purification: Cleaning contaminated water to be reused or drunk.',
+          'Efficient Irrigation: Smart systems like drip irrigation.',
+          'Water-Saving Devices: Repairing water leaks & installing tap sensors.'
         ]
       }
     ]
@@ -86,20 +112,33 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
     unitNumber: 1,
     lessonNumber: 2,
     slideIndexInLesson: 1,
-    titleEn: 'Digital Transformation & Its Tools',
-    titleAr: 'التحول الرقمي وأدواته في حياتنا اليومية',
+    titleEn: 'Digital Transformation: Concept, Benefits & Tools',
+    titleAr: 'التحول الرقمي: المفهوم والفوائد والأدوات',
     subtitle: 'Prep 1 · Lesson 2 (Part 1)',
     themeColor: '#2563eb',
     keyTakeawayAr: 'التحول الرقمي يدمج التكنولوجيا في كل الأعمال: منصة مصر الرقمية، الدفع الإلكتروني (ميزة وإنستاباي)، وZoom/Google Meet، ويتطلب بريداً إلكترونياً.',
+    radialHub: {
+      centerEn: '8 Benefits of\nDigital\nTransformation',
+      centerAr: 'أهمية وفوائد التحول الرقمي',
+      nodes: [
+        { title: 'Efficiency & Productivity', color: '#2563eb' },
+        { title: 'Quality Enhancement', color: '#0891b2' },
+        { title: 'Sales & Revenues', color: '#059669' },
+        { title: 'Innovation & Creativity', color: '#7c3aed' },
+        { title: 'Competitiveness', color: '#db2777' },
+        { title: 'Better Decisions', color: '#ea580c' },
+        { title: 'Less Energy & Resources', color: '#16a34a' },
+        { title: 'New Job Opportunities', color: '#d97706' }
+      ]
+    },
     sections: [
       {
-        heading: 'Definition & Importance',
-        headingAr: 'التعريف والأهمية',
+        heading: 'Core Definition',
+        headingAr: 'التعريف والمشروع القومي',
         accent: 'indigo',
         bullets: [
-          'Combining digital technology into all business aspects to enhance efficiency, lower costs, and innovate products & services.',
-          'National Project linking government agencies so citizens obtain services online.',
-          'Benefits: Higher efficiency & productivity, quality, sales & revenues, innovation, competitiveness, better decision-making, lower resource use, new jobs.'
+          'Digital Transformation: Combining digital technology into all business aspects to boost efficiency, lower costs & innovate.',
+          'National Project: Links all government agencies so citizens get services online.'
         ]
       },
       {
@@ -107,10 +146,10 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
         headingAr: 'أدوات التحول الرقمي',
         accent: 'sky',
         bullets: [
-          'Work-flow Management: "Digital Egypt" platform (accessible from PC & mobile).',
-          'Electronic Payment: Electronic payment cards (Meeza) & InstaPay app (approved by Central Bank of Egypt).',
-          'Collaboration & Communication: Video conferencing (Zoom, Google Meet) + E-learning, AI & ML, Cloud computing, Cybersecurity.',
-          'Important Note: An email address is required to access any digital services or products.'
+          'Work-flow Management: "Digital Egypt" platform (PC & mobile).',
+          'Electronic Payment: Meeza cards & InstaPay app (Central Bank of Egypt).',
+          'Communication: Zoom & Google Meet + E-learning, AI, Cloud & Cybersecurity.',
+          'Important Note: An Email Address is required to access any digital service.'
         ]
       }
     ]
@@ -124,7 +163,18 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
     titleAr: 'التكامل بين التكنولوجيا الخضراء والتحول الرقمي',
     subtitle: 'Prep 1 · Lesson 2 (Part 2)',
     themeColor: '#0891b2',
-    keyTakeawayAr: 'الأهداف المشتركة: كفاءة الموارد + تقليل الانبعاثات + الاستدامة. ومن أهم تطبيقات التكامل: الشبكات الذكية والزراعة الدقيقة والمدن الذكية.',
+    keyTakeawayAr: 'الأهداف المشتركة: كفاءة الموارد + تقليل الانبعاثات + الاستدامة. وتطبيقات التكامل الخمسة تشمل الشبكات الذكية والزراعة الدقيقة والمدن الذكية.',
+    radialHub: {
+      centerEn: '5 Integration\nApplications',
+      centerAr: 'تطبيقات التكامل',
+      nodes: [
+        { title: 'Smart Energy Grids', subtitle: 'Optimize electricity flow', color: '#f59e0b' },
+        { title: 'Precision Farming', subtitle: 'Smart agriculture', color: '#16a34a' },
+        { title: 'Smart Buildings', subtitle: 'Eco-efficient automation', color: '#0284c7' },
+        { title: 'Smart Transportation', subtitle: 'Electric & clean transit', color: '#7c3aed' },
+        { title: 'Smart Cities', subtitle: 'Connected sustainable cities', color: '#e11d48' }
+      ]
+    },
     sections: [
       {
         heading: '3 Common Goals',
@@ -133,16 +183,18 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
         bullets: [
           '1. Enhancing resource utilization efficiency.',
           '2. Reducing harmful emissions.',
-          '3. Supporting sustainability.'
+          '3. Supporting environmental sustainability.'
         ]
       },
       {
-        heading: '5 Integration Applications & 4 Benefits',
-        headingAr: 'أمثلة وفوائد التكامل',
+        heading: '4 Key Benefits of Integration',
+        headingAr: 'فوائد التكامل الأربع',
         accent: 'violet',
         bullets: [
-          '5 Examples: Smart Energy Grids · Precision Farming (Agriculture) · Smart Buildings · Smart Transportation · Smart Cities.',
-          '4 Benefits: Speeding up digital transformation · Enhancing green tech efficiency · Creating new jobs · Improving quality of life.'
+          '1. Speeding up digital transformation.',
+          '2. Enhancing the efficiency of green technology.',
+          '3. Creating new employment opportunities.',
+          '4. Improving the overall quality of life.'
         ]
       }
     ]
@@ -327,23 +379,39 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
     subtitle: 'Prep 1 · Lesson 6 (Part 1)',
     themeColor: '#0284c7',
     keyTakeawayAr: 'الحوسبة السحابية توفّر تخزيناً وبرامج ومشاركة عبر الإنترنت دون أجهزة عالية المواصفات أو شراء تراخيص، وأشهر مقدميها AWS وAzure وGCP.',
+    radialHub: {
+      centerEn: 'Cloud\nBenefits &\nProviders',
+      centerAr: 'الفوائد والمزودون',
+      nodes: [
+        { title: 'Ease of Access', subtitle: 'No high-spec hardware', color: '#0284c7' },
+        { title: 'Service Availability', subtitle: 'Anytime & anywhere', color: '#2563eb' },
+        { title: 'Lower Costs', subtitle: 'No software licenses', color: '#059669' },
+        { title: 'Resource Sharing', subtitle: 'Share digital files', color: '#7c3aed' },
+        { title: 'Amazon AWS', subtitle: 'Cloud Provider #1', color: '#ea580c' },
+        { title: 'Microsoft Azure', subtitle: 'Cloud Provider #2', color: '#0891b2' },
+        { title: 'Google Cloud (GCP)', subtitle: 'Cloud Provider #3', color: '#dc2626' }
+      ]
+    },
     sections: [
       {
-        heading: 'Definition & 4 Core Benefits',
-        headingAr: 'التعريف والفوائد الأربع',
+        heading: 'Core Definition & 3 Services',
+        headingAr: 'المفهوم والخدمات الثلاث',
         accent: 'sky',
         bullets: [
-          'Provides digital services over the Internet: Cloud Storage, Software Service (online apps), and Resource Sharing.',
-          'Benefits: (1) Ease of access without high-spec hardware, (2) Service availability anytime/anywhere, (3) Reducing material costs (no software licenses needed), (4) Sharing digital resources.'
+          'Cloud Storage: Storing files & folders online safely.',
+          'Software Service: Using apps directly over the Internet.',
+          'Resource Sharing: Sharing & exchanging files easily.'
         ]
       },
       {
-        heading: '4 Requirements & 3 Famous Cloud Providers',
-        headingAr: 'المتطلبات وأشهر الشركات المزودة',
+        heading: '4 Requirements to Access Cloud Services',
+        headingAr: 'المتطلبات الأربعة',
         accent: 'emerald',
         bullets: [
-          'Requirements: (1) Computer or mobile, (2) Internet browser or app, (3) Internet connection, (4) Account with a Cloud Service Provider.',
-          'Famous Cloud Providers: Amazon Web Services (AWS) · Microsoft Azure · Google Cloud Platform (GCP).'
+          '1. A computer or mobile phone.',
+          '2. An Internet browser or application.',
+          '3. An active Internet connection.',
+          '4. An account with a Cloud Service Provider.'
         ]
       }
     ]
@@ -358,24 +426,30 @@ export const PREP1_ICT_SLIDES: RevisionSlide[] = [
     subtitle: 'Prep 1 · Lesson 6 (Part 2)',
     themeColor: '#0369a1',
     keyTakeawayAr: 'المعالجة والتخزين تتم داخل مراكز بيانات سحابية عبر 6 خطوات: جمع -> نقل -> معالجة -> تخزين -> إدارة -> وصول.',
+    radialHub: {
+      centerEn: '6 Cloud Data\nProcessing\nStages',
+      centerAr: 'مراحل معالجة البيانات',
+      nodes: [
+        { title: '1. Data Collection', color: '#0284c7' },
+        { title: '2. Data Transfer', subtitle: 'To cloud data centers', color: '#2563eb' },
+        { title: '3. Data Processing', color: '#7c3aed' },
+        { title: '4. Data Storage', color: '#059669' },
+        { title: '5. Data Management', color: '#d97706' },
+        { title: '6. Data Access', subtitle: 'From any device', color: '#e11d48' }
+      ]
+    },
     sections: [
       {
         heading: '6 Daily Life Areas of Cloud Computing',
-        headingAr: 'مجالات استخدام الحوسبة السحابية',
+        headingAr: 'مجالات الاستخدام اليومي',
         accent: 'indigo',
         bullets: [
           'Communication: Gmail, Outlook, Facebook, WhatsApp, Telegram.',
-          'Storage: Google Drive, OneDrive, Cloud Data Backup (protects from loss/device damage).',
-          'Projects & Education: Google Docs/Sheets, Word/Excel Online, Ministry Platform, Google Classroom, MS Teams.',
-          'Entertainment & Others: YouTube, cloud games/music, Online Shopping (e-commerce), Online Banking (transfers/bills), Healthcare (medical records).'
-        ]
-      },
-      {
-        heading: '6 Stages of Data Processing in Cloud Data Centers',
-        headingAr: 'مراحل معالجة وتخزين البيانات السحابية',
-        accent: 'amber',
-        bullets: [
-          '1. Data Collection -> 2. Data Transfer (to cloud data centers) -> 3. Data Processing -> 4. Data Storage -> 5. Data Management -> 6. Data Access.'
+          'Cloud Storage: Google Drive, OneDrive & Cloud Data Backup.',
+          'Projects: Google Docs/Sheets, Word/Excel Online.',
+          'Education: Ministry Platform, Google Classroom, MS Teams.',
+          'Entertainment: YouTube, cloud games & music services.',
+          'Other Areas: Online shopping, Online banking & Healthcare records.'
         ]
       }
     ]

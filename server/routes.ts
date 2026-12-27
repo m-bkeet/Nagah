@@ -100,7 +100,13 @@ import {
   normalizeBroadcastGradeKey,
   doesBroadcastTargetMatchStudent,
   resetAllLabBroadcastsWs,
-  closeNagahHootRoom
+  closeNagahHootRoom,
+  getRevisionStateForRole,
+  getRawRevisionRoomState,
+  setRevisionStateFromCloud,
+  applyRevisionTrainerAction,
+  applyRevisionStudentAction,
+  registerStudentPresenceHook
 } from './labWs.ts';
 import {
   syncLabAgentsHubFromCloud,
@@ -110,6 +116,8 @@ import {
   listLabAgentsSummary
 } from './labAgentHub.ts';
 import { buildNagahLabStudentBat } from '../src/utils/labBatGenerator.ts';
+import { ALL_REVISION_PACKS, buildInteractiveExamPayloadForModel } from '../src/data/revisionPacksRegistry.ts';
+import { generateSealedSeed, sealExamAnswerKeys } from '../src/utils/sealedExamVault.ts';
 import { computeCenterGroupCupStandings, getNagahHootHistory } from './nagahHootCupStore.ts';
 import {
   recordPortalActivity,
@@ -222,7 +230,12 @@ import {
   updatePortalControlState,
   recordBlockedPortalAttempt,
   clearBlockedPortalAttempts,
-  checkPortalPermission
+  checkPortalPermission,
+  exportPortalControlCloudSnapshot,
+  mergePortalControlCloudSnapshot,
+  checkCloudFirewallAccess,
+  getEffectiveMasterLease,
+  renewMasterGatewayLease
 } from './portalControlStore';
 
 export const apiRouter = express.Router();
@@ -531,20 +544,24 @@ apiRouter.post('/system/quota-config', requireRole(['super_admin', 'admin']), as
   }
 });
 
-// Master Portal & Permissions Control API (zero Firestore reads — instant in-memory + disk state)
-apiRouter.get('/system/portal-control', (req: AuthenticatedRequest, res: Response) => {
+// Master Portal & Permissions Control API (synced live across all deployments via Firestore)
+apiRouter.get('/system/portal-control', async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  await hydrateLocalLabFromCloud(req.query.fresh === '1' || req.query.fresh === 'true').catch(() => {});
   const isStaff = isStaffUser(req);
   res.json({ success: true, ...getPortalControlState(isStaff) });
 });
 
-apiRouter.post('/system/portal-control', requireRole(LAB_OPERATIONAL_ROLES), (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/system/portal-control', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const isStaff = isStaffUser(req);
-  const { portals, permissions, maintenanceMessage } = req.body || {};
+  const { portals, permissions, maintenanceMessage, cloudFirewall } = req.body || {};
   const updated = updatePortalControlState(
     {
       portals,
       permissions,
       maintenanceMessage,
+      cloudFirewall,
       updatedBy: req.user?.fullName || req.user?.name || req.user?.username || 'الإدارة'
     },
     !isStaff
@@ -563,11 +580,43 @@ apiRouter.post('/system/portal-control', requireRole(LAB_OPERATIONAL_ROLES), (re
     }
     broadcastLabEvent('lab:status', statusObj);
   }
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      state.portalControl = exportPortalControlCloudSnapshot();
+      if (portals && typeof portals.lab === 'boolean') {
+        state.labStatus['global'] = activeLabStatus['global'];
+      }
+    }, { forceWrite: true }).catch(() => {});
+  }
   broadcastLabEvent('portal:control', getPortalControlState(false));
   res.json({ success: true, ...updated });
 });
 
+apiRouter.get('/system/master-lease', async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  await hydrateLocalLabFromCloud(req.query.fresh === '1' || req.query.fresh === 'true').catch(() => {});
+  res.json({ success: true, masterLease: getEffectiveMasterLease() });
+});
+
+apiRouter.post('/system/master-lease', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  const { masterDeviceId, hostLabel, mode, ttlMs } = req.body || {};
+  const lease = renewMasterGatewayLease({
+    masterDeviceId: String(masterDeviceId || req.user?.id || 'master-pc'),
+    hostLabel: hostLabel ? String(hostLabel) : (req.user?.fullName || 'جهاز الماستر الرئيسي'),
+    mode: mode === 'cloud_fallback' ? 'cloud_fallback' : 'local_gateway',
+    ttlMs: Number(ttlMs) || 150_000
+  });
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      state.masterLease = lease;
+    }, { throttleKey: `master_lease_${lease.masterDeviceId}`, minWriteIntervalMs: 30_000 }).catch(() => {});
+  }
+  res.json({ success: true, masterLease: lease });
+});
+
 apiRouter.post('/system/portal-control/attempt', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const { portal, action, userHint } = req.body || {};
   const recorded = recordBlockedPortalAttempt(
     String(portal || 'بوابة خارجية'),
@@ -10295,9 +10344,65 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
     }
     const effectiveTrainerId = req.user?.role === 'trainer' && req.user.trainerId ? req.user.trainerId : (exam.trainerId || group?.trainerId || undefined);
 
+    const requestedExamId = typeof exam.id === 'string' && exam.id.trim() ? exam.id.trim() : '';
+    const trimmedTitle = String(exam.title || '').trim();
+    const existingExamsList = Array.isArray(db.getData().exams) ? db.getData().exams : [];
+    const existingDuplicate = existingExamsList.find((e: any) => {
+      if (requestedExamId && String(e.id) === requestedExamId) return true;
+      return (
+        String(e.title || '').trim().toLowerCase() === trimmedTitle.toLowerCase() &&
+        String(e.courseId || '') === String(exam.courseId || '') &&
+        String(e.groupId || '') === String(exam.groupId || '')
+      );
+    });
+
+    if (existingDuplicate) {
+      if (!Array.isArray(db.getData().questions)) db.getData().questions = [];
+      const existingQs = db.getData().questions.filter((q: any) => String(q.examId) === String(existingDuplicate.id));
+      if (existingQs.length === 0 && Array.isArray(questions) && questions.length > 0) {
+        const addedQs: ExamQuestion[] = [];
+        for (let i = 0; i < questions.length; i++) {
+          const q = questions[i];
+          const newQ: ExamQuestion = {
+            id: 'q-' + Date.now() + '-' + i + '-' + Math.random().toString(36).substr(2, 4),
+            examId: existingDuplicate.id,
+            questionType: q.questionType || 'mcq',
+            questionText: q.questionText || `السؤال ${i + 1}`,
+            options: Array.isArray(q.options) ? q.options : [],
+            correctAnswer: q.correctAnswer || '',
+            keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
+            lessonId: q.lessonId || undefined,
+            lessonTitle: q.lessonTitle || undefined,
+            unitNumber: typeof q.unitNumber === 'number' ? q.unitNumber : undefined,
+            explanation: q.explanation || '',
+            marks: Number(q.marks) || 10
+          };
+          if (q.sourceRef) (newQ as any).sourceRef = String(q.sourceRef).trim();
+          if (q.questionTranslationAr) (newQ as any).questionTranslationAr = String(q.questionTranslationAr).trim();
+          db.getData().questions.push(newQ);
+          addedQs.push(newQ);
+        }
+        existingDuplicate.questionsCount = addedQs.length;
+        await db.saveLocalOnly().catch(() => {});
+        db.markCollectionsDirty(['exams', 'questions'], true).catch(() => false);
+      }
+      return res.json({
+        success: true,
+        alreadyExists: true,
+        exam: {
+          ...existingDuplicate,
+          courseName: course?.name || (existingDuplicate as any).courseName || '',
+          grade: (existingDuplicate as any).grade || course?.grade || group?.grade || '',
+          groupName: group?.name || (existingDuplicate as any).groupName || ''
+        },
+        questionsCount: db.getData().questions.filter((q: any) => String(q.examId) === String(existingDuplicate.id)).length,
+        questions: db.getData().questions.filter((q: any) => String(q.examId) === String(existingDuplicate.id))
+      });
+    }
+
     const newExam: Exam = {
-      id: 'exam-' + Date.now(),
-      title: exam.title.trim(),
+      id: requestedExamId || ('exam-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
+      title: trimmedTitle,
       branchId: exam.branchId || group?.branchId || course?.branchId || 'branch-1',
       courseId: exam.courseId,
       groupId: exam.groupId || undefined,
@@ -10495,12 +10600,98 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
 });
 
 // Public Exam Data Endpoint (for Student interactive test-taking)
+const SERVER_PRIVATE_KEYS_FILE = path.join(process.cwd(), '.data', 'exam_keys_vault.json');
+const serverPrivateExamKeysByExamId = new Map<string, any[]>();
+let serverPrivateKeysLoaded = false;
+
+function loadServerPrivateExamKeysFromDisk() {
+  if (serverPrivateKeysLoaded) return;
+  serverPrivateKeysLoaded = true;
+  try {
+    if (fs.existsSync(SERVER_PRIVATE_KEYS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(SERVER_PRIVATE_KEYS_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        for (const [eid, qs] of Object.entries(parsed)) {
+          if (eid && Array.isArray(qs) && qs.length > 0) {
+            serverPrivateExamKeysByExamId.set(String(eid), qs);
+          }
+        }
+      }
+    }
+  } catch {}
+}
+
+function saveServerPrivateExamKeys(examId: string, questions: any[]) {
+  const cleanId = String(examId || '').trim();
+  if (!cleanId || !Array.isArray(questions) || questions.length === 0) return;
+  const withKeys = questions.filter((q: any) => extractAllAnswerKeys(q).length > 0);
+  if (withKeys.length === 0) return;
+  loadServerPrivateExamKeysFromDisk();
+  serverPrivateExamKeysByExamId.set(cleanId, questions.map((q: any, idx: number) => ({
+    ...q,
+    id: q?.id || `${cleanId}-q-${idx + 1}`,
+    examId: cleanId
+  })));
+  try {
+    const dir = path.dirname(SERVER_PRIVATE_KEYS_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const obj: Record<string, any[]> = {};
+    for (const [k, v] of serverPrivateExamKeysByExamId.entries()) {
+      obj[k] = v;
+    }
+    fs.writeFileSync(SERVER_PRIVATE_KEYS_FILE, JSON.stringify(obj), 'utf8');
+  } catch {}
+}
+
+function resolveBuiltInRevisionModelQuestionsServer(examId: string, examTitle?: string): any[] {
+  const cleanId = String(examId || '').trim();
+  const norm = (v: any) => String(v || '').toLowerCase().replace(/[\s\-–_]+/g, ' ').trim();
+  const targetTitle = norm(examTitle);
+  const detMatch = cleanId.match(/^rev-([a-z0-9]+)-model-(\d+)$/i);
+
+  for (const pack of ALL_REVISION_PACKS) {
+    for (const model of pack.models) {
+      const detId = `rev-${String(pack.gradeKey || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '')}-model-${model.modelNumber}`;
+      const isMatch =
+        cleanId === detId ||
+        cleanId === model.id ||
+        (detMatch &&
+          pack.gradeKey.toLowerCase().replace(/[^a-z0-9]/g, '') === detMatch[1].toLowerCase() &&
+          Number(model.modelNumber) === Number(detMatch[2])) ||
+        (targetTitle && (norm(model.title) === targetTitle || norm(model.titleAr) === targetTitle));
+
+      if (isMatch) {
+        const built = buildInteractiveExamPayloadForModel(model, {
+          courseId: `crs-${pack.gradeKey}`,
+          branchId: 'branch-1'
+        });
+        return built.questions.map((q: any, idx: number) => ({
+          ...q,
+          id: q?.id || `${cleanId}-q-${idx + 1}`,
+          examId: cleanId
+        }));
+      }
+    }
+  }
+  return [];
+}
+
 async function fetchAuthoritativeExamQuestionsServer(examId: string, altId?: string): Promise<any[]> {
+  loadServerPrivateExamKeysFromDisk();
   const targetIds = new Set([String(examId || '').trim(), String(altId || '').trim()].filter(Boolean));
   const matchExam = (q: any) => q && targetIds.has(String(q.examId || '').trim());
   const hasAnyKey = (list: any[]) => list.some((q: any) => extractAllAnswerKeys(q).length > 0);
 
   let questions: any[] = (Array.isArray(db.getData().questions) ? db.getData().questions : []).filter(matchExam);
+  if (questions.length === 0 || !hasAnyKey(questions)) {
+    for (const tid of targetIds) {
+      const vaulted = serverPrivateExamKeysByExamId.get(tid);
+      if (Array.isArray(vaulted) && vaulted.length > 0 && hasAnyKey(vaulted)) {
+        questions = vaulted;
+        break;
+      }
+    }
+  }
   if (questions.length === 0 || !hasAnyKey(questions)) {
     // Warm Vercel Lambdas can hold stale hydrated RAM; pull fresh 'questions' doc directly from Firestore!
     try {
@@ -10509,18 +10700,35 @@ async function fetchAuthoritativeExamQuestionsServer(examId: string, altId?: str
         new Promise<any[] | null>((resolve) => setTimeout(() => resolve(null), 6000))
       ]);
       if (Array.isArray(freshQuestions) && freshQuestions.length > 0) {
-        db.getData().questions = freshQuestions;
-        questions = freshQuestions.filter(matchExam);
+        const localQs = Array.isArray(db.getData().questions) ? db.getData().questions : [];
+        const qById = new Map<string, any>();
+        for (const fq of freshQuestions) if (fq?.id) qById.set(String(fq.id), fq);
+        for (const lq of localQs) if (lq?.id && !qById.has(String(lq.id))) qById.set(String(lq.id), lq);
+        db.getData().questions = Array.from(qById.values());
+        questions = db.getData().questions.filter(matchExam);
       }
     } catch {}
   }
-  if (questions.length === 0) {
+  if (questions.length === 0 || !hasAnyKey(questions)) {
     try {
-      questions = await Promise.race([
+      const queried = await Promise.race([
         ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: examId }]),
         new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3000))
       ]);
+      if (Array.isArray(queried) && queried.length > 0) {
+        questions = queried;
+      }
     } catch {}
+  }
+  if (questions.length === 0 || !hasAnyKey(questions)) {
+    const examObj = (Array.isArray(db.getData().exams) ? db.getData().exams : []).find((e: any) => targetIds.has(String(e?.id || '')));
+    const builtIn =
+      resolveBuiltInRevisionModelQuestionsServer(examId, examObj?.title) ||
+      [];
+    if (builtIn.length > 0) {
+      questions = builtIn;
+      saveServerPrivateExamKeys(examId, builtIn);
+    }
   }
   return questions;
 }
@@ -10549,8 +10757,12 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
           new Promise<any[] | null>((resolve) => setTimeout(() => resolve(null), 5000))
         ]);
         if (Array.isArray(freshExams) && freshExams.length > 0) {
-          db.getData().exams = freshExams;
-          exam = findInExams(freshExams);
+          const localExams = Array.isArray(db.getData().exams) ? db.getData().exams : [];
+          const exById = new Map<string, any>();
+          for (const fe of freshExams) if (fe?.id) exById.set(String(fe.id), fe);
+          for (const le of localExams) if (le?.id && !exById.has(String(le.id))) exById.set(String(le.id), le);
+          db.getData().exams = Array.from(exById.values());
+          exam = findInExams(db.getData().exams);
         }
       } catch {}
     }
@@ -10662,7 +10874,7 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         return true;
       });
 
-    // Public sanitized questions (exclude correct answers & answer keywords before submission)
+    // Public sanitized questions (exclude correct answers & answer keywords before submission, while preserving Arabic translations)
     const sanitizedQuestions = questions.map((q, idx) => {
       const treatedAsComplete = isBlankQuestionLike(q);
       const qOpts =
@@ -10680,9 +10892,19 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         lessonId: (q as any).lessonId,
         lessonTitle: (q as any).lessonTitle,
         unitNumber: (q as any).unitNumber,
-        marks: q.marks || 10
+        marks: q.marks || 10,
+        ...((q as any).questionTranslationAr ? { questionTranslationAr: String((q as any).questionTranslationAr) } : {})
       };
     });
+
+    const sealedSeed =
+      (exam as any).sealedSeed && (exam as any).sealedAnswerBundle
+        ? String((exam as any).sealedSeed)
+        : generateSealedSeed();
+    const sealedAnswerBundle =
+      (exam as any).sealedSeed && (exam as any).sealedAnswerBundle
+        ? String((exam as any).sealedAnswerBundle)
+        : sealExamAnswerKeys(effectiveExamId, sealedSeed, questions);
 
     const isActiveBroadcastForThis = Boolean(
       activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === String(exam.id)
@@ -10715,6 +10937,7 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         status: exam.status,
         language: (exam as any).language,
         practiceMode: effectivePracticeMode,
+        ...(sealedAnswerBundle ? { sealedSeed, sealedAnswerBundle } : {}),
         policy: {
           ...(exam.policy || {
             instantResults: true,
@@ -11241,8 +11464,12 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
           new Promise<any[] | null>((resolve) => setTimeout(() => resolve(null), 5000))
         ]);
         if (Array.isArray(freshExams) && freshExams.length > 0) {
-          db.getData().exams = freshExams;
-          exam = freshExams.find(e => String(e.id) === String(id)) || null;
+          const localExams = Array.isArray(db.getData().exams) ? db.getData().exams : [];
+          const exById = new Map<string, any>();
+          for (const fe of freshExams) if (fe?.id) exById.set(String(fe.id), fe);
+          for (const le of localExams) if (le?.id && !exById.has(String(le.id))) exById.set(String(le.id), le);
+          db.getData().exams = Array.from(exById.values());
+          exam = db.getData().exams.find(e => String(e.id) === String(id)) || null;
         }
       } catch {}
     }
@@ -11314,6 +11541,25 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         : serverQuestions.length > 0
         ? serverQuestions.map((sq: any) => ({ ...sq, correctAnswer: extractAllAnswerKeys(sq)[0] || '' }))
         : fallbackList.map((fq: any) => ({ ...fq, _fallbackId: fq?.id, correctAnswer: extractAllAnswerKeys(fq)[0] || '' }));
+
+    // CRITICAL ZERO-SCORE GUARD: Never grade or record a fake 0/100 if authoritative answer keys are missing!
+    const hasAuthoritativeKeys = questions.some((q: any) => extractAllAnswerKeys(q).length > 0);
+    if (questions.length > 0 && !hasAuthoritativeKeys) {
+      const builtInFallback = resolveBuiltInRevisionModelQuestionsServer(id, exam?.title || examMetaFallback?.title);
+      if (builtInFallback.length > 0) {
+        questions = builtInFallback.map((q: any, idx: number) => ({
+          ...q,
+          _fallbackId: fallbackList[idx]?.id || q.id,
+          correctAnswer: extractAllAnswerKeys(q)[0] || ''
+        }));
+      } else {
+        return res.status(503).json({
+          success: false,
+          code: 'ANSWER_KEYS_MISSING',
+          error: 'تعذر الوصول لمفتاح الإجابة الرسمي لهذا الاختبار حالياً — لم تُسجل الدرجة صفر. اضغط إعادة المحاولة أو اطلب من المدرب إعادة بث الاختبار.'
+        });
+      }
+    }
 
     let earnedScore = 0;
     let totalMarks = Number(exam.totalMarks) || 0;
@@ -11839,10 +12085,10 @@ apiRouter.get('/exams/:id/results', requireRole(LAB_OPERATIONAL_ROLES), async (r
       );
     }
 
-    let results = await ExamResultRepo.getByExamId(req.params.id);
-    if (!results || results.length === 0) {
-      results = db.getData().examResults?.filter(r => r.examId === req.params.id) || [];
-    }
+    const cloudResults = await ExamResultRepo.getByExamId(req.params.id).catch(() => []);
+    const ramResults = db.getData().examResults?.filter(r => r.examId === req.params.id) || [];
+    // ALWAYS merge cloud + RAM results so fresher local submissions & answerReview NEVER vanish behind stale cloud rows!
+    let results = [...(Array.isArray(ramResults) ? ramResults : []), ...(Array.isArray(cloudResults) ? cloudResults : [])];
     // Filter out any lingering failed trial for 'لين'
     results = results.filter(r => !((r as any).traineeName?.includes('لين') && r.rating === 'راسب'));
 
@@ -11869,24 +12115,50 @@ apiRouter.get('/exams/:id/results', requireRole(LAB_OPERATIONAL_ROLES), async (r
       };
     });
 
-    // Deduplicate results per trainee within this exam, keeping the newest/trainer-updated record
+    // Deduplicate results per trainee within this exam:
+    //  - Never let an auto-saved checkpoint overwrite a real finalized submission
+    //  - Always preserve non-empty answerReview so wrong-answer breakdowns never disappear
     const dedupMap = new Map<string, any>();
     const getResultTs = (r: any) => new Date(r?.lastModifiedAt || r?.updatedAt || r?.submittedAt || 0).getTime();
     for (const r of enhancedResults) {
       if (!r) continue;
       const codeKey = r.traineeCode && r.traineeCode !== '—' ? String(r.traineeCode).trim().toUpperCase() : '';
-      const key = `${r.traineeId || codeKey || r.id}`;
+      const key = `${codeKey || r.traineeId || r.id}`;
       const prev = dedupMap.get(key);
       if (!prev) {
         dedupMap.set(key, r);
       } else {
+        const prevAuto = Boolean((prev as any).isAutoSavedProgress);
+        const curAuto = Boolean((r as any).isAutoSavedProgress);
+        const prevTrainer = Boolean((prev as any).updatedByTrainer);
+        const curTrainer = Boolean((r as any).updatedByTrainer);
         const prevTs = getResultTs(prev);
         const curTs = getResultTs(r);
-        const curTrainer = Boolean((r as any).updatedByTrainer);
-        const prevTrainer = Boolean((prev as any).updatedByTrainer);
-        if (curTs > prevTs || (curTs === prevTs && curTrainer && !prevTrainer)) {
-          dedupMap.set(key, r);
+
+        let winner = prev;
+        let loser = r;
+        if (curTrainer && !prevTrainer) {
+          winner = r; loser = prev;
+        } else if (prevTrainer && !curTrainer) {
+          winner = prev; loser = r;
+        } else if (!curAuto && prevAuto) {
+          winner = r; loser = prev;
+        } else if (curAuto && !prevAuto) {
+          winner = prev; loser = r;
+        } else if (curTs > prevTs) {
+          winner = r; loser = prev;
         }
+        const mergedReview =
+          Array.isArray(winner?.answerReview) && winner.answerReview.length > 0
+            ? winner.answerReview
+            : Array.isArray(loser?.answerReview) && loser.answerReview.length > 0
+            ? loser.answerReview
+            : undefined;
+        dedupMap.set(key, {
+          ...loser,
+          ...winner,
+          ...(mergedReview ? { answerReview: mergedReview } : {})
+        });
       }
     }
     const finalResults = Array.from(dedupMap.values());
@@ -14836,97 +15108,12 @@ function isStudentCurrentlyInAssessment(traineeId?: string, studentCode?: string
 const LAB_GRACE_WARNING_MS = 10 * 60 * 1000; // 10-minute grace warning before closing idle overtime seats
 
 function evaluateDeviceRolloverState(
-  device: any,
-  nowMs: number = Date.now(),
-  clientInExam: boolean = false
+  _device: any,
+  _nowMs: number = Date.now(),
+  _clientInExam: boolean = false
 ): RolloverEvaluationResult {
-  if (!device || !device.currentTraineeId) {
-    return { action: 'ok' };
-  }
-
-  const last = device.lastHeartbeat ? new Date(device.lastHeartbeat).getTime() : 0;
-  const inAssessment = Boolean(
-    clientInExam ||
-      device.examInProgress ||
-      isStudentCurrentlyInAssessment(device.currentTraineeId, device.currentTraineeCode)
-  );
-
-  // Inactivity timeout: 90 min if idle, 4 hours max safety cap if solving an exam
-  const inactivityLimitMs = inAssessment ? 4 * 60 * 60 * 1000 : 90 * 60 * 1000;
-  if (last > 0 && nowMs - last >= inactivityLimitMs) {
-    return {
-      action: 'expire',
-      message: 'تم إنهاء الجلسة تلقائياً لعدم وجود نشاط لفترة طويلة'
-    };
-  }
-
-  const currentSlot = getCairoHourSlotKey(new Date(nowMs));
-  const deviceSlot =
-    device.sessionHourSlot ||
-    (device.loggedInAt ? getCairoHourSlotKey(new Date(device.loggedInAt)) : '');
-  const loggedInMs = device.loggedInAt ? new Date(device.loggedInAt).getTime() : last;
-
-  // 15-minute early arrival grace window: students arriving near the end of an hour belong to the upcoming hour
-  const slotPassed = Boolean(
-    deviceSlot && deviceSlot !== currentSlot && nowMs - loggedInMs >= 15 * 60 * 1000
-  );
-
-  if (slotPassed || device.overtimeSince) {
-    if (!device.overtimeSince) {
-      device.overtimeSince = nowMs;
-    }
-
-    if (inAssessment) {
-      device.overtimeExamActive = true;
-      // Pause grace countdown while the student is actively solving an assessment
-      device.overtimeGraceStartedAt = undefined;
-      return {
-        action: 'overtime_exam',
-        overtimeSince: device.overtimeSince,
-        message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
-      };
-    }
-
-    device.overtimeExamActive = false;
-    if (!device.overtimeGraceStartedAt) {
-      device.overtimeGraceStartedAt = nowMs;
-    }
-
-    const graceElapsed = nowMs - device.overtimeGraceStartedAt;
-    if (graceElapsed < LAB_GRACE_WARNING_MS) {
-      const remainingGraceSeconds = Math.max(
-        1,
-        Math.ceil((LAB_GRACE_WARNING_MS - graceElapsed) / 1000)
-      );
-      return {
-        action: 'warn_grace',
-        remainingGraceSeconds,
-        overtimeSince: device.overtimeSince,
-        message: 'انتهى وقت حصتك الأصلي وبدأ موعد المجموعة التالية — سيتم إغلاق الجلسة بعد انتهاء مهلة التنبيه.'
-      };
-    }
-
-    return {
-      action: 'expire',
-      overtimeSince: device.overtimeSince,
-      message: 'انتهت المهلة الإضافية لحصتك وبدأ موعد المجموعة التالية'
-    };
-  }
-
-  // Pre-ending gentle warning during the last 5 minutes of the current hour
-  const dNow = new Date(nowMs);
-  const secsIntoHour = dNow.getMinutes() * 60 + dNow.getSeconds();
-  const secsLeftInHour = 3600 - secsIntoHour;
-  if (secsLeftInHour > 0 && secsLeftInHour <= 5 * 60 && nowMs - loggedInMs >= 5 * 60 * 1000) {
-    return {
-      action: 'ok',
-      preEndingSeconds: secsLeftInHour,
-      message: inAssessment
-        ? 'اقترب انتهاء وقت الحصة — لا تقلق، سيظل اختبارك مفتوحاً لك حتى التسليم'
-        : 'تنبيه: اقترب انتهاء وقت حصتك خلال دقائق — يرجى حفظ أعمالك'
-    };
-  }
-
+  // Trainer-authoritative sessions: NEVER auto-expire or kick lab students on hourly boundaries or idle timers.
+  // Students remain connected until the trainer explicitly clicks "تفريغ المعمل / إنهاء" or the student signs out.
   return { action: 'ok' };
 }
 
@@ -14946,102 +15133,7 @@ function clearLabDeviceAssignment(d: any) {
   d.assignedUser = 'جهاز معمل (متاح)';
 }
 
-// Background automatic hourly lab rollover job (0 Firestore quota; never closes active exams & warns idle overtime seats first)
-let lastAutoRolloverHourSlot = getCairoHourSlotKey();
-const HOURLY_ROLLOVER_INTERVAL_MS = 30 * 1000;
-setInterval(() => {
-  try {
-    const now = Date.now();
-    const currentSlot = getCairoHourSlotKey(new Date(now));
-    const slotChanged = currentSlot !== lastAutoRolloverHourSlot;
-    const devices = db.getData().devices || [];
-    let clearedCount = 0;
-    const clearedCodes: string[] = [];
-    const clearedTraineeIds: string[] = [];
-    const sessionNotices: Array<{
-      studentCode?: string;
-      traineeId?: string;
-      action: string;
-      remainingGraceSeconds?: number;
-      overtimeSince?: number;
-      preEndingSeconds?: number;
-      message?: string;
-    }> = [];
-
-    devices.forEach((d: any) => {
-      if (!d || !d.currentTraineeId) return;
-      const evalRes = evaluateDeviceRolloverState(d, now);
-      if (evalRes.action === 'expire') {
-        if (d.currentTraineeCode) {
-          clearedCodes.push(String(d.currentTraineeCode).trim().toUpperCase());
-        }
-        if (d.currentTraineeId) {
-          clearedTraineeIds.push(String(d.currentTraineeId));
-        }
-        clearLabDeviceAssignment(d);
-        clearedCount++;
-      } else if (
-        evalRes.action === 'overtime_exam' ||
-        evalRes.action === 'warn_grace' ||
-        (evalRes.preEndingSeconds && evalRes.preEndingSeconds <= 300)
-      ) {
-        sessionNotices.push({
-          studentCode: d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : undefined,
-          traineeId: d.currentTraineeId ? String(d.currentTraineeId) : undefined,
-          action: evalRes.action,
-          remainingGraceSeconds: evalRes.remainingGraceSeconds,
-          overtimeSince: evalRes.overtimeSince,
-          preEndingSeconds: evalRes.preEndingSeconds,
-          message: evalRes.message
-        });
-      }
-    });
-
-    if (slotChanged) {
-      lastAutoRolloverHourSlot = currentSlot;
-      // Clear stale pulse entries older than 15 min EXCEPT students currently in an assessment
-      try {
-        const cutoff = now - 15 * 60 * 1000;
-        if (typeof recentPulseStudents !== 'undefined') {
-          recentPulseStudents.forEach((val, key) => {
-            if (val.lastSeenAt < cutoff && !isStudentCurrentlyInAssessment(undefined, val.studentCode)) {
-              recentPulseStudents.delete(key);
-            }
-          });
-        }
-      } catch {}
-    }
-
-    if (clearedCount > 0 || slotChanged) {
-      try {
-        if (typeof (db as any).saveLocalOnly === 'function') {
-          (db as any).saveLocalOnly();
-        } else {
-          db.save();
-        }
-      } catch {}
-    }
-
-    if (sessionNotices.length > 0) {
-      broadcastLabEvent('lab:session_notice', { notices: sessionNotices, ts: now });
-    }
-
-    // ONLY emit automatic lab:hourly_reset for the specific idle expired codes — never kick active exam students
-    if (clearedCount > 0) {
-      broadcastLabEvent('lab:hourly_reset', {
-        slot: currentSlot,
-        clearedCount,
-        clearedCodes,
-        clearedTraineeIds,
-        manualReset: false,
-        ts: now
-      });
-      broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched() });
-    }
-  } catch (err) {
-    console.warn('[hourly-lab-rollover] error:', err);
-  }
-}, HOURLY_ROLLOVER_INTERVAL_MS);
+// Automatic hourly lab kickout is intentionally disabled — only explicit trainer "إنهاء / تفريغ المعمل" logs students out.
 
 const LAB_ONLINE_FRESH_MS = 180 * 1000;
 const LAB_RECONNECTING_WINDOW_MS = 300 * 1000;
@@ -15065,6 +15157,90 @@ function isStudentLeftOrResetLocal(codeUpper: string, refTimestampMs: number): b
   return false;
 }
 
+const DAILY_STUDENT_MINUTES_BUDGET = 120;
+const DAILY_STUDENT_WRITES_LIMIT = 400;
+const dailyStudentUsageMap = new Map<string, { date: string; firstSeenAt: number; lastSeenAt: number; minutesUsed: number; writesUsed: number }>();
+
+function getCairoTodayDateKey(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function computeAndTrackStudentDailyQuota(
+  studentCode: string,
+  opts?: { isWrite?: boolean; syncCloud?: boolean }
+) {
+  const codeUpper = String(studentCode || '').trim().toUpperCase();
+  const date = getCairoTodayDateKey();
+  if (!codeUpper) {
+    return {
+      date,
+      dailyMinutesBudget: DAILY_STUDENT_MINUTES_BUDGET,
+      minutesUsed: 0,
+      remainingMinutes: DAILY_STUDENT_MINUTES_BUDGET,
+      dailyWriteLimit: DAILY_STUDENT_WRITES_LIMIT,
+      writesUsed: 0,
+      remainingWrites: DAILY_STUDENT_WRITES_LIMIT
+    };
+  }
+  const key = `${date}:${codeUpper}`;
+  const now = Date.now();
+  let rec = dailyStudentUsageMap.get(key);
+  let dirty = false;
+  if (!rec || rec.date !== date) {
+    rec = {
+      date,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      minutesUsed: 1,
+      writesUsed: opts?.isWrite ? 1 : 0
+    };
+    dailyStudentUsageMap.set(key, rec);
+    dirty = true;
+  } else {
+    const deltaMs = Math.max(0, now - rec.lastSeenAt);
+    if (deltaMs >= 45_000) {
+      const addMins = Math.min(2, Math.max(1, Math.round(deltaMs / 60_000)));
+      rec.minutesUsed += addMins;
+      rec.lastSeenAt = now;
+      dirty = true;
+    }
+    if (opts?.isWrite) {
+      rec.writesUsed += 1;
+      rec.lastSeenAt = now;
+      dirty = true;
+    }
+  }
+
+  if (dirty && opts?.syncCloud && shouldSyncLabToCloud()) {
+    const snapshot = { ...rec };
+    patchLabCloudState((state) => {
+      if (!state.dailyStudentUsage || typeof state.dailyStudentUsage !== 'object') {
+        state.dailyStudentUsage = {};
+      }
+      state.dailyStudentUsage[key] = snapshot;
+    }, { throttleKey: `dq_${codeUpper}`, minWriteIntervalMs: 60_000 }).catch(() => {});
+  }
+
+  return {
+    date,
+    dailyMinutesBudget: DAILY_STUDENT_MINUTES_BUDGET,
+    minutesUsed: rec.minutesUsed,
+    remainingMinutes: Math.max(0, DAILY_STUDENT_MINUTES_BUDGET - rec.minutesUsed),
+    dailyWriteLimit: DAILY_STUDENT_WRITES_LIMIT,
+    writesUsed: rec.writesUsed,
+    remainingWrites: Math.max(0, DAILY_STUDENT_WRITES_LIMIT - rec.writesUsed)
+  };
+}
+
 async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
   if (!shouldSyncLabToCloud()) return true;
   try {
@@ -15074,6 +15250,33 @@ async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
     const lastResetAt = Number(cloud.lastResetAt || 0);
     if (lastResetAt > labCloudLastResetAt) {
       labCloudLastResetAt = lastResetAt;
+    }
+
+    if (cloud.portalControl || cloud.masterLease) {
+      const pcChanged = mergePortalControlCloudSnapshot({
+        ...(cloud.portalControl || {}),
+        ...(cloud.masterLease ? { masterLease: cloud.masterLease } : {})
+      });
+      if (pcChanged) {
+        broadcastLabEvent('portal:control', getPortalControlState(false));
+      }
+    }
+
+    if (cloud.dailyStudentUsage && typeof cloud.dailyStudentUsage === 'object') {
+      for (const [k, v] of Object.entries(cloud.dailyStudentUsage)) {
+        const entry = v as any;
+        if (!entry || typeof entry !== 'object') continue;
+        const prev = dailyStudentUsageMap.get(k);
+        if (!prev || Number(entry.lastSeenAt || 0) > prev.lastSeenAt) {
+          dailyStudentUsageMap.set(k, {
+            date: String(entry.date || getCairoTodayDateKey()),
+            firstSeenAt: Number(entry.firstSeenAt || Date.now()),
+            lastSeenAt: Number(entry.lastSeenAt || Date.now()),
+            minutesUsed: Number(entry.minutesUsed || 0),
+            writesUsed: Number(entry.writesUsed || 0)
+          });
+        }
+      }
     }
 
     if (cloud.leftStudents && typeof cloud.leftStudents === 'object') {
@@ -15168,6 +15371,9 @@ async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
     }
 
     if (cloud.quickQuestion !== undefined) {
+      const prevQKey = activeLabQuickQuestion
+        ? `${activeLabQuickQuestion.id}:${(activeLabQuickQuestion as any).updatedAt || activeLabQuickQuestion.createdAt || 0}:${activeLabQuickQuestion.revealed}:${activeLabQuickQuestion.closed}`
+        : 'null';
       const rQTs = Number(cloud.quickQuestionUpdatedAt || cloud.quickQuestion?.updatedAt || cloud.quickQuestion?.createdAt || 0);
       const lQTs = Math.max(
         Number((activeLabQuickQuestion as any)?.updatedAt || activeLabQuickQuestion?.createdAt || 0),
@@ -15175,6 +15381,12 @@ async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
       );
       if (rQTs > lQTs || (cloud.quickQuestion && rQTs >= lQTs) || (!activeLabQuickQuestion && !cloud.quickQuestion)) {
         activeLabQuickQuestion = cloud.quickQuestion || null;
+        const nextQKey = activeLabQuickQuestion
+          ? `${activeLabQuickQuestion.id}:${(activeLabQuickQuestion as any).updatedAt || activeLabQuickQuestion.createdAt || 0}:${activeLabQuickQuestion.revealed}:${activeLabQuickQuestion.closed}`
+          : 'null';
+        if (nextQKey !== prevQKey) {
+          broadcastLabQuestion(activeLabQuickQuestion);
+        }
       }
     }
 
@@ -15291,37 +15503,48 @@ async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
         setLabPushedFileSilent(cloud.pushedFile);
       } else if (!cloud.pushedFile && remoteFileTs > localFileTs) {
         setLabPushedFileSilent(null);
+        if (localFile) {
+          broadcastLabEvent('lab:file_push', null);
+        }
       }
     }
     if (cloud.activeUrl !== undefined) {
-      const localUrlTs = Number(getLabCurrentActiveUrl()?.timestamp || 0);
+      const localUrlObj = getLabCurrentActiveUrl();
+      const localUrlTs = Number(localUrlObj?.timestamp || 0);
       const remoteUrlTs = Number(cloud.activeUrl?.timestamp || 0);
-      if (cloud.activeUrl && remoteUrlTs >= localUrlTs) {
+      if (cloud.activeUrl && (remoteUrlTs > localUrlTs || (remoteUrlTs === localUrlTs && cloud.activeUrl?.url !== localUrlObj?.url))) {
         setLabActiveUrlSilent(cloud.activeUrl);
-      } else if (!cloud.activeUrl && localUrlTs === 0) {
+        broadcastLabEvent('lab:url_open', cloud.activeUrl);
+      } else if (!cloud.activeUrl && localUrlTs > 0 && Number(cloud.updatedAt || 0) > localUrlTs) {
         setLabActiveUrlSilent(null);
       }
     }
     if (cloud.screenState !== undefined) {
       const localState = getLabScreenState();
       const localScreenTs = Number(localState?.updatedAt || 0);
-      const localFrameFresh = Date.now() - getLabLastLocalScreenFrameAt() < 180000;
+      const localFrameAt = getLabLastLocalScreenFrameAt();
+      const localFrameFresh = Date.now() - localFrameAt < 180000;
       const remoteScreenTs = Number(cloud.screenState?.updatedAt || 0);
-      // Never let an older or equal-timestamp cloud snapshot kill an active local WS whiteboard/screen share
-      if (localState?.isSharing && localFrameFresh && remoteScreenTs <= localScreenTs) {
+      const remoteFrameAt = Number(cloud.latestScreenFrameUpdatedAt || 0);
+      // Never let an older cloud snapshot kill an active local WS whiteboard/screen share
+      if (localState?.isSharing && localFrameFresh && remoteScreenTs <= localScreenTs && remoteFrameAt <= localFrameAt) {
         // Keep active local WS session untouched
-      } else if (cloud.screenState && remoteScreenTs > localScreenTs) {
+      } else if (cloud.screenState && (remoteScreenTs > localScreenTs || (cloud.screenState.isSharing && remoteFrameAt > localFrameAt))) {
         // Allow up to 15 minutes without a new frame so pausing to explain over a whiteboard never drops students
-        const frameAgeMs = Date.now() - Math.max(remoteScreenTs, Number(cloud.latestScreenFrameUpdatedAt || 0));
+        const frameAgeMs = Date.now() - Math.max(remoteScreenTs, remoteFrameAt);
         if (cloud.screenState.isSharing && frameAgeMs < 900000) {
           setLabScreenStateSilent(cloud.screenState);
           broadcastLabEvent('lab:screen_state', cloud.screenState);
-          if (typeof cloud.latestScreenFrame === 'string' && cloud.latestScreenFrame.startsWith('data:image/')) {
+          if (
+            typeof cloud.latestScreenFrame === 'string' &&
+            cloud.latestScreenFrame.startsWith('data:image/') &&
+            (remoteFrameAt > localFrameAt || !masterBroadcast.streamFrame)
+          ) {
             setLabLatestScreenFrameSilent(cloud.latestScreenFrame);
             masterBroadcast.streamFrame = cloud.latestScreenFrame;
             broadcastLabEvent('lab:screen_frame', { frame: cloud.latestScreenFrame });
           }
-        } else if (!localFrameFresh) {
+        } else if (!localFrameFresh && remoteScreenTs > localScreenTs) {
           const stopped = { isSharing: false, sourceType: null, title: '', updatedAt: remoteScreenTs };
           setLabScreenStateSilent(stopped);
           setLabLatestScreenFrameSilent('');
@@ -15337,11 +15560,16 @@ async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
         setLabBrowseControlSilent(cloud.browseControl);
       }
     }
+    if (cloud.revisionState && typeof cloud.revisionState === 'object') {
+      setRevisionStateFromCloud(cloud.revisionState);
+    }
   } catch {}
 }
 
 apiRouter.get('/devices', async (req: Request, res: Response) => {
-  await hydrateLocalLabFromCloud();
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  const isFresh = req.query.fresh === '1' || req.query.fresh === 'true';
+  await hydrateLocalLabFromCloud(isFresh);
   let devices = db.getData().devices || [];
   const now = Date.now();
   let rolledOverAny = false;
@@ -15385,7 +15613,14 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
   devices.forEach((d: any) => {
     const codeUpper = d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : '';
     const loggedMs = d.loggedInAt ? new Date(d.loggedInAt).getTime() : 0;
-    const hbMs = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
+    let hbMs = d.lastHeartbeat ? new Date(d.lastHeartbeat).getTime() : 0;
+    const wsFresh = codeUpper ? wsConnectedByCode.get(codeUpper) : undefined;
+    const pulseFresh = codeUpper ? recentPulseStudents.get(codeUpper) : undefined;
+    const fresherSeenMs = Math.max(wsFresh?.lastPingAt || 0, pulseFresh?.lastSeenAt || 0);
+    if (d.currentTraineeId && fresherSeenMs > hbMs && !isStudentLeftOrResetLocal(codeUpper, fresherSeenMs)) {
+      hbMs = fresherSeenMs;
+      d.lastHeartbeat = new Date(fresherSeenMs).toISOString();
+    }
     const hbAgeMs = hbMs > 0 ? Math.max(0, now - hbMs) : Infinity;
 
     if (d.currentTraineeId && isStudentLeftOrResetLocal(codeUpper, Math.max(loggedMs, hbMs))) {
@@ -15446,7 +15681,7 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
   });
 
   // Merge live Windows Lab Agents so Nagah TR / InteractiveSessionsView discovers online Windows PCs immediately
-  await syncLabAgentsHubFromCloud(false).catch(() => {});
+  await syncLabAgentsHubFromCloud(isFresh).catch(() => {});
   const { devices: liveAgents = [] } = listLabAgentsSummary('all');
   const devById = new Map<string, any>();
   const devByCode = new Map<string, any>();
@@ -17410,12 +17645,27 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
     });
   } catch {}
 
+  const fwCheck = checkCloudFirewallAccess({
+    deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
+    studentCode: trainee.code || rawIdentifier,
+    isRegisteredStudent: true
+  });
+  if (!fwCheck.allowed) {
+    recordBlockedPortalAttempt('بوابة الطالب', 'دخول سحابي مرفوض', trainee.code || rawIdentifier);
+    return res.status(403).json({ error: fwCheck.reason, firewallBlocked: true });
+  }
+
   const payload = await buildStudentPortalPayload(trainee, mustChangePassword, rawIdentifier);
+  (payload as any).dailyQuota = computeAndTrackStudentDailyQuota(trainee.code || trainee.id, {
+    isWrite: true,
+    syncCloud: shouldSyncLabToCloud()
+  });
   res.json(payload);
 });
 
 // Token-authenticated silent background refresh for Student Portal (zero plaintext password in localStorage)
 apiRouter.get('/student/session-refresh', requirePortalOrStaff('student'), async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
     const user = req.user!;
     if (user.scope === 'lab_student_portal_preview' && db.getData().settings?.allowTrainerStudentPortalInLab !== true) {
@@ -17430,11 +17680,25 @@ apiRouter.get('/student/session-refresh', requirePortalOrStaff('student'), async
     if (!trainee) {
       return res.status(404).json({ success: false, error: 'لم يتم العثور على سجل الطالب' });
     }
+    if (user.scope !== 'lab_student_portal_preview' && !isStaffUser(req) && user.role !== 'trainer') {
+      const fwCheck = checkCloudFirewallAccess({
+        deviceId: typeof req.query.deviceId === 'string' ? req.query.deviceId : undefined,
+        studentCode: trainee.code || user.username,
+        isRegisteredStudent: true
+      });
+      if (!fwCheck.allowed) {
+        return res.status(403).json({ success: false, firewallBlocked: true, error: fwCheck.reason });
+      }
+    }
     const hasConfiguredPassword = Boolean(
       ((trainee as any).portalPasswordHash && String((trainee as any).portalPasswordHash).trim()) ||
       (trainee.portalPassword && String(trainee.portalPassword).trim())
     );
     const payload = await buildStudentPortalPayload(trainee, !hasConfiguredPassword, trainee.code);
+    (payload as any).dailyQuota = computeAndTrackStudentDailyQuota(trainee.code || trainee.id, {
+      isWrite: false,
+      syncCloud: shouldSyncLabToCloud()
+    });
     if (user.scope === 'lab_student_portal_preview') {
       (payload as any).token = undefined;
     }
@@ -18024,7 +18288,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     }
 
     // Helper to execute temp-access login after code or phone lookup
-    const handleTempStudentEntry = (tempLookupCode: string) => {
+    const handleTempStudentEntry = async (tempLookupCode: string) => {
       const preview = getTempAccessAccountByCode(tempLookupCode);
       if (preview && (preview.status === 'promoted' || preview.linkedStudentId)) {
         // Already promoted to permanent student -> fall through seamlessly to permanent student login
@@ -18108,6 +18372,82 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
         allowedTraineeIds: [acc.id],
         fullName: acc.visitorName ? `${acc.visitorName} (دخول مؤقت)` : `${acc.label}`
       });
+      const resolvedTempDevId = String(deviceId || `SANDBOX-${acc.code}`).trim();
+      const tempCodeUpper = String(acc.code || '').trim().toUpperCase();
+      const tempDisplayName = acc.visitorName || `${acc.label}`;
+      const tempLoginTs = Date.now();
+      const tempNowIso = new Date(tempLoginTs).toISOString();
+      if (!Array.isArray(db.getData().devices)) db.getData().devices = [];
+      let tDev = db.getData().devices.find(
+        (d: any) => d && (d.deviceId === resolvedTempDevId || d.id === resolvedTempDevId)
+      );
+      if (tDev) {
+        tDev.isOnline = true;
+        tDev.status = 'online';
+        tDev.connectionStatus = 'online';
+        tDev.branchId = acc.branchId || tDev.branchId || 'branch-1';
+        tDev.groupId = acc.groupId || tDev.groupId || '';
+        tDev.currentTraineeId = acc.id;
+        tDev.currentTraineeCode = tempCodeUpper;
+        tDev.currentTraineeName = tempDisplayName;
+        tDev.assignedUser = tempDisplayName;
+        tDev.lastHeartbeat = tempNowIso;
+        tDev.loggedInAt = tempNowIso;
+        tDev.leftAt = undefined;
+      } else {
+        tDev = {
+          id: resolvedTempDevId,
+          deviceId: resolvedTempDevId,
+          name: String(deviceName || 'جهاز معمل (دخول مؤقت)'),
+          branchId: acc.branchId || 'branch-1',
+          groupId: acc.groupId || '',
+          ipAddress: ipAddress || '',
+          isOnline: true,
+          status: 'online',
+          connectionStatus: 'online',
+          currentTraineeId: acc.id,
+          currentTraineeCode: tempCodeUpper,
+          currentTraineeName: tempDisplayName,
+          assignedUser: tempDisplayName,
+          lastHeartbeat: tempNowIso,
+          loggedInAt: tempNowIso
+        };
+        db.getData().devices.push(tDev);
+      }
+      if (tempCodeUpper) {
+        labLeftStudentsCache.delete(tempCodeUpper);
+        labRecentLoginAtCache.set(tempCodeUpper, tempLoginTs);
+        markStudentRecentlySeen(tempCodeUpper, tempDisplayName);
+      }
+      await db.saveLocalOnly().catch(() => {});
+      if (shouldSyncLabToCloud()) {
+        const tDevSnapshot = { ...tDev };
+        await patchLabCloudState((state) => {
+          if (tempCodeUpper && state.leftStudents) {
+            delete state.leftStudents[tempCodeUpper];
+          }
+          const list = Array.isArray(state.devices) ? [...state.devices] : [];
+          const idx = list.findIndex((d: any) => d && (d.deviceId === resolvedTempDevId || d.id === resolvedTempDevId));
+          if (idx >= 0) list[idx] = { ...list[idx], ...tDevSnapshot };
+          else list.push(tDevSnapshot);
+          state.devices = list;
+          if (tempCodeUpper) {
+            const rest = (state.recentPulseStudents || []).filter(
+              (p: any) => String(p?.studentCode || '').toUpperCase() !== tempCodeUpper
+            );
+            rest.push({
+              studentCode: tempCodeUpper,
+              studentName: tempDisplayName,
+              branchId: acc.branchId || 'branch-1',
+              groupId: acc.groupId || '',
+              deviceId: resolvedTempDevId,
+              lastSeenAt: tempLoginTs
+            });
+            state.recentPulseStudents = rest;
+          }
+        }, { forceWrite: true }).catch(() => {});
+      }
+      broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched() });
       const visitNum = acc.usageCount || 1;
       return {
         earlyResponse: {
@@ -18134,7 +18474,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
               usageCount: acc.usageCount
             },
             token: sandboxToken,
-            serverLoggedInAt: Date.now(),
+            serverLoggedInAt: tempLoginTs,
             message: acc.groupName
               ? `أهلاً بك يا ${acc.visitorName || 'زائرنا'} — تم تسجيل حضورك (#${visitNum}) تلقائياً في «${acc.groupName}».`
               : `تم تسجيل حضورك بنجاح (#${visitNum}) — ينتهي التصريح في ${new Date(acc.expiresAt).toLocaleTimeString('ar-EG')}.`,
@@ -18151,7 +18491,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
               code: acc.code,
               studentCode: acc.code,
               traineeCode: acc.code,
-              fullName: acc.visitorName || `${acc.label}`,
+              fullName: tempDisplayName,
               phone: acc.visitorPhone || '',
               photoUrl: '',
               points: 0,
@@ -18165,11 +18505,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
               isTemporaryAccess: true,
               stats: { rank: 1, totalPeers: 1, stars: 0 }
             },
-            device: {
-              id: String(deviceId || `SANDBOX-${acc.code}`),
-              deviceId: String(deviceId || `SANDBOX-${acc.code}`),
-              name: String(deviceName || 'جهاز معمل (دخول مؤقت)')
-            }
+            device: tDev
           }
         }
       };
@@ -18181,6 +18517,15 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     const quickUnlockMatch = verifyQuickUnlockCode(codeOrPhone);
     if (quickUnlockMatch.matched && (quickUnlockMatch.kind === 'quick' || quickUnlockMatch.kind === 'test')) {
       const qCode = quickUnlockMatch.kind === 'test' ? quickUnlockMatch.config.testCode : quickUnlockMatch.config.code;
+      const fwCheck = checkCloudFirewallAccess({
+        deviceId: deviceId ? String(deviceId) : undefined,
+        studentCode: qCode,
+        isRegisteredStudent: false
+      });
+      if (!fwCheck.allowed) {
+        recordBlockedPortalAttempt('بوابة المعمل', 'دخول زائر/اختبار مرفوض', qCode);
+        return res.status(403).json({ success: false, firewallBlocked: true, error: fwCheck.reason });
+      }
       const qName = quickUnlockMatch.kind === 'test' ? 'اختبار المعمل' : 'زائر المعمل';
       const qId = `quick-${String(qCode).toUpperCase()}`;
       const qToken = signSessionToken({
@@ -18193,7 +18538,8 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
         fullName: qName
       });
       const resolvedDevId = String(deviceId || `WIN-${qCode}`).trim();
-      const nowIsoQuick = new Date().toISOString();
+      const quickLoginTs = Date.now();
+      const nowIsoQuick = new Date(quickLoginTs).toISOString();
       if (!Array.isArray(db.getData().devices)) db.getData().devices = [];
       let qDev = db.getData().devices.find((d: any) => d && (d.deviceId === resolvedDevId || d.id === resolvedDevId));
       if (qDev) {
@@ -18226,12 +18572,42 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
         db.getData().devices.push(qDev);
       }
       await db.saveLocalOnly().catch(() => {});
+      const qCodeUpper = String(qCode).trim().toUpperCase();
+      markStudentRecentlySeen(qCodeUpper, qName);
+      if (shouldSyncLabToCloud()) {
+        const qDevSnapshot = { ...qDev };
+        await patchLabCloudState((state) => {
+          const list = Array.isArray(state.devices) ? [...state.devices] : [];
+          const idx = list.findIndex((d: any) => d && (d.deviceId === resolvedDevId || d.id === resolvedDevId));
+          if (idx >= 0) list[idx] = { ...list[idx], ...qDevSnapshot };
+          else list.push(qDevSnapshot);
+          state.devices = list;
+          const rest = (state.recentPulseStudents || []).filter(
+            (p: any) => String(p?.studentCode || '').toUpperCase() !== qCodeUpper
+          );
+          rest.push({
+            studentCode: qCodeUpper,
+            studentName: qName,
+            branchId: 'branch-1',
+            groupId: '',
+            deviceId: resolvedDevId,
+            lastSeenAt: quickLoginTs
+          });
+          state.recentPulseStudents = rest;
+        }, { forceWrite: true }).catch(() => {});
+      }
+      broadcastLabEvent('lab:stats', { connectedStudents: getAllConnectedLabStudentsEnriched() });
+      const dailyQuota = computeAndTrackStudentDailyQuota(qCodeUpper, {
+        isWrite: true,
+        syncCloud: shouldSyncLabToCloud()
+      });
       return res.status(200).json({
         success: true,
         isSandboxTest: quickUnlockMatch.kind === 'test',
         isTempLabUser: true,
         token: qToken,
-        serverLoggedInAt: Date.now(),
+        serverLoggedInAt: quickLoginTs,
+        dailyQuota,
         message: `أهلاً بك في بوابة المعمل (${qName})!`,
         attendanceResult: { status: 'present', alreadyRecorded: true, pointsAwarded: 0, message: `دخول سريع (${qName})` },
         trainee: {
@@ -18259,7 +18635,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
 
     // 1. Check Admin-issued expiring Temporary Access (4-char codes & legacy prefixes)
     if (isTemporaryCodePattern(codeOrPhone)) {
-      const tempOutcome = handleTempStudentEntry(codeOrPhone);
+      const tempOutcome = await handleTempStudentEntry(codeOrPhone);
       if (tempOutcome.earlyResponse) {
         return res.status(tempOutcome.earlyResponse.status).json(tempOutcome.earlyResponse.body);
       }
@@ -18286,7 +18662,7 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
     if (!trainee) {
       const activeByPhone = findActiveTempAccessByPhone(codeOrPhone);
       if (activeByPhone) {
-        const tempOutcome = handleTempStudentEntry(activeByPhone.code);
+        const tempOutcome = await handleTempStudentEntry(activeByPhone.code);
         if (tempOutcome.earlyResponse) {
           return res.status(tempOutcome.earlyResponse.status).json(tempOutcome.earlyResponse.body);
         }
@@ -18298,6 +18674,16 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
 
     if (!trainee) {
       return res.status(404).json({ error: 'لم يتم العثور على متدرب أو تصريح مؤقت نشط بهذا الكود أو الهاتف' });
+    }
+
+    const fwCheck = checkCloudFirewallAccess({
+      deviceId: deviceId ? String(deviceId) : undefined,
+      studentCode: trainee.code || codeOrPhone,
+      isRegisteredStudent: true
+    });
+    if (!fwCheck.allowed) {
+      recordBlockedPortalAttempt('بوابة المعمل', 'دخول طالب مرفوض سحابياً', trainee.code || codeOrPhone);
+      return res.status(403).json({ success: false, firewallBlocked: true, error: fwCheck.reason });
     }
 
     // Ensure lab status for branch is open if no explicit lock, or allow login smoothly
@@ -18558,10 +18944,16 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
       fullName: trainee.fullName || 'طالب متميز'
     });
 
+    const dailyQuota = computeAndTrackStudentDailyQuota(trainee.code || trainee.id, {
+      isWrite: true,
+      syncCloud: shouldSyncLabToCloud()
+    });
+
     res.json({
       success: true,
       token: labToken,
       serverLoggedInAt: loginTs,
+      dailyQuota,
       message: attendanceMessage,
       attendanceResult: {
         status: attendanceResultStatus,
@@ -18892,6 +19284,47 @@ function scheduleSaveLiveExamProgressToDisk(immediate = false) {
 
 const labExamLiveProgress: Record<string, Record<string, LiveExamProgressEntry>> = loadLiveExamProgressFromDisk();
 const recentPulseStudents = new Map<string, { studentCode: string; studentName: string; lastSeenAt: number }>();
+const lastCloudPresenceSyncByStudent = new Map<string, number>();
+
+function syncStudentPresenceToCloudThrottled(studentCode?: string, studentName?: string, deviceSnapshot?: any) {
+  if (!shouldSyncLabToCloud()) return;
+  const codeUpper = String(studentCode || deviceSnapshot?.currentTraineeCode || '').trim().toUpperCase();
+  const syncKey = String(deviceSnapshot?.deviceId || deviceSnapshot?.id || codeUpper || '').trim();
+  if (!syncKey) return;
+  const now = Date.now();
+  if (now - (lastCloudPresenceSyncByStudent.get(syncKey) || 0) < 50000) return;
+  lastCloudPresenceSyncByStudent.set(syncKey, now);
+
+  patchLabCloudState(
+    (state) => {
+      if (deviceSnapshot && deviceSnapshot.currentTraineeId) {
+        if (!Array.isArray(state.devices)) state.devices = [];
+        const idx = state.devices.findIndex(
+          (d: any) =>
+            (d.deviceId && d.deviceId === deviceSnapshot.deviceId) ||
+            (d.id && d.id === deviceSnapshot.id) ||
+            (codeUpper && d.currentTraineeCode && String(d.currentTraineeCode).toUpperCase() === codeUpper)
+        );
+        if (idx >= 0) state.devices[idx] = { ...state.devices[idx], ...deviceSnapshot };
+        else state.devices.push(deviceSnapshot);
+      }
+      if (codeUpper) {
+        const list = Array.isArray(state.recentPulseStudents) ? [...state.recentPulseStudents] : [];
+        const idx = list.findIndex((p: any) => String(p?.studentCode || '').trim().toUpperCase() === codeUpper);
+        const entry = {
+          studentCode: codeUpper,
+          studentName: String(studentName || deviceSnapshot?.currentTraineeName || list[idx]?.studentName || codeUpper).trim(),
+          lastSeenAt: now
+        };
+        if (idx >= 0) list[idx] = entry;
+        else list.push(entry);
+        const cutoff = now - 300000;
+        state.recentPulseStudents = list.filter((p: any) => Number(p?.lastSeenAt || 0) >= cutoff).slice(-120);
+      }
+    },
+    { throttleKey: `kiosk_hb_${syncKey}`, minWriteIntervalMs: 50000 }
+  ).catch(() => {});
+}
 
 function markStudentRecentlySeen(studentCode: string, studentName?: string) {
   const codeUpper = String(studentCode || '').trim().toUpperCase();
@@ -18907,6 +19340,11 @@ function markStudentRecentlySeen(studentCode: string, studentName?: string) {
     if (val.lastSeenAt < cutoff) recentPulseStudents.delete(key);
   });
 }
+
+registerStudentPresenceHook(({ studentCode, studentName }) => {
+  markStudentRecentlySeen(studentCode, studentName);
+  syncStudentPresenceToCloudThrottled(studentCode, studentName);
+});
 
 function LAB_RECENT_PULSE_TTL_WINDOW_MS() {
   return LAB_RECENT_PULSE_TTL_FALLBACK_MS;
@@ -18996,25 +19434,54 @@ function getAllConnectedLabStudentsEnriched(branchId?: string) {
       if (hb >= cutoff) upsert(d.currentTraineeCode, d.currentTraineeName || '', hb, d.branchId);
     }
   });
+  // 4. Students actively taking an exam (preserve stability during transient WS reconnects)
+  const examCutoff = Date.now() - 10 * 60 * 1000;
+  for (const bucket of Object.values(labExamLiveProgress || {})) {
+    if (!bucket || typeof bucket !== 'object') continue;
+    for (const entry of Object.values(bucket)) {
+      if (entry && entry.studentCode && entry.status !== 'submitted' && Number(entry.updatedAt || 0) >= examCutoff) {
+        upsert(entry.studentCode, entry.studentName || '', Number(entry.updatedAt || Date.now()));
+      }
+    }
+  }
 
   return Array.from(merged.values());
 }
 
 const LIVE_BROADCAST_TTL_MS = 2 * 60 * 60 * 1000; // Auto-expire live Kahoot/ClassPoint/Quizizz/Live lectures after 2 hours
+let lastCanceledExamMeta: { canceledExamId: string; canceledAt: number; replacedByExamId?: string } | null = null;
+
+function recordExamCancelOrSwitch(canceledExamId: string, canceledAt: number, replacedByExamId?: string) {
+  const cleanCanceled = String(canceledExamId || '').trim();
+  if (!cleanCanceled) return;
+  const payload: { canceledExamId: string; canceledAt: number; replacedByExamId?: string } = {
+    canceledExamId: cleanCanceled,
+    canceledAt: canceledAt || Date.now(),
+    ...(replacedByExamId ? { replacedByExamId: String(replacedByExamId).trim() } : {})
+  };
+  lastCanceledExamMeta = payload;
+  broadcastLabEvent('lab:exam_force_close', payload);
+}
 
 function isLabCurrentlyOpen(): boolean {
   const statusObj = activeLabStatus['global'];
+  let pc: ReturnType<typeof getPortalControlState> | null = null;
+  try {
+    pc = getPortalControlState(false);
+  } catch {}
+  const statusTs = statusObj?.updatedAt ? new Date(statusObj.updatedAt).getTime() || 0 : 0;
+  const pcTs = pc?.updatedAt ? new Date(pc.updatedAt).getTime() || 0 : 0;
+  if (pc?.portals && typeof pc.portals.lab === 'boolean' && pcTs >= statusTs) {
+    return pc.portals.lab !== false;
+  }
   if (statusObj?.isOpen === false) return false;
   // On Vercel serverless, cloud-hydrated activeLabStatus is authoritative over stale bundled disk portalControlStore
-  if (shouldSyncLabToCloud() && statusObj?.isOpen === true && statusObj?.updatedAt) {
+  if (shouldSyncLabToCloud() && statusObj?.isOpen === true && statusTs > 0) {
     return true;
   }
-  try {
-    const pc = getPortalControlState(false);
-    if (pc?.portals && typeof pc.portals.lab === 'boolean' && pc.portals.lab === false) {
-      return false;
-    }
-  } catch {}
+  if (pc?.portals && typeof pc.portals.lab === 'boolean' && pc.portals.lab === false) {
+    return false;
+  }
   return true;
 }
 
@@ -19184,6 +19651,7 @@ async function stopAllActiveBroadcasts(opts?: { clearPushedFileHistory?: boolean
 
   if (opts?.clearExamBroadcast && activeExamId) {
     finalizeLiveExamCheckpointsForExam(activeExamId);
+    recordExamCancelOrSwitch(activeExamId, closedAtTs);
   }
 
   masterBroadcast.isBroadcasting = false;
@@ -19663,6 +20131,8 @@ let activeLabStatus: Record<string, LabStatusState> = {
 
 // Unified Zero-Quota Kiosk Pulse Endpoint (In-Memory locally; 2.5s-cached compact Firestore sync on Vercel)
 apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  const isTeacherPre = isStaffUser(req) || req.user?.role === 'trainer';
   const cloudHydrated = await hydrateLocalLabFromCloud();
   const hasActiveLocalBroadcast =
     Boolean(getNagahHootStateForRole('student')?.isActive) ||
@@ -19679,6 +20149,23 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
   const ackVersion = Number(req.query.ackVersion || 0);
   const ackQuestionId = String(req.query.ackQuestionId || '').trim();
   const ackHootRoomId = String(req.query.ackHootRoomId || '').trim();
+
+  if (!isTeacherPre && qStudentCode) {
+    const matchedReg = Boolean(findTraineeMatch(db.getData().trainees || [], qStudentCode));
+    const fwCheck = checkCloudFirewallAccess({
+      deviceId: qDeviceId || undefined,
+      studentCode: qStudentCode,
+      isRegisteredStudent: matchedReg
+    });
+    if (!fwCheck.allowed) {
+      return res.status(403).json({
+        success: false,
+        firewallBlocked: true,
+        sessionExpired: true,
+        error: fwCheck.reason
+      });
+    }
+  }
 
   let sessionExpired = false;
   let sessionNotice: RolloverEvaluationResult | null = null;
@@ -19716,10 +20203,35 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
         (qStudentCode && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode)
     );
 
-    // Self-healing re-registration when student Kiosk polls from a cold Lambda or after a race/blip
+    // Self-healing re-registration when ANY student (regular, temp/sandbox, or quick-unlock test) polls from a cold Lambda or after a race/blip
     if (qStudentCode && (!matchedDev || !matchedDev.currentTraineeId)) {
       const traineesList = db.getData().trainees || [];
-      const liveTrainee = findTraineeMatch(traineesList, qStudentCode);
+      let liveTrainee: any = findTraineeMatch(traineesList, qStudentCode);
+      if (!liveTrainee) {
+        const tempAcc = getTempAccessAccountByCode(qStudentCode);
+        if (tempAcc) {
+          liveTrainee = {
+            id: tempAcc.id,
+            code: String(tempAcc.code || qStudentCode).toUpperCase(),
+            fullName: tempAcc.visitorName || tempAcc.label || qStudentCode,
+            branchId: tempAcc.branchId || 'branch-1',
+            groupId: tempAcc.groupId || '',
+            photoUrl: ''
+          };
+        } else {
+          const qMatch = verifyQuickUnlockCode(qStudentCode);
+          if (qMatch.matched && (qMatch.kind === 'quick' || qMatch.kind === 'test')) {
+            liveTrainee = {
+              id: `quick-${qStudentCode}`,
+              code: qStudentCode,
+              fullName: qMatch.kind === 'test' ? 'اختبار المعمل' : 'زائر المعمل',
+              branchId: 'branch-1',
+              groupId: '',
+              photoUrl: ''
+            };
+          }
+        }
+      }
       if (liveTrainee) {
         const nowIso = new Date().toISOString();
         const resolvedDevId = qDeviceId || `PC-${liveTrainee.code || liveTrainee.id}`;
@@ -19815,28 +20327,46 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
         if (evalRes.action !== 'ok' || (evalRes.preEndingSeconds && evalRes.preEndingSeconds <= 300)) {
           sessionNotice = evalRes;
         }
-        // Sync self-healed devices & delivery ACKs to cloud on Vercel/Hybrid (throttled per device)
-        if (needsImmediateCloudWrite && shouldSyncLabToCloud()) {
+        // Sync self-healed devices & delivery ACKs immediately, or throttled periodic heartbeat every 50s across all origins
+        if (shouldSyncLabToCloud()) {
           const devSnapshot = { ...matchedDev };
-          patchLabCloudState(
-            (state) => {
-              if (!Array.isArray(state.devices)) state.devices = [];
-              const idx = state.devices.findIndex(
-                (d: any) =>
-                  (d.deviceId && d.deviceId === devSnapshot.deviceId) ||
-                  (d.id && d.id === devSnapshot.id) ||
-                  (devSnapshot.currentTraineeCode &&
-                    d.currentTraineeCode &&
-                    String(d.currentTraineeCode).toUpperCase() === String(devSnapshot.currentTraineeCode).toUpperCase())
-              );
-              if (idx >= 0) state.devices[idx] = { ...state.devices[idx], ...devSnapshot };
-              else state.devices.push(devSnapshot);
-            },
-            { throttleKey: `kiosk_ack_${devSnapshot.deviceId || devSnapshot.id || qStudentCode}`, minWriteIntervalMs: 3000 }
-          ).catch(() => {});
+          if (needsImmediateCloudWrite) {
+            patchLabCloudState(
+              (state) => {
+                if (!Array.isArray(state.devices)) state.devices = [];
+                const idx = state.devices.findIndex(
+                  (d: any) =>
+                    (d.deviceId && d.deviceId === devSnapshot.deviceId) ||
+                    (d.id && d.id === devSnapshot.id) ||
+                    (devSnapshot.currentTraineeCode &&
+                      d.currentTraineeCode &&
+                      String(d.currentTraineeCode).toUpperCase() === String(devSnapshot.currentTraineeCode).toUpperCase())
+                );
+                if (idx >= 0) state.devices[idx] = { ...state.devices[idx], ...devSnapshot };
+                else state.devices.push(devSnapshot);
+                if (qStudentCode) {
+                  const list = Array.isArray(state.recentPulseStudents) ? [...state.recentPulseStudents] : [];
+                  const rIdx = list.findIndex((p: any) => String(p?.studentCode || '').trim().toUpperCase() === qStudentCode);
+                  const entry = {
+                    studentCode: qStudentCode,
+                    studentName: String(devSnapshot.currentTraineeName || qStudentCode).trim(),
+                    lastSeenAt: Date.now()
+                  };
+                  if (rIdx >= 0) list[rIdx] = entry;
+                  else list.push(entry);
+                  state.recentPulseStudents = list.slice(-120);
+                }
+              },
+              { throttleKey: `kiosk_ack_${devSnapshot.deviceId || devSnapshot.id || qStudentCode}`, minWriteIntervalMs: 3000 }
+            ).catch(() => {});
+          } else {
+            syncStudentPresenceToCloudThrottled(qStudentCode, devSnapshot.currentTraineeName, devSnapshot);
+          }
         }
         void shouldSyncLabPresenceToCloud();
       }
+    } else if (qStudentCode && shouldSyncLabToCloud()) {
+      syncStudentPresenceToCloudThrottled(qStudentCode, qStudentCode);
     }
   }
 
@@ -19967,11 +20497,20 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
       ? { isSharing: false, sourceType: null, title: '', trainerName: '', updatedAt: rawScreenState.updatedAt || 0 }
       : rawScreenState;
 
+  const dailyQuota =
+    !isTeacher && qStudentCode
+      ? computeAndTrackStudentDailyQuota(qStudentCode, {
+          isWrite: Boolean(ackActivityId || ackQuestionId || ackHootRoomId),
+          syncCloud: shouldSyncLabToCloud()
+        })
+      : null;
+
   const pulsePayload: Record<string, any> = {
     success: true,
     hydrationPending,
     sessionExpired,
     sessionNotice,
+    dailyQuota,
     labStatus,
     assignments: activeAssignments,
     activeCeremony,
@@ -19994,6 +20533,10 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
     pulsePayload.quickQuestion = quickQuestion;
     pulsePayload.externalActivity = externalActivity;
     pulsePayload.nagahhootState = getNagahHootStateForRole(isTeacher ? 'trainer' : 'student');
+    pulsePayload.revisionState = getRevisionStateForRole(isTeacher ? 'trainer' : 'student');
+    if (lastCanceledExamMeta && Date.now() - lastCanceledExamMeta.canceledAt <= LIVE_BROADCAST_TTL_MS) {
+      pulsePayload.externalActivityCancel = lastCanceledExamMeta;
+    }
   }
   res.json(pulsePayload);
 });
@@ -20002,6 +20545,10 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
 registerLabStateProvider(() => ({
   quickQuestion: activeLabQuickQuestion,
   externalActivity: getActiveExternalActivityIfFresh(),
+  externalActivityCancel:
+    lastCanceledExamMeta && Date.now() - lastCanceledExamMeta.canceledAt <= LIVE_BROADCAST_TTL_MS
+      ? lastCanceledExamMeta
+      : null,
   activeCeremony: masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) <= 480000
     ? masterBroadcast.activeCeremony
     : null,
@@ -20021,6 +20568,7 @@ registerStudentContextProvider((code) => resolveStudentBroadcastScope(code));
 
 // GET /lab/status
 apiRouter.get('/lab/status', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   await hydrateLocalLabFromCloud();
   const branchId = (req.query.branchId as string) || 'global';
   const rawStatus = activeLabStatus[branchId] || activeLabStatus['global'] || {
@@ -20035,6 +20583,7 @@ apiRouter.get('/lab/status', async (req: Request, res: Response) => {
 
 // POST /lab/status (Protected: Staff & Trainers)
 apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const { isOpen, branchId = 'global', trainerName = 'المحاضر المشرف', roomName = 'المعمل الرئيسي' } = req.body;
   const statusObj: LabStatusState = {
     isOpen: Boolean(isOpen),
@@ -20067,6 +20616,7 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), async (req: Re
     await patchLabCloudState((state) => {
       state.labStatus[branchId] = statusObj;
       state.labStatus['global'] = statusObj;
+      state.portalControl = exportPortalControlCloudSnapshot();
       if (!isOpen) {
         if (clearedExternal || (state.externalActivity && String(state.externalActivity.mode || 'live') !== 'assignment')) {
           state.externalActivity = null;
@@ -20097,6 +20647,7 @@ apiRouter.post('/lab/status', requireRole(LAB_OPERATIONAL_ROLES), async (req: Re
 
 // Student Kiosk & Trainer get current quick question & active external challenge
 apiRouter.get('/lab/quick-question', async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   await hydrateLocalLabFromCloud();
   const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
   const qStudentCode = typeof req.query.studentCode === 'string' ? req.query.studentCode.trim().toUpperCase() : '';
@@ -20430,6 +20981,23 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
   try {
     const body = req.body || {};
     const action = String(body.action || 'frame');
+    if (action === 'student_tools') {
+      const allow = Boolean(body.allowStudentAnnotations);
+      setLabScreenState({
+        allowStudentAnnotations: allow,
+        updatedAt: Date.now()
+      });
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState(
+          (state) => {
+            state.screenState = getLabScreenState();
+          },
+          { forceWrite: true }
+        ).catch(() => {});
+      }
+      return res.json({ success: true, screenState: getLabScreenState() });
+    }
+
     if (action === 'stop') {
       const nextState = {
         isSharing: false,
@@ -20442,6 +21010,7 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
         courseId: undefined,
         courseName: undefined,
         gradeKey: undefined,
+        allowStudentAnnotations: false,
         updatedAt: Date.now()
       };
       setLabScreenState(nextState);
@@ -20478,10 +21047,14 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
       courseId: typeof body.courseId === 'string' && body.courseId ? body.courseId : getLabScreenState().courseId,
       courseName: typeof body.courseName === 'string' && body.courseName ? body.courseName.slice(0, 100) : getLabScreenState().courseName,
       gradeKey: incomingGradeKey || getLabScreenState().gradeKey,
+      allowStudentAnnotations:
+        body.allowStudentAnnotations !== undefined
+          ? Boolean(body.allowStudentAnnotations)
+          : Boolean(getLabScreenState().allowStudentAnnotations),
       updatedAt: Date.now()
     };
 
-    if (action === 'start' || !getLabScreenState().isSharing || body.slideIndex !== undefined) {
+    if (action === 'start' || !getLabScreenState().isSharing || body.slideIndex !== undefined || body.allowStudentAnnotations !== undefined) {
       setLabScreenState(nextState);
     }
     if (frame && frame.length < 2 * 1024 * 1024) {
@@ -20489,9 +21062,12 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
       masterBroadcast.streamFrame = frame;
     }
 
-    if (shouldSyncLabToCloud() && action === 'start') {
-      // Zero-Quota Lab Policy: only sync initial session start metadata (< 450KB), never intermediate drawing/screen frames
-      const cloudSafeFrame = frame && frame.length < 450 * 1024 ? frame : undefined;
+    if (shouldSyncLabToCloud()) {
+      const cloudSafeFrame = frame && frame.length < 260 * 1024 ? frame : undefined;
+      const syncOptions =
+        action === 'start' || body.slideIndex !== undefined
+          ? { forceWrite: true }
+          : { throttleKey: 'screen:trainer', minWriteIntervalMs: 2500 };
       await patchLabCloudState(
         (state) => {
           state.screenState = nextState;
@@ -20500,13 +21076,64 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
             state.latestScreenFrameUpdatedAt = Date.now();
           }
         },
-        { forceWrite: true }
+        syncOptions
       ).catch(() => {});
     }
 
     return res.json({ success: true, screenState: getLabScreenState() });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'تعذر بث الشاشة' });
+  }
+});
+
+// HTTP + Cloud Relay for Final Revision Live Fortune Wheel & Interactive Q&A Arena
+apiRouter.post('/lab/revision/host', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const event = String(body.event || '');
+    const data = body.data || {};
+    const state = applyRevisionTrainerAction(event, data);
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState(
+        (cloudState) => {
+          cloudState.revisionState = getRawRevisionRoomState();
+        },
+        { forceWrite: true }
+      ).catch(() => {});
+    }
+    return res.json({ success: true, state });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'تعذر تحديث عجلة المراجعة' });
+  }
+});
+
+apiRouter.post('/lab/revision/student', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const event = String(body.event || '');
+    const data = body.data || {};
+    const state = applyRevisionStudentAction(event, data);
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState(
+        (cloudState) => {
+          cloudState.revisionState = getRawRevisionRoomState();
+        },
+        { throttleKey: 'rev_student', minWriteIntervalMs: 800 }
+      ).catch(() => {});
+    }
+    return res.json({ success: true, state });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'تعذر تسجيل إجابة الطالب' });
+  }
+});
+
+apiRouter.get('/lab/revision/state', async (req: Request, res: Response) => {
+  try {
+    await hydrateLocalLabFromCloud();
+    const role = String(req.query.role || 'student').toLowerCase() === 'trainer' ? 'trainer' : 'student';
+    return res.json({ success: true, state: getRevisionStateForRole(role) });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'تعذر جلب حالة العجلة' });
   }
 });
 
@@ -21110,13 +21737,16 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     mode,
     targetStudentIds,
     clear,
-    examSnapshot
+    examSnapshot,
+    answerKeysSnapshot
   } = req.body || {};
 
   if (clear || (!url && !gamePin && !examId)) {
     const clearTs = Date.now();
-    if (activeLabExternalActivity?.examId) {
-      finalizeLiveExamCheckpointsForExam(String(activeLabExternalActivity.examId));
+    const prevExamId = activeLabExternalActivity?.examId ? String(activeLabExternalActivity.examId) : '';
+    if (prevExamId) {
+      finalizeLiveExamCheckpointsForExam(prevExamId);
+      recordExamCancelOrSwitch(prevExamId, clearTs);
     }
     labCloudLocalExternalClearedAt = clearTs;
     activeLabExternalActivity = null;
@@ -21155,9 +21785,19 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     targetStudentIds: sanitizedTargetIds,
     title
   });
+  const prevActiveExamId = activeLabExternalActivity?.examId ? String(activeLabExternalActivity.examId) : '';
   const sameExamActive =
-    cleanExamId && activeLabExternalActivity?.examId && String(activeLabExternalActivity.examId) === cleanExamId;
+    cleanExamId && prevActiveExamId && prevActiveExamId === cleanExamId;
+  const switchedFromExamId =
+    cleanExamId && prevActiveExamId && prevActiveExamId !== cleanExamId
+      ? prevActiveExamId
+      : (req.body?.replacesExamId ? String(req.body.replacesExamId).trim() : undefined);
   const nowTs = Date.now();
+
+  if (switchedFromExamId && switchedFromExamId !== cleanExamId) {
+    finalizeLiveExamCheckpointsForExam(switchedFromExamId);
+    recordExamCancelOrSwitch(switchedFromExamId, nowTs, cleanExamId);
+  }
 
   // Strict mutual exclusion: launching a live/makeup broadcast closes Nagah Hoot & Quick Question
   if (activityMode !== 'assignment') {
@@ -21168,9 +21808,32 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   const prevVersion = Number((activeLabExternalActivity as any)?.version || 0);
   const nextVersion = Math.max(prevVersion + 1, nowTs);
   let safeExamSnapshot: any = undefined;
+  // Save trainer-supplied authoritative answer keys strictly server-side (never exposed to student clients!)
+  if (cleanExamId && Array.isArray(answerKeysSnapshot) && answerKeysSnapshot.length > 0) {
+    saveServerPrivateExamKeys(cleanExamId, answerKeysSnapshot);
+    if (!Array.isArray(db.getData().questions)) db.getData().questions = [];
+    const existingIds = new Set(db.getData().questions.map((q: any) => String(q?.id || '')));
+    for (const q of answerKeysSnapshot) {
+      if (!q) continue;
+      const qid = String(q.id || '');
+      if (qid && !existingIds.has(qid) && extractAllAnswerKeys(q).length > 0) {
+        db.getData().questions.push({ ...q, examId: cleanExamId });
+        existingIds.add(qid);
+      }
+    }
+  }
   if (cleanExamId && examSnapshot && typeof examSnapshot === 'object' && examSnapshot.exam) {
     const rawQs = Array.isArray(examSnapshot.questions) ? examSnapshot.questions.slice(0, 60) : [];
-    // Never store answer keys on client-facing snapshot; keep sanitized question prompts/options only
+    const sealKeySource =
+      Array.isArray(answerKeysSnapshot) && answerKeysSnapshot.length > 0
+        ? answerKeysSnapshot
+        : (await fetchAuthoritativeExamQuestionsServer(cleanExamId).catch(() => []));
+    const snapSeed = examSnapshot.exam.sealedSeed || generateSealedSeed();
+    const snapBundle =
+      examSnapshot.exam.sealedAnswerBundle ||
+      sealExamAnswerKeys(cleanExamId, snapSeed, sealKeySource);
+
+    // Keep sanitized question prompts/options/translations, plus sealed encrypted answer bundle for offline local grading
     safeExamSnapshot = {
       exam: {
         id: cleanExamId,
@@ -21187,6 +21850,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
         strict15: Boolean(examSnapshot.exam.strict15),
         paperStyle: examSnapshot.exam.paperStyle,
         wordBank: Array.isArray(examSnapshot.exam.wordBank) ? examSnapshot.exam.wordBank.slice(0, 60) : undefined,
+        ...(snapBundle ? { sealedSeed: snapSeed, sealedAnswerBundle: snapBundle } : {}),
         policy: examSnapshot.exam.policy
       },
       questions: rawQs.map((q: any, idx: number) => ({
@@ -21195,7 +21859,8 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
         questionType: q?.questionType || 'mcq',
         questionText: String(q?.questionText || '').slice(0, 1500),
         options: Array.isArray(q?.options) ? q.options.slice(0, 10) : [],
-        marks: Number(q?.marks) || 10
+        marks: Number(q?.marks) || 10,
+        ...(q?.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr) } : {})
       }))
     };
   }
@@ -21250,6 +21915,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     shuffleQuestions: shuffleQuestions === true,
     shuffleOptions: shuffleOptions === true,
     examSnapshot: safeExamSnapshot || (sameExamActive ? (activeLabExternalActivity as any)?.examSnapshot : undefined),
+    ...(switchedFromExamId && switchedFromExamId !== cleanExamId ? { replacesExamId: switchedFromExamId, replacedAt: nowTs } : {}),
     updatedAt: nowTs
   };
 
@@ -27300,6 +27966,102 @@ Listen to or read the teacher's speech. The teacher has selected ENGLISH board m
       success: false,
       error: err?.message || 'تعذر تحويل الصوت إلى الإنجليزية'
     });
+  }
+});
+
+// Smart Laser AI Vision Recognizer: distinguishes Arabic/English words & letters, numbers/math, and geometric shapes
+apiRouter.post('/smartlaser/recognize', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const rawImage = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+    const strokeCount = Number(req.body?.strokeCount) || 1;
+    const aspectRatio = Number(req.body?.aspectRatio) || 1;
+    if (!rawImage) {
+      return res.status(400).json({ success: false, error: 'Image is required' });
+    }
+    if (!process.env.GEMINI_API_KEY) {
+      return res.json({ success: false, category: 'freehand', confidence: 0, fallback: true });
+    }
+
+    const cleanBase64 = rawImage.includes(',') ? rawImage.split(',').pop() || '' : rawImage;
+    if (!cleanBase64 || cleanBase64.length > 600 * 1024) {
+      return res.status(400).json({ success: false, error: 'Invalid image payload' });
+    }
+
+    const { GoogleGenAI } = await import('@google/genai');
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
+
+    const schema = {
+      type: 'object',
+      properties: {
+        category: {
+          type: 'string',
+          enum: ['word', 'letters', 'number', 'shape', 'freehand']
+        },
+        text: { type: 'string' },
+        shapeType: {
+          type: 'string',
+          enum: ['circle', 'rect', 'triangle', 'line', 'arrow', 'none']
+        },
+        confidence: { type: 'number' }
+      },
+      required: ['category', 'confidence']
+    };
+
+    const prompt = `You are a classroom Smart Laser handwriting and shape recognizer.
+Analyze these black ink teacher strokes drawn on white background (strokes=${strokeCount}, boxWidth/boxHeight=${aspectRatio.toFixed(2)}).
+Rules:
+1. If the teacher wrote an Arabic word or Arabic letters (for example: "كوس", "س", "ص", "جا", "جتا", "صح", "خطأ", "مهم", "شبكة", etc.), set category="word" (or "letters"), shapeType="none", and put the exact clean Arabic text in "text". NEVER convert Arabic letters/words into digits!
+2. If the teacher wrote an English word, formula, or Latin letters (for example: "cos", "sin", "tan", "HTML", "CPU", "AI", "OK", "x", "y"), set category="word" (or "letters"), shapeType="none", and put the exact clean English text in "text".
+3. ONLY if the teacher clearly wrote digits, numbers, or math symbols ("0"-"9", "25", "1+2=3", "+"), set category="number", shapeType="none", and put the numbers/expression in "text".
+4. If the teacher drew a geometric shape (circle/oval, square/rectangle, triangle, arrow, straight line), set category="shape", shapeType="circle"|"rect"|"triangle"|"line"|"arrow", and text="".
+5. If it is ambiguous scribble/underline/mark that you are not at least 0.68 confident about, set category="freehand", confidence=0.3, text="", shapeType="none".`;
+
+    const modelChain: Array<{ name: string; timeoutMs: number }> = [
+      { name: 'gemini-helium', timeoutMs: 2200 },
+      { name: 'gemini-3.5-flash-lite', timeoutMs: 2200 }
+    ];
+
+    let parsed: any = null;
+    for (const m of modelChain) {
+      try {
+        const interaction: any = await Promise.race([
+          ai.interactions.create({
+            model: m.name,
+            input: [
+              { type: 'image', mime_type: 'image/png', data: cleanBase64 },
+              { type: 'text', text: prompt }
+            ],
+            generation_config: m.name === 'gemini-helium' ? { thinking_level: 'minimal' } : undefined,
+            response_format: { type: 'text', mime_type: 'application/json', schema },
+            store: false
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), m.timeoutMs))
+        ]);
+        const outStr = String(interaction?.output_text || '').trim();
+        if (!outStr) continue;
+        parsed = JSON.parse(outStr.match(/\{[\s\S]*\}/)?.[0] || outStr);
+        if (parsed && parsed.category) break;
+      } catch {
+        // try next fallback model
+      }
+    }
+
+    if (!parsed) {
+      return res.json({ success: false, category: 'freehand', confidence: 0 });
+    }
+
+    return res.json({
+      success: true,
+      category: String(parsed.category || 'freehand'),
+      text: typeof parsed.text === 'string' ? parsed.text.trim().slice(0, 80) : '',
+      shapeType: String(parsed.shapeType || 'none'),
+      confidence: Number(parsed.confidence) || 0
+    });
+  } catch (err: any) {
+    return res.json({ success: false, category: 'freehand', confidence: 0, error: err?.message });
   }
 });
 

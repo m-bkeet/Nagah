@@ -4,6 +4,7 @@ import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { buildGroupSessionCountsByTrainer, computePaymentTrainerAllocation } from '../utils/trainerSplitUtils';
+import { saveDualBackupSnapshot } from '../utils/autoDualBackupVault';
 import {
   Wallet,
   Receipt,
@@ -353,6 +354,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       setSettlements(setRes || []);
       setOwnerWithdrawals(Array.isArray(ownerWithRes) ? ownerWithRes : []);
       setAttendanceRecords(Array.isArray(attRes) ? attRes : []);
+      saveDualBackupSnapshot('finance', {
+        summary: sumRes || null,
+        payments: Array.isArray(allPayRes) && allPayRes.length > 0 ? allPayRes : (payRes || []),
+        expenses: Array.isArray(expRes) ? expRes : [],
+        settlements: Array.isArray(setRes) ? setRes : [],
+        ownerWithdrawals: Array.isArray(ownerWithRes) ? ownerWithRes : [],
+        branchScope: selectedFinanceBranchId || 'all'
+      });
     } catch (err: any) {
       showToast(err.message || 'فشل تحميل بيانات الخزينة', 'error');
     } finally {

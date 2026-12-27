@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { DownloadCloud, RefreshCw, UploadCloud, X } from 'lucide-react';
 import {
   checkRemoteDeltaPromptOnce,
+  dismissRemoteUpdateForVersion,
   flushSessionOutbox,
   getPendingOutboxCountSync,
   markRemoteSyncSeenNow
@@ -15,7 +16,9 @@ export const RemoteUpdatePromptBanner: React.FC = () => {
 
   useEffect(() => {
     const refreshPending = () => setPendingOutboxCount(getPendingOutboxCountSync());
+    const hideRemoteBanner = () => setHasRemoteUpdates(false);
     window.addEventListener('nagah_vault_status_changed', refreshPending);
+    window.addEventListener('nagah_remote_synced', hideRemoteBanner);
 
     // One-shot remote delta check strictly outside Center LAN (0 idle loops)
     const timer = setTimeout(() => {
@@ -32,6 +35,7 @@ export const RemoteUpdatePromptBanner: React.FC = () => {
     return () => {
       clearTimeout(timer);
       window.removeEventListener('nagah_vault_status_changed', refreshPending);
+      window.removeEventListener('nagah_remote_synced', hideRemoteBanner);
     };
   }, []);
 
@@ -52,6 +56,7 @@ export const RemoteUpdatePromptBanner: React.FC = () => {
   };
 
   const handleDismissRemote = () => {
+    dismissRemoteUpdateForVersion(remoteTimestamp || Date.now());
     setHasRemoteUpdates(false);
   };
 

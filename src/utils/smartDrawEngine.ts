@@ -16,11 +16,32 @@ export interface HighlighterColor {
   rgba: string;
 }
 
+export const HIGHLIGHTER_OPACITY_PRESETS: Array<{ value: number; label: string }> = [
+  { value: 0.15, label: '15%' },
+  { value: 0.25, label: '25%' },
+  { value: 0.35, label: '35%' },
+  { value: 0.5, label: '50%' }
+];
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  const full = clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean.slice(0, 6);
+  const num = Number.parseInt(full, 16);
+  if (!Number.isFinite(num)) return `rgba(253, 224, 71, ${Math.max(0.05, Math.min(1, alpha))})`;
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  const a = Math.max(0.05, Math.min(1, alpha));
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
 export const HIGHLIGHTER_COLORS: HighlighterColor[] = [
-  { id: 'yellow', label: 'أصفر', hex: '#fde047', rgba: 'rgba(253, 224, 71, 0.44)' },
-  { id: 'turquoise', label: 'تركواز', hex: '#67e8f9', rgba: 'rgba(103, 232, 249, 0.42)' },
-  { id: 'rose', label: 'روز', hex: '#fda4af', rgba: 'rgba(253, 164, 175, 0.42)' },
-  { id: 'green', label: 'أخضر', hex: '#86efac', rgba: 'rgba(134, 239, 172, 0.42)' }
+  { id: 'yellow', label: 'أصفر', hex: '#fde047', rgba: 'rgba(253, 224, 71, 0.25)' },
+  { id: 'turquoise', label: 'تركواز', hex: '#67e8f9', rgba: 'rgba(103, 232, 249, 0.24)' },
+  { id: 'rose', label: 'روز', hex: '#fda4af', rgba: 'rgba(253, 164, 175, 0.24)' },
+  { id: 'green', label: 'أخضر', hex: '#86efac', rgba: 'rgba(134, 239, 172, 0.24)' }
 ];
 
 function dist(a: DrawPoint, b: DrawPoint): number {
@@ -55,6 +76,39 @@ function rdpSimplify(points: DrawPoint[], epsilon: number): DrawPoint[] {
     return [...left.slice(0, -1), ...right];
   }
   return [first, last];
+}
+
+/**
+ * Snaps a stroke directly into a crisp ruler-straight line.
+ * Auto-levels near-horizontal or near-vertical strokes for clean textbook highlighting.
+ */
+export function snapToStraightLine(
+  points: DrawPoint[],
+  levelRatio = 0.2
+): { type: 'line'; x1: number; y1: number; x2: number; y2: number } | null {
+  if (points.length < 2) return null;
+  const first = points[0];
+  const last = points[points.length - 1];
+  const startEndDist = dist(first, last);
+  if (startEndDist < 14) return null;
+
+  let x1 = first.x;
+  let y1 = first.y;
+  let x2 = last.x;
+  let y2 = last.y;
+  const dx = Math.abs(x2 - x1);
+  const dy = Math.abs(y2 - y1);
+
+  if (dy < dx * levelRatio) {
+    const avgY = (y1 + y2) / 2;
+    y1 = avgY;
+    y2 = avgY;
+  } else if (dx < dy * levelRatio) {
+    const avgX = (x1 + x2) / 2;
+    x1 = avgX;
+    x2 = avgX;
+  }
+  return { type: 'line', x1, y1, x2, y2 };
 }
 
 /**
@@ -166,13 +220,15 @@ export function drawRecognizedShape(
   ctx: CanvasRenderingContext2D,
   shape: RecognizedShape,
   color: string,
-  lineWidth: number
+  lineWidth: number,
+  options?: { isHighlighter?: boolean; compositeOverride?: GlobalCompositeOperation }
 ) {
+  const isHL = Boolean(options?.isHighlighter);
   ctx.save();
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalCompositeOperation = options?.compositeOverride ?? (isHL ? 'multiply' : 'source-over');
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
-  ctx.lineCap = 'round';
+  ctx.lineCap = isHL ? 'butt' : 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
   if (shape.type === 'line') {

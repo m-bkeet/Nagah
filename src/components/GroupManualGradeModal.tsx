@@ -29,6 +29,7 @@ import { buildA4CertificateStandaloneHtml, printBatchCertificatesAsA4Pdf, CERTIF
 import { buildExamCertificateText } from '../utils/certificateHelpers';
 import { getEffectiveCenterLogo, getResolvedTraineePhoto } from '../utils/centerLogo';
 import { audioService } from '../services/audioService';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 interface GroupManualGradeModalProps {
   isOpen: boolean;
@@ -611,10 +612,14 @@ export const GroupManualGradeModal: React.FC<GroupManualGradeModalProps> = ({
                 className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {availableGroups.length === 0 && <option value="">لا توجد مجموعات مسجلة لهذه الدورة</option>}
-                {availableGroups.map(g => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
+                {buildStructuredGroupOptgroups(availableGroups, courses).map((sec) => (
+                  <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                    {sec.groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>

@@ -25,10 +25,27 @@ export interface BlockedAttemptEntry {
   userHint?: string;
 }
 
+export interface ClientCloudFirewallConfig {
+  enabled: boolean;
+  invitedDeviceIds: string[];
+  invitedStudentCodes: string[];
+  allowRegisteredStudents: boolean;
+}
+
+export interface ClientMasterGatewayLease {
+  masterDeviceId: string;
+  hostLabel: string;
+  mode: 'local_gateway' | 'cloud_fallback';
+  updatedAt: number;
+  expiresAt: number;
+}
+
 export interface ClientPortalControlState {
   portals: ClientPortalFlags;
   permissions: ClientPortalPermissionFlags;
   maintenanceMessage: string;
+  cloudFirewall?: ClientCloudFirewallConfig;
+  masterLease?: ClientMasterGatewayLease | null;
   updatedAt?: string;
   updatedBy?: string;
   totalBlockedAttempts?: number;
@@ -53,6 +70,13 @@ export const DEFAULT_PORTAL_CONTROL: ClientPortalControlState = {
     allowProfileEdit: true
   },
   maintenanceMessage: 'المنصة في فترة راحة وتحديث مؤقت الآن — سنعود قريباً بإذن الله.',
+  cloudFirewall: {
+    enabled: false,
+    invitedDeviceIds: [],
+    invitedStudentCodes: [],
+    allowRegisteredStudents: true
+  },
+  masterLease: null,
   totalBlockedAttempts: 0,
   blockedAttempts: []
 };
@@ -102,7 +126,8 @@ export async function fetchPortalControlApi(includeStaffAuth = false): Promise<C
         localStorage.getItem('token');
       if (token) headers.Authorization = `Bearer ${token}`;
     }
-    const res = await fetch('/api/system/portal-control', { headers, cache: 'no-store' });
+    const suffix = includeStaffAuth ? '?fresh=1' : '';
+    const res = await fetch(`/api/system/portal-control${suffix}`, { headers, cache: 'no-store' });
     if (!res.ok) return null;
     const data = await res.json();
     if (!data || !data.portals) return null;
@@ -110,6 +135,15 @@ export async function fetchPortalControlApi(includeStaffAuth = false): Promise<C
       portals: { ...DEFAULT_PORTAL_CONTROL.portals, ...data.portals },
       permissions: { ...DEFAULT_PORTAL_CONTROL.permissions, ...data.permissions },
       maintenanceMessage: data.maintenanceMessage || DEFAULT_PORTAL_CONTROL.maintenanceMessage,
+      cloudFirewall: data.cloudFirewall
+        ? {
+            enabled: Boolean(data.cloudFirewall.enabled),
+            allowRegisteredStudents: data.cloudFirewall.allowRegisteredStudents !== false,
+            invitedDeviceIds: Array.isArray(data.cloudFirewall.invitedDeviceIds) ? data.cloudFirewall.invitedDeviceIds : [],
+            invitedStudentCodes: Array.isArray(data.cloudFirewall.invitedStudentCodes) ? data.cloudFirewall.invitedStudentCodes : []
+          }
+        : DEFAULT_PORTAL_CONTROL.cloudFirewall,
+      masterLease: data.masterLease || null,
       updatedAt: data.updatedAt,
       updatedBy: data.updatedBy,
       totalBlockedAttempts: data.totalBlockedAttempts ?? 0,

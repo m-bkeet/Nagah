@@ -33,6 +33,7 @@ import {
   parseYearMonthKey
 } from '../../utils/paymentUtils';
 import { computePaymentTrainerAllocation } from '../../utils/trainerSplitUtils';
+import { buildStructuredGroupOptgroups } from '../../utils/groupHierarchy';
 
 const getTrainerAuthHeaders = (withJson = true): Record<string, string> => {
   const token =
@@ -329,8 +330,12 @@ export const TrainerCollectSubscriptionModal: React.FC<TrainerCollectModalProps>
                 className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
               >
                 <option value="all">كل المجموعات ({groups.length})</option>
-                {groups.map(g => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
+                {buildStructuredGroupOptgroups(groups, courses).map((sec) => (
+                  <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                    {sec.groups.map((g) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
@@ -1140,8 +1145,12 @@ export const TrainerCollectionCenter: React.FC<TrainerCollectionCenterProps> = (
             className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
           >
             <option value="all">كل المجموعات</option>
-            {groups.map(g => (
-              <option key={g.id} value={g.id}>{g.name}</option>
+            {buildStructuredGroupOptgroups(groups, courses).map((sec) => (
+              <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                {sec.groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </optgroup>
             ))}
           </select>
 

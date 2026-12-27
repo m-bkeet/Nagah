@@ -26,6 +26,7 @@ import {
 import { Trainee, Group } from '../types';
 import { captureElementToCanvas } from '../utils/captureUtils';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 interface SocialPublishingStudioModalProps {
   trainees: Trainee[];
@@ -531,10 +532,14 @@ export const SocialPublishingStudioModal: React.FC<SocialPublishingStudioModalPr
                     className="w-full appearance-none bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pr-3 pl-8 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-amber-500/40"
                   >
                     <option value="all">🌐 جميع المجموعات والطلاب بالمركز</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        👥 {g.name}
-                      </option>
+                    {buildStructuredGroupOptgroups(groups).map((sec) => (
+                      <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                        {sec.groups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            👥 {g.name}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                   <ChevronDown className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />

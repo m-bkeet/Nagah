@@ -33,6 +33,7 @@ import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/cente
 import { getPublicBaseUrl } from '../utils/urlHelper';
 import confetti from 'canvas-confetti';
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from './LectureExcellenceCertificateModal';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 interface SessionCeremonyModalProps {
   trainees: Trainee[];
@@ -830,10 +831,14 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
                     onChange={(e) => setSelectedGroup(e.target.value)}
                     className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 text-slate-900 dark:text-white font-bold rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-amber-500 outline-none shadow-xs"
                   >
-                    {groups.map(g => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} {g.scheduleTime ? `(${g.scheduleTime})` : ''}
-                      </option>
+                    {buildStructuredGroupOptgroups(groups).map((sec) => (
+                      <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                        {sec.groups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name} {g.scheduleTime ? `(${g.scheduleTime})` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                     <option value="all">🌐 كل طلاب المركز</option>
                   </select>

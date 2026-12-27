@@ -35,6 +35,7 @@ import { audioService } from '../services/audioService';
 import { findScheduledGroupForNow } from '../utils/scheduleMatcher';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import { getStaffAuthHeaders } from '../utils/authHeaders';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 export type WheelSourceMode = 'lab_present' | 'group_all' | 'questions' | 'seats' | 'custom';
 export type WheelThemeId = 'classic_academy' | 'vibrant_game' | 'cinema_night' | 'calm_pastel';
@@ -137,6 +138,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
   const {
     trainees: ctxTrainees,
     groups: ctxGroups,
+    courses: ctxCourses,
     activeBranchId: ctxBranchId,
     setTrainees: setCtxTrainees,
     addPointsOptimistic,
@@ -299,9 +301,9 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
 
   const toggleFullscreen = async () => {
     try {
-      if (!document.fullscreenElement && modalContainerRef.current) {
-        await modalContainerRef.current.requestFullscreen();
-      } else if (document.fullscreenElement) {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
         await document.exitFullscreen();
       }
     } catch {
@@ -941,7 +943,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[9995] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 dir-rtl animate-in fade-in duration-150"
+      className="fixed inset-0 z-[100015] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 dir-rtl animate-in fade-in duration-150"
       dir="rtl"
     >
       <div
@@ -1533,10 +1535,14 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
                   تلقائي ذكي حسب الساعة الآن{scheduleMatch.group ? ` (${scheduleMatch.group.name})` : ''}
                 </option>
                 <option value="all_branch">جميع طلاب الفرع</option>
-                {branchGroups.map(g => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} {g.startTime ? `(${g.startTime}${g.endTime ? ` - ${g.endTime}` : ''})` : ''}
-                  </option>
+                {buildStructuredGroupOptgroups(branchGroups, ctxCourses || []).map(sec => (
+                  <optgroup key={sec.key} label={sec.label}>
+                    {sec.groups.map(g => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} {g.startTime ? `(${g.startTime}${g.endTime ? ` - ${g.endTime}` : ''})` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>

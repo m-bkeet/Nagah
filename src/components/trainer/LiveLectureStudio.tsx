@@ -23,6 +23,7 @@ import {
 import { Group, Trainer } from '../../types';
 import { api } from '../../services/api';
 import { ProjectorAudioControlBar } from './ProjectorAudioControlBar';
+import { buildStructuredGroupOptgroups } from '../../utils/groupHierarchy';
 
 interface LiveLectureStudioProps {
   trainer: Trainer;
@@ -362,8 +363,12 @@ export const LiveLectureStudio: React.FC<LiveLectureStudioProps> = ({
             }}
             className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
           >
-            {groups.map(g => (
-              <option key={g.id} value={g.id}>{g.name} ({g.grade || 'مجموعة'})</option>
+            {buildStructuredGroupOptgroups(groups).map((sec) => (
+              <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                {sec.groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name} ({g.grade || 'مجموعة'})</option>
+                ))}
+              </optgroup>
             ))}
           </select>
 

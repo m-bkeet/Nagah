@@ -119,7 +119,22 @@ export interface FinalRevisionRoomState {
   roomId: string;
   unitTitle: string;
   lessonTitle: string;
-  stage: 'idle' | 'spotlight_celebrate' | 'spotlight_question' | 'spotlight_correct' | 'rescue_countdown' | 'rescue_open' | 'round_summary';
+  lessonTitleAr?: string;
+  stage:
+    | 'idle'
+    | 'wheel_ready'
+    | 'spinning'
+    | 'picked'
+    | 'spotlight_celebrate'
+    | 'spotlight_question'
+    | 'question_spotlight'
+    | 'spotlight_correct'
+    | 'rescue_countdown'
+    | 'rescue_open'
+    | 'round_summary';
+  wheelStudents: Array<{ code: string; name: string }>;
+  wheelRotation: number;
+  wheelSpinDurationMs: number;
   spotlightStudent: { code: string; name: string } | null;
   question: FinalRevisionQuestionPayload | null;
   spotlightPoints: number;
@@ -130,6 +145,9 @@ export interface FinalRevisionRoomState {
   cheers: FinalRevisionCheerEntry[];
   rescueAnswers: Record<string, FinalRevisionRescueAnswer>;
   helpersAwarded: boolean;
+  displayLang?: 'en' | 'ar';
+  autoRead?: boolean;
+  readPulseAt?: number;
   updatedAt: number;
 }
 
@@ -138,7 +156,11 @@ let revisionRoom: FinalRevisionRoomState = {
   roomId: '',
   unitTitle: '',
   lessonTitle: '',
+  lessonTitleAr: '',
   stage: 'idle',
+  wheelStudents: [],
+  wheelRotation: 0,
+  wheelSpinDurationMs: 3200,
   spotlightStudent: null,
   question: null,
   spotlightPoints: 10,
@@ -149,6 +171,9 @@ let revisionRoom: FinalRevisionRoomState = {
   cheers: [],
   rescueAnswers: {},
   helpersAwarded: false,
+  displayLang: 'en',
+  autoRead: false,
+  readPulseAt: 0,
   updatedAt: 0
 };
 
@@ -237,22 +262,164 @@ function clearRevisionCountdownTimer() {
   }
 }
 
+function normalizeRevisionPhase(stage: FinalRevisionRoomState['stage']): string {
+  if (stage === 'spotlight_celebrate') return 'picked';
+  if (stage === 'spotlight_question') return 'question_spotlight';
+  return stage || 'idle';
+}
+
+function normalizeQuestionPayload(raw: any): FinalRevisionQuestionPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const q = raw.question && typeof raw.question === 'object' ? raw.question : raw;
+  const text = String(q.text || '').trim();
+  const textAr = String(q.textAr || '').trim();
+  if (!text && !textAr) return null;
+  const rawOptions = Array.isArray(q.options) ? q.options : [];
+  const rawOptionsAr = Array.isArray(q.optionsAr) ? q.optionsAr : [];
+  const normalizedOptions = rawOptions.map((opt: any, idx: number) => {
+    if (typeof opt === 'string') {
+      return {
+        key: String.fromCharCode(65 + idx),
+        label: opt,
+        labelAr: typeof rawOptionsAr[idx] === 'string' ? rawOptionsAr[idx] : undefined
+      };
+    }
+    return {
+      key: String(opt?.key || String.fromCharCode(65 + idx)),
+      label: String(opt?.label || ''),
+      labelAr: opt?.labelAr ? String(opt.labelAr) : (typeof rawOptionsAr[idx] === 'string' ? rawOptionsAr[idx] : undefined)
+    };
+  });
+  return {
+    id: String(q.id || q.questionId || `q_${Date.now()}`),
+    text,
+    textAr,
+    type: q.type === 'true_false' ? 'true_false' : 'mcq',
+    options: normalizedOptions,
+    correctAnswer: String(q.correctAnswer || '').trim(),
+    explanationAr: q.explanationAr ? String(q.explanationAr) : undefined,
+    thinkingSeconds: Math.max(3, Math.min(20, Number(q.thinkingSeconds) || 5))
+  };
+}
+
 function sanitizeRevisionStateForRole(role: 'trainer' | 'student') {
+  // Deterministically transition rescue_countdown -> rescue_open on serverless polls if countdown elapsed
+  if (
+    revisionRoom.isActive &&
+    revisionRoom.stage === 'rescue_countdown' &&
+    revisionRoom.rescueEndsAt > 0 &&
+    Date.now() >= revisionRoom.rescueEndsAt
+  ) {
+    clearRevisionCountdownTimer();
+    revisionRoom.stage = 'rescue_open';
+    revisionRoom.rescueCountdownSec = 0;
+  } else if (revisionRoom.stage === 'rescue_countdown' && revisionRoom.rescueEndsAt > 0) {
+    revisionRoom.rescueCountdownSec = Math.max(0, Math.ceil((revisionRoom.rescueEndsAt - Date.now()) / 1000));
+  }
+
+  const phase = normalizeRevisionPhase(revisionRoom.stage);
   const revealCorrect =
     role === 'trainer' ||
-    revisionRoom.stage === 'spotlight_correct' ||
-    revisionRoom.stage === 'round_summary';
+    phase === 'spotlight_correct' ||
+    phase === 'round_summary';
+
+  const giftedPointsTotal = revisionRoom.cheers.reduce((sum, c) => sum + (Number(c.giftPoints) || 0), 0);
+  const spotlightObj = revisionRoom.spotlightStudent
+    ? {
+        code: revisionRoom.spotlightStudent.code,
+        name: revisionRoom.spotlightStudent.name,
+        studentCode: revisionRoom.spotlightStudent.code,
+        studentName: revisionRoom.spotlightStudent.name
+      }
+    : null;
+
+  const q = revisionRoom.question;
+  const serializedQuestion = q
+    ? {
+        ...q,
+        // Provide flat string arrays as well so BOTH legacy and new student/trainer UIs render effortlessly
+        options: q.options.map((o) => o.label),
+        optionsAr: q.options.map((o) => o.labelAr || ''),
+        optionObjects: q.options,
+        correctAnswer: revealCorrect ? q.correctAnswer : undefined
+      }
+    : null;
+
   return {
     ...revisionRoom,
-    phase: revisionRoom.stage,
-    question: revisionRoom.question
-      ? {
-          ...revisionRoom.question,
-          correctAnswer: revealCorrect ? revisionRoom.question.correctAnswer : undefined
-        }
-      : null,
-    cheers: revisionRoom.cheers.slice(-24)
+    phase,
+    stage: phase,
+    lessonTitleAr: revisionRoom.lessonTitleAr || revisionRoom.lessonTitle || '',
+    spotlightStudent: spotlightObj,
+    question: serializedQuestion,
+    // NEVER reveal what spotlight student picked to students while round is active/rescue_open (prevents spoiling True/False!)
+    spotlightAnswer: revealCorrect && revisionRoom.spotlightAnswer ? revisionRoom.spotlightAnswer.answer : null,
+    spotlightAnswerDetails: revealCorrect ? revisionRoom.spotlightAnswer : null,
+    spotlightAnsweredWrong: Boolean(revisionRoom.spotlightAnswer && !revisionRoom.spotlightAnswer.isCorrect),
+    peerRescueAnswers: revisionRoom.rescueAnswers,
+    rescueAnswers: revisionRoom.rescueAnswers,
+    giftedPointsTotal,
+    displayLang: revisionRoom.displayLang || 'en',
+    autoRead: Boolean(revisionRoom.autoRead),
+    readPulseAt: Number(revisionRoom.readPulseAt || 0),
+    cheers: revisionRoom.cheers.slice(-28)
   };
+}
+
+export function getRevisionStateForRole(role: 'trainer' | 'student' = 'student') {
+  return sanitizeRevisionStateForRole(role);
+}
+
+export function getRawRevisionRoomState() {
+  return revisionRoom;
+}
+
+export function setRevisionStateFromCloud(remote: any) {
+  if (!remote || typeof remote !== 'object') return;
+  const remoteTs = Number(remote.updatedAt || 0);
+  if (remoteTs <= Number(revisionRoom.updatedAt || 0)) return;
+  clearRevisionCountdownTimer();
+  const rawSpot = remote.spotlightStudent;
+  const normalizedSpot = rawSpot
+    ? {
+        code: String(rawSpot.code || rawSpot.studentCode || '').trim().toUpperCase(),
+        name: String(rawSpot.name || rawSpot.studentName || '').trim().slice(0, 80)
+      }
+    : null;
+  const rawAns = remote.spotlightAnswerDetails || remote.spotlightAnswer;
+  const normalizedAns =
+    rawAns && typeof rawAns === 'object' && 'answer' in rawAns
+      ? rawAns
+      : typeof rawAns === 'string' && rawAns
+      ? { answer: rawAns, isCorrect: remote.stage === 'spotlight_correct', ts: remoteTs }
+      : null;
+
+  revisionRoom = {
+    isActive: Boolean(remote.isActive),
+    roomId: String(remote.roomId || ''),
+    unitTitle: String(remote.unitTitle || ''),
+    lessonTitle: String(remote.lessonTitle || ''),
+    lessonTitleAr: String(remote.lessonTitleAr || remote.lessonTitle || ''),
+    stage: (remote.stage || remote.phase || 'idle') as FinalRevisionRoomState['stage'],
+    wheelStudents: Array.isArray(remote.wheelStudents) ? remote.wheelStudents.slice(0, 80) : [],
+    wheelRotation: Number(remote.wheelRotation || 0),
+    wheelSpinDurationMs: Number(remote.wheelSpinDurationMs || 3200),
+    spotlightStudent: normalizedSpot,
+    question: remote.question ? normalizeQuestionPayload(remote.question) : null,
+    spotlightPoints: Number(remote.spotlightPoints || 10),
+    rescuePoints: Number(remote.rescuePoints || 5),
+    rescueCountdownSec: Number(remote.rescueCountdownSec || 0),
+    rescueEndsAt: Number(remote.rescueEndsAt || 0),
+    spotlightAnswer: normalizedAns,
+    cheers: Array.isArray(remote.cheers) ? remote.cheers.slice(-40) : [],
+    rescueAnswers: (remote.rescueAnswers || remote.peerRescueAnswers || {}) as Record<string, FinalRevisionRescueAnswer>,
+    helpersAwarded: Boolean(remote.helpersAwarded),
+    displayLang: remote.displayLang === 'ar' ? 'ar' : 'en',
+    autoRead: Boolean(remote.autoRead),
+    readPulseAt: Number(remote.readPulseAt || 0),
+    updatedAt: remoteTs
+  };
+  broadcastRevisionState();
 }
 
 function broadcastRevisionState() {
@@ -269,7 +436,7 @@ function broadcastRevisionState() {
 
 function startRevisionRescueCountdown(seconds: number) {
   clearRevisionCountdownTimer();
-  const clamped = Math.max(3, Math.min(20, Math.round(seconds || 6)));
+  const clamped = Math.max(3, Math.min(15, Math.round(seconds || 5)));
   revisionRoom.stage = 'rescue_countdown';
   revisionRoom.rescueCountdownSec = clamped;
   revisionRoom.rescueEndsAt = Date.now() + clamped * 1000;
@@ -292,6 +459,367 @@ function startRevisionRescueCountdown(seconds: number) {
   }, 1000);
 }
 
+export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
+  const data = rawData && typeof rawData === 'object' ? rawData : {};
+
+  if (event === 'revision:open_wheel') {
+    clearRevisionCountdownTimer();
+    const list = Array.isArray(data.wheelStudents)
+      ? data.wheelStudents
+          .map((s: any) => ({
+            code: String(s?.code || s?.studentCode || '').trim().toUpperCase(),
+            name: String(s?.name || s?.fullName || s?.studentName || '').trim().slice(0, 60)
+          }))
+          .filter((s: any) => s.code || s.name)
+      : revisionRoom.wheelStudents;
+    revisionRoom = {
+      ...revisionRoom,
+      isActive: true,
+      roomId: revisionRoom.roomId || `rev_${Date.now()}`,
+      unitTitle: String(data.unitTitle || revisionRoom.unitTitle || '').slice(0, 120),
+      lessonTitle: String(data.lessonTitle || data.lessonTitleAr || revisionRoom.lessonTitle || '').slice(0, 120),
+      lessonTitleAr: String(data.lessonTitleAr || data.lessonTitle || revisionRoom.lessonTitleAr || '').slice(0, 120),
+      stage: 'wheel_ready',
+      wheelStudents: list,
+      wheelRotation: Number(data.wheelRotation ?? revisionRoom.wheelRotation ?? 0),
+      wheelSpinDurationMs: Number(data.spinDurationMs || 3200),
+      spotlightStudent: null,
+      question: null,
+      spotlightAnswer: null,
+      rescueAnswers: {},
+      cheers: [],
+      helpersAwarded: false,
+      displayLang: data.displayLang === 'ar' ? 'ar' : data.displayLang === 'en' ? 'en' : revisionRoom.displayLang || 'en',
+      autoRead: typeof data.autoRead === 'boolean' ? data.autoRead : Boolean(revisionRoom.autoRead),
+      readPulseAt: Number(revisionRoom.readPulseAt || 0),
+      updatedAt: Date.now()
+    };
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:spin_start') {
+    clearRevisionCountdownTimer();
+    const list = Array.isArray(data.wheelStudents)
+      ? data.wheelStudents
+          .map((s: any) => ({
+            code: String(s?.code || s?.studentCode || '').trim().toUpperCase(),
+            name: String(s?.name || s?.fullName || s?.studentName || '').trim().slice(0, 60)
+          }))
+          .filter((s: any) => s.code || s.name)
+      : revisionRoom.wheelStudents;
+    revisionRoom = {
+      ...revisionRoom,
+      isActive: true,
+      roomId: revisionRoom.roomId || `rev_${Date.now()}`,
+      unitTitle: String(data.unitTitle || revisionRoom.unitTitle || '').slice(0, 120),
+      lessonTitle: String(data.lessonTitle || data.lessonTitleAr || revisionRoom.lessonTitle || '').slice(0, 120),
+      lessonTitleAr: String(data.lessonTitleAr || data.lessonTitle || revisionRoom.lessonTitleAr || '').slice(0, 120),
+      stage: 'spinning',
+      wheelStudents: list,
+      wheelRotation: Number(data.wheelRotation ?? (revisionRoom.wheelRotation + 1800)),
+      wheelSpinDurationMs: Math.max(1500, Math.min(6000, Number(data.spinDurationMs) || 3200)),
+      spotlightStudent: null,
+      question: null,
+      spotlightAnswer: null,
+      rescueAnswers: {},
+      cheers: [],
+      helpersAwarded: false,
+      updatedAt: Date.now()
+    };
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:spin_pick') {
+    clearRevisionCountdownTimer();
+    const sObj = data.student && typeof data.student === 'object' ? data.student : data;
+    const code = String(sObj.code || sObj.studentCode || '').trim().toUpperCase();
+    const name = String(sObj.name || sObj.studentName || sObj.fullName || code).trim().slice(0, 80);
+    if (!code && !name) return sanitizeRevisionStateForRole('trainer');
+    const list = Array.isArray(data.wheelStudents)
+      ? data.wheelStudents.map((s: any) => ({
+          code: String(s?.code || s?.studentCode || '').trim().toUpperCase(),
+          name: String(s?.name || s?.fullName || s?.studentName || '').trim().slice(0, 60)
+        }))
+      : revisionRoom.wheelStudents;
+    revisionRoom = {
+      isActive: true,
+      roomId: revisionRoom.roomId || `rev_${Date.now()}`,
+      unitTitle: String(data.unitTitle || revisionRoom.unitTitle || '').slice(0, 120),
+      lessonTitle: String(data.lessonTitle || data.lessonTitleAr || revisionRoom.lessonTitle || '').slice(0, 120),
+      lessonTitleAr: String(data.lessonTitleAr || data.lessonTitle || revisionRoom.lessonTitleAr || '').slice(0, 120),
+      stage: 'picked',
+      wheelStudents: list,
+      wheelRotation: Number(data.wheelRotation ?? revisionRoom.wheelRotation ?? 0),
+      wheelSpinDurationMs: revisionRoom.wheelSpinDurationMs || 3200,
+      spotlightStudent: { code, name },
+      question: data.question ? normalizeQuestionPayload(data.question) : null,
+      spotlightPoints: Math.max(1, Math.min(100, Number(data.spotlightPoints) || 10)),
+      rescuePoints: Math.max(1, Math.min(50, Number(data.rescuePoints) || 5)),
+      rescueCountdownSec: 0,
+      rescueEndsAt: 0,
+      spotlightAnswer: null,
+      cheers: [],
+      rescueAnswers: {},
+      helpersAwarded: false,
+      updatedAt: Date.now()
+    };
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:show_question') {
+    const normalizedQ = normalizeQuestionPayload(data);
+    if (!normalizedQ) return sanitizeRevisionStateForRole('trainer');
+    clearRevisionCountdownTimer();
+    revisionRoom.isActive = true;
+    revisionRoom.roomId = revisionRoom.roomId || `rev_${Date.now()}`;
+    if (data.lessonTitleAr || data.lessonTitle) {
+      revisionRoom.lessonTitleAr = String(data.lessonTitleAr || data.lessonTitle).slice(0, 120);
+      revisionRoom.lessonTitle = revisionRoom.lessonTitleAr;
+    }
+    if (data.studentCode || data.studentName || data.student) {
+      const sObj = data.student && typeof data.student === 'object' ? data.student : data;
+      const code = String(sObj.code || sObj.studentCode || '').trim().toUpperCase();
+      const name = String(sObj.name || sObj.studentName || code).trim().slice(0, 80);
+      if (code || name) revisionRoom.spotlightStudent = { code, name };
+    }
+    revisionRoom.question = normalizedQ;
+    revisionRoom.stage = 'question_spotlight';
+    revisionRoom.spotlightAnswer = null;
+    revisionRoom.rescueAnswers = {};
+    revisionRoom.cheers = [];
+    revisionRoom.helpersAwarded = false;
+    if (data.displayLang === 'ar' || data.displayLang === 'en') {
+      revisionRoom.displayLang = data.displayLang;
+    }
+    if (typeof data.autoRead === 'boolean') {
+      revisionRoom.autoRead = data.autoRead;
+    }
+    if (revisionRoom.autoRead) {
+      revisionRoom.readPulseAt = Date.now();
+    }
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:set_options') {
+    if (data.displayLang === 'ar' || data.displayLang === 'en') {
+      revisionRoom.displayLang = data.displayLang;
+    }
+    if (typeof data.autoRead === 'boolean') {
+      revisionRoom.autoRead = data.autoRead;
+    }
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:read_question') {
+    const lang = data.displayLang === 'ar' || data.displayLang === 'en' ? data.displayLang : (revisionRoom.displayLang || 'en');
+    revisionRoom.displayLang = lang;
+    revisionRoom.readPulseAt = Date.now();
+    const textToRead =
+      String(data.text || '').trim() ||
+      (lang === 'ar' && revisionRoom.question?.textAr ? revisionRoom.question.textAr : revisionRoom.question?.text || '');
+    if (textToRead) {
+      broadcastLabEvent('revision:read_now', {
+        text: textToRead,
+        lang,
+        questionId: revisionRoom.question?.id || '',
+        ts: revisionRoom.readPulseAt
+      });
+    }
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:force_rescue') {
+    if (revisionRoom.isActive && revisionRoom.question) {
+      if (revisionRoom.stage === 'rescue_countdown' || Boolean(data.immediate)) {
+        clearRevisionCountdownTimer();
+        revisionRoom.stage = 'rescue_open';
+        revisionRoom.rescueCountdownSec = 0;
+        revisionRoom.updatedAt = Date.now();
+        broadcastRevisionState();
+      } else {
+        startRevisionRescueCountdown(Number(data.thinkingSeconds) || revisionRoom.question.thinkingSeconds || 5);
+      }
+    }
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:finish_round') {
+    clearRevisionCountdownTimer();
+    if (revisionRoom.isActive) {
+      if (Array.isArray(data.wheelStudents) && data.wheelStudents.length > 0) {
+        revisionRoom.wheelStudents = data.wheelStudents
+          .map((s: any) => ({
+            code: String(s?.code || s?.studentCode || '').trim().toUpperCase(),
+            name: String(s?.name || s?.studentName || s?.fullName || '').trim().slice(0, 80)
+          }))
+          .filter((s: { code: string; name: string }) => Boolean(s.code || s.name));
+      }
+      if (typeof data.wheelRotation === 'number') {
+        revisionRoom.wheelRotation = data.wheelRotation;
+      }
+      revisionRoom.stage = revisionRoom.wheelStudents.length > 0 ? 'wheel_ready' : 'round_summary';
+      revisionRoom.spotlightStudent = null;
+      revisionRoom.question = null;
+      revisionRoom.spotlightAnswer = null;
+      revisionRoom.rescueAnswers = {};
+      revisionRoom.cheers = [];
+      revisionRoom.helpersAwarded = Boolean(data.helpersAwarded ?? revisionRoom.helpersAwarded);
+      broadcastRevisionState();
+    }
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  if (event === 'revision:close') {
+    clearRevisionCountdownTimer();
+    revisionRoom = {
+      isActive: false,
+      roomId: '',
+      unitTitle: '',
+      lessonTitle: '',
+      lessonTitleAr: '',
+      stage: 'idle',
+      wheelStudents: [],
+      wheelRotation: 0,
+      wheelSpinDurationMs: 3200,
+      spotlightStudent: null,
+      question: null,
+      spotlightPoints: 10,
+      rescuePoints: 5,
+      rescueCountdownSec: 0,
+      rescueEndsAt: 0,
+      spotlightAnswer: null,
+      cheers: [],
+      rescueAnswers: {},
+      helpersAwarded: false,
+      displayLang: revisionRoom.displayLang || 'en',
+      autoRead: Boolean(revisionRoom.autoRead),
+      readPulseAt: 0,
+      updatedAt: Date.now()
+    };
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('trainer');
+  }
+
+  return sanitizeRevisionStateForRole('trainer');
+}
+
+export function applyRevisionStudentAction(
+  event: string,
+  rawData: any = {},
+  fallback?: { studentCode?: string; studentName?: string }
+) {
+  const data = rawData && typeof rawData === 'object' ? rawData : {};
+  const phase = normalizeRevisionPhase(revisionRoom.stage);
+
+  if (event === 'revision:cheer') {
+    if (!revisionRoom.isActive) return sanitizeRevisionStateForRole('student');
+    const fromCode = String(data.studentCode || fallback?.studentCode || 'GUEST').trim().toUpperCase();
+    const fromName = String(data.studentName || fallback?.studentName || fromCode).trim().slice(0, 60);
+    const emoji = String(data.emoji || '👍').slice(0, 8);
+    const rawGift = Number(data.giftPoints || 0);
+    let giftPoints: 1 | 2 | undefined = rawGift === 1 || rawGift === 2 ? rawGift : undefined;
+    // Allow at most ONE point gift reward (like +1 or heart +2) per classmate per question round
+    if (giftPoints) {
+      const alreadyGifted = revisionRoom.cheers.some(
+        (c) => c.fromCode === fromCode && (c.giftPoints === 1 || c.giftPoints === 2)
+      );
+      if (alreadyGifted) {
+        return sanitizeRevisionStateForRole('student');
+      }
+    }
+    const entry: FinalRevisionCheerEntry = {
+      id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fromCode,
+      fromName,
+      emoji,
+      giftPoints,
+      ts: Date.now()
+    };
+    revisionRoom.cheers.push(entry);
+    if (revisionRoom.cheers.length > 40) revisionRoom.cheers.shift();
+    broadcastLabEvent('revision:cheer_burst', {
+      ...entry,
+      fromStudentName: fromName,
+      toStudentName: revisionRoom.spotlightStudent?.name || ''
+    });
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('student');
+  }
+
+  if (event === 'revision:spotlight_answer') {
+    if (!revisionRoom.isActive || phase !== 'question_spotlight' || !revisionRoom.question || !revisionRoom.spotlightStudent) {
+      return sanitizeRevisionStateForRole('student');
+    }
+    const senderCode = String(data.studentCode || fallback?.studentCode || '').trim().toUpperCase();
+    const spotlightCode = String(revisionRoom.spotlightStudent.code || '').trim().toUpperCase();
+    if (!senderCode || (spotlightCode && senderCode !== spotlightCode)) {
+      return sanitizeRevisionStateForRole('student');
+    }
+    const chosen = String(data.answer || '').trim();
+    const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
+    revisionRoom.spotlightAnswer = { answer: chosen, isCorrect, ts: Date.now() };
+    if (isCorrect) {
+      revisionRoom.stage = 'spotlight_correct';
+      broadcastRevisionState();
+    } else {
+      // Wrong answer: immediately lock spotlight student (without leaking choice!) & open rescue for all classmates at once!
+      clearRevisionCountdownTimer();
+      revisionRoom.stage = 'rescue_open';
+      revisionRoom.rescueCountdownSec = 0;
+      revisionRoom.rescueEndsAt = 0;
+      revisionRoom.rescueAnswers = {};
+      revisionRoom.helpersAwarded = false;
+      broadcastRevisionState();
+    }
+    return sanitizeRevisionStateForRole('student');
+  }
+
+  if (event === 'revision:peer_answer') {
+    // Allow peer answer if rescue_open OR rescue countdown already elapsed
+    if (
+      revisionRoom.isActive &&
+      revisionRoom.stage === 'rescue_countdown' &&
+      revisionRoom.rescueEndsAt > 0 &&
+      Date.now() >= revisionRoom.rescueEndsAt
+    ) {
+      clearRevisionCountdownTimer();
+      revisionRoom.stage = 'rescue_open';
+      revisionRoom.rescueCountdownSec = 0;
+    }
+    if (!revisionRoom.isActive || normalizeRevisionPhase(revisionRoom.stage) !== 'rescue_open' || !revisionRoom.question) {
+      return sanitizeRevisionStateForRole('student');
+    }
+    const senderCode = String(data.studentCode || fallback?.studentCode || '').trim().toUpperCase();
+    const senderName = String(data.studentName || fallback?.studentName || senderCode).trim().slice(0, 60);
+    const spotlightCode = String(revisionRoom.spotlightStudent?.code || '').trim().toUpperCase();
+    if (!senderCode || (spotlightCode && senderCode === spotlightCode)) {
+      return sanitizeRevisionStateForRole('student');
+    }
+    if (revisionRoom.rescueAnswers[senderCode]) {
+      return sanitizeRevisionStateForRole('student');
+    }
+    const chosen = String(data.answer || '').trim();
+    const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
+    revisionRoom.rescueAnswers[senderCode] = {
+      studentCode: senderCode,
+      studentName: senderName,
+      answer: chosen,
+      isCorrect,
+      ts: Date.now()
+    };
+    broadcastRevisionState();
+    return sanitizeRevisionStateForRole('student');
+  }
+
+  return sanitizeRevisionStateForRole('student');
+}
+
 export interface LabScreenState {
   isSharing: boolean;
   sourceType: 'screen' | 'powerpoint' | 'pdf' | 'browser' | 'whiteboard' | null;
@@ -302,6 +830,7 @@ export interface LabScreenState {
   groupId?: string;
   allowUnassignedLab?: boolean;
   broadcastToAllLab?: boolean;
+  allowStudentAnnotations?: boolean;
   groupName?: string;
   courseId?: string;
   courseName?: string;
@@ -983,6 +1512,7 @@ let cupCatalogProvider: (() => { groups: any[]; courses: any[] }) | null = null;
 let examProgressHandler: ((payload: any, clientMeta: { studentCode?: string; studentName?: string }) => void) | null = null;
 
 let studentContextProvider: ((studentCode: string) => StudentBroadcastScope | null) | null = null;
+let studentPresenceHook: ((info: { studentCode: string; studentName?: string; branchId?: string; connectedAt: number }) => void) | null = null;
 
 export function registerLabStateProvider(provider: typeof stateProvider) {
   stateProvider = provider;
@@ -998,6 +1528,10 @@ export function registerExamProgressHandler(handler: typeof examProgressHandler)
 
 export function registerStudentContextProvider(provider: typeof studentContextProvider) {
   studentContextProvider = provider;
+}
+
+export function registerStudentPresenceHook(hook: typeof studentPresenceHook) {
+  studentPresenceHook = hook;
 }
 
 // ====================================================
@@ -4033,6 +4567,14 @@ export function initLabWebSocket(server: HttpServer) {
 
     if (meta.role === 'student' && meta.studentCode) {
       evictDuplicateStudentSockets(meta.studentCode, meta);
+      try {
+        studentPresenceHook?.({
+          studentCode: meta.studentCode,
+          studentName: meta.studentName,
+          branchId: meta.branchId,
+          connectedAt: meta.connectedAt
+        });
+      } catch {}
     }
 
     clients.add(meta);
@@ -4205,6 +4747,16 @@ export function initLabWebSocket(server: HttpServer) {
         if (msg.data?.gradeKey) meta.gradeKey = normalizeBroadcastGradeKey(String(msg.data.gradeKey)) || String(msg.data.gradeKey);
         if (nextName) meta.studentName = nextName;
         if (nextBranch && nextBranch !== 'all') meta.branchId = nextBranch;
+        if (meta.role === 'student' && meta.studentCode) {
+          try {
+            studentPresenceHook?.({
+              studentCode: meta.studentCode,
+              studentName: meta.studentName,
+              branchId: meta.branchId,
+              connectedAt: meta.connectedAt
+            });
+          } catch {}
+        }
         broadcastLabStatsByBranch();
 
         // Immediately catch up newly identified student with ALL active classroom broadcasts!
@@ -4386,61 +4938,16 @@ export function initLabWebSocket(server: HttpServer) {
       // ====================================================
       // Final Revision Live Wheel Arena — Student Actions
       // ====================================================
-      if (msg.event === 'revision:cheer' && msg.data) {
-        if (!revisionRoom.isActive) return;
-        const fromCode = String(msg.data.studentCode || meta.studentCode || 'GUEST').trim().toUpperCase();
-        const fromName = String(msg.data.studentName || meta.studentName || fromCode).trim().slice(0, 60);
-        const emoji = String(msg.data.emoji || '👏').slice(0, 8);
-        const rawGift = Number(msg.data.giftPoints || 0);
-        const giftPoints = rawGift === 1 || rawGift === 2 ? rawGift : undefined;
-        const entry: FinalRevisionCheerEntry = {
-          id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          fromCode,
-          fromName,
-          emoji,
-          giftPoints,
-          ts: Date.now()
-        };
-        revisionRoom.cheers.push(entry);
-        if (revisionRoom.cheers.length > 40) revisionRoom.cheers.shift();
-        broadcastLabEvent('revision:cheer_burst', entry);
-        return;
-      }
-
-      if (msg.event === 'revision:spotlight_answer' && msg.data) {
-        if (!revisionRoom.isActive || revisionRoom.stage !== 'spotlight_question' || !revisionRoom.question || !revisionRoom.spotlightStudent) return;
-        const senderCode = String(msg.data.studentCode || meta.studentCode || '').trim().toUpperCase();
-        const spotlightCode = String(revisionRoom.spotlightStudent.code || '').trim().toUpperCase();
-        if (!senderCode || senderCode !== spotlightCode) return;
-        const chosen = String(msg.data.answer || '').trim();
-        const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
-        revisionRoom.spotlightAnswer = { answer: chosen, isCorrect, ts: Date.now() };
-        if (isCorrect) {
-          revisionRoom.stage = 'spotlight_correct';
-          broadcastRevisionState();
-        } else {
-          startRevisionRescueCountdown(revisionRoom.question.thinkingSeconds || 6);
-        }
-        return;
-      }
-
-      if (msg.event === 'revision:peer_answer' && msg.data) {
-        if (!revisionRoom.isActive || revisionRoom.stage !== 'rescue_open' || !revisionRoom.question) return;
-        const senderCode = String(msg.data.studentCode || meta.studentCode || '').trim().toUpperCase();
-        const senderName = String(msg.data.studentName || meta.studentName || senderCode).trim().slice(0, 60);
-        const spotlightCode = String(revisionRoom.spotlightStudent?.code || '').trim().toUpperCase();
-        if (!senderCode || senderCode === spotlightCode) return;
-        if (revisionRoom.rescueAnswers[senderCode]) return; // idempotent: one rescue answer per student
-        const chosen = String(msg.data.answer || '').trim();
-        const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
-        revisionRoom.rescueAnswers[senderCode] = {
-          studentCode: senderCode,
-          studentName: senderName,
-          answer: chosen,
-          isCorrect,
-          ts: Date.now()
-        };
-        broadcastRevisionState();
+      if (
+        (msg.event === 'revision:cheer' ||
+          msg.event === 'revision:spotlight_answer' ||
+          msg.event === 'revision:peer_answer') &&
+        msg.data
+      ) {
+        applyRevisionStudentAction(msg.event, msg.data, {
+          studentCode: meta.studentCode,
+          studentName: meta.studentName
+        });
         return;
       }
 
@@ -4838,7 +5345,15 @@ export function initLabWebSocket(server: HttpServer) {
           groupName: msg.data?.groupName ? String(msg.data.groupName).slice(0, 100) : undefined,
           courseId: msg.data?.courseId ? String(msg.data.courseId) : undefined,
           courseName: msg.data?.courseName ? String(msg.data.courseName).slice(0, 100) : undefined,
-          gradeKey: msg.data?.gradeKey ? normalizeBroadcastGradeKey(String(msg.data.gradeKey)) : undefined
+          gradeKey: msg.data?.gradeKey ? normalizeBroadcastGradeKey(String(msg.data.gradeKey)) : undefined,
+          allowStudentAnnotations:
+            msg.data?.allowStudentAnnotations !== undefined
+              ? Boolean(msg.data.allowStudentAnnotations)
+              : Boolean(currentScreenState.allowStudentAnnotations)
+        });
+      } else if (msg.event === 'trainer:screen_student_tools') {
+        setLabScreenState({
+          allowStudentAnnotations: Boolean(msg.data?.allowStudentAnnotations)
         });
       } else if (msg.event === 'trainer:screen_frame') {
         const frame = typeof msg.data?.frame === 'string' ? msg.data.frame : '';
@@ -4998,71 +5513,18 @@ export function initLabWebSocket(server: HttpServer) {
       } else if (msg.event === 'trainer:portfolio_snapshot_request') {
         const requestId = String(msg.data?.requestId || `snap_${Date.now()}`);
         broadcastLabEvent('lab:portfolio_snapshot_request', { requestId, requestedAt: Date.now() }, 'student');
-      } else if (msg.event === 'revision:spin_pick' && msg.data?.student) {
-        clearRevisionCountdownTimer();
-        revisionRoom = {
-          isActive: true,
-          roomId: revisionRoom.roomId || `rev_${Date.now()}`,
-          unitTitle: String(msg.data.unitTitle || '').slice(0, 120),
-          lessonTitle: String(msg.data.lessonTitle || '').slice(0, 120),
-          stage: 'spotlight_celebrate',
-          spotlightStudent: {
-            code: String(msg.data.student.code || '').trim().toUpperCase(),
-            name: String(msg.data.student.name || '').trim().slice(0, 80)
-          },
-          question: msg.data.question || null,
-          spotlightPoints: Math.max(1, Math.min(100, Number(msg.data.spotlightPoints) || 10)),
-          rescuePoints: Math.max(1, Math.min(50, Number(msg.data.rescuePoints) || 5)),
-          rescueCountdownSec: 0,
-          rescueEndsAt: 0,
-          spotlightAnswer: null,
-          cheers: [],
-          rescueAnswers: {},
-          helpersAwarded: false,
-          updatedAt: Date.now()
-        };
-        broadcastRevisionState();
-      } else if (msg.event === 'revision:show_question' && msg.data?.question) {
-        clearRevisionCountdownTimer();
-        revisionRoom.isActive = true;
-        revisionRoom.question = msg.data.question;
-        revisionRoom.stage = 'spotlight_question';
-        revisionRoom.spotlightAnswer = null;
-        revisionRoom.rescueAnswers = {};
-        revisionRoom.helpersAwarded = false;
-        broadcastRevisionState();
-      } else if (msg.event === 'revision:force_rescue') {
-        if (revisionRoom.isActive && revisionRoom.question) {
-          startRevisionRescueCountdown(Number(msg.data?.thinkingSeconds) || revisionRoom.question.thinkingSeconds || 6);
-        }
-      } else if (msg.event === 'revision:finish_round') {
-        clearRevisionCountdownTimer();
-        if (revisionRoom.isActive) {
-          revisionRoom.stage = 'round_summary';
-          revisionRoom.helpersAwarded = Boolean(msg.data?.helpersAwarded ?? revisionRoom.helpersAwarded);
-          broadcastRevisionState();
-        }
-      } else if (msg.event === 'revision:close') {
-        clearRevisionCountdownTimer();
-        revisionRoom = {
-          isActive: false,
-          roomId: '',
-          unitTitle: '',
-          lessonTitle: '',
-          stage: 'idle',
-          spotlightStudent: null,
-          question: null,
-          spotlightPoints: 10,
-          rescuePoints: 5,
-          rescueCountdownSec: 0,
-          rescueEndsAt: 0,
-          spotlightAnswer: null,
-          cheers: [],
-          rescueAnswers: {},
-          helpersAwarded: false,
-          updatedAt: Date.now()
-        };
-        broadcastRevisionState();
+      } else if (
+        msg.event === 'revision:open_wheel' ||
+        msg.event === 'revision:spin_start' ||
+        msg.event === 'revision:spin_pick' ||
+        msg.event === 'revision:show_question' ||
+        msg.event === 'revision:force_rescue' ||
+        msg.event === 'revision:finish_round' ||
+        msg.event === 'revision:set_options' ||
+        msg.event === 'revision:read_question' ||
+        msg.event === 'revision:close'
+      ) {
+        applyRevisionTrainerAction(msg.event, msg.data || {});
       } else if (msg.event === 'trainer:screen_stop') {
         setLabScreenState({
           isSharing: false,
@@ -5074,7 +5536,8 @@ export function initLabWebSocket(server: HttpServer) {
           groupName: undefined,
           courseId: undefined,
           courseName: undefined,
-          gradeKey: undefined
+          gradeKey: undefined,
+          allowStudentAnnotations: false
         });
         broadcastLabEvent('lab:screen_laser', { pos: null }, 'student');
         if (activeWebrtcTrainerPeerId === meta.peerId) {

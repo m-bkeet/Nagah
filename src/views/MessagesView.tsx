@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { getStaffAuthHeaders } from '../utils/authHeaders';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 import {
   MessageSquare,
   Send,
@@ -1483,8 +1484,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ onNavigate }) => {
                   onChange={(e) => setSelectedGroupId(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-bold"
                 >
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
+                  {buildStructuredGroupOptgroups(groups).map((sec) => (
+                    <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                      {sec.groups.map((g) => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>

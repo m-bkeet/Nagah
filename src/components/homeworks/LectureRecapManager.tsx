@@ -14,6 +14,7 @@ import {
   OfficialLessonConcept 
 } from '../../domain/curriculumRegistry';
 import { getPublicBaseUrl } from '../../utils/urlHelper';
+import { buildStructuredGroupOptgroups } from '../../utils/groupHierarchy';
 
 export const GRADE_OPTIONS = [
   'الصف السادس الابتدائي (Grade 6 Languages) - دورة ICT 6',
@@ -1854,13 +1855,15 @@ ${getPublicBaseUrl()}/?view=student_portal
                   }}
                   className="w-full bg-white border border-slate-300 rounded-xl p-2 font-bold text-slate-900 focus:outline-none focus:border-amber-500 shadow-sm"
                 >
-                  {availableGroups.length > 0 && (
-                    <optgroup label="مجموعات المركز الفعلية المسجلة">
-                      {availableGroups.map((grp: any) => (
-                        <option key={grp.id} value={grp.name || grp.id}>{grp.name || grp.id} ({grp.courseName || 'دورة'})</option>
-                      ))}
-                    </optgroup>
-                  )}
+                  {availableGroups.length > 0 &&
+                    buildStructuredGroupOptgroups(availableGroups as any).map((sec) => (
+                      <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                        {sec.groups.map((grp: any) => (
+                          <option key={grp.id} value={grp.name || grp.id}>{grp.name || grp.id} ({grp.courseName || 'دورة'})</option>
+                        ))}
+                      </optgroup>
+                    ))
+                  }
                   <optgroup label="المجموعات النموذجية">
                     {GROUP_OPTIONS.map((grp, idx) => (
                       <option key={idx} value={grp}>{grp}</option>

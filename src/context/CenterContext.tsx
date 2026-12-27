@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import { useAuth } from './AuthContext';
 import { isTrainerSessionActive, setTrainerLabSessionState } from '../utils/labSecurity';
 import { normalizeArabicFull } from '../utils/arabicUtils';
+import { markRemoteSyncSeenNow } from '../services/localCourseVaultService';
 
 export interface ToastMessage {
   id: string;
@@ -1109,7 +1110,12 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      refreshAll();
+      Promise.resolve(refreshAll())
+        .then(() => {
+          markRemoteSyncSeenNow();
+          window.dispatchEvent(new CustomEvent('nagah_remote_synced'));
+        })
+        .catch(() => {});
     }, 250);
     return () => clearTimeout(timer);
   }, []);
@@ -1118,7 +1124,12 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (isAuthenticated && token && prevAuthTokenRef.current !== token) {
       prevAuthTokenRef.current = token;
-      refreshAll();
+      Promise.resolve(refreshAll())
+        .then(() => {
+          markRemoteSyncSeenNow();
+          window.dispatchEvent(new CustomEvent('nagah_remote_synced'));
+        })
+        .catch(() => {});
       refreshCoreData(true);
     } else if (!isAuthenticated) {
       prevAuthTokenRef.current = null;
@@ -1127,7 +1138,12 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     const onManualRemoteSync = () => {
-      refreshAll();
+      Promise.resolve(refreshAll())
+        .then(() => {
+          markRemoteSyncSeenNow();
+          window.dispatchEvent(new CustomEvent('nagah_remote_synced'));
+        })
+        .catch(() => {});
     };
     window.addEventListener('nagah_manual_remote_sync', onManualRemoteSync);
     return () => window.removeEventListener('nagah_manual_remote_sync', onManualRemoteSync);

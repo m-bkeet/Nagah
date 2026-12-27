@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, UserPlus, CheckCircle, Copy, Phone, Users, Sparkles, RefreshCw, AlertCircle } from 'lucide-react';
 import { Trainer, Group, Trainee } from '../../types';
+import { buildStructuredGroupOptgroups } from '../../utils/groupHierarchy';
 
 interface TrainerAddStudentModalProps {
   isOpen: boolean;
@@ -250,10 +251,14 @@ export const TrainerAddStudentModal: React.FC<TrainerAddStudentModalProps> = ({
                         onChange={(e) => setGroupId(e.target.value)}
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pr-10 pl-3 py-2.5 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                       >
-                        {groups.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name} ({g.days?.join(' - ') || 'مجموعة تدريبية'})
-                          </option>
+                        {buildStructuredGroupOptgroups(groups).map((sec) => (
+                          <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                            {sec.groups.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.name} ({g.days?.join(' - ') || 'مجموعة تدريبية'})
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                     </div>

@@ -967,8 +967,9 @@ let cachedNotifsDelta: NotificationsDeltaPayload | null = null;
 let lastNotifsDeltaReadAt = 0;
 
 const IS_SERVERLESS_STORAGE = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-const SOCIAL_DELTA_CACHE_TTL_MS = IS_SERVERLESS_STORAGE ? 15000 : 60000;
-const DELTA_PREWRITE_SKIP_MS = IS_SERVERLESS_STORAGE ? 0 : 15000;
+const IS_CLOUD_RUN = Boolean(process.env.K_SERVICE || process.env.CLOUD_RUN_JOB);
+const SOCIAL_DELTA_CACHE_TTL_MS = (IS_SERVERLESS_STORAGE || IS_CLOUD_RUN) ? 15000 : 60000;
+const DELTA_PREWRITE_SKIP_MS = (IS_SERVERLESS_STORAGE || IS_CLOUD_RUN) ? 0 : 15000;
 let lastGradesDeltaSyncAt = 0;
 let lastAttendanceDeltaSyncAt = 0;
 
@@ -3755,14 +3756,18 @@ export interface LabCloudState {
     trainerName: string;
     requestedAt: number;
   }>;
+  revisionState?: any;
+  portalControl?: any;
+  masterLease?: any;
+  dailyStudentUsage?: Record<string, { date: string; firstSeenAt: number; lastSeenAt: number; minutesUsed: number; writesUsed: number }>;
   leftStudents?: Record<string, number>;
   lastResetAt: number;
   updatedAt: number;
 }
 
 const LAB_CLOUD_DOC_ID = 'devices';
-const LAB_CLOUD_READ_CACHE_MS = 3500;
-const LAB_CLOUD_PREWRITE_REFRESH_MS = 2500;
+const LAB_CLOUD_READ_CACHE_MS = 2500;
+const LAB_CLOUD_PREWRITE_REFRESH_MS = 2000;
 const LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1000;
 const LAB_RECENT_PULSE_TTL_MS = 180 * 1000;
 const LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1000;
@@ -3777,9 +3782,13 @@ let lastLabCloudWrittenHash = '';
 const lastLabCloudWriteByKey: Record<string, number> = {};
 
 export function shouldSyncLabToCloud(): boolean {
-  // Cloud/Vercel serverless OR Desktop Hybrid Mode (NAGAH_HYBRID_SYNC=1).
-  // Strictly false in Local-Only Mode (NAGAH_HYBRID_SYNC=0) -> 0% cloud quota.
-  return IS_SERVERLESS_STORAGE || process.env.NAGAH_HYBRID_SYNC === '1';
+  // Strictly false only when explicitly disabled (NAGAH_HYBRID_SYNC=0 or FIRESTORE_SYNC disabled).
+  // Enabled automatically across Cloud Run (ais-dev / ais-pre), Vercel serverless, desktop hybrid,
+  // and any instance connected to the shared Firebase project so devices & broadcasts sync across all versions.
+  if (process.env.NAGAH_HYBRID_SYNC === '0' || process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') {
+    return false;
+  }
+  return IS_SERVERLESS_STORAGE || IS_CLOUD_RUN || process.env.NAGAH_HYBRID_SYNC === '1' || Boolean(getDb());
 }
 
 function createEmptyLabCloudState(): LabCloudState {
@@ -3806,6 +3815,9 @@ function createEmptyLabCloudState(): LabCloudState {
     activeUrl: null,
     studentScreens: {},
     pendingScreenRequests: {},
+    portalControl: undefined,
+    masterLease: undefined,
+    dailyStudentUsage: {},
     leftStudents: {},
     lastResetAt: 0,
     updatedAt: 0
@@ -4085,6 +4097,10 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
       latestScreenFrameUpdatedAt,
       browseControl,
       studentScreens,
+      revisionState: raw.revisionState && typeof raw.revisionState === 'object' ? raw.revisionState : undefined,
+      portalControl: raw.portalControl && typeof raw.portalControl === 'object' ? raw.portalControl : undefined,
+      masterLease: raw.masterLease && typeof raw.masterLease === 'object' ? raw.masterLease : undefined,
+      dailyStudentUsage: raw.dailyStudentUsage && typeof raw.dailyStudentUsage === 'object' ? raw.dailyStudentUsage : {},
       leftStudents,
       lastResetAt,
       updatedAt: Number(raw.updatedAt || 0)
@@ -4123,8 +4139,8 @@ export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ
 }
 
 export function shouldSyncLabPresenceToCloud(): boolean {
-  // ZERO-HEARTBEAT POLICY: Lab device presence runs 100% locally in LAN RAM/WebSocket with 0% cloud quota.
-  return false;
+  // Mirror active lab presence cleanly across Cloud Run, AI Studio, Vercel, and LAN servers
+  return shouldSyncLabToCloud();
 }
 
 export async function patchLabCloudState(
@@ -4132,26 +4148,36 @@ export async function patchLabCloudState(
   opts?: { forceWrite?: boolean; minWriteIntervalMs?: number; throttleKey?: string }
 ): Promise<boolean> {
   if (!shouldSyncLabToCloud()) return false;
-  // Strictly block all periodic heartbeats to preserve 0% Lab heartbeat cloud quota;
-  // allow explicit forceWrite events AND throttled live student screen frames (screen:*),
-  // live exam progress checkpoints (prog:*), and self-healed kiosk login/ACK syncs (kiosk_ack_*).
+  // Allow explicit forceWrite events AND throttled live student screen frames (screen:*),
+  // live exam progress checkpoints (prog:*), throttled presence (hb:* / kiosk_hb_*), and ACKs.
   const tk = String(opts?.throttleKey || '');
   const isThrottledScreenWrite = tk.startsWith('screen:');
   const isThrottledProgressWrite = tk.startsWith('prog:');
   const isThrottledKioskAckWrite = tk.startsWith('kiosk_ack_');
-  const isAllowedThrottledWrite = isThrottledScreenWrite || isThrottledProgressWrite || isThrottledKioskAckWrite;
-  if (tk.startsWith('hb:') || (!opts?.forceWrite && !isAllowedThrottledWrite)) {
+  const isThrottledPresenceWrite = tk.startsWith('kiosk_hb_') || tk.startsWith('hb:');
+  const isThrottledRevWrite = tk.startsWith('rev_');
+  const isAllowedThrottledWrite =
+    isThrottledScreenWrite ||
+    isThrottledProgressWrite ||
+    isThrottledKioskAckWrite ||
+    isThrottledPresenceWrite ||
+    isThrottledRevWrite;
+  if (!opts?.forceWrite && !isAllowedThrottledWrite) {
     return false;
   }
   if (isFirestoreWriteBlocked()) return false;
 
   const now = Date.now();
-  const defaultMinInterval = isThrottledScreenWrite
-    ? 3000
+  const defaultMinInterval = isThrottledPresenceWrite
+    ? 45000
+    : isThrottledScreenWrite
+    ? 2500
     : isThrottledProgressWrite
     ? 8000
     : isThrottledKioskAckWrite
     ? 3000
+    : isThrottledRevWrite
+    ? 800
     : 0;
   const minInterval = opts?.forceWrite
     ? 0
@@ -4229,6 +4255,10 @@ export async function patchLabCloudState(
       current.pendingScreenRequests && typeof current.pendingScreenRequests === 'object'
         ? { ...current.pendingScreenRequests }
         : {},
+    revisionState: current.revisionState && typeof current.revisionState === 'object' ? JSON.parse(JSON.stringify(current.revisionState)) : undefined,
+    portalControl: current.portalControl && typeof current.portalControl === 'object' ? JSON.parse(JSON.stringify(current.portalControl)) : undefined,
+    masterLease: current.masterLease && typeof current.masterLease === 'object' ? { ...current.masterLease } : undefined,
+    dailyStudentUsage: current.dailyStudentUsage && typeof current.dailyStudentUsage === 'object' ? { ...current.dailyStudentUsage } : {},
     leftStudents: current.leftStudents && typeof current.leftStudents === 'object' ? { ...current.leftStudents } : {},
     lastResetAt: Number(current.lastResetAt || 0),
     updatedAt: Number(current.updatedAt || 0)
@@ -4298,7 +4328,11 @@ export async function patchLabCloudState(
       fileName: String(draft.pushedFile.fileName || '').slice(0, 180),
       fileUrl: draft.pushedFile.fileUrl ? String(draft.pushedFile.fileUrl).slice(0, 1000) : undefined,
       fileType: draft.pushedFile.fileType ? String(draft.pushedFile.fileType).slice(0, 100) : undefined,
+      courseId: draft.pushedFile.courseId ? String(draft.pushedFile.courseId).slice(0, 80) : undefined,
       courseName: draft.pushedFile.courseName ? String(draft.pushedFile.courseName).slice(0, 100) : undefined,
+      groupId: draft.pushedFile.groupId ? String(draft.pushedFile.groupId).slice(0, 80) : undefined,
+      groupName: draft.pushedFile.groupName ? String(draft.pushedFile.groupName).slice(0, 100) : undefined,
+      gradeKey: draft.pushedFile.gradeKey ? String(draft.pushedFile.gradeKey).slice(0, 60) : undefined,
       openImmediately: draft.pushedFile.openImmediately !== false,
       timestamp: Number(draft.pushedFile.timestamp || pruneNow)
     };
@@ -4313,7 +4347,15 @@ export async function patchLabCloudState(
   if (draft.activeUrl && typeof draft.activeUrl === 'object' && draft.activeUrl.url) {
     const ts = Number(draft.activeUrl.timestamp || pruneNow);
     draft.activeUrl = pruneNow - ts <= LAB_INBOX_TTL_MS
-      ? { url: String(draft.activeUrl.url).slice(0, 1000), title: draft.activeUrl.title ? String(draft.activeUrl.title).slice(0, 120) : undefined, timestamp: ts }
+      ? {
+          url: String(draft.activeUrl.url).slice(0, 1000),
+          title: draft.activeUrl.title ? String(draft.activeUrl.title).slice(0, 120) : undefined,
+          groupId: draft.activeUrl.groupId ? String(draft.activeUrl.groupId).slice(0, 80) : undefined,
+          groupName: draft.activeUrl.groupName ? String(draft.activeUrl.groupName).slice(0, 100) : undefined,
+          courseId: draft.activeUrl.courseId ? String(draft.activeUrl.courseId).slice(0, 80) : undefined,
+          gradeKey: draft.activeUrl.gradeKey ? String(draft.activeUrl.gradeKey).slice(0, 60) : undefined,
+          timestamp: ts
+        }
       : null;
   } else {
     draft.activeUrl = null;
@@ -4406,6 +4448,17 @@ export async function patchLabCloudState(
   }
   if (draft.pushedFile && draft.pushedFile.timestamp) {
     draft.pushedFileUpdatedAt = Math.max(Number(draft.pushedFileUpdatedAt || 0), Number(draft.pushedFile.timestamp));
+  }
+
+  // Prune dailyStudentUsage entries older than today (Cairo UTC+2/3 safe date match via >=24h check)
+  if (draft.dailyStudentUsage && typeof draft.dailyStudentUsage === 'object') {
+    const cleanUsage: Record<string, any> = {};
+    for (const [k, v] of Object.entries(draft.dailyStudentUsage)) {
+      if (v && Number(v.lastSeenAt || 0) >= pruneNow - 24 * 60 * 60 * 1000) {
+        cleanUsage[k] = v;
+      }
+    }
+    draft.dailyStudentUsage = cleanUsage;
   }
 
   draft.updatedAt = pruneNow;
@@ -4640,7 +4693,7 @@ export async function saveLabAgentsHubCloud(
   if (!force && nextHash === lastLabAgentsHubWriteHash) {
     return true;
   }
-  if (!force && now - lastLabAgentsHubWriteAt < 20000) {
+  if (!force && now - lastLabAgentsHubWriteAt < 6000) {
     return false;
   }
 

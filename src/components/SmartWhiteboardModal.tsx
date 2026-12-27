@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Pen,
   Highlighter,
@@ -201,7 +202,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       if (defaultFullscreen) setIsFullscreen(true);
-      if (autoBroadcast) setIsBroadcasting(true);
+      setIsBroadcasting(Boolean(autoBroadcast));
     } else {
       if (hwConvertTimerRef.current) {
         clearTimeout(hwConvertTimerRef.current);
@@ -213,11 +214,11 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   }, [isOpen, defaultFullscreen, autoBroadcast]);
 
   const handleSafeClose = React.useCallback(() => {
-    if (isBroadcasting && !autoBroadcast && !studentMode) {
+    if (isBroadcasting && !autoBroadcast && !onBroadcastFrame && !studentMode) {
       api.stopScreenBroadcast().catch(() => {});
     }
     onClose();
-  }, [isBroadcasting, autoBroadcast, studentMode, onClose]);
+  }, [isBroadcasting, autoBroadcast, onBroadcastFrame, studentMode, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -477,7 +478,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
   // Emit initial frame reliably once canvas is sized + lightweight 20s keep-alive (0 Firestore quota on WS)
   useEffect(() => {
-    if (!isOpen || (!autoBroadcast && !onBroadcastFrame)) return;
+    if (!isOpen || !autoBroadcast) return;
     const t1 = setTimeout(() => emitLiveBroadcastFrame(true), 140);
     const t2 = setTimeout(() => emitLiveBroadcastFrame(true), 480);
     const keepAlive = setInterval(() => {
@@ -1354,8 +1355,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
   if (!isOpen) return null;
 
-  return (
-    <div data-no-autofit="true" className={`fixed inset-0 z-[9998] flex flex-col dir-rtl select-none ${isFullscreen ? 'p-0' : 'p-0 sm:p-2'}`}>
+  const modalContent = (
+    <div data-no-autofit="true" className={`fixed inset-0 z-[100018] flex flex-col dir-rtl select-none ${isFullscreen ? 'p-0' : 'p-0 sm:p-2'}`}>
       {/* Container Card */}
       <div className={`w-full h-full bg-slate-950/98 border-slate-800 shadow-2xl flex flex-col overflow-hidden ${isFullscreen ? 'rounded-none border-0' : 'rounded-none sm:rounded-2xl border-0 sm:border'}`}>
         
@@ -2048,4 +2049,6 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

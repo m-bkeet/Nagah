@@ -10,6 +10,18 @@ export interface RevisionSlideTable {
   rows: string[][];
 }
 
+export interface RevisionSlideRadialNode {
+  title: string;
+  subtitle?: string;
+  color?: string;
+}
+
+export interface RevisionSlideRadialHub {
+  centerEn: string;
+  centerAr?: string;
+  nodes: RevisionSlideRadialNode[];
+}
+
 export interface RevisionSlide {
   id: string;
   unitNumber: number;
@@ -22,6 +34,8 @@ export interface RevisionSlide {
   keyTakeawayAr: string;
   sections: RevisionSlideSection[];
   table?: RevisionSlideTable;
+  radialHub?: RevisionSlideRadialHub;
+  layout?: 'auto' | 'two-column' | 'radial' | 'table' | 'cards';
 }
 
 export interface RevisionQuestion {

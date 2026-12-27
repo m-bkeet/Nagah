@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   restoreMainWindow: () => ipcRenderer.invoke('nagah:restore-main-window'),
   hideBubble: () => ipcRenderer.invoke('nagah:hide-bubble'),
   moveBubbleBy: (delta) => ipcRenderer.invoke('nagah:move-bubble-by', delta),
+  setBubbleCollapsed: (collapsed) => ipcRenderer.invoke('nagah:set-bubble-collapsed', collapsed),
+  setBubbleMode: (mode) => ipcRenderer.invoke('nagah:set-bubble-mode', mode),
   setOverlayMode: (mode) => ipcRenderer.invoke('nagah:set-overlay-mode', mode),
   captureScreenSnapshot: () => ipcRenderer.invoke('nagah:capture-screen-snapshot'),
   onOverlayModeChanged: (cb) => {

@@ -92,8 +92,31 @@
     }
     .ftc-btn:hover { background: #f59e0b; color: #0f172a; transform: scale(1.08); }
 
-    .frame-wrap { flex: 1; position: relative; width: 100vw; height: 100vh; background: #ffffff; }
-    iframe { width: 100%; height: 100%; border: 0; background: #ffffff; }
+    .frame-wrap {
+      flex: 1; position: relative; width: 100vw; height: 100vh;
+      background: linear-gradient(135deg, #e0f2fe 0%, #f8fafc 45%, #ede9fe 100%);
+    }
+    iframe { width: 100%; height: 100%; border: 0; background: transparent; position: relative; z-index: 2; }
+    .dual-loader {
+      position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 12px;
+      background: linear-gradient(135deg, rgba(240,249,255,0.94), rgba(255,255,255,0.96), rgba(237,233,254,0.94));
+      backdrop-filter: blur(18px); color: #0f172a; transition: opacity 0.35s ease;
+    }
+    .dual-loader.hidden { opacity: 0; pointer-events: none; }
+    .dual-spinner {
+      width: 44px; height: 44px; border-radius: 999px;
+      border: 4px solid rgba(2,132,199,0.18); border-top-color: #0284c7;
+      animation: dualSpin 0.85s linear infinite;
+    }
+    @keyframes dualSpin { to { transform: rotate(360deg); } }
+    @media (prefers-color-scheme: dark) {
+      .frame-wrap { background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #172554 100%); }
+      .dual-loader {
+        background: linear-gradient(135deg, rgba(15,23,42,0.96), rgba(30,41,59,0.94));
+        color: #f1f5f9;
+      }
+    }
 
     .overlay {
       position: absolute; inset: 0;
@@ -124,13 +147,37 @@
       display: none; z-index: 90;
     }
     .modal {
-      position: fixed; inset: 0; background: rgba(2,6,23,0.82); display: none;
-      align-items: center; justify-content: center; z-index: 95; padding: 16px;
+      position: fixed; inset: 0; background: rgba(15,23,42,0.34); backdrop-filter: blur(10px);
+      display: none; align-items: center; justify-content: center; z-index: 95; padding: 16px;
     }
     .modal.visible { display: flex; }
     .card {
-      width: 100%; max-width: min(92vw, 760px); background: #1e293b; border: 1px solid #334155;
-      border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 12px;
+      width: 100%; max-width: min(94vw, 760px);
+      background: linear-gradient(145deg, rgba(255,255,255,0.95), rgba(241,245,249,0.92));
+      border: 1.5px solid rgba(255,255,255,0.95);
+      box-shadow: 0 28px 70px rgba(15,23,42,0.22), inset 0 1px 0 rgba(255,255,255,1);
+      border-radius: 26px; padding: 22px; display: flex; flex-direction: column; gap: 14px;
+      color: #0f172a; backdrop-filter: blur(24px);
+    }
+    .version-card {
+      background: linear-gradient(135deg, rgba(224,242,254,0.88), rgba(237,233,254,0.78), rgba(254,243,199,0.75));
+      border: 1.5px solid rgba(255,255,255,0.95);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 8px 24px rgba(59,130,246,0.12);
+      border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .version-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;
+    }
+    .version-pill {
+      background: rgba(255,255,255,0.78); border: 1px solid rgba(255,255,255,0.95);
+      border-radius: 12px; padding: 8px 10px; box-shadow: 0 2px 8px rgba(15,23,42,0.06);
+    }
+    .version-pill .vk { font-size: 10px; font-weight: 800; color: #64748b; }
+    .version-pill .vv { font-size: 12px; font-weight: 900; color: #0f172a; margin-top: 2px; font-family: ui-monospace, Consolas, monospace; direction: ltr; text-align: right; }
+    .pause-panel {
+      background: linear-gradient(135deg, rgba(254,243,199,0.72), rgba(255,251,235,0.9));
+      border: 1px solid rgba(245,158,11,0.35); border-radius: 18px; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
     }
     .admin-fields-grid {
       display: grid; grid-template-columns: 1fr; gap: 10px 14px;
@@ -140,18 +187,47 @@
       .admin-field-full { grid-column: 1 / -1; }
     }
     .admin-field { display: flex; flex-direction: column; gap: 5px; }
-    .card h3 { font-size: 16px; color: #ffffff; }
-    .card label { font-size: 12px; color: #cbd5e1; font-weight: 700; }
+    .card h3 { font-size: 18px; font-weight: 900; color: #0f172a; }
+    .card label { font-size: 11px; color: #334155; font-weight: 800; }
     .card input, .card select {
-      width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid #475569;
-      background: #0f172a; color: #ffffff; font-size: 13px;
+      width: 100%; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(148,163,184,0.45);
+      background: rgba(255,255,255,0.9); color: #0f172a; font-size: 13px; font-weight: 700;
+      box-shadow: inset 0 1px 2px rgba(15,23,42,0.05);
     }
-    .btn-row { display: flex; gap: 8px; margin-top: 6px; }
-    .btn { flex: 1; padding: 11px; border: 0; border-radius: 12px; font-weight: 800; cursor: pointer; font-size: 13px; }
-    .btn-primary { background: #0284c7; color: #ffffff; }
-    .btn-primary:hover { background: #0369a1; }
-    .btn-amber { background: #f59e0b; color: #0f172a; }
-    .btn-ghost { background: #334155; color: #e2e8f0; }
+    .btn-row { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+    .btn {
+      flex: 1; min-width: 110px; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.75);
+      border-radius: 14px; font-weight: 800; cursor: pointer; font-size: 12px;
+      box-shadow: 0 6px 16px rgba(15,23,42,0.12), inset 0 1px 0 rgba(255,255,255,0.45);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #ffffff; }
+    .btn-emerald { background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; }
+    .btn-amber { background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #0f172a; }
+    .btn-rose { background: linear-gradient(135deg, #f43f5e, #e11d48); color: #ffffff; }
+    .btn-ghost { background: rgba(226,232,240,0.88); color: #0f172a; border-color: rgba(148,163,184,0.35); }
+    @media (prefers-color-scheme: dark) {
+      .modal { background: rgba(2,6,23,0.62); }
+      .card {
+        background: linear-gradient(145deg, rgba(30,41,59,0.94), rgba(15,23,42,0.95));
+        border-color: rgba(255,255,255,0.16); color: #f8fafc;
+        box-shadow: 0 28px 70px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.15);
+      }
+      .version-card {
+        background: linear-gradient(135deg, rgba(30,58,138,0.45), rgba(76,29,149,0.35));
+        border-color: rgba(255,255,255,0.16);
+      }
+      .version-pill { background: rgba(15,23,42,0.68); border-color: rgba(255,255,255,0.12); }
+      .version-pill .vk { color: #cbd5e1; }
+      .version-pill .vv { color: #f8fafc; }
+      .pause-panel { background: rgba(120,53,15,0.28); border-color: rgba(251,191,36,0.35); }
+      .card h3 { color: #f8fafc; }
+      .card label { color: #cbd5e1; }
+      .card input, .card select { background: rgba(15,23,42,0.85); color: #f8fafc; border-color: rgba(148,163,184,0.35); }
+      .btn-ghost { background: rgba(51,65,85,0.9); color: #f1f5f9; border-color: rgba(255,255,255,0.15); }
+    }
   </style>
 </head>
 <body>
@@ -193,6 +269,11 @@
   </div>
 
   <div class="frame-wrap">
+    <div id="dualLoaderOverlay" class="dual-loader">
+      <div class="dual-spinner"></div>
+      <div id="dualLoaderText" style="font-size:14px;font-weight:900;">جارٍ تحميل منصة النجاح...</div>
+      <div id="dualLoaderSub" style="font-size:11px;opacity:0.75;font-weight:700;">سيتم التحويل تلقائياً للسحابة إذا تأخر الاتصال المحلي</div>
+    </div>
     <iframe id="portalFrame" allow="microphone; camera; fullscreen"></iframe>
 
     <!-- Trainer Remote Focus Lock -->
@@ -255,25 +336,59 @@
     <div id="toastMsg" style="font-size:13px;line-height:1.5;"></div>
   </div>
 
-  <!-- Admin Maintenance / Device Registration Modal -->
+  <!-- Admin Maintenance / Device Registration Modal (Light 3D Frosted Glass) -->
   <div id="adminModal" class="modal">
-    <div class="card" style="max-height:90vh;overflow-y:auto;">
-      <h3>لوحة الإدارة السريعة</h3>
-      <div style="background:#0f172a;border:1px solid #f59e0b66;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <span style="font-size:12px;font-weight:900;color:#fde68a;">إيقاف قفل الشاشة مؤقتاً</span>
-          <span id="adminPauseBadge" style="font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;background:#064e3b;color:#6ee7b7;">القفل مفعّل</span>
+    <div class="card" style="max-height:92vh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div>
+          <h3>لوحة الإدارة والإصدار السريعة</h3>
+          <div style="font-size:11px;opacity:0.7;font-weight:700;margin-top:2px;">اضغط Ctrl+Shift+Alt+M في أي وقت لفتح هذه اللوحة</div>
         </div>
-        <div id="adminPauseDesc" style="font-size:11px;color:#94a3b8;line-height:1.5;">
-          يسمح للطلاب الجدد باستخدام الجهاز مباشرة دون كود حتى انتهاء المدة أو إعادة التفعيل.
+        <span id="adminChannelPill" style="font-size:11px;font-weight:900;padding:4px 10px;border-radius:999px;background:rgba(14,165,233,0.16);color:#0369a1;border:1px solid rgba(14,165,233,0.35);">جارٍ التحقق...</span>
+      </div>
+
+      <!-- Version & Exact Build Timestamp Card -->
+      <div class="version-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:900;color:#1e3a8a;">بيانات الإصدار المثبّت وتاريخ البناء</span>
+          <span id="adminUpdateCheckStatus" style="font-size:11px;font-weight:800;color:#047857;"></span>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;">
-          <button class="btn btn-amber" id="btnPause1h" type="button" style="padding:8px;font-size:12px;">إيقاف ساعة</button>
-          <button class="btn btn-amber" id="btnPauseToday" type="button" style="padding:8px;font-size:12px;">إيقاف لآخر اليوم</button>
-          <button class="btn btn-primary" id="btnPauseManual" type="button" style="padding:8px;font-size:12px;">إيقاف مفتوح</button>
-          <button class="btn" id="btnResumeLock" type="button" style="padding:8px;font-size:12px;background:#e11d48;color:#fff;">إعادة تفعيل القفل</button>
+        <div class="version-grid">
+          <div class="version-pill">
+            <div class="vk">رقم الإصدار المثبّت</div>
+            <div class="vv" id="adminVersionVal">v1.5.1</div>
+          </div>
+          <div class="version-pill">
+            <div class="vk">تاريخ ووقت البناء (بالثانية)</div>
+            <div class="vv" id="adminBuildTimeVal">—</div>
+          </div>
+          <div class="version-pill">
+            <div class="vk">الخادم النشط الآن</div>
+            <div class="vv" id="adminActiveUrlVal" style="font-size:10px;word-break:break-all;">—</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-emerald" id="btnCheckLatestVer" type="button" style="padding:8px 10px;">فحص أحدث إصدار الآن</button>
+          <button class="btn btn-ghost" id="btnCopyDiag" type="button" style="padding:8px 10px;">نسخ بيانات الإصدار</button>
         </div>
       </div>
+
+      <div class="pause-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span style="font-size:12px;font-weight:900;color:#92400e;">إيقاف قفل الشاشة مؤقتاً</span>
+          <span id="adminPauseBadge" style="font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;background:#dcfce7;color:#166534;">القفل مفعّل</span>
+        </div>
+        <div id="adminPauseDesc" style="font-size:11px;opacity:0.8;line-height:1.5;">
+          يسمح للطلاب الجدد باستخدام الجهاز مباشرة دون كود حتى انتهاء المدة أو إعادة التفعيل.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;">
+          <button class="btn btn-amber" id="btnPause1h" type="button" style="padding:8px;font-size:11px;">إيقاف ساعة</button>
+          <button class="btn btn-amber" id="btnPauseToday" type="button" style="padding:8px;font-size:11px;">إيقاف لآخر اليوم</button>
+          <button class="btn btn-primary" id="btnPauseManual" type="button" style="padding:8px;font-size:11px;">إيقاف مفتوح</button>
+          <button class="btn btn-rose" id="btnResumeLock" type="button" style="padding:8px;font-size:11px;">إعادة تفعيل القفل</button>
+        </div>
+      </div>
+
       <div class="admin-fields-grid">
         <div class="admin-field">
           <label>معرف الجهاز (Device ID)</label>
@@ -455,7 +570,28 @@
       } catch {}
     }
 
+    const dualLoaderOverlay = document.getElementById('dualLoaderOverlay');
+    const dualLoaderText = document.getElementById('dualLoaderText');
+    let iframeWatchdogTimer = null;
+    let lastKnownCloudUrl = 'https://ngah.vercel.app';
+    let lastKnownConnectionMode = 'dual';
+    let lastKnownAgentVersion = '1.5.1';
+    let lastKnownBuildTime = '—';
+    let lastKnownChannel = 'offline';
+    let didFailoverThisAttempt = false;
+
+    function clearIframeWatchdog() {
+      if (iframeWatchdogTimer) {
+        clearTimeout(iframeWatchdogTimer);
+        iframeWatchdogTimer = null;
+      }
+    }
+
     frame?.addEventListener('load', () => {
+      clearIframeWatchdog();
+      if (dualLoaderOverlay && frame.src && frame.src !== 'about:blank') {
+        dualLoaderOverlay.classList.add('hidden');
+      }
       if (latestUpdateProgress && latestUpdateProgress.updatePhase !== 'idle') {
         forwardUpdateProgressToFrame(latestUpdateProgress);
       }
@@ -584,6 +720,28 @@
         if (!force && currentLoadedUrl && currentLoadedHost === host) return;
         currentLoadedUrl = url;
         currentLoadedHost = host;
+        didFailoverThisAttempt = false;
+        if (dualLoaderOverlay) {
+          dualLoaderOverlay.classList.remove('hidden');
+          if (dualLoaderText) dualLoaderText.textContent = 'جارٍ تحميل منصة النجاح...';
+        }
+        clearIframeWatchdog();
+        const isLocalTarget = /^http:\/\/(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(host);
+        if (isLocalTarget && lastKnownConnectionMode === 'dual' && lastKnownCloudUrl && !didFailoverThisAttempt) {
+          iframeWatchdogTimer = setTimeout(() => {
+            const fallbackBase = String(lastKnownCloudUrl || 'https://ngah.vercel.app').replace(/\/+$/, '');
+            if (fallbackBase && host !== fallbackBase) {
+              didFailoverThisAttempt = true;
+              activeServerBase = fallbackBase;
+              const route = isTrRole(appRole) ? '/trainer' : '/lab';
+              const fallbackUrl = `${fallbackBase}${route}?appRole=${encodeURIComponent(appRole)}&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
+              if (dualLoaderText) dualLoaderText.textContent = 'تأخر الخادم المحلي — جارٍ التحويل التلقائي للسحابة...';
+              currentLoadedUrl = fallbackUrl;
+              currentLoadedHost = new URL(fallbackUrl).origin;
+              frame.src = fallbackUrl;
+            }
+          }, 6000);
+        }
         frame.src = url;
       } catch {}
     }
@@ -718,8 +876,25 @@
           lastSyncedDeviceId = currentDeviceId;
           postDeviceIdentityToFrame();
         }
+        if (s.agentVersion) lastKnownAgentVersion = String(s.agentVersion);
+        if (s.buildTimeFormatted) lastKnownBuildTime = String(s.buildTimeFormatted);
+        if (s.cloudServerUrl) lastKnownCloudUrl = String(s.cloudServerUrl).replace(/\/+$/, '');
+        if (s.connectionMode) lastKnownConnectionMode = String(s.connectionMode);
+        if (s.activeChannel) lastKnownChannel = String(s.activeChannel);
         updateProgressRing(s.updateProgress);
         updateConnectionChip(s.activeChannel, s.activeServerUrl);
+        if (adminModal.classList.contains('visible')) {
+          const avEl = document.getElementById('adminVersionVal');
+          const abEl = document.getElementById('adminBuildTimeVal');
+          const auEl = document.getElementById('adminActiveUrlVal');
+          const acEl = document.getElementById('adminChannelPill');
+          if (avEl) avEl.textContent = `v${lastKnownAgentVersion}`;
+          if (abEl) abEl.textContent = lastKnownBuildTime || '—';
+          if (auEl) auEl.textContent = s.activeServerUrl || activeServerBase || '—';
+          if (acEl) {
+            acEl.textContent = s.activeChannel === 'local' ? 'شبكة محلية (LAN)' : s.activeChannel === 'cloud' ? 'سحابي (Cloud)' : 'غير متصل';
+          }
+        }
 
         if (s.activeServerUrl) {
           const resolvedBase = String(s.activeServerUrl).replace(/\/+$/, '');
@@ -832,10 +1007,39 @@
       }
     });
 
+    async function openAdminModalWithFreshInfo() {
+      try {
+        const [s, b] = await Promise.all([
+          window.nagahLabAgent?.getStatus?.().catch(() => null),
+          window.nagahLabAgent?.getBuildInfo?.().catch(() => null)
+        ]);
+        if (b?.version) lastKnownAgentVersion = String(b.version);
+        if (b?.buildTimeFormatted) lastKnownBuildTime = String(b.buildTimeFormatted);
+        if (s?.agentVersion) lastKnownAgentVersion = String(s.agentVersion);
+        if (s?.buildTimeFormatted && (!lastKnownBuildTime || lastKnownBuildTime === '—')) lastKnownBuildTime = String(s.buildTimeFormatted);
+        if (s?.deviceId && inpDeviceId) inpDeviceId.value = s.deviceId;
+        else if (currentDeviceId && inpDeviceId) inpDeviceId.value = currentDeviceId;
+        if (s?.localServerUrl && inpLocalUrl) inpLocalUrl.value = s.localServerUrl;
+        if (s?.cloudServerUrl && inpCloudUrl) inpCloudUrl.value = s.cloudServerUrl;
+        if (s?.connectionMode && inpMode) inpMode.value = s.connectionMode;
+        const avEl = document.getElementById('adminVersionVal');
+        const abEl = document.getElementById('adminBuildTimeVal');
+        const auEl = document.getElementById('adminActiveUrlVal');
+        const acEl = document.getElementById('adminChannelPill');
+        if (avEl) avEl.textContent = `v${lastKnownAgentVersion}`;
+        if (abEl) abEl.textContent = lastKnownBuildTime || '—';
+        if (auEl) auEl.textContent = s?.activeServerUrl || activeServerBase || '—';
+        if (acEl) {
+          const ch = s?.activeChannel || lastKnownChannel;
+          acEl.textContent = ch === 'local' ? 'شبكة محلية (LAN)' : ch === 'cloud' ? 'سحابي (Cloud)' : 'غير متصل';
+        }
+      } catch {}
+      adminModal.classList.add('visible');
+    }
+
     // Electron main-process push events
     window.nagahLabAgent?.onOpenAdminMaintenance?.(() => {
-      if (currentDeviceId && inpDeviceId) inpDeviceId.value = currentDeviceId;
-      adminModal.classList.add('visible');
+      openAdminModalWithFreshInfo();
     });
     window.nagahLabAgent?.onOpenView?.((viewName) => {
       if (!activeServerBase) return;
@@ -1023,6 +1227,49 @@
       adminModal.classList.remove('visible');
       await window.nagahLabAgent?.setUnlockState?.({ unlocked: true, desktopMode: 'maintenance', hideBubbleDefault: true });
       await window.nagahLabAgent?.minimizeToBubble?.({ hideBubble: true });
+    };
+    document.getElementById('btnCheckLatestVer').onclick = async () => {
+      const statusEl = document.getElementById('adminUpdateCheckStatus');
+      const btn = document.getElementById('btnCheckLatestVer');
+      if (btn) btn.disabled = true;
+      if (statusEl) statusEl.textContent = 'جارٍ فحص أحدث إصدار...';
+      try {
+        const res = await window.nagahLabAgent?.checkDifferentialUpdate?.();
+        if (res?.updateAvailable || res?.hasUpdate) {
+          if (statusEl) statusEl.textContent = `يتوفر تحديث جديد: v${res.latestVersion || res.version || ''}`;
+        } else {
+          const cloudBase = String(lastKnownCloudUrl || 'https://ngah.vercel.app').replace(/\/+$/, '');
+          const r = await fetch(`${cloudBase}/api/lab-agents/release/nagah`).then((x) => x.ok ? x.json() : null).catch(() => null);
+          const remoteVer = String(r?.latestVersion || r?.version || '').replace(/^v/i, '');
+          const curVer = String(lastKnownAgentVersion || '').replace(/^v/i, '');
+          if (remoteVer && remoteVer !== curVer) {
+            if (statusEl) statusEl.textContent = `أحدث إصدار متاح: v${remoteVer} (المثبّت v${curVer})`;
+          } else {
+            if (statusEl) statusEl.textContent = `أنت على أحدث إصدار (v${curVer || '1.5.1'}) ✓`;
+          }
+        }
+      } catch {
+        if (statusEl) statusEl.textContent = 'تعذر التحقق حالياً — تأكد من الإنترنت';
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+    document.getElementById('btnCopyDiag').onclick = async () => {
+      const txt = [
+        `Nagah Desktop App (${appRole})`,
+        `Version: v${lastKnownAgentVersion}`,
+        `Build Time: ${lastKnownBuildTime}`,
+        `Device ID: ${currentDeviceId || inpDeviceId.value || 'N/A'}`,
+        `Channel: ${lastKnownChannel}`,
+        `Active URL: ${activeServerBase || 'N/A'}`,
+        `Mode: ${lastKnownConnectionMode}`
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast('تم النسخ', 'تم نسخ بيانات الإصدار والتشخيص بنجاح.');
+      } catch {
+        showToast('بيانات الإصدار', `v${lastKnownAgentVersion} | ${lastKnownBuildTime}`);
+      }
     };
     document.getElementById('btnCloseModal').onclick = () => {
       adminModal.classList.remove('visible');

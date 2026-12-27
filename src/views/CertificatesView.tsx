@@ -27,6 +27,7 @@ import { Certificate, CertificateTemplate, Trainee, Course, Trainer } from '../t
 import { CertificateTemplateBuilderModal } from '../components/CertificateTemplateBuilderModal';
 import { LectureExcellenceCertificateModal } from '../components/LectureExcellenceCertificateModal';
 import { getSavedActiveGroupId, resolveConcreteGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 import {
   resolveLightCertificateTheme,
   CERTIFICATE_LIGHT_THEMES,
@@ -2378,8 +2379,12 @@ export const CertificatesView: React.FC = () => {
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
                   >
                     <option value="">جميع المجموعات</option>
-                    {filteredGroups.map((g: any) => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
+                    {buildStructuredGroupOptgroups(filteredGroups, courses).map((sec) => (
+                      <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                        {sec.groups.map((g: any) => (
+                          <option key={g.id} value={g.id}>{g.name}</option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>

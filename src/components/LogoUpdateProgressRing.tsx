@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 export type UpdateRingPhase =
   | 'idle'
+  | 'available'
   | 'downloading'
   | 'verifying'
   | 'installing'
@@ -31,10 +32,14 @@ export function getUpdateRingVisuals(info?: UpdateProgressInfo | null) {
   const pct = Math.max(0, Math.min(100, Number(info?.downloadProgressPct) || 0));
 
   let strokeColor = 'transparent';
-  if (phase === 'downloading') {
-    strokeColor = pct < 45 ? '#F87171' : '#F59E0B';
-  } else if (phase === 'verifying' || phase === 'installing') {
-    strokeColor = '#F59E0B';
+  if (phase === 'available') {
+    strokeColor = '#38BDF8';
+  } else if (phase === 'downloading') {
+    strokeColor = pct < 35 ? '#F87171' : pct < 75 ? '#F59E0B' : '#38BDF8';
+  } else if (phase === 'verifying') {
+    strokeColor = '#6366F1';
+  } else if (phase === 'installing') {
+    strokeColor = '#10B981';
   } else if (phase === 'installed') {
     strokeColor = '#10B981';
   } else if (phase === 'failed' || phase === 'rollback') {
@@ -43,9 +48,13 @@ export function getUpdateRingVisuals(info?: UpdateProgressInfo | null) {
 
   const tooltip =
     info?.tooltipText ||
-    (phase === 'downloading'
+    (phase === 'available'
+      ? 'يتوفر تحديث جديد جاهز للتحميل'
+      : phase === 'downloading'
       ? `جارٍ تنزيل التحديث ${pct}%`
-      : phase === 'verifying' || phase === 'installing'
+      : phase === 'verifying'
+      ? 'جارٍ التحقق من سلامة التحديث'
+      : phase === 'installing'
       ? 'جارٍ تثبيت التحديث'
       : phase === 'installed'
       ? 'تم التحديث بنجاح'
@@ -56,7 +65,14 @@ export function getUpdateRingVisuals(info?: UpdateProgressInfo | null) {
       : 'الإصدار محدث');
 
   const isActive = phase !== 'idle';
-  const displayPct = phase === 'installed' ? 100 : isActive ? Math.max(8, pct) : 0;
+  const displayPct =
+    phase === 'installed'
+      ? 100
+      : phase === 'available'
+      ? 22
+      : isActive
+      ? Math.max(8, pct)
+      : 0;
 
   return { phase, pct, displayPct, strokeColor, tooltip, isActive };
 }
@@ -166,6 +182,16 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
     };
   }, [progressOverride]);
 
+  useEffect(() => {
+    if (progressOverride) return;
+    if (liveProgress?.updatePhase === 'installed') {
+      const resetTimer = setTimeout(() => {
+        setLiveProgress({ updatePhase: 'idle', downloadProgressPct: 0 });
+      }, 3500);
+      return () => clearTimeout(resetTimer);
+    }
+  }, [liveProgress?.updatePhase, progressOverride]);
+
   const { phase, pct, displayPct, strokeColor, tooltip, isActive } = getUpdateRingVisuals(
     progressOverride || liveProgress
   );
@@ -184,9 +210,9 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
           className="fixed top-0 inset-x-0 z-[1000] bg-gradient-to-l from-amber-500/95 via-amber-600/95 to-emerald-600/95 text-white text-xs font-black py-1.5 px-4 flex flex-col items-center justify-center gap-1 shadow-lg backdrop-blur-sm"
         >
           <div className="flex items-center justify-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" />
+            <span className="w-2.5 h-2.5 rounded-full border-2 border-white border-t-transparent animate-spin motion-reduce:animate-none shrink-0" />
             <span>جاري تحديث التطبيق تلقائياً</span>
-            <span className="font-mono bg-black/20 px-2 py-0.5 rounded-full text-[11px]">{tooltip}</span>
+            <span className="font-mono tabular-nums bg-black/20 px-2 py-0.5 rounded-full text-[11px]">{tooltip}</span>
           </div>
           <div className="w-full max-w-md h-1.5 rounded-full bg-white/25 overflow-hidden">
             <div
@@ -242,7 +268,7 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
             width={size}
             height={size}
             viewBox={`0 0 ${size} ${size}`}
-            className="absolute inset-0 pointer-events-none animate-spin"
+            className="absolute inset-0 pointer-events-none animate-spin motion-reduce:animate-none"
             style={{ animationDuration: '1.35s' }}
           >
             <circle

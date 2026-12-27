@@ -20,6 +20,7 @@ import {
 import { api } from '../services/api';
 import { Course, Group, Exam } from '../types';
 import { ICT_CURRICULUM_DATA } from '../data/ictCurriculumQuestions';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 interface QuestionBankExamModalProps {
   isOpen: boolean;
@@ -275,7 +276,7 @@ export const QuestionBankExamModal: React.FC<QuestionBankExamModalProps> = ({
     setIsPublishing(true);
     setErrorMsg('');
     try {
-      const res = await api.createInteractiveExam({
+      const res = await api.createFullExam({
         exam: {
           title: resolvedTitle,
           courseId: selectedCourseId || targetCourse?.id || '',
@@ -285,14 +286,14 @@ export const QuestionBankExamModal: React.FC<QuestionBankExamModalProps> = ({
           totalMarks: Math.max(1, totalMarks),
           passingMarks: Math.max(1, Math.ceil(totalMarks * 0.5)),
           instructions: 'يرجى قراءة كل سؤال بعناية والإجابة قبل انتهاء الوقت.',
-          settings: {
+          policy: {
             shuffleQuestions,
             shuffleOptions,
             instantResults: true,
             issueCertificateOnPass: true
           },
           status: 'ongoing'
-        },
+        } as any,
         questions: selectedQuestions.map((q) => ({
           questionType: q.questionType,
           questionText: q.questionText,
@@ -429,8 +430,12 @@ export const QuestionBankExamModal: React.FC<QuestionBankExamModalProps> = ({
                   className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white"
                 >
                   <option value="">كل المجموعات</option>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
+                  {buildStructuredGroupOptgroups(groups, courses).map((sec) => (
+                    <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                      {sec.groups.map((g) => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
                 <input
@@ -656,15 +661,16 @@ export const QuestionBankExamModal: React.FC<QuestionBankExamModalProps> = ({
             )}
           </div>
 
-          {errorMsg && (
-            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 text-xs font-bold text-rose-700 dark:text-rose-300">
-              {errorMsg}
-            </div>
-          )}
         </div>
 
         {/* Footer Bar */}
-        <div className="shrink-0 px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="shrink-0 px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">
+          {errorMsg && (
+            <div className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-xs font-bold text-rose-700 dark:text-rose-300">
+              {errorMsg}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4 text-xs font-black text-slate-700 dark:text-slate-200 flex-wrap">
             <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200">
               المختار: {selectedQuestions.length} سؤال ({totalMarks} درجة)
@@ -709,6 +715,7 @@ export const QuestionBankExamModal: React.FC<QuestionBankExamModalProps> = ({
               {isPublishing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radio className="w-4 h-4" />}
               <span>حفظ وبث فوري على أجهزة المعمل</span>
             </button>
+          </div>
           </div>
         </div>
       </div>

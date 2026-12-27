@@ -19,12 +19,17 @@ import {
   Upload,
   BookOpen,
   ClipboardCheck,
-  UserCog
+  UserCog,
+  Shield,
+  HardDrive,
+  Cloud,
+  Plus
 } from 'lucide-react';
 import {
   ClientPortalControlState,
   ClientPortalFlags,
   ClientPortalPermissionFlags,
+  ClientCloudFirewallConfig,
   fetchPortalControlApi,
   notifyPortalControlUpdated
 } from '../hooks/usePortalControl';
@@ -73,6 +78,8 @@ export const PortalControlModal: React.FC<PortalControlModalProps> = ({
 }) => {
   const [state, setState] = useState<ClientPortalControlState | null>(null);
   const [messageDraft, setMessageDraft] = useState('');
+  const [invitedCodeDraft, setInvitedCodeDraft] = useState('');
+  const [invitedDeviceDraft, setInvitedDeviceDraft] = useState('');
   const [saving, setSaving] = useState(false);
 
   const loadState = async () => {
@@ -94,6 +101,7 @@ export const PortalControlModal: React.FC<PortalControlModalProps> = ({
       portals?: Partial<ClientPortalFlags>;
       permissions?: Partial<ClientPortalPermissionFlags>;
       maintenanceMessage?: string;
+      cloudFirewall?: Partial<ClientCloudFirewallConfig>;
     },
     successLabel: string
   ) => {
@@ -191,6 +199,37 @@ export const PortalControlModal: React.FC<PortalControlModalProps> = ({
         </div>
 
         <div className="p-4 space-y-4">
+          {/* Master Gateway Lease & Cloud Mirror Banner */}
+          {(() => {
+            const lease = state?.masterLease;
+            const isLocalMaster = lease?.mode === 'local_gateway' && Number(lease?.expiresAt || 0) > Date.now();
+            return (
+              <div
+                className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-bold ${
+                  isLocalMaster
+                    ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/50 text-emerald-900 dark:text-emerald-100'
+                    : 'bg-sky-50/90 dark:bg-sky-950/35 border-sky-200 dark:border-sky-800/50 text-sky-900 dark:text-sky-100'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  {isLocalMaster ? (
+                    <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : (
+                    <Cloud className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {isLocalMaster
+                      ? `بوابة الماستر المحلية متصلة (${lease?.hostLabel || 'جهاز الماستر'})`
+                      : 'الوضع السحابي الاحتياطي نشط — الحفظ مؤمّن ومستمر'}
+                  </span>
+                </span>
+                <span className="text-[10px] font-black shrink-0 px-2 py-0.5 rounded-lg bg-white/80 dark:bg-slate-900/80">
+                  {isLocalMaster ? 'محلي أولاً' : 'سحابي'}
+                </span>
+              </div>
+            );
+          })()}
+
           {/* Quick Presets */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
@@ -349,6 +388,156 @@ export const PortalControlModal: React.FC<PortalControlModalProps> = ({
               })}
             </div>
           </div>
+
+          {/* Cloud Firewall (Invited Devices / Student Codes Gate) */}
+          {(() => {
+            const fw = state?.cloudFirewall || {
+              enabled: false,
+              allowRegisteredStudents: true,
+              invitedDeviceIds: [],
+              invitedStudentCodes: []
+            };
+            const addInvitedCode = () => {
+              const cleaned = invitedCodeDraft.trim().toUpperCase();
+              if (!cleaned) return;
+              const nextCodes = Array.from(new Set([...(fw.invitedStudentCodes || []), cleaned]));
+              setInvitedCodeDraft('');
+              commitPatch({ cloudFirewall: { ...fw, invitedStudentCodes: nextCodes } }, `تمت إضافة الكود ${cleaned} لقائمة السماح`);
+            };
+            const removeInvitedCode = (code: string) => {
+              const nextCodes = (fw.invitedStudentCodes || []).filter((c) => c !== code);
+              commitPatch({ cloudFirewall: { ...fw, invitedStudentCodes: nextCodes } }, `تمت إزالة ${code}`);
+            };
+            const addInvitedDevice = () => {
+              const cleaned = invitedDeviceDraft.trim();
+              if (!cleaned) return;
+              const nextDevs = Array.from(new Set([...(fw.invitedDeviceIds || []), cleaned]));
+              setInvitedDeviceDraft('');
+              commitPatch({ cloudFirewall: { ...fw, invitedDeviceIds: nextDevs } }, `تمت إضافة الجهاز ${cleaned} لقائمة السماح`);
+            };
+            const removeInvitedDevice = (devId: string) => {
+              const nextDevs = (fw.invitedDeviceIds || []).filter((d) => d !== devId);
+              commitPatch({ cloudFirewall: { ...fw, invitedDeviceIds: nextDevs } }, `تمت إزالة الجهاز ${devId}`);
+            };
+            return (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-black text-slate-800 dark:text-slate-100 text-xs">
+                    <Shield className={`w-4 h-4 ${fw.enabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
+                    <span>جدار الحماية السحابي (قائمة الدعوة فقط)</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      commitPatch(
+                        { cloudFirewall: { ...fw, enabled: !fw.enabled } },
+                        !fw.enabled ? 'تم تفعيل فلتر الحماية السحابي' : 'تم إيقاف فلتر الحماية السحابي'
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg font-black text-[10px] cursor-pointer disabled:opacity-60 ${
+                      fw.enabled
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {fw.enabled ? 'مفعّل' : 'متوقف'}
+                  </button>
+                </div>
+
+                {fw.enabled && (
+                  <div className="space-y-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      <span>السماح تلقائياً للطلاب المسجلين بالمركز</span>
+                      <input
+                        type="checkbox"
+                        checked={fw.allowRegisteredStudents !== false}
+                        onChange={(e) =>
+                          commitPatch(
+                            { cloudFirewall: { ...fw, allowRegisteredStudents: e.target.checked } },
+                            e.target.checked ? 'تم السماح للطلاب المسجلين' : 'تم حصر الدخول على المدعوين فقط'
+                          )
+                        }
+                        className="accent-indigo-600 w-4 h-4"
+                      />
+                    </label>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={invitedCodeDraft}
+                        onChange={(e) => setInvitedCodeDraft(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && addInvitedCode()}
+                        placeholder="أضف كود طالب مدعو (مثل ST-101)..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={saving || !invitedCodeDraft.trim()}
+                        onClick={addInvitedCode}
+                        className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>إضافة</span>
+                      </button>
+                    </div>
+                    {(fw.invitedStudentCodes || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {fw.invitedStudentCodes.map((code) => (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => removeInvitedCode(code)}
+                            className="px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer hover:bg-rose-100 hover:text-rose-700"
+                            title="إزالة"
+                          >
+                            <span>{code}</span>
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={invitedDeviceDraft}
+                        onChange={(e) => setInvitedDeviceDraft(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && addInvitedDevice()}
+                        placeholder="أضف معرف جهاز مسموح (مثل LAB-PC-101)..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={saving || !invitedDeviceDraft.trim()}
+                        onClick={addInvitedDevice}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>جهاز</span>
+                      </button>
+                    </div>
+                    {(fw.invitedDeviceIds || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {fw.invitedDeviceIds.map((devId) => (
+                          <button
+                            key={devId}
+                            type="button"
+                            onClick={() => removeInvitedDevice(devId)}
+                            className="px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer hover:bg-rose-100 hover:text-rose-700"
+                            title="إزالة"
+                          >
+                            <span>{devId}</span>
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Maintenance Message */}
           <div className="space-y-1.5">

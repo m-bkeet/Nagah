@@ -33,6 +33,14 @@ import {
   saveLabExamResultToDevice
 } from '../services/laptopLocalStorage';
 import {
+  getOfflineExamBundle,
+  saveOfflineExamBundle,
+  gradeExamLocallyFromSealedBundle,
+  generateSealedSeed,
+  sealExamAnswerKeys
+} from '../utils/sealedExamVault';
+import { enqueueQuotaItem } from '../services/quotaGatewayService';
+import {
   PrintableInteractiveExamPaper,
   buildStandard15MarkPaper,
   detectGradeDisplayInfo,
@@ -318,6 +326,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     }, 4500);
   };
 
+  const [lobbyGradeFilter, setLobbyGradeFilter] = useState<'all' | 'رابع' | 'خامس' | 'سادس' | 'أولى إعدادي' | 'بكالوريا'>('all');
+
   // Default rich public exams curriculum
   const availablePublicExams = [
     {
@@ -330,10 +340,40 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       totalMarks: 15,
       passingMarks: 8,
       icon: '📄',
-      badge: 'ورقة 15 درجة رسمية',
+      badge: 'الصف الرابع • 15 درجة',
       strict15: true,
       paperStyle: 'nagah_official' as const,
       description: 'ورقة امتحان كاملة بنفس قالب النجاح الرسمي: 4 اختر + 4 صح/خطأ + 4 أكمل ببنك كلمات + 3 أجب = 15 درجة، قابلة للحل والتصحيح الفوري والطباعة PDF.'
+    },
+    {
+      id: 'g5_official_paper_15m',
+      title: 'Grade 5 ICT (2026/2027) — Official 15-Mark Exam Paper (Units 1 & 2)',
+      courseName: 'ICT Grade 5 — Languages (Term 1 Final Review)',
+      gradeKey: 'خامس',
+      language: 'en' as const,
+      durationMinutes: 15,
+      totalMarks: 15,
+      passingMarks: 8,
+      icon: '📝',
+      badge: 'الصف الخامس • 15 درجة',
+      strict15: true,
+      paperStyle: 'nagah_official' as const,
+      description: 'ورقة امتحان الصف الخامس الابتدائي لغات الرسمية (15 درجة) بنظام الأنماط الأربعة مع بنك كلمات وملخص تصحيح فوري.'
+    },
+    {
+      id: 'g6_official_paper_15m',
+      title: 'Grade 6 ICT (2026/2027) — Official 15-Mark Exam Paper (Units 1 & 2)',
+      courseName: 'ICT Grade 6 — Languages (Term 1 Final Review)',
+      gradeKey: 'سادس',
+      language: 'en' as const,
+      durationMinutes: 15,
+      totalMarks: 15,
+      passingMarks: 8,
+      icon: '📘',
+      badge: 'الصف السادس • 15 درجة',
+      strict15: true,
+      paperStyle: 'nagah_official' as const,
+      description: 'ورقة امتحان الصف السادس الابتدائي لغات الرسمية (15 درجة) شاملة أسئلة الفهم والتطبيق مع تصحيح فوري وطباعة PDF.'
     },
     {
       id: 'prep1_official_paper_15m',
@@ -441,24 +481,43 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       ].map(q => ({ ...q, marks: 1 })) as any[];
       computedMarks = loadedQuestions.length || 15;
     }
-    setExamId(exam.id);
-    setExamData({
+    const sealedSeed = generateSealedSeed();
+    const sealedAnswerBundle = sealExamAnswerKeys(exam.id, sealedSeed, loadedQuestions);
+    const examObj = {
       id: exam.id,
       title: exam.title,
       courseName: exam.courseName,
-      gradeLabel: exam.gradeKey === 'رابع' ? '4' : exam.gradeKey === 'أولى إعدادي' ? 'Prep 1' : exam.gradeKey,
+      gradeLabel:
+        exam.gradeKey === 'رابع'
+          ? '4'
+          : exam.gradeKey === 'خامس'
+          ? '5'
+          : exam.gradeKey === 'سادس'
+          ? '6'
+          : exam.gradeKey === 'أولى إعدادي'
+          ? 'Prep 1'
+          : exam.gradeKey,
       durationMinutes: exam.durationMinutes,
       totalMarks: computedMarks,
       passingMarks: Math.round(computedMarks * 0.55),
       language: exam.language,
       strict15: Boolean((exam as any).strict15),
       paperStyle: (exam as any).paperStyle || 'nagah_official',
+      ...(sealedAnswerBundle ? { sealedSeed, sealedAnswerBundle } : {}),
       instructions:
         exam.language === 'en'
           ? 'Answer all 4 question types (Choose, True/False, Complete, Answer). Short essays are graded by Answer Keys regardless of grammar phrasing.'
           : 'يرجى قراءة كل سؤال بعناية واختيار الإجابة الصحيحة قبل انتهاء الوقت.'
+    };
+    const sanitizedClientQs = loadedQuestions.map((q: any) => {
+      if (isPreviewMode) return q;
+      const { correctAnswer: _ca, modelAnswer: _ma, expectedAnswer: _ea, answer: _a, ...rest } = q || {};
+      return rest;
     });
-    setQuestions(loadedQuestions);
+    saveOfflineExamBundle(examObj, loadedQuestions).catch(() => {});
+    setExamId(exam.id);
+    setExamData(examObj);
+    setQuestions(sanitizedClientQs);
     setExamLang(
       isArabicTrackGroup(`${(exam as any).groupName || ''} ${exam.title || ''}`)
         ? 'ar'
@@ -500,16 +559,40 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       return;
     }
 
+    const applyLoadedExamState = (rawExam: any, rawQs: any[]) => {
+      setExamData(rawExam);
+      const duration = Number(rawExam.durationMinutes) || 30;
+      setTimeLeftSeconds(duration * 60);
+      setQuestions(rawQs);
+      const hasArabicScript = /[\u0600-\u06FF]/.test(
+        String(rawExam.title || '') + ' ' + String(rawQs?.[0]?.questionText || '')
+      );
+      const isArTrack = isArabicTrackGroup(
+        `${rawExam.groupName || ''} ${rawExam.title || ''} ${(rawExam as any).courseName || ''}`
+      );
+      const detectedLang: 'ar' | 'en' = isArTrack
+        ? 'ar'
+        : rawExam.language === 'en'
+        ? 'en'
+        : rawExam.language === 'ar'
+        ? 'ar'
+        : hasArabicScript
+        ? 'ar'
+        : 'en';
+      setExamLang(detectedLang);
+      setPhase('welcome');
+    };
+
     const loadExam = async () => {
       setPhase('loading');
+      const cachedBundle = await getOfflineExamBundle(examId).catch(() => null);
       try {
         const res = await api.getPublicExam(examId);
         if (res.success && res.exam) {
-          setExamData(res.exam);
-          const duration = Number(res.exam.durationMinutes) || 30;
-          setTimeLeftSeconds(duration * 60);
-
           let loadedQuestions = res.questions || [];
+          if ((!loadedQuestions || loadedQuestions.length === 0) && Array.isArray(cachedBundle?.questions) && cachedBundle.questions.length > 0) {
+            loadedQuestions = cachedBundle.questions;
+          }
           if (!loadedQuestions || loadedQuestions.length === 0) {
             const tRaw = [res.exam.title, res.exam.gradeLabel, res.exam.grade, res.exam.courseName, res.exam.groupName].filter(Boolean).join(' ');
             const tLower = tRaw.toLowerCase();
@@ -542,26 +625,42 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             loadedQuestions = getCurriculumExamQuestions(gradeKey, isLang ? 'en' : 'ar', examId);
           }
 
-          setQuestions(loadedQuestions);
-          const hasArabicScript = /[\u0600-\u06FF]/.test(
-            String(res.exam.title || '') + ' ' + String(loadedQuestions?.[0]?.questionText || '')
-          );
-          const isArTrack = isArabicTrackGroup(
-            `${res.exam.groupName || ''} ${res.exam.title || ''} ${(res.exam as any).courseName || ''}`
-          );
-          const detectedLang: 'ar' | 'en' = isArTrack
-            ? 'ar'
-            : res.exam.language === 'en'
-            ? 'en'
-            : res.exam.language === 'ar'
-            ? 'ar'
-            : hasArabicScript
-            ? 'ar'
-            : 'en';
-          setExamLang(detectedLang);
-          setPhase('welcome');
+          // Hydrate any missing Arabic translation or sealed bundle from cached offline vault
+          const cachedQMap = new Map<string, any>();
+          if (Array.isArray(cachedBundle?.questions)) {
+            cachedBundle.questions.forEach((cq: any) => {
+              if (cq?.id) cachedQMap.set(String(cq.id), cq);
+            });
+          }
+          const enrichedQuestions = loadedQuestions.map((q: any) => {
+            const cachedQ = q?.id ? cachedQMap.get(String(q.id)) : null;
+            return {
+              ...q,
+              ...(q?.questionTranslationAr || cachedQ?.questionTranslationAr
+                ? { questionTranslationAr: q?.questionTranslationAr || cachedQ?.questionTranslationAr }
+                : {})
+            };
+          });
+
+          const mergedExam = {
+            ...res.exam,
+            sealedAnswerBundle: res.exam.sealedAnswerBundle || cachedBundle?.exam?.sealedAnswerBundle,
+            sealedSeed: res.exam.sealedSeed || cachedBundle?.exam?.sealedSeed
+          };
+
+          // Persist sanitized questions + sealed answer keys locally for instant offline submit & next load
+          saveOfflineExamBundle(mergedExam, enrichedQuestions).catch(() => {});
+
+          const safeQuestionsForState = enrichedQuestions.map((q: any) => {
+            if (isPreviewMode) return q;
+            const { correctAnswer: _ca, modelAnswer: _ma, expectedAnswer: _ea, answer: _a, ...rest } = q || {};
+            return rest;
+          });
+
+          applyLoadedExamState(mergedExam, safeQuestionsForState);
+        } else if (cachedBundle?.exam && Array.isArray(cachedBundle.questions) && cachedBundle.questions.length > 0) {
+          applyLoadedExamState(cachedBundle.exam, cachedBundle.questions);
         } else {
-          // If it matches one of the official curriculum lobby exams, load that curriculum exam; otherwise show an honest error
           const matched = availablePublicExams.find(e => e.id === examId);
           if (matched) {
             handleSelectLobbyExam(matched);
@@ -572,6 +671,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         }
       } catch (err: any) {
         console.error('Error loading public exam:', err);
+        if (cachedBundle?.exam && Array.isArray(cachedBundle.questions) && cachedBundle.questions.length > 0) {
+          applyLoadedExamState(cachedBundle.exam, cachedBundle.questions);
+          return;
+        }
         const matched = availablePublicExams.find(e => e.id === examId);
         if (matched) {
           handleSelectLobbyExam(matched);
@@ -1236,7 +1339,58 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       return;
     }
 
-    // Real student submission to API (with automatic 1x retry + fallback curriculum grading metadata)
+    // Helper to save result cleanly to device localStorage + IndexedDB + Windows disk bridge
+    const persistSubmittedExamLocally = (resultPayload: any) => {
+      try {
+        const revArr = Array.isArray(resultPayload?.answerReview) ? resultPayload.answerReview : [];
+        if (revArr.length > 0) {
+          const revById = new Map<string, any>();
+          const revByText = new Map<string, any>();
+          revArr.forEach((rv: any) => {
+            if (rv?.questionId) revById.set(String(rv.questionId), rv);
+            if (rv?.questionText) revByText.set(String(rv.questionText), rv);
+          });
+          setQuestions(prev =>
+            prev.map(q => {
+              const match = revById.get(String(q.id)) || revByText.get(String(q.questionText));
+              return match
+                ? {
+                    ...q,
+                    correctAnswer: match.correctAnswer || q.correctAnswer,
+                    explanation: match.explanation || q.explanation,
+                    ...(match.questionTranslationAr ? { questionTranslationAr: match.questionTranslationAr } : {})
+                  }
+                : q;
+            })
+          );
+        }
+        const storageKey = 'nagah_saved_exam_results_v1';
+        const raw = localStorage.getItem(storageKey);
+        const existing = raw ? JSON.parse(raw) : [];
+        const list = Array.isArray(existing) ? existing : [];
+        const backupEntry = {
+          examId,
+          examTitle: examData?.title || 'اختبار تفاعلي',
+          traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
+          traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
+          savedAt: new Date().toISOString(),
+          result: resultPayload
+        };
+        const filtered = list.filter(
+          (item: any) =>
+            !(
+              String(item?.examId) === String(examId) &&
+              String(item?.traineeCode || '').toUpperCase() === String(backupEntry.traineeCode || '').toUpperCase()
+            )
+        );
+        filtered.unshift(backupEntry);
+        localStorage.setItem(storageKey, JSON.stringify(filtered.slice(0, 20)));
+        requestPersistentBrowserStorage().catch(() => {});
+        saveLabExamResultToDevice(backupEntry).catch(() => {});
+      } catch {}
+    };
+
+    // Real student submission to API + Instant Local Sealed Grading (<50ms zero-latency offline/LAN resilience)
     const submitPayload = {
       traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
       traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
@@ -1252,6 +1406,88 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       examMetaFallback: examData
     };
 
+    // 1. Check for sealed local bundle (instant <50ms evaluation without waiting for remote server/Firestore)
+    let sealedLocalResult = gradeExamLocallyFromSealedBundle(examData, questions, canonicalAnswers, {
+      traineeCode: submitPayload.traineeCode,
+      traineeName: submitPayload.traineeName,
+      timeSpentSeconds: timeSpent,
+      cheatWarningsCount,
+      rawAnswers: studentAnswers,
+      answersByIndex
+    });
+    if (!sealedLocalResult) {
+      const fallbackBundle = await getOfflineExamBundle(examId).catch(() => null);
+      if (fallbackBundle?.exam?.sealedAnswerBundle) {
+        sealedLocalResult = gradeExamLocallyFromSealedBundle(
+          { ...examData, sealedAnswerBundle: fallbackBundle.exam.sealedAnswerBundle, sealedSeed: fallbackBundle.exam.sealedSeed },
+          questions,
+          canonicalAnswers,
+          {
+            traineeCode: submitPayload.traineeCode,
+            traineeName: submitPayload.traineeName,
+            timeSpentSeconds: timeSpent,
+            cheatWarningsCount,
+            rawAnswers: studentAnswers,
+            answersByIndex
+          }
+        );
+      }
+    }
+
+    if (sealedLocalResult && sealedLocalResult.success) {
+      persistSubmittedExamLocally(sealedLocalResult);
+      if (draftStorageKey) {
+        try { sessionStorage.removeItem(draftStorageKey); } catch {}
+        try { localStorage.removeItem(draftStorageKey); } catch {}
+      }
+      reportLiveProgress({
+        status: 'submitted',
+        answeredCount: visiblePool.length,
+        currentQuestion: visiblePool.length,
+        score: sealedLocalResult.score,
+        totalMarks: sealedLocalResult.totalMarks,
+        percentage: sealedLocalResult.percentage
+      });
+
+      setSubmissionResult(sealedLocalResult);
+      setPhase('result');
+
+      if (sealedLocalResult.passed) {
+        try {
+          confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+        } catch (e) {}
+      }
+
+      // 2. Sync asynchronously to server & cloud (or enqueue in Quota Gateway Outbox if offline/429/503)
+      api.submitPublicExam(examId, submitPayload)
+        .then((srvRes: any) => {
+          if (srvRes && srvRes.success) {
+            const srvRev = Array.isArray(srvRes.answerReview) ? srvRes.answerReview : [];
+            const emptySrvKeys =
+              Number(srvRes.score) === 0 &&
+              srvRev.length > 0 &&
+              srvRev.every((rv: any) => !String(rv?.correctAnswer || '').trim() && !Array.isArray(rv?.keywords));
+            if (!emptySrvKeys) {
+              persistSubmittedExamLocally(srvRes);
+              setSubmissionResult((prev: any) => (prev ? srvRes : prev));
+            }
+          }
+        })
+        .catch(() => {
+          enqueueQuotaItem({
+            endpoint: `/api/public/exams/${encodeURIComponent(examId)}/submit`,
+            method: 'POST',
+            payload: submitPayload,
+            domain: 'results',
+            priority: 'high',
+            studentCode: submitPayload.traineeCode || undefined
+          });
+          showExamToast('✅ تم تصحيح اختبارك وحفظ الدرجة محلياً فوراً — سيتم رفعها للسحابة تلقائياً!', 'info');
+        });
+      return;
+    }
+
+    // Standard server-first path for legacy unsealed exams
     try {
       let res: any;
       try {
@@ -1262,47 +1498,19 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       }
 
       if (res && res.success) {
-        if (Array.isArray(res.answerReview) && res.answerReview.length > 0) {
-          const revById = new Map<string, any>();
-          const revByText = new Map<string, any>();
-          res.answerReview.forEach((rv: any) => {
-            if (rv?.questionId) revById.set(String(rv.questionId), rv);
-            if (rv?.questionText) revByText.set(String(rv.questionText), rv);
-          });
-          setQuestions(prev =>
-            prev.map(q => {
-              const match = revById.get(String(q.id)) || revByText.get(String(q.questionText));
-              return match
-                ? { ...q, correctAnswer: match.correctAnswer || q.correctAnswer, explanation: match.explanation || q.explanation }
-                : q;
-            })
-          );
+        const revArr = Array.isArray(res.answerReview) ? res.answerReview : [];
+        const looksMissingKeys =
+          Number(res.score) === 0 &&
+          revArr.length > 0 &&
+          revArr.every((rv: any) => !String(rv?.correctAnswer || '').trim() && !Array.isArray(rv?.keywords));
+        if (looksMissingKeys) {
+          const msg = 'تعذر التحقق من مفتاح إجابة الاختبار حالياً — لم تُسجل الدرجة صفر. اضغط إعادة الإرسال.';
+          setSubmitErrorBanner(msg);
+          showExamToast(msg, 'error');
+          setPhase('testing');
+          return;
         }
-        try {
-          const storageKey = 'nagah_saved_exam_results_v1';
-          const raw = localStorage.getItem(storageKey);
-          const existing = raw ? JSON.parse(raw) : [];
-          const list = Array.isArray(existing) ? existing : [];
-          const backupEntry = {
-            examId,
-            examTitle: examData?.title || 'اختبار تفاعلي',
-            traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
-            traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
-            savedAt: new Date().toISOString(),
-            result: res
-          };
-          const filtered = list.filter(
-            (item: any) =>
-              !(
-                String(item?.examId) === String(examId) &&
-                String(item?.traineeCode || '').toUpperCase() === String(backupEntry.traineeCode || '').toUpperCase()
-              )
-          );
-          filtered.unshift(backupEntry);
-          localStorage.setItem(storageKey, JSON.stringify(filtered.slice(0, 20)));
-          requestPersistentBrowserStorage().catch(() => {});
-          saveLabExamResultToDevice(backupEntry).catch(() => {});
-        } catch {}
+        persistSubmittedExamLocally(res);
 
         if (draftStorageKey) {
           try { sessionStorage.removeItem(draftStorageKey); } catch {}
@@ -1523,8 +1731,36 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </span>
           </div>
 
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            {[
+              { id: 'all' as const, label: 'الكل' },
+              { id: 'رابع' as const, label: 'الصف الرابع' },
+              { id: 'خامس' as const, label: 'الصف الخامس' },
+              { id: 'سادس' as const, label: 'الصف السادس' },
+              { id: 'أولى إعدادي' as const, label: 'أولى إعدادي' },
+              { id: 'بكالوريا' as const, label: 'المتقدم واللغات' }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setLobbyGradeFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer border ${
+                  lobbyGradeFilter === tab.id
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : isDarkMode
+                    ? 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-            {availablePublicExams.map((exam) => (
+            {availablePublicExams
+              .filter((exam) => lobbyGradeFilter === 'all' || exam.gradeKey === lobbyGradeFilter)
+              .map((exam) => (
               <div
                 key={exam.id}
                 className={`${cardClasses} border hover:border-blue-500/80 rounded-2xl p-4 sm:p-5 shadow-md hover:shadow-xl transition-all flex flex-col justify-between gap-3 group`}

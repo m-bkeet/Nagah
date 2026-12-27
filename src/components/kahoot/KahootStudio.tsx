@@ -1618,7 +1618,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       if (document.fullscreenElement) {
         await document.exitFullscreen();
       } else {
-        const target = studioRootRef.current || document.documentElement;
+        const target = document.documentElement;
         if (target && typeof target.requestFullscreen === 'function') {
           await target.requestFullscreen();
         } else {

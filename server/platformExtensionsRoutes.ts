@@ -430,6 +430,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   });
 
   apiRouter.get('/lab-agents/overview', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const requestedBranch = String(req.query.branchId || 'all');
     const userBranch = req.user?.branchId;
     // Non-admins cannot query foreign branches
@@ -535,6 +536,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   // Zero-touch automatic enrollment for Windows Lab PCs (registers ONCE permanently by MAC/hostname)
   const autoEnrollLimiter = createRateLimiter(30, 60_000);
   apiRouter.post('/lab-agents/agent/auto-enroll', autoEnrollLimiter, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     try {
       const { deviceId, deviceToken, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
       const cleanName = String(machineName || '').trim();
@@ -746,6 +748,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
 
   // Agent-to-server authenticated heartbeat & command ACK (per-device revocable token)
   apiRouter.post('/lab-agents/agent/heartbeat', agentHeartbeatLimiter, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const deviceId = String(req.headers['x-lab-device-id'] || req.body?.deviceId || '').trim();
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -774,6 +777,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   });
 
   apiRouter.post('/lab-agents/agent/command-ack', agentHeartbeatLimiter, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const deviceId = String(req.headers['x-lab-device-id'] || req.body?.deviceId || '').trim();
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';

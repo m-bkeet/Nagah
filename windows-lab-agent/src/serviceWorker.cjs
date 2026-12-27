@@ -237,17 +237,27 @@ class NagahLabService {
         const cfg = this.connectionManager.getConfig();
         const events = [...this.uiEventsQueue];
         this.uiEventsQueue = [];
+        let buildTimeFormatted = '';
+        try {
+          const stat = fs.statSync(path.join(__dirname, '..', 'package.json'));
+          const d = stat.mtime || new Date();
+          const pad = (n) => String(n).padStart(2, '0');
+          buildTimeFormatted = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+        } catch {}
         return res.end(
           JSON.stringify({
             ok: true,
             appRole: this.appRole,
             agentVersion: pkg.version,
+            buildTimeFormatted,
             registered: Boolean(cfg.deviceId && cfg.deviceToken),
             deviceId: cfg.deviceId,
             machineName: cfg.machineName,
             branchId: cfg.branchId,
             labName: cfg.labName,
             connectionMode: cfg.mode,
+            localServerUrl: cfg.localServerUrl || '',
+            cloudServerUrl: cfg.cloudServerUrl || 'https://ngah.vercel.app',
             activeChannel: this.connectionManager.activeChannel,
             activeServerUrl: this.connectionManager.activeEndpoint || this.connectionManager.getHubState().lastWorkingServerUrl || cfg.localServerUrl || cfg.cloudServerUrl,
             offlineQueueCount: this.connectionManager.offlineQueue.length,
@@ -450,6 +460,14 @@ class NagahLabService {
 
       res.statusCode = 404;
       res.end(JSON.stringify({ ok: false, error: 'Not found' }));
+    });
+
+    this.ipcServer.on('error', (err) => {
+      if (err && err.code === 'EADDRINUSE') {
+        appendDiagnosticLog('WARN', 'ServiceWorker', `IPC port ${IPC_PORT} already in use — reusing running local service without crashing`);
+        return;
+      }
+      appendDiagnosticLog('ERROR', 'ServiceWorker', 'IPC server error', { error: String(err?.message || err) });
     });
 
     this.ipcServer.listen(IPC_PORT, IPC_HOST, () => {

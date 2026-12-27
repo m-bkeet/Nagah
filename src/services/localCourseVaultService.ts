@@ -7,6 +7,8 @@ const STORE_NAME = 'vault_kv';
 const CONSENT_KEY = 'nagah_local_vault_consent_v1';
 const OUTBOX_KEY = 'nagah_session_outbox_v1';
 const LAST_SYNC_TS_KEY = 'nagah_last_remote_sync_ts_v1';
+const DISMISSED_SYNC_TS_KEY = 'nagah_dismissed_remote_sync_ts';
+const SNOOZE_UNTIL_KEY = 'nagah_remote_sync_snooze_until';
 const BUNDLE_PREFIX = 'nagah_group_bundle_';
 
 export interface OutboxOp {
@@ -340,7 +342,17 @@ export async function flushSessionOutbox(options?: {
 
 export function markRemoteSyncSeenNow(ts = Date.now()) {
   try {
-    localStorage.setItem(LAST_SYNC_TS_KEY, String(ts));
+    const safeTs = Math.max(Number(ts) || Date.now(), Number(localStorage.getItem(LAST_SYNC_TS_KEY) || 0) || 0);
+    localStorage.setItem(LAST_SYNC_TS_KEY, String(safeTs));
+    localStorage.removeItem(SNOOZE_UNTIL_KEY);
+  } catch {}
+}
+
+export function dismissRemoteUpdateForVersion(ts = Date.now()) {
+  try {
+    const safeTs = Math.max(Number(ts) || Date.now(), Number(localStorage.getItem(DISMISSED_SYNC_TS_KEY) || 0) || 0);
+    localStorage.setItem(DISMISSED_SYNC_TS_KEY, String(safeTs));
+    localStorage.setItem(SNOOZE_UNTIL_KEY, String(Date.now() + 2 * 60 * 60 * 1000));
   } catch {}
 }
 
@@ -360,10 +372,22 @@ export async function checkRemoteDeltaPromptOnce(): Promise<{
   }
   try {
     const since = Number(localStorage.getItem(LAST_SYNC_TS_KEY) || 0) || 0;
+    if (since === 0) {
+      // First visit on a fresh browser/origin: baseline timestamp to now instead of matching historical writes
+      markRemoteSyncSeenNow(Date.now());
+      return { hasUpdates: false, lastMetaUpdate: 0, mode: 'remote' };
+    }
+    const snoozeUntil = Number(localStorage.getItem(SNOOZE_UNTIL_KEY) || 0) || 0;
+    if (Date.now() < snoozeUntil) {
+      return { hasUpdates: false, lastMetaUpdate: 0, mode: 'remote' };
+    }
+    const dismissedTs = Number(localStorage.getItem(DISMISSED_SYNC_TS_KEY) || 0) || 0;
     const res = await api.checkRemoteSync(since);
+    const lastMetaUpdate = Number(res?.lastMetaUpdate || 0);
+    const hasNewer = Boolean(res?.hasChangesSince) && lastMetaUpdate > Math.max(since, dismissedTs);
     return {
-      hasUpdates: Boolean(res?.hasChangesSince),
-      lastMetaUpdate: Number(res?.lastMetaUpdate || 0),
+      hasUpdates: hasNewer,
+      lastMetaUpdate,
       mode: 'remote'
     };
   } catch {

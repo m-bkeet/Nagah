@@ -6,6 +6,7 @@ import { SocialPublishingStudioModal } from '../components/SocialPublishingStudi
 import { LectureExcellenceCertificateModal, LectureCertificateInitialData } from '../components/LectureExcellenceCertificateModal';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import { getSavedActiveGroupId, resolveConcreteGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 import {
   Trophy,
   Award,
@@ -297,10 +298,14 @@ export const PointsView: React.FC = () => {
                 className="appearance-none bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 hover:border-amber-500 dark:hover:border-amber-500/60 rounded-2xl pr-4 pl-9 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40 transition-all cursor-pointer shadow-xs"
               >
                 <option value="all">🌐 جميع المجموعات والجلسات</option>
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    👥 {g.name}
-                  </option>
+                {buildStructuredGroupOptgroups(groups, ctxCourses).map((sec) => (
+                  <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                    {sec.groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        👥 {g.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
               <ChevronDown className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />

@@ -340,46 +340,651 @@ export async function exportRevisionDeckToPptx(fileName: string, slides: Revisio
   setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
+const ACCENT_PALETTE: Record<string, { header: string; bg: string; border: string; badge: string; text: string }> = {
+  indigo: { header: '#3730a3', bg: '#eef2ff', border: '#c7d2fe', badge: '#4f46e5', text: '#312e81' },
+  emerald: { header: '#065f46', bg: '#ecfdf5', border: '#a7f3d0', badge: '#059669', text: '#064e3b' },
+  amber: { header: '#92400e', bg: '#fffbeb', border: '#fde68a', badge: '#d97706', text: '#78350f' },
+  rose: { header: '#9f1239', bg: '#fff1f2', border: '#fecdd3', badge: '#e11d48', text: '#881337' },
+  sky: { header: '#075985', bg: '#f0f9ff', border: '#bae6fd', badge: '#0284c7', text: '#0c4a6e' },
+  violet: { header: '#5b21b6', bg: '#f5f3ff', border: '#ddd6fe', badge: '#7c3aed', text: '#4c1d95' }
+};
+
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    const test = current ? `${current} ${w}` : w;
+    if (ctx.measureText(test).width > maxWidth && current) {
+      lines.push(current);
+      current = w;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 /**
- * Wraps text on an HTML5 canvas cleanly and returns the new Y coordinate.
+ * Draws a bullet line with automatic bold colored key-term highlighting before the first colon `:`.
  */
-function drawWrappedText(
+function drawStyledBulletLines(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
   y: number,
   maxWidth: number,
-  lineHeight: number
+  fontSize: number,
+  lineHeight: number,
+  accentColor: string,
+  dryRun = false
 ): number {
-  const words = text.split(' ');
+  const clean = String(text || '').trim();
+  const colonIdx = clean.indexOf(':');
+  const hasLead = colonIdx > 0 && colonIdx <= 42;
+  const lead = hasLead ? clean.slice(0, colonIdx + 1) : '';
+
+  ctx.font = `600 ${fontSize}px Plus Jakarta Sans, system-ui, -apple-system, sans-serif`;
+  const words = clean.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
   let line = '';
-  let curY = y;
-  for (let i = 0; i < words.length; i++) {
-    const test = line ? `${line} ${words[i]}` : words[i];
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
     if (ctx.measureText(test).width > maxWidth && line) {
-      ctx.fillText(line, x, curY);
-      line = words[i];
-      curY += lineHeight;
+      lines.push(line);
+      line = w;
     } else {
       line = test;
     }
   }
-  if (line) {
-    ctx.fillText(line, x, curY);
+  if (line) lines.push(line);
+
+  if (dryRun) {
+    return y + lines.length * lineHeight;
+  }
+
+  let remainingLeadChars = lead.length;
+  let curY = y;
+  ctx.textAlign = 'left';
+  for (const ln of lines) {
+    if (remainingLeadChars > 0) {
+      const splitAt = Math.min(ln.length, remainingLeadChars);
+      const leadPart = ln.slice(0, splitAt);
+      const restPart = ln.slice(splitAt);
+      ctx.font = `800 ${fontSize}px Plus Jakarta Sans, system-ui, -apple-system, sans-serif`;
+      ctx.fillStyle = accentColor;
+      ctx.fillText(leadPart, x, curY);
+      const leadW = ctx.measureText(leadPart).width;
+      if (restPart) {
+        ctx.font = `600 ${fontSize}px Plus Jakarta Sans, system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(restPart, x + leadW, curY);
+      }
+      remainingLeadChars = Math.max(0, remainingLeadChars - splitAt - 1);
+    } else {
+      ctx.font = `600 ${fontSize}px Plus Jakarta Sans, system-ui, -apple-system, sans-serif`;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText(ln, x, curY);
+    }
     curY += lineHeight;
   }
   return curY;
 }
 
 /**
- * Renders a RevisionSlide into a crisp 16:9 JPEG data URL (ready for instant live broadcasting
- * or importing into LabPresentationStudio with Whiteboard drawing).
+ * Expands crammed run-on bullets (e.g., "Benefits: a, b, c" or "5 Examples: a · b · c") into clean vertical items.
+ */
+function expandSmartBullets(bullets: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of bullets) {
+    const text = String(raw || '').trim();
+    if (!text) continue;
+    if (text.includes(' · ') && text.length > 70) {
+      const colonIdx = text.indexOf(':');
+      if (colonIdx > 0 && colonIdx < 36) {
+        const prefix = text.slice(0, colonIdx + 1).trim();
+        const parts = text.slice(colonIdx + 1).split(' · ').map((p) => p.trim()).filter(Boolean);
+        if (parts.length >= 3) {
+          out.push(prefix);
+          parts.forEach((p) => out.push(p));
+          continue;
+        }
+      }
+    }
+    out.push(text);
+  }
+  return out;
+}
+
+/**
+ * Draws a full-height structured section card with auto-scaled typography so there is ZERO empty void.
+ */
+function drawSectionCard(
+  ctx: CanvasRenderingContext2D,
+  sec: RevisionSlide['sections'][number],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  themeColor: string
+) {
+  const pal = ACCENT_PALETTE[sec.accent || 'indigo'] || ACCENT_PALETTE.indigo;
+
+  // Card shell
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = pal.border;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 20);
+  ctx.fill();
+  ctx.stroke();
+
+  // Header ribbon inside card
+  const headerH = 54;
+  ctx.fillStyle = pal.bg;
+  ctx.beginPath();
+  ctx.roundRect(x + 2, y + 2, w - 4, headerH, [18, 18, 0, 0]);
+  ctx.fill();
+  ctx.strokeStyle = pal.border;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x + 2, y + headerH + 2);
+  ctx.lineTo(x + w - 2, y + headerH + 2);
+  ctx.stroke();
+
+  // Section English heading (left) + Arabic heading (right)
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = pal.header;
+  const headingMaxW = sec.headingAr ? w * 0.62 : w - 40;
+  let headFont = 22;
+  ctx.font = `900 ${headFont}px Plus Jakarta Sans, system-ui, sans-serif`;
+  while (headFont > 15 && ctx.measureText(sec.heading).width > headingMaxW) {
+    headFont -= 1;
+    ctx.font = `900 ${headFont}px Plus Jakarta Sans, system-ui, sans-serif`;
+  }
+  ctx.fillText(sec.heading, x + 22, y + headerH / 2 + 2);
+
+  if (sec.headingAr) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.text;
+    ctx.font = '800 18px Cairo, Tajawal, system-ui, sans-serif';
+    ctx.fillText(sec.headingAr, x + w - 22, y + headerH / 2 + 2);
+  }
+
+  // Body bullets with dynamic auto-scale to comfortably fill card height!
+  const items = expandSmartBullets(sec.bullets);
+  const bodyTop = y + headerH + 22;
+  const availH = Math.max(80, h - headerH - 36);
+  const textX = x + 56;
+  const textMaxW = Math.max(140, w - 78);
+
+  let chosenFont = 24;
+  let chosenLineH = 34;
+  let chosenGap = 18;
+  let measuredTotalH = 0;
+
+  for (const candidateFont of [26, 24, 22, 20, 18, 16.5, 15]) {
+    const lh = Math.round(candidateFont * 1.38);
+    const gap = Math.round(candidateFont * 0.68);
+    let total = 0;
+    for (const item of items) {
+      const endY = drawStyledBulletLines(ctx, item, textX, 0, textMaxW, candidateFont, lh, pal.badge || themeColor, true);
+      total += Math.max(lh, endY) + gap;
+    }
+    total = Math.max(0, total - gap);
+    chosenFont = candidateFont;
+    chosenLineH = lh;
+    chosenGap = gap;
+    measuredTotalH = total;
+    if (total <= availH) break;
+  }
+
+  // Distribute extra vertical breathing room gently so card looks full & balanced (never jammed at top!)
+  const extraSpace = Math.max(0, availH - measuredTotalH);
+  const distributedGap = items.length > 1
+    ? chosenGap + Math.min(34, Math.floor((extraSpace * 0.6) / (items.length - 1)))
+    : chosenGap;
+  const startOffset = items.length === 1 ? Math.min(48, Math.floor(extraSpace * 0.35)) : Math.min(28, Math.floor(extraSpace * 0.18));
+
+  ctx.textBaseline = 'alphabetic';
+  let curY = bodyTop + startOffset + chosenFont;
+
+  items.forEach((item, idx) => {
+    if (curY > y + h - 10) return;
+    // Numbered circular badge
+    const badgeR = Math.max(12, Math.min(15, Math.round(chosenFont * 0.62)));
+    const badgeCx = x + 30;
+    const badgeCy = curY - Math.round(chosenFont * 0.32);
+
+    ctx.fillStyle = pal.badge || themeColor;
+    ctx.beginPath();
+    ctx.arc(badgeCx, badgeCy, badgeR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `900 ${Math.max(12, Math.round(badgeR * 1.05))}px Plus Jakarta Sans, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(idx + 1), badgeCx, badgeCy + 1);
+    ctx.textBaseline = 'alphabetic';
+
+    const nextY = drawStyledBulletLines(ctx, item, textX, curY, textMaxW, chosenFont, chosenLineH, pal.header, false);
+    curY = nextY + distributedGap;
+  });
+
+  ctx.restore();
+}
+
+/**
+ * Draws a crisp Vector Circular Hub-and-Spoke Infographic inside the given bounding box.
+ */
+function drawRadialHubInfographic(
+  ctx: CanvasRenderingContext2D,
+  hub: NonNullable<RevisionSlide['radialHub']>,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  themeColor: string
+) {
+  ctx.save();
+  // Clean soft container
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 22);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle top label ribbon
+  if (hub.centerAr) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 2, w - 4, 44, [20, 20, 0, 0]);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = themeColor || '#2563eb';
+    ctx.font = '900 20px Cairo, Tajawal, system-ui, sans-serif';
+    ctx.fillText(hub.centerAr, x + w / 2, y + 24);
+  }
+
+  const stageTop = hub.centerAr ? y + 48 : y + 12;
+  const stageH = h - (stageTop - y) - 12;
+  const cx = x + w / 2;
+  const cy = stageTop + stageH / 2;
+
+  const nodes = hub.nodes || [];
+  const count = Math.max(1, nodes.length);
+  const hubR = count >= 7 ? 74 : 84;
+  const orbitRx = Math.min(w * 0.34, 215);
+  const orbitRy = Math.min(stageH * 0.365, 205);
+
+  // Decorative dashed orbit circle
+  ctx.save();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([7, 7]);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, orbitRx * 0.78, orbitRy * 0.78, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  const nodeW = count >= 7 ? 176 : count >= 6 ? 186 : 204;
+  const nodeH = count >= 7 ? 56 : 68;
+  const fallbackColors = ['#2563eb', '#059669', '#d97706', '#7c3aed', '#e11d48', '#0284c7', '#ea580c', '#16a34a'];
+
+  // Spokes first (behind center & nodes)
+  nodes.forEach((node, i) => {
+    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / count;
+    const nx = cx + Math.cos(angle) * orbitRx;
+    const ny = cy + Math.sin(angle) * orbitRy;
+    const col = node.color || fallbackColors[i % fallbackColors.length];
+    ctx.strokeStyle = `${col}88`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(nx, ny);
+    ctx.stroke();
+  });
+
+  // Central Hub Circle
+  const grad = ctx.createLinearGradient(cx - hubR, cy - hubR, cx + hubR, cy + hubR);
+  grad.addColorStop(0, themeColor || '#2563eb');
+  grad.addColorStop(1, '#1e3a8a');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, hubR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // Center Hub Text
+  const hubLines = String(hub.centerEn || '').split('\n').filter(Boolean);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const hubFont = hubLines.length >= 3 ? 16 : 19;
+  const hubLH = hubFont + 5;
+  ctx.font = `900 ${hubFont}px Plus Jakarta Sans, system-ui, sans-serif`;
+  hubLines.forEach((ln, li) => {
+    const ly = cy + (li - (hubLines.length - 1) / 2) * hubLH;
+    ctx.fillText(ln, cx, ly);
+  });
+
+  // Satellite Nodes arranged cleanly in a circle
+  nodes.forEach((node, i) => {
+    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / count;
+    let nx = cx + Math.cos(angle) * orbitRx;
+    let ny = cy + Math.sin(angle) * orbitRy;
+    // Clamp inside container bounds so zero clipping!
+    nx = Math.max(x + nodeW / 2 + 12, Math.min(x + w - nodeW / 2 - 12, nx));
+    ny = Math.max(stageTop + nodeH / 2 + 6, Math.min(y + h - nodeH / 2 - 10, ny));
+
+    const col = node.color || fallbackColors[i % fallbackColors.length];
+    const rx = nx - nodeW / 2;
+    const ry = ny - nodeH / 2;
+
+    // Soft node card
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, nodeW, nodeH, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    // Colored number pill circle on left edge
+    const numR = 14;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(rx + 20, ny, numR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 13px Plus Jakarta Sans, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), rx + 20, ny + 1);
+
+    // Node Title + Optional Subtitle
+    ctx.textAlign = 'left';
+    const textLeft = rx + 40;
+    const maxTxtW = nodeW - 48;
+    const titleFont = node.subtitle ? 14.5 : 15;
+    ctx.font = `800 ${titleFont}px Plus Jakarta Sans, system-ui, sans-serif`;
+    ctx.fillStyle = '#0f172a';
+    const titleLines = wrapLines(ctx, node.title, maxTxtW).slice(0, 2);
+
+    if (node.subtitle) {
+      ctx.fillText(titleLines[0] || node.title, textLeft, ny - 10);
+      ctx.font = '600 12.5px Plus Jakarta Sans, system-ui, sans-serif';
+      ctx.fillStyle = '#475569';
+      const subLines = wrapLines(ctx, node.subtitle, maxTxtW).slice(0, 1);
+      ctx.fillText(subLines[0] || node.subtitle, textLeft, ny + 11);
+    } else if (titleLines.length === 2) {
+      ctx.fillText(titleLines[0], textLeft, ny - 9);
+      ctx.fillText(titleLines[1], textLeft, ny + 10);
+    } else {
+      ctx.fillText(titleLines[0] || node.title, textLeft, ny + 1);
+    }
+  });
+
+  ctx.restore();
+}
+
+/**
+ * Single-Source-of-Truth 16:9 Vector Canvas Renderer used IDENTICALLY on BOTH
+ * the Trainer's Interactive Stage AND the Broadcast Image pushed to Students!
+ * Guarantees 100% identical layout and pixel-exact Pen/Highlighter/Laser alignment.
+ */
+export function drawRevisionSlideToCanvas(
+  ctx: CanvasRenderingContext2D,
+  slide: RevisionSlide,
+  width = 1440,
+  height = 810,
+  slideIndex?: number,
+  totalSlides?: number
+): void {
+  const theme = slide.themeColor || '#2563eb';
+  ctx.save();
+
+  // 1. Crisp bright off-white studio background
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Crisp Gradient Header Banner (0 .. 104px)
+  const headerH = 104;
+  const hGrad = ctx.createLinearGradient(0, 0, width, 0);
+  hGrad.addColorStop(0, theme);
+  hGrad.addColorStop(1, '#1d4ed8');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, width, headerH);
+
+  // Subtitle (top-left)
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = '800 17px Plus Jakarta Sans, system-ui, sans-serif';
+  ctx.fillText(
+    (slide.subtitle || `Unit ${slide.unitNumber} · Lesson ${slide.lessonNumber}`).toUpperCase(),
+    36,
+    34
+  );
+
+  // Main English Title (left)
+  ctx.fillStyle = '#ffffff';
+  let titleSize = 36;
+  ctx.font = `900 ${titleSize}px Plus Jakarta Sans, system-ui, sans-serif`;
+  while (titleSize > 24 && ctx.measureText(slide.titleEn).width > width * 0.62) {
+    titleSize -= 2;
+    ctx.font = `900 ${titleSize}px Plus Jakarta Sans, system-ui, sans-serif`;
+  }
+  ctx.fillText(slide.titleEn, 36, 80);
+
+  // Slide Index Pill + Arabic Title (right)
+  ctx.textAlign = 'right';
+  if (typeof slideIndex === 'number' && typeof totalSlides === 'number' && totalSlides > 0) {
+    const pillText = `${slideIndex + 1} / ${totalSlides}`;
+    ctx.font = '900 16px Plus Jakarta Sans, system-ui, sans-serif';
+    const pw = ctx.measureText(pillText).width + 26;
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.roundRect(width - 36 - pw, 14, pw, 28, 14);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pillText, width - 36 - pw / 2, 28);
+  }
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#f8fafc';
+  let arSize = 24;
+  ctx.font = `900 ${arSize}px Cairo, Tajawal, system-ui, sans-serif`;
+  while (arSize > 17 && ctx.measureText(slide.titleAr).width > width * 0.36) {
+    arSize -= 1;
+    ctx.font = `900 ${arSize}px Cairo, Tajawal, system-ui, sans-serif`;
+  }
+  ctx.fillText(slide.titleAr, width - 36, 82);
+
+  // 3. Main Content Area (118 .. 728px -> 610px FULL HEIGHT!)
+  const padX = 28;
+  const contentTop = headerH + 16;
+  const footerH = 62;
+  const footerTop = height - footerH - 14;
+  const contentH = footerTop - contentTop - 14;
+  const contentW = width - padX * 2;
+
+  if (slide.radialHub && slide.radialHub.nodes?.length) {
+    // INFOGRAPHIC SPLIT MODE: Structured Cards (Left 50%) + Circular Hub-and-Spoke Diagram (Right 48.5%)
+    const gap = 20;
+    const leftW = Math.round(contentW * 0.50);
+    const rightW = contentW - leftW - gap;
+    const leftX = padX;
+    const rightX = padX + leftW + gap;
+
+    const secs = slide.sections || [];
+    if (secs.length >= 2) {
+      // Split left column vertically proportionally by bullet count
+      const weights = secs.map((s) => Math.max(2, s.bullets.length));
+      const totalW = weights.reduce((a, b) => a + b, 0);
+      const vGap = 16;
+      const availV = contentH - vGap * (secs.length - 1);
+      let cy = contentTop;
+      secs.forEach((sec, idx) => {
+        const sh =
+          idx === secs.length - 1
+            ? contentTop + contentH - cy
+            : Math.round((availV * weights[idx]) / totalW);
+        drawSectionCard(ctx, sec, leftX, cy, leftW, sh, theme);
+        cy += sh + vGap;
+      });
+    } else if (secs.length === 1) {
+      drawSectionCard(ctx, secs[0], leftX, contentTop, leftW, contentH, theme);
+    }
+
+    drawRadialHubInfographic(ctx, slide.radialHub, rightX, contentTop, rightW, contentH, theme);
+  } else if (slide.table && slide.table.rows.length > 0) {
+    // FULL-HEIGHT TABLE MODE (+ optional sleek top intro strip)
+    let tableTop = contentTop;
+    if (slide.sections.length > 0) {
+      const introH = Math.min(165, Math.max(118, slide.sections[0].bullets.length * 42 + 68));
+      drawSectionCard(ctx, slide.sections[0], padX, contentTop, contentW, introH, theme);
+      tableTop = contentTop + introH + 16;
+    }
+
+    const tableH = Math.max(240, contentTop + contentH - tableTop);
+    const colCount = Math.max(1, slide.table.headers.length);
+    const colWidths =
+      colCount === 2
+        ? [Math.round(contentW * 0.34), contentW - Math.round(contentW * 0.34)]
+        : Array.from({ length: colCount }, () => Math.floor(contentW / colCount));
+
+    // Rounded table frame
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(padX, tableTop, contentW, tableH, 18);
+    ctx.clip();
+
+    const rowCount = slide.table.rows.length;
+    const thH = Math.min(54, Math.max(42, Math.floor(tableH / (rowCount + 1.2))));
+    const rowH = Math.floor((tableH - thH) / rowCount);
+
+    // Table Header
+    ctx.fillStyle = theme;
+    ctx.fillRect(padX, tableTop, contentW, thH);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 20px Plus Jakarta Sans, system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    let hx = padX;
+    slide.table.headers.forEach((h, ci) => {
+      ctx.fillText(h, hx + 22, tableTop + thH / 2);
+      hx += colWidths[ci];
+    });
+
+    // Table Data Rows
+    const cellFont = rowH >= 64 ? 20 : rowH >= 50 ? 18 : 16;
+    slide.table.rows.forEach((row, ri) => {
+      const ry = tableTop + thH + ri * rowH;
+      ctx.fillStyle = ri % 2 === 0 ? '#f8fafc' : '#ffffff';
+      ctx.fillRect(padX, ry, contentW, rowH);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(padX, ry);
+      ctx.lineTo(padX + contentW, ry);
+      ctx.stroke();
+
+      let cx = padX;
+      row.forEach((cell, ci) => {
+        ctx.fillStyle = ci === 0 ? theme : '#0f172a';
+        ctx.font = `${ci === 0 ? '900' : '600'} ${cellFont}px Plus Jakarta Sans, system-ui, sans-serif`;
+        const lines = wrapLines(ctx, cell, colWidths[ci] - 40).slice(0, 2);
+        const lh = cellFont + 5;
+        lines.forEach((ln, li) => {
+          const ly = ry + rowH / 2 + (li - (lines.length - 1) / 2) * lh;
+          ctx.fillText(ln, cx + 22, ly);
+        });
+        cx += colWidths[ci];
+      });
+    });
+
+    ctx.restore();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(padX, tableTop, contentW, tableH, 18);
+    ctx.stroke();
+  } else {
+    // FULL-HEIGHT BALANCED 2-COLUMN OR 1-COLUMN STRUCTURED CARDS
+    const secs = slide.sections || [];
+    if (secs.length >= 2) {
+      const gap = 22;
+      const colW = Math.floor((contentW - gap) / 2);
+      if (secs.length === 2) {
+        drawSectionCard(ctx, secs[0], padX, contentTop, colW, contentH, theme);
+        drawSectionCard(ctx, secs[1], padX + colW + gap, contentTop, contentW - colW - gap, contentH, theme);
+      } else {
+        const rows = Math.ceil(secs.length / 2);
+        const rowH = Math.floor((contentH - gap * (rows - 1)) / rows);
+        secs.forEach((sec, idx) => {
+          const r = Math.floor(idx / 2);
+          const c = idx % 2;
+          const isLastOdd = idx === secs.length - 1 && secs.length % 2 === 1;
+          const cardW = isLastOdd ? contentW : colW;
+          drawSectionCard(ctx, sec, padX + c * (colW + gap), contentTop + r * (rowH + gap), cardW, rowH, theme);
+        });
+      }
+    } else if (secs.length === 1) {
+      drawSectionCard(ctx, secs[0], padX, contentTop, contentW, contentH, theme);
+    }
+  }
+
+  // 4. Crisp High-Contrast Arabic Key Takeaway Strip (Bottom)
+  ctx.fillStyle = '#fffbeb';
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(padX, footerTop, contentW, footerH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  const takeawayText = `الخلاصة: ${slide.keyTakeawayAr}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#78350f';
+  let tkFont = 22;
+  ctx.font = `900 ${tkFont}px Cairo, Tajawal, system-ui, sans-serif`;
+  while (tkFont > 15 && ctx.measureText(takeawayText).width > contentW - 56) {
+    tkFont -= 1;
+    ctx.font = `900 ${tkFont}px Cairo, Tajawal, system-ui, sans-serif`;
+  }
+  ctx.fillText(takeawayText, padX + contentW - 24, footerTop + footerH / 2 + 1);
+
+  ctx.restore();
+}
+
+/**
+ * Renders a RevisionSlide into a crisp 16:9 JPEG data URL (100% pixel-identical to Trainer Stage + Annotations).
  */
 export function renderRevisionSlideToDataUrl(
   slide: RevisionSlide,
-  width = 1280,
-  height = 720,
-  annotationCanvas?: HTMLCanvasElement | null
+  width = 1440,
+  height = 810,
+  annotationCanvas?: HTMLCanvasElement | null,
+  slideIndex?: number,
+  totalSlides?: number,
+  laserCanvas?: HTMLCanvasElement | null
 ): string {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -387,114 +992,17 @@ export function renderRevisionSlideToDataUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
-  // Clean light canvas background
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(0, 0, width, height);
+  drawRevisionSlideToCanvas(ctx, slide, width, height, slideIndex, totalSlides);
 
-  // Header band
-  ctx.fillStyle = slide.themeColor || '#2563eb';
-  ctx.fillRect(0, 0, width, 134);
-
-  // Subtitle + Unit badge
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#e0e7ff';
-  ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
-  ctx.fillText(slide.subtitle || `Unit ${slide.unitNumber} · Lesson ${slide.lessonNumber}`, 44, 38);
-
-  // English Title
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 32px system-ui, -apple-system, sans-serif';
-  ctx.fillText(slide.titleEn, 44, 80);
-
-  // Arabic Title (right aligned)
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#f1f5f9';
-  ctx.font = 'bold 24px Cairo, Tajawal, system-ui, sans-serif';
-  ctx.fillText(slide.titleAr, width - 44, 114);
-
-  // Main Card
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(36, 152, width - 72, height - 246, 18);
-  ctx.fill();
-  ctx.stroke();
-
-  // Body Sections
-  let y = 192;
-  ctx.textAlign = 'left';
-  for (const sec of slide.sections) {
-    ctx.fillStyle = slide.themeColor || '#2563eb';
-    ctx.font = '800 22px system-ui, sans-serif';
-    ctx.fillText(sec.heading, 64, y);
-    if (sec.headingAr) {
-      ctx.textAlign = 'right';
-      ctx.font = '700 18px Cairo, system-ui, sans-serif';
-      ctx.fillText(sec.headingAr, width - 64, y);
-      ctx.textAlign = 'left';
-    }
-    y += 30;
-    ctx.fillStyle = '#1e293b';
-    ctx.font = '600 19px system-ui, sans-serif';
-    for (const b of sec.bullets) {
-      y = drawWrappedText(ctx, `•  ${b}`, 74, y, width - 148, 26);
-      y += 4;
-    }
-    y += 10;
-  }
-
-  // Optional Table
-  if (slide.table && slide.table.rows.length > 0 && y < height - 150) {
-    const colCount = slide.table.headers.length;
-    const tableW = width - 128;
-    const colW = tableW / Math.max(1, colCount);
-    const rowH = Math.min(38, Math.floor((height - 108 - y) / (slide.table.rows.length + 1)));
-
-    // Header row
-    ctx.fillStyle = slide.themeColor || '#2563eb';
-    ctx.fillRect(64, y - 16, tableW, rowH);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 16px system-ui, sans-serif';
-    slide.table.headers.forEach((h, ci) => {
-      ctx.fillText(h, 74 + ci * colW, y + rowH - 26);
-    });
-    y += rowH - 16;
-
-    // Data rows
-    slide.table.rows.forEach((row, ri) => {
-      ctx.fillStyle = ri % 2 === 0 ? '#f8fafc' : '#ffffff';
-      ctx.fillRect(64, y, tableW, rowH);
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.strokeRect(64, y, tableW, rowH);
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '600 15px system-ui, sans-serif';
-      row.forEach((cell, ci) => {
-        const clipped = cell.length > 56 ? `${cell.slice(0, 53)}...` : cell;
-        ctx.fillText(clipped, 74 + ci * colW, y + rowH - 12);
-      });
-      y += rowH;
-    });
-  }
-
-  // Takeaway Footer
-  ctx.fillStyle = '#eff6ff';
-  ctx.strokeStyle = slide.themeColor || '#2563eb';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(36, height - 76, width - 72, 56, 14);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#1e3a8a';
-  ctx.font = 'bold 20px Cairo, Tajawal, system-ui, sans-serif';
-  ctx.fillText(`💡 خلاصة الدرس: ${slide.keyTakeawayAr}`, width - 58, height - 41);
-
-  // Merge whiteboard annotations if supplied
+  // Composite trainer whiteboard annotations at 1:1 exact coordinates
   if (annotationCanvas && annotationCanvas.width > 0 && annotationCanvas.height > 0) {
     ctx.drawImage(annotationCanvas, 0, 0, width, height);
   }
 
-  return canvas.toDataURL('image/jpeg', 0.84);
+  // Composite transient glowing Smart Laser ink at 1:1 exact coordinates
+  if (laserCanvas && laserCanvas.width > 0 && laserCanvas.height > 0) {
+    ctx.drawImage(laserCanvas, 0, 0, width, height);
+  }
+
+  return canvas.toDataURL('image/jpeg', 0.88);
 }

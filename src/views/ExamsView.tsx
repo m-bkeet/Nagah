@@ -55,7 +55,8 @@ import {
   Trophy,
   Share2,
   Copy,
-  Printer
+  Printer,
+  Radio
 } from 'lucide-react';
 import {
   Exam,
@@ -113,6 +114,14 @@ import { SelectTopStudentsPrintModal, SelectableTopCandidate } from '../componen
 import { PassingRosterAndEvalModal, PassingStudentRow } from '../components/PassingRosterAndEvalModal';
 import { printExecutiveExamReport } from '../utils/examReportPrintHelper';
 import { Grade6RevisionSummariesPanel } from '../components/exams/Grade6RevisionSummariesPanel';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
+import { audioService } from '../services/audioService';
+import {
+  mergeServerAndLocalExams,
+  loadLocalExamQuestions,
+  saveLocalExamQuestions,
+  markExamDeletedLocally
+} from '../utils/localExamsVault';
 
 export const ExamsView: React.FC = () => {
   const { 
@@ -163,6 +172,7 @@ export const ExamsView: React.FC = () => {
   const [courseFilter, setCourseFilter] = useState('all');
   const [examListSearch, setExamListSearch] = useState('');
   const [examListCourseFilter, setExamListCourseFilter] = useState('all');
+  const [examListGradeFilter, setExamListGradeFilter] = useState<'all' | 'grade4' | 'grade5' | 'grade6' | 'prep1' | 'prep3' | 'sec2'>('all');
   const [examListGroupFilter, setExamListGroupFilter] = useState(() => resolveConcreteGroupId(getSavedActiveGroupId()) || 'all');
 
   useEffect(() => {
@@ -568,6 +578,149 @@ export const ExamsView: React.FC = () => {
     };
   }, [activeTab, kioskExam]);
 
+  // Live Lab Broadcast State (allows launching any exam directly onto connected lab screens)
+  const [liveBroadcastExamId, setLiveBroadcastExamId] = useState<string | null>(null);
+  const [broadcastingExamId, setBroadcastingExamId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/lab/active-activity/status')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active) return;
+        const exId = d?.activity?.platform === 'NagahExam' ? String(d.activity.examId || '') : '';
+        setLiveBroadcastExamId(exId || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
+
+  const handleStopLiveExamBroadcast = async () => {
+    try {
+      const res = await fetch('/api/lab/active-activity/clear', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true)
+      }).then((r) => r.json()).catch(() => null);
+      if (res?.success) {
+        setLiveBroadcastExamId(null);
+        showToast('تم إيقاف البث المباشر للاختبار على شاشات المعمل', 'info');
+      } else {
+        showToast(res?.error || 'تعذر إيقاف البث حالياً', 'error');
+      }
+    } catch {
+      showToast('فشل الاتصال بالسيرفر لإيقاف البث', 'error');
+    }
+  };
+
+  const handleBroadcastExamToSession = async (examToBroadcast: Exam) => {
+    setBroadcastingExamId(examToBroadcast.id);
+    try {
+      const savedGroupId = getSavedActiveGroupId();
+      const targetGroupId =
+        (examListGroupFilter !== 'all' ? examListGroupFilter : '') ||
+        examToBroadcast.groupId ||
+        (savedGroupId && savedGroupId !== 'auto' && savedGroupId !== 'all' ? savedGroupId : '') ||
+        '';
+      const targetGroupObj = groups.find((g) => g.id === targetGroupId);
+      const targetCourseId = targetGroupObj?.courseId || examToBroadcast.courseId || courses[0]?.id || '';
+      const targetCourseObj = courses.find((c) => c.id === targetCourseId);
+      const targetGradeLabel =
+        (targetGroupObj as any)?.gradeLevel ||
+        (targetCourseObj as any)?.gradeLevel ||
+        (examToBroadcast as any)?.gradeLabel ||
+        (examToBroadcast as any)?.grade ||
+        targetCourseObj?.name ||
+        targetGroupObj?.name ||
+        '';
+
+      let fetchedQs = await api.getExamQuestions(examToBroadcast.id).catch(() => []);
+      if (!Array.isArray(fetchedQs) || fetchedQs.length === 0) {
+        const localQs = loadLocalExamQuestions(examToBroadcast.id);
+        if (localQs.length > 0) {
+          fetchedQs = localQs;
+          await fetch('/api/exams/create-full', {
+            method: 'POST',
+            headers: getStaffAuthHeaders(true),
+            body: JSON.stringify({
+              exam: {
+                ...examToBroadcast,
+                id: examToBroadcast.id,
+                courseId: targetCourseId || examToBroadcast.courseId || 'course-default',
+                groupId: targetGroupId || examToBroadcast.groupId || undefined
+              },
+              questions: localQs
+            })
+          }).catch(() => {});
+        }
+      } else {
+        saveLocalExamQuestions(examToBroadcast.id, fetchedQs);
+      }
+
+      const sanitizedQs = Array.isArray(fetchedQs)
+        ? fetchedQs.slice(0, 60).map((q: any, idx: number) => ({
+            id: q?.id || `q-${idx + 1}`,
+            questionType: q?.questionType || 'mcq',
+            questionText: String(q?.questionText || '').slice(0, 1500),
+            options: Array.isArray(q?.options) ? q.options.slice(0, 10) : [],
+            marks: Number(q?.marks) || 10,
+            ...(q?.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr) } : {})
+          }))
+        : [];
+
+      const res = await fetch('/api/lab/active-activity/broadcast', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          title: examToBroadcast.title,
+          platform: 'NagahExam',
+          url: `/?view=interactive-exam&examId=${encodeURIComponent(examToBroadcast.id)}`,
+          examId: examToBroadcast.id,
+          replacesExamId:
+            liveBroadcastExamId && liveBroadcastExamId !== examToBroadcast.id ? liveBroadcastExamId : undefined,
+          groupId: targetGroupId || undefined,
+          groupName: targetGroupObj?.name || undefined,
+          courseId: targetCourseId || undefined,
+          courseName: targetCourseObj?.name || undefined,
+          gradeLabel: targetGradeLabel || undefined,
+          mode: 'live',
+          shuffleQuestions: examToBroadcast.policy?.shuffleQuestions === true,
+          shuffleOptions: examToBroadcast.policy?.shuffleOptions === true,
+          examSnapshot: {
+            exam: {
+              id: examToBroadcast.id,
+              title: examToBroadcast.title,
+              courseId: targetCourseId || examToBroadcast.courseId,
+              groupId: targetGroupId || undefined,
+              gradeLabel: targetGradeLabel || undefined,
+              durationMinutes: examToBroadcast.durationMinutes || 20,
+              totalMarks: examToBroadcast.totalMarks || 100,
+              passingMarks: examToBroadcast.passingMarks || 50,
+              instructions: examToBroadcast.instructions,
+              language: (examToBroadcast as any).language,
+              policy: examToBroadcast.policy
+            },
+            questions: sanitizedQs
+          }
+        })
+      }).then((r) => r.json()).catch(() => null);
+
+      if (res?.success) {
+        setLiveBroadcastExamId(examToBroadcast.id);
+        audioService.playFanfare();
+        showToast(
+          `🚀 تم بث "${examToBroadcast.title}" مباشرة على شاشات طلاب ${targetGroupObj?.name || targetGradeLabel || 'المعمل'}!`,
+          'success'
+        );
+      } else {
+        showToast(res?.error || 'تعذر بث الاختبار للجلسة الحالية', 'error');
+      }
+    } finally {
+      setBroadcastingExamId(null);
+    }
+  };
+
   const loadData = async () => {
     try {
       const [fetchedExams, fetchedQB] = await Promise.all([
@@ -578,7 +731,9 @@ export const ExamsView: React.FC = () => {
       const qbData = Array.isArray(fetchedQB) ? fetchedQB : [];
       setQuestionBank(qbData);
 
-      const examData = Array.isArray(fetchedExams) ? fetchedExams : [];
+      const examData = mergeServerAndLocalExams(Array.isArray(fetchedExams) ? fetchedExams : [], {
+        includeCachedVault: true
+      });
       setExams(examData);
 
       if (examData.length > 0 && !selectedExamId) {
@@ -587,7 +742,9 @@ export const ExamsView: React.FC = () => {
       }
     } catch (error) {
       console.error('Error loading exam engine data:', error);
-      showToast('حدث خطأ أثناء تحميل بيانات منظومة الاختبارات', 'error');
+      const fallbackExams = mergeServerAndLocalExams([], { includeCachedVault: true });
+      if (fallbackExams.length > 0) setExams(fallbackExams);
+      showToast('تم تحميل الاختبارات من النسخة المحلية الاحتياطية', 'info');
     } finally {
       setIsLoading(false);
     }
@@ -616,9 +773,14 @@ export const ExamsView: React.FC = () => {
   const loadExamQuestions = async (examId: string) => {
     try {
       const fetched = await api.getExamQuestions(examId).catch(() => []);
-      setExamQuestions(Array.isArray(fetched) ? fetched : []);
+      if (Array.isArray(fetched) && fetched.length > 0) {
+        saveLocalExamQuestions(examId, fetched);
+        setExamQuestions(fetched);
+      } else {
+        setExamQuestions(loadLocalExamQuestions(examId));
+      }
     } catch (e) {
-      setExamQuestions([]);
+      setExamQuestions(loadLocalExamQuestions(examId));
     }
   };
 
@@ -677,6 +839,7 @@ export const ExamsView: React.FC = () => {
     if (!window.confirm('هل أنت تأكد من رغبتك في حذف هذا الاختبار بشكل نهائي؟')) return;
     try {
       await api.deleteExam(examId).catch(() => {});
+      markExamDeletedLocally(examId);
       setExams(prev => prev.filter(e => e.id !== examId));
       showToast('تم حذف الاختبار بنجاح', 'success');
     } catch (e) {
@@ -1391,6 +1554,20 @@ export const ExamsView: React.FC = () => {
             </select>
 
             <select
+              value={examListGradeFilter}
+              onChange={e => setExamListGradeFilter(e.target.value as any)}
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200"
+            >
+              <option value="all">جميع الصفوف</option>
+              <option value="grade4">الصف الرابع (Grade 4)</option>
+              <option value="grade5">الصف الخامس (Grade 5)</option>
+              <option value="grade6">الصف السادس (Grade 6)</option>
+              <option value="prep1">أولى إعدادي (Prep 1)</option>
+              <option value="prep3">تالتة إعدادي (Prep 3)</option>
+              <option value="sec2">ثانية ثانوي بكالوريا (Sec 2)</option>
+            </select>
+
+            <select
               value={examListGroupFilter}
               onChange={e => {
                 setExamListGroupFilter(e.target.value);
@@ -1413,12 +1590,13 @@ export const ExamsView: React.FC = () => {
               ))}
             </select>
 
-            {(examListSearch || examListCourseFilter !== 'all' || examListGroupFilter !== 'all') && (
+            {(examListSearch || examListCourseFilter !== 'all' || examListGradeFilter !== 'all' || examListGroupFilter !== 'all') && (
               <button
                 type="button"
                 onClick={() => {
                   setExamListSearch('');
                   setExamListCourseFilter('all');
+                  setExamListGradeFilter('all');
                   setExamListGroupFilter('all');
                 }}
                 className="col-span-2 sm:col-span-1 px-3 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
@@ -1436,12 +1614,20 @@ export const ExamsView: React.FC = () => {
                 if (activeBranchId !== 'all' && exam.branchId && exam.branchId !== activeBranchId) return false;
                 if (examListCourseFilter !== 'all' && exam.courseId !== examListCourseFilter) return false;
                 if (examListGroupFilter !== 'all' && exam.groupId !== examListGroupFilter) return false;
+                const cObj = courses.find(c => c.id === exam.courseId);
+                const gObj = groups.find(g => g.id === exam.groupId);
+                const gradeText = `${exam.title} ${cObj?.name || (exam as any).courseName || ''} ${cObj?.grade || (exam as any).grade || ''} ${gObj?.name || (exam as any).groupName || ''} ${gObj?.grade || ''}`.toLowerCase();
+                if (examListGradeFilter !== 'all') {
+                  if (examListGradeFilter === 'grade4' && !/(رابع|رابعة|grade\s*4|\bg4\b|\bp4\b|prim\.?\s*4|ict\s*4)/.test(gradeText)) return false;
+                  if (examListGradeFilter === 'grade5' && !/(خامس|خامسة|grade\s*5|\bg5\b|\bp5\b|prim\.?\s*5|ict\s*5)/.test(gradeText)) return false;
+                  if (examListGradeFilter === 'grade6' && !/(سادس|سادسة|ساتة|grade\s*6|\bg6\b|\bp6\b|prim\.?\s*6|ict\s*6)/.test(gradeText)) return false;
+                  if (examListGradeFilter === 'prep1' && !/(أول\s*إعدادي|اول\s*اعدادي|أولى\s*إعدادي|اولى\s*اعدادي|prep\s*1|\bp1\b)/.test(gradeText)) return false;
+                  if (examListGradeFilter === 'prep3' && !/(ثالث\s*إعدادي|تالتة\s*إعدادي|prep\s*3|\bp3\b)/.test(gradeText)) return false;
+                  if (examListGradeFilter === 'sec2' && !/(بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|sec\s*2|\bs2\b)/.test(gradeText)) return false;
+                }
                 if (examListSearch.trim()) {
                   const q = examListSearch.trim().toLowerCase();
-                  const cObj = courses.find(c => c.id === exam.courseId);
-                  const gObj = groups.find(g => g.id === exam.groupId);
-                  const haystack = `${exam.title} ${cObj?.name || (exam as any).courseName || ''} ${cObj?.grade || (exam as any).grade || ''} ${gObj?.name || (exam as any).groupName || ''}`.toLowerCase();
-                  if (!haystack.includes(q)) return false;
+                  if (!gradeText.includes(q)) return false;
                 }
                 return true;
               });
@@ -1574,6 +1760,31 @@ export const ExamsView: React.FC = () => {
                 {/* Action Toolbar */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={broadcastingExamId === exam.id}
+                      onClick={() =>
+                        liveBroadcastExamId === exam.id
+                          ? handleStopLiveExamBroadcast()
+                          : handleBroadcastExamToSession(exam)
+                      }
+                      className={`px-3 py-1.5 text-white text-xs font-black rounded-lg transition-all flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60 ${
+                        liveBroadcastExamId === exam.id
+                          ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/25'
+                          : 'bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600 hover:brightness-110 shadow-indigo-600/25'
+                      }`}
+                      title="بث هذا الاختبار مباشرة على شاشات طلاب الجلسة الحالية الآن"
+                    >
+                      <Radio className={`w-3.5 h-3.5 ${liveBroadcastExamId === exam.id ? 'animate-pulse' : ''}`} />
+                      <span>
+                        {broadcastingExamId === exam.id
+                          ? 'جاري البث...'
+                          : liveBroadcastExamId === exam.id
+                          ? 'إيقاف البث المباشر'
+                          : 'بث للجلسة الآن 📡'}
+                      </span>
+                    </button>
+
                     <button
                       onClick={() => {
                         setBroadcastTargetExam(exam);
@@ -2870,7 +3081,9 @@ export const ExamsView: React.FC = () => {
                       {topWinnerResults.slice(0, 2).map((winner, wi) => {
                         const winnerTr = trainees.find(t => t.id === winner.traineeId);
                         const trName = winner.traineeName || winnerTr?.fullName || 'المتدرب الأول';
-                        const shortFirst = trName.split(' ').slice(0, 2).join(' ');
+                        const nameWords = String(trName).trim().split(/\s+/).filter(Boolean);
+                        const shortMobile = nameWords.slice(0, 2).join(' ');
+                        const shortDesktop = nameWords.slice(0, 4).join(' ');
                         return (
                           <button
                             key={winner.traineeId || wi}
@@ -2913,9 +3126,14 @@ export const ExamsView: React.FC = () => {
                           >
                             <Trophy className="w-3.5 h-3.5 text-amber-400" />
                             <span>
-                              {topWinnerResults.length > 1
-                                ? `تعديل/مشاركة: ${shortFirst}`
-                                : 'تعديل ومشاركة الأول'}
+                              {topWinnerResults.length > 1 ? (
+                                <>
+                                  <span className="sm:hidden">{`تعديل/مشاركة: ${shortMobile}`}</span>
+                                  <span className="hidden sm:inline">{`تعديل/مشاركة: ${shortDesktop}`}</span>
+                                </>
+                              ) : (
+                                'تعديل ومشاركة الأول'
+                              )}
                             </span>
                           </button>
                         );

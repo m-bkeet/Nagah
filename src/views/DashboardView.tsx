@@ -316,7 +316,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   <div className="flex items-center gap-1 min-w-0 w-full sm:w-auto justify-center sm:justify-start">
                     <span className="text-xs shrink-0">{rankIcon}</span>
                     <span className="text-[10px] sm:text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {trainee.name.split(' ').slice(0, 2).join(' ')}
+                      {(() => {
+                        const words = String(trainee.name || '').trim().split(/\s+/).filter(Boolean);
+                        return (
+                          <>
+                            <span className="sm:hidden">{words.slice(0, 2).join(' ')}</span>
+                            <span className="hidden sm:inline">{words.slice(0, 4).join(' ')}</span>
+                          </>
+                        );
+                      })()}
                     </span>
                   </div>
                   <span className={`text-[10px] sm:text-[11px] font-mono tabular-nums font-black shrink-0 ${pointsColor}`}>

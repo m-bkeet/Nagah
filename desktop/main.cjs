@@ -541,15 +541,15 @@ function injectAutoHideHoverBar() {
       'z-index:2147483647',
       'display:flex',
       'align-items:center',
-      'gap:5px',
-      'padding:4px 8px',
-      'border-radius:0 0 12px 12px',
-      'background:rgba(241, 245, 249, 0.94)',
-      'backdrop-filter:blur(12px)',
-      '-webkit-backdrop-filter:blur(12px)',
-      'border:1px solid rgba(148, 163, 184, 0.45)',
+      'gap:6px',
+      'padding:5px 10px',
+      'border-radius:0 0 16px 16px',
+      'background:rgba(255, 255, 255, 0.78)',
+      'backdrop-filter:blur(18px) saturate(165%)',
+      '-webkit-backdrop-filter:blur(18px) saturate(165%)',
+      'border:1px solid rgba(255, 255, 255, 0.72)',
       'border-top:none',
-      'box-shadow:0 8px 24px rgba(15, 23, 42, 0.16)',
+      'box-shadow:0 12px 30px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.75)',
       'color:#0f172a',
       'font-family:"Segoe UI",Tahoma,sans-serif',
       'font-size:11px',
@@ -558,50 +558,49 @@ function injectAutoHideHoverBar() {
       'pointer-events:auto'
     ].join(';');
 
-    const winBtnStyle = 'border:none;color:#ffffff;width:26px;height:24px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:background-color 150ms;-webkit-app-region:no-drag;';
+    const winBtnStyle = 'border:none;color:#ffffff;width:27px;height:25px;border-radius:9px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;-webkit-app-region:no-drag;box-shadow:inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 6px rgba(15,23,42,0.22);';
 
     const brand = document.createElement('div');
-    brand.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:0 5px;-webkit-app-region:drag;cursor:grab;';
-    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:17px;height:17px;border-radius:50%;background:#fff;padding:1px;object-fit:contain;" />` : '')} + '<span id="nagah-hover-bar-label" style="color:#0f172a;font-size:11px;">النجاح</span>';
+    brand.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:0 5px;-webkit-app-region:drag;cursor:grab;';
+    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:20px;height:20px;border-radius:50%;background:#fff;padding:1.5px;object-fit:contain;box-shadow:0 2px 6px rgba(15,23,42,0.2), inset 0 1px 0 rgba(255,255,255,0.9);" />` : '')} + '<span id="nagah-hover-bar-label" style="color:#0f172a;font-size:11px;font-weight:800;">النجاح</span>';
     bar.appendChild(brand);
 
     const applyBarThemeColors = () => {
       const isDark = document.documentElement.classList.contains('dark') || document.body?.classList.contains('dark');
       const labelEl = bar.querySelector('#nagah-hover-bar-label');
       if (isDark) {
-        bar.style.background = 'rgba(30, 41, 59, 0.92)';
-        bar.style.borderColor = 'rgba(148, 163, 184, 0.28)';
-        bar.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.36)';
+        bar.style.background = 'rgba(15, 23, 42, 0.78)';
+        bar.style.borderColor = 'rgba(255, 255, 255, 0.16)';
+        bar.style.boxShadow = '0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14)';
         bar.style.color = '#f8fafc';
         if (labelEl) labelEl.style.color = '#fde68a';
       } else {
-        bar.style.background = 'rgba(241, 245, 249, 0.95)';
-        bar.style.borderColor = 'rgba(148, 163, 184, 0.48)';
-        bar.style.boxShadow = '0 8px 24px rgba(15, 23, 42, 0.16)';
+        bar.style.background = 'rgba(255, 255, 255, 0.80)';
+        bar.style.borderColor = 'rgba(148, 163, 184, 0.38)';
+        bar.style.boxShadow = '0 12px 30px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.88)';
         bar.style.color = '#0f172a';
         if (labelEl) labelEl.style.color = '#0f172a';
       }
     };
 
-    const makeBtn = (label, title, onClick, baseBg, hoverBg) => {
+    const makeBtn = (label, title, onClick, gradBg, hoverGradBg) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
       b.title = title;
-      b.style.cssText = winBtnStyle + 'background:' + baseBg + ';';
-      b.onmouseenter = () => { b.style.background = hoverBg; };
-      b.onmouseleave = () => { b.style.background = baseBg; };
+      b.style.cssText = winBtnStyle + 'background:' + gradBg + ';';
+      b.onmouseenter = () => { b.style.background = hoverGradBg; b.style.transform = 'translateY(-1px)'; };
+      b.onmouseleave = () => { b.style.background = gradBg; b.style.transform = 'translateY(0)'; };
       b.onclick = (e) => { e.stopPropagation(); onClick(); };
       return b;
     };
 
     // Settings, mode, portal/permissions & update controls are intentionally hidden from this bar
     // Admin shortcut: Ctrl + Shift + Alt + S
-    // Button order, size, icons, and behavior strictly preserved; colors updated for visual clarity
-    bar.appendChild(makeBtn('🔄', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow(), '#0d9488', '#0f766e'));
-    bar.appendChild(makeBtn('—', 'تصغير النافذة', () => window.nagahDesktop.minimizeWindow(), '#64748b', '#475569'));
-    bar.appendChild(makeBtn('▢', 'تكبير / استعادة', () => window.nagahDesktop.toggleMaximizeWindow(), '#2563eb', '#1d4ed8'));
-    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), '#dc2626', '#b91c1c'));
+    bar.appendChild(makeBtn('🔄', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow(), 'linear-gradient(145deg,#14b8a6,#0f766e)', 'linear-gradient(145deg,#2dd4bf,#0d9488)'));
+    bar.appendChild(makeBtn('—', 'تصغير النافذة', () => window.nagahDesktop.minimizeWindow(), 'linear-gradient(145deg,#64748b,#475569)', 'linear-gradient(145deg,#94a3b8,#475569)'));
+    bar.appendChild(makeBtn('▢', 'تكبير / استعادة', () => window.nagahDesktop.toggleMaximizeWindow(), 'linear-gradient(145deg,#3b82f6,#1d4ed8)', 'linear-gradient(145deg,#60a5fa,#2563eb)'));
+    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), 'linear-gradient(145deg,#f43f5e,#be123c)', 'linear-gradient(145deg,#fb7185,#e11d48)'));
 
     applyBarThemeColors();
     try {
@@ -1092,6 +1091,57 @@ function registerIpc() {
     bubbleWindow.setPosition(x + dx, y + dy);
     return true;
   });
+  ipcMain.handle('nagah:set-bubble-collapsed', (_evt, collapsed) => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed()) return { ok: false };
+    try {
+      const display = screen.getDisplayMatching(bubbleWindow.getBounds()) || screen.getPrimaryDisplay();
+      const area = display?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
+      const curBounds = bubbleWindow.getBounds();
+      const curCenterX = curBounds.x + Math.round(curBounds.width / 2);
+      const isCollapsed = Boolean(collapsed);
+      const targetWidth = isCollapsed ? 204 : 604;
+      const targetHeight = isCollapsed ? 28 : 74;
+      const nextX = Math.max(
+        area.x + 8,
+        Math.min(area.x + area.width - targetWidth - 8, curCenterX - Math.round(targetWidth / 2))
+      );
+      const nextY = isCollapsed ? area.y : area.y + 4;
+      bubbleWindow.setBounds({ x: nextX, y: nextY, width: targetWidth, height: targetHeight }, true);
+      return { ok: true, collapsed: isCollapsed };
+    } catch {
+      return { ok: false };
+    }
+  });
+  ipcMain.handle('nagah:set-bubble-mode', (_evt, mode) => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed()) return { ok: false };
+    try {
+      const display = screen.getDisplayMatching(bubbleWindow.getBounds()) || screen.getPrimaryDisplay();
+      const area = display?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
+      const m = String(mode || 'top_auto_hide');
+      if (m === 'compact_orb') {
+        const w = 136;
+        const h = 56;
+        bubbleWindow.setBounds({
+          x: area.x + area.width - w - 20,
+          y: area.y + 18,
+          width: w,
+          height: h
+        }, true);
+      } else {
+        const w = 604;
+        const h = 74;
+        bubbleWindow.setBounds({
+          x: area.x + Math.max(8, Math.round((area.width - w) / 2)),
+          y: area.y + 4,
+          width: w,
+          height: h
+        }, true);
+      }
+      return { ok: true, mode: m };
+    } catch {
+      return { ok: false };
+    }
+  });
   ipcMain.handle('nagah:download-file', async (_evt, opts) => {
     const rawUrl = String(opts?.url || '').trim();
     const safeFileName = String(opts?.fileName || 'Nagah-Setup.exe')
@@ -1402,20 +1452,20 @@ function createFloatingBubbleWindow(showImmediately = false) {
   }
   const primaryDisplay = screen.getPrimaryDisplay();
   const area = primaryDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
-  const bubbleWidth = 504;
-  const bubbleHeight = 62;
+  const bubbleWidth = 604;
+  const bubbleHeight = 74;
 
   bubbleWindow = new BrowserWindow({
     width: bubbleWidth,
     height: bubbleHeight,
     x: area.x + Math.max(16, Math.round((area.width - bubbleWidth) / 2)),
-    y: area.y + 14,
+    y: area.y + 4,
     frame: false,
     transparent: true,
     resizable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    hasShadow: true,
+    hasShadow: false,
     show: Boolean(showImmediately),
     backgroundColor: '#00000000',
     webPreferences: {

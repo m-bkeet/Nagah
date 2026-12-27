@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v23-autofit-lan-fix';
+const CACHE_NAME = 'nagah-pwa-v24-realtime-ring';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [
@@ -41,12 +41,34 @@ self.addEventListener('message', (event) => {
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   if (isPreviewOrigin()) return;
+  const broadcastProgress = (updatePhase, downloadProgressPct) =>
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((list) => {
+        list.forEach((client) => {
+          try {
+            client.postMessage({
+              type: 'SW_PROGRESS',
+              updatePhase,
+              downloadProgressPct,
+              version: CACHE_NAME
+            });
+          } catch {}
+        });
+      })
+      .catch(() => {});
+
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS).catch((err) => {
-        console.warn('Pre-cache warning:', err);
-      });
-    })
+    broadcastProgress('downloading', 55).then(() =>
+      caches
+        .open(CACHE_NAME)
+        .then((cache) =>
+          cache.addAll(PRECACHE_ASSETS).catch((err) => {
+            console.warn('Pre-cache warning:', err);
+          })
+        )
+        .then(() => broadcastProgress('installing', 92))
+    )
   );
 });
 

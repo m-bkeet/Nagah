@@ -48,6 +48,7 @@ import {
   calculateProratedFirstMonthFee,
   getTraineeStopCutoffMonthKey
 } from '../utils/paymentUtils';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 
 export interface GroupCashCollectionCockpitProps {
   onPaymentSuccess?: (payment: Payment, updatedTrainee?: Trainee) => void;
@@ -993,10 +994,14 @@ export const GroupCashCollectionCockpit: React.FC<GroupCashCollectionCockpitProp
             className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:text-amber-300 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
           >
             <option value="all">كل المجموعات</option>
-            {filteredGroups.map(g => (
-              <option key={g.id} value={g.id}>
-                {g.name} ({g.code || '—'})
-              </option>
+            {buildStructuredGroupOptgroups(filteredGroups, courses).map((sec) => (
+              <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                {sec.groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.code || '—'})
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
 

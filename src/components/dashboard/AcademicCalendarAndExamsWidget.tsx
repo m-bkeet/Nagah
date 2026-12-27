@@ -9,6 +9,7 @@ import { Course, Group, Exam } from '../../types';
 import { MOE_CURRICULA, detectCurriculum, GradeCurriculum } from '../../domain/curriculumRegistry';
 import { api } from '../../services/api';
 import { useCenter } from '../../context/CenterContext';
+import { buildStructuredGroupOptgroups } from '../../utils/groupHierarchy';
 
 interface AcademicCalendarAndExamsWidgetProps {
   courses: Course[];
@@ -538,15 +539,19 @@ export const AcademicCalendarAndExamsWidget: React.FC<AcademicCalendarAndExamsWi
             onChange={(e) => setSelectedGroupId(e.target.value)}
             className="flex-1 md:w-72 bg-white dark:bg-slate-950 border-2 border-amber-400/80 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-xs"
           >
-            {groups.map(g => {
-              const matchedCourse = courses.find(c => c.id === g.courseId);
-              const daysStr = Array.isArray(g.days) && g.days.length > 0 ? g.days.join(' و ') : 'مواعيد منتظمة';
-              return (
-                <option key={g.id} value={g.id}>
-                  {g.name} — {matchedCourse?.grade || 'منهج اللغات'} ({daysStr})
-                </option>
-              );
-            })}
+            {buildStructuredGroupOptgroups(groups, courses).map((sec) => (
+              <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                {sec.groups.map((g) => {
+                  const matchedCourse = courses.find(c => c.id === g.courseId);
+                  const daysStr = Array.isArray(g.days) && g.days.length > 0 ? g.days.join(' و ') : 'مواعيد منتظمة';
+                  return (
+                    <option key={g.id} value={g.id}>
+                      {g.name} — {matchedCourse?.grade || 'منهج اللغات'} ({daysStr})
+                    </option>
+                  );
+                })}
+              </optgroup>
+            ))}
           </select>
         </div>
 
