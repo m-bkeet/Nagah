@@ -19,20 +19,28 @@ import {
   Eye,
   EyeOff,
   Languages,
-  BookOpen
+  BookOpen,
+  Layers,
+  Printer,
+  Loader2,
+  X
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
+  ALL_REVISION_PACKS,
+  RevisionExamModel,
   RevisionLesson,
   RevisionPack,
-  RevisionQuestion
+  RevisionQuestion,
+  buildInteractiveExamPayloadForModel
 } from '../../data/revisionPacksRegistry';
 import { RevisionDeckSlideStage } from './RevisionDeckSlideStage';
 import { CustomRevisionPlanOverride } from './SessionRevisionPlanBar';
+import { PrintableInteractiveExamPaper, PaperQuestion } from '../exams/PrintableInteractiveExamPaper';
 import { connectLabWebSocket, LabWsConnection } from '../../utils/labRealtimeClient';
 import { getStaffAuthHeaders } from '../../utils/authHeaders';
 import { audioService } from '../../services/audioService';
-import { isArabicTrackGroup } from '../../utils/groupHierarchy';
+import { getGradeShortCode, isArabicTrackGroup } from '../../utils/groupHierarchy';
 
 export interface RevisionStudentItem {
   id: string;
@@ -148,6 +156,18 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
   onAwardPointsToStudent,
   onRevisionPlanChange
 }) => {
+  const [manualPackId, setManualPackId] = useState<string>('');
+
+  // Auto-clear manual fallback whenever group changes or parent detects a real pack
+  useEffect(() => {
+    setManualPackId('');
+  }, [groupId, pack?.id]);
+
+  const effectivePack = useMemo(
+    () => pack || ALL_REVISION_PACKS.find((p) => p.id === manualPackId) || null,
+    [pack, manualPackId]
+  );
+
   // Always clear top custom plan bar on unmount
   useEffect(() => {
     return () => {
@@ -155,37 +175,52 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
     };
   }, [onRevisionPlanChange]);
 
-  // If the selected group/grade has NO revision pack yet, show a clean light-mode notice (zero cross-grade leakage!)
+  // If no pack is active, clear the top bar
   useEffect(() => {
-    if (!pack) {
+    if (!effectivePack) {
       onRevisionPlanChange?.(null);
     }
-  }, [pack, onRevisionPlanChange]);
+  }, [effectivePack, onRevisionPlanChange]);
 
-  if (!pack) {
+  if (!effectivePack) {
     return (
       <div
         dir="rtl"
-        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 sm:p-10 text-center shadow-xs space-y-3"
+        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 text-center shadow-xs space-y-4"
       >
         <div className="w-12 h-12 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
           <BookOpen className="w-6 h-6" />
         </div>
-        <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-          لا توجد حزمة مراجعة نهائية مسجلة لهذا الصف حالياً
-        </h3>
-        <p className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          {groupName || courseName
-            ? `المجموعة النشطة حالياً: «${groupName || courseName}». عند رفع حزمة المراجعة لهذا الصف ستظهر هنا تلقائياً دون خلط مع صفوف أخرى.`
-            : 'اختر مجموعة صف يحتوي على حزمة مراجعة من القائمة العلوية للبدء.'}
-        </p>
+        <div className="space-y-1.5">
+          <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+            لا توجد حزمة مراجعة نهائية مطابقة تلقائياً لهذه المجموعة
+          </h3>
+          <p className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
+            {groupName || courseName
+              ? `المجموعة النشطة حالياً: «${groupName || courseName}». يمكنك فتح إحدى حزم المراجعة النهائية الجاهزة مباشرة من الأسفل:`
+              : 'اختر المجموعة من القائمة العلوية أو افتح إحدى حزم المراجعة الجاهزة مباشرة:'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          {ALL_REVISION_PACKS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setManualPackId(p.id)}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-black shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              <span>فتح مراجعة {getGradeShortCode(p.gradeKey)} — {p.gradeLabel}</span>
+            </button>
+          ))}
+        </div>
       </div>
     );
   }
 
   return (
     <ActiveFinalRevisionStudio
-      pack={pack}
+      pack={effectivePack}
       students={students}
       groupId={groupId}
       groupName={groupName}
@@ -221,7 +256,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   const [unitIdx, setUnitIdx] = useState<number>(0);
   const [lessonIdx, setLessonIdx] = useState<number>(0);
   const [slideIdx, setSlideIdx] = useState<number>(0);
-  const [subView, setSubView] = useState<'split' | 'slides' | 'wheel'>('split');
+  const [subView, setSubView] = useState<'split' | 'slides' | 'wheel' | 'models'>('split');
+
+  // Integrated Models Preview & Live Launch State inside Final Revision
+  const [previewModel, setPreviewModel] = useState<RevisionExamModel | null>(null);
+  const [previewTab, setPreviewTab] = useState<'direct' | 'booklet'>('direct');
+  const [previewShowAnswers, setPreviewShowAnswers] = useState<boolean>(false);
+  const [bookletAnswers, setBookletAnswers] = useState<Record<string, string>>({});
+  const [launchingModelId, setLaunchingModelId] = useState<string | null>(null);
 
   // Trainer controls: Answers HIDDEN by default so screen sharing never spoils answers!
   const [showAnswers, setShowAnswers] = useState<boolean>(false);
@@ -770,11 +812,12 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             </button>
 
             {/* View Switch */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl shrink-0">
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl shrink-0 flex-wrap">
               {([
                 { id: 'split', label: 'الكل' },
                 { id: 'slides', label: 'الشرائح' },
-                { id: 'wheel', label: 'العجلة' }
+                { id: 'wheel', label: 'العجلة والأسئلة' },
+                { id: 'models', label: `نماذج الاختبار (${pack.models.length})` }
               ] as const).map((v) => (
                 <button
                   key={v.id}
@@ -1237,6 +1280,317 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           </div>
         )}
       </div>
+
+      {/* ==================================================================== */}
+      {/* STEP 3: INTEGRATED 10 EXAM MODELS RIGHT INSIDE FINAL REVISION!        */}
+      {/* ==================================================================== */}
+      {(subView === 'split' || subView === 'models') && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-indigo-600" />
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                نماذج اختبارات المراجعة النهائية ({pack.models.length} نماذج · {getGradeShortCode(pack.gradeKey)})
+              </h3>
+            </div>
+            <span className="text-[11px] font-bold text-slate-500">
+              معاينة مباشرة أو ورقة بوكليت أو بث مباشر لأجهزة الطلاب
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {pack.models.map((model) => {
+              const mcqCount = model.questions.filter((q) => q.type === 'mcq').length;
+              const tfCount = model.questions.filter((q) => q.type === 'true_false').length;
+              const isBusy = launchingModelId === model.id;
+              return (
+                <div
+                  key={model.id}
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-black text-indigo-600 dark:text-indigo-400">
+                        نموذج #{model.modelNumber}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        {model.durationMinutes} د
+                      </span>
+                    </div>
+                    <div dir="ltr" className="text-xs font-black text-slate-900 dark:text-white leading-snug">
+                      {model.title}
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                      {model.questions.length} سؤال ({mcqCount} MCQ · {tfCount} T/F)
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewModel(model);
+                        setPreviewTab('direct');
+                        setPreviewShowAnswers(false);
+                        setBookletAnswers({});
+                      }}
+                      className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10.5px] font-black text-slate-700 dark:text-slate-200 hover:border-indigo-400 flex items-center justify-center gap-1 cursor-pointer"
+                      title="معاينة مباشرة للأسئلة"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>معاينة</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewModel(model);
+                        setPreviewTab('booklet');
+                        setPreviewShowAnswers(false);
+                        setBookletAnswers({});
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-[10.5px] font-black cursor-pointer"
+                      title="عرض ورقة البوكليت للطباعة أو العرض"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        setLaunchingModelId(model.id);
+                        try {
+                          const targetCourseId = courseId || `course-${pack.gradeKey}`;
+                          const payload = buildInteractiveExamPayloadForModel(model, {
+                            courseId: targetCourseId,
+                            groupId: groupId || undefined,
+                            branchId: branchId && branchId !== 'all' ? branchId : 'branch-1'
+                          });
+                          const created = await fetch('/api/exams/create-full', {
+                            method: 'POST',
+                            headers: getStaffAuthHeaders(true),
+                            body: JSON.stringify(payload)
+                          }).then((r) => r.json());
+                          const createdExamId = created?.exam?.id;
+                          if (createdExamId) {
+                            await fetch('/api/agent/broadcast', {
+                              method: 'POST',
+                              headers: getStaffAuthHeaders(true),
+                              body: JSON.stringify({
+                                platform: 'nagah_exam',
+                                title: model.title,
+                                examId: createdExamId,
+                                groupId: groupId || undefined,
+                                groupName: groupName || undefined,
+                                courseId: targetCourseId,
+                                courseName: courseName || undefined,
+                                gradeKey: pack.gradeKey,
+                                gradeLabel: pack.gradeLabel,
+                                mode: 'live',
+                                branchId: branchId && branchId !== 'all' ? branchId : 'global'
+                              })
+                            });
+                            onShowToast(`تم بث «${model.title}» لأجهزة طلاب المجموعة الآن!`, 'success');
+                          } else {
+                            onShowToast(created?.error || 'تعذر نشر النموذج حالياً', 'error');
+                          }
+                        } catch {
+                          onShowToast('تعذر الاتصال بالخادم لبث النموذج', 'error');
+                        } finally {
+                          setLaunchingModelId(null);
+                        }
+                      }}
+                      className="flex-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                      title="نشر وبث الاختبار فوراً لأجهزة الطلاب"
+                    >
+                      {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+                      <span>بث</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* DUAL PREVIEW MODAL FOR REVISION MODELS (معاينة مباشرة + ورقة البوكليت + عربي/EN) */}
+      {previewModel && (() => {
+        const isAr = questionLang === 'ar';
+        const bookletQuestions: PaperQuestion[] = previewModel.questions.map((q) => {
+          const opts =
+            q.type === 'true_false'
+              ? isAr ? ['صح', 'خطأ'] : ['True', 'False']
+              : isAr && Array.isArray(q.optionsAr) && q.optionsAr.length > 0
+              ? q.optionsAr
+              : q.options;
+          const correctIdx = q.options.findIndex((o) => o === q.correctAnswer);
+          const localizedCorrect =
+            q.type === 'true_false'
+              ? isAr ? (/^true$/i.test(q.correctAnswer) ? 'صح' : 'خطأ') : q.correctAnswer
+              : isAr && correctIdx >= 0 && q.optionsAr?.[correctIdx]
+              ? q.optionsAr[correctIdx]
+              : q.correctAnswer;
+          return {
+            id: q.id,
+            questionType: q.type === 'mcq' ? 'mcq' : 'true_false',
+            questionText: isAr && q.textAr ? q.textAr : q.text,
+            options: opts,
+            correctAnswer: localizedCorrect,
+            marks: 1,
+            explanation: q.explanationAr || '',
+            lessonTitle: `Lesson ${q.lesson}`,
+            unitNumber: q.unit
+          };
+        });
+        return (
+          <div className="fixed inset-0 z-[1050] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4" dir="rtl">
+            <div className="w-full max-w-5xl max-h-[90dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+              <div className="px-4 py-3 bg-indigo-50/90 dark:bg-slate-800 border-b border-indigo-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BookOpen className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span dir="ltr" className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
+                    {previewModel.title}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex items-center gap-0.5 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab('direct')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                        previewTab === 'direct' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      معاينة مباشرة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab('booklet')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                        previewTab === 'booklet' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      ورقة البوكليت
+                    </button>
+                  </div>
+                  <div className="inline-flex items-center gap-0.5 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <Languages className="w-3.5 h-3.5 text-indigo-600 mx-1" />
+                    <button
+                      type="button"
+                      onClick={() => setQuestionLang('en')}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                        questionLang === 'en' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      EN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuestionLang('ar')}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                        questionLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      عربي
+                    </button>
+                  </div>
+                  {previewTab === 'direct' && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewShowAnswers((v) => !v)}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer border ${
+                        previewShowAnswers
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                          : 'bg-amber-50 border-amber-300 text-amber-800'
+                      }`}
+                    >
+                      {previewShowAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      <span>{previewShowAnswers ? 'إخفاء الإجابات' : 'إظهار الإجابات'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewModel(null)}
+                    className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-600 border border-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-slate-50/70 dark:bg-slate-950/60">
+                {previewTab === 'booklet' ? (
+                  <PrintableInteractiveExamPaper
+                    title={previewModel.title}
+                    gradeLabel={pack.gradeLabel}
+                    gradeKey={pack.gradeKey}
+                    defaultLanguage={questionLang}
+                    language={questionLang}
+                    onLanguageChange={setQuestionLang}
+                    durationMinutes={previewModel.durationMinutes}
+                    questions={bookletQuestions}
+                    studentAnswers={bookletAnswers}
+                    onAnswerChange={(qId, val) => setBookletAnswers((prev) => ({ ...prev, [qId]: val }))}
+                    isPreviewMode={true}
+                    strict15Marks={false}
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {previewModel.questions.map((q, idx) => {
+                      const qText = isAr && q.textAr ? q.textAr : q.text;
+                      const qOpts =
+                        q.type === 'true_false'
+                          ? isAr ? ['صح', 'خطأ'] : ['True', 'False']
+                          : isAr && Array.isArray(q.optionsAr) && q.optionsAr.length > 0
+                          ? q.optionsAr
+                          : q.options;
+                      const correctIdx = q.options.findIndex((o) => o === q.correctAnswer);
+                      return (
+                        <div
+                          key={q.id}
+                          className="p-3.5 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-black text-indigo-600 dark:text-indigo-400">
+                              سؤال {idx + 1} · {q.type === 'mcq' ? 'اختيار من متعدد' : 'صح وخطأ'} · Lesson {q.lesson}
+                            </span>
+                            {previewShowAnswers && (
+                              <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-400" dir={isAr ? 'rtl' : 'ltr'}>
+                                ✓ {isAr && correctIdx >= 0 && q.optionsAr?.[correctIdx] ? q.optionsAr[correctIdx] : q.correctAnswer}
+                              </span>
+                            )}
+                          </div>
+                          <div dir={isAr ? 'rtl' : 'ltr'} className={`text-sm font-bold text-slate-900 dark:text-white ${isAr ? 'text-right' : 'text-left'}`}>
+                            {qText}
+                          </div>
+                          {q.type === 'mcq' && (
+                            <div dir={isAr ? 'rtl' : 'ltr'} className="flex flex-wrap gap-1.5 pt-0.5">
+                              {qOpts.map((opt, oi) => {
+                                const isCorrect = previewShowAnswers && q.options[oi] === q.correctAnswer;
+                                return (
+                                  <span
+                                    key={oi}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                                      isCorrect
+                                        ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                                        : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {String.fromCharCode(97 + oi)}. {opt}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

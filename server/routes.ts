@@ -15505,7 +15505,71 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
       lastScreenshotUrl: defaultDesktopSvg,
       isWindowsAgent: true
     });
+    if (stCodeUpper) devByCode.set(stCodeUpper, devices[devices.length - 1]);
   }
+
+  // Also merge live WebSocket students & fresh .bat/browser pulse students so no active student ever disappears
+  const seenOnlineCodes = new Set<string>();
+  devices.forEach((d: any) => {
+    const c = String(d?.currentTraineeCode || '').trim().toUpperCase();
+    if (c && (d.isOnline || d.status === 'online' || d.status === 'locked')) seenOnlineCodes.add(c);
+  });
+
+  const synthesizeOnlineBrowserDevice = (codeUpper: string, fallbackName: string, seenAtMs: number, wsOnline: boolean, latencyMs?: number) => {
+    if (!codeUpper || seenOnlineCodes.has(codeUpper)) return;
+    if (isStudentLeftOrResetLocal(codeUpper, seenAtMs)) return;
+    const matchedTrainee = traineesList.find((t: any) => String(t?.code || '').trim().toUpperCase() === codeUpper);
+    const existing = devByCode.get(codeUpper);
+    if (existing) {
+      existing.isOnline = true;
+      existing.status = existing.sessionLocked ? 'locked' : 'online';
+      existing.connectionStatus = 'online';
+      existing.wsOnline = existing.wsOnline || wsOnline;
+      if (typeof latencyMs === 'number') existing.latencyMs = latencyMs;
+      existing.lastHeartbeat = new Date(seenAtMs).toISOString();
+      seenOnlineCodes.add(codeUpper);
+      return;
+    }
+    const synthetic = {
+      id: `kiosk-${codeUpper}`,
+      deviceId: `kiosk-${codeUpper}`,
+      name: `جهاز ${codeUpper}`,
+      branchId: matchedTrainee?.branchId || 'global',
+      groupId: matchedTrainee?.groupId || '',
+      isOnline: true,
+      status: 'online',
+      connectionStatus: 'online',
+      wsOnline,
+      latencyMs,
+      currentTraineeId: matchedTrainee?.id || `kiosk-${codeUpper}`,
+      currentTraineeCode: matchedTrainee?.code || codeUpper,
+      currentTraineeName: matchedTrainee?.fullName || fallbackName || codeUpper,
+      currentTraineePhoto: matchedTrainee?.photoUrl || (matchedTrainee as any)?.photo || '',
+      assignedUser: matchedTrainee?.fullName || fallbackName || codeUpper,
+      lastHeartbeat: new Date(seenAtMs).toISOString(),
+      loggedInAt: new Date(seenAtMs).toISOString(),
+      lastScreenshotUrl: defaultDesktopSvg
+    };
+    devices.push(synthetic);
+    devByCode.set(codeUpper, synthetic);
+    seenOnlineCodes.add(codeUpper);
+  };
+
+  wsConnectedByCode.forEach((wsInfo, codeUpper) => {
+    synthesizeOnlineBrowserDevice(
+      codeUpper,
+      wsInfo.studentName || codeUpper,
+      wsInfo.lastPingAt || now,
+      true,
+      wsInfo.latencyMs
+    );
+  });
+
+  recentPulseStudents.forEach((pulse, codeUpper) => {
+    if (now - pulse.lastSeenAt <= LAB_ONLINE_FRESH_MS) {
+      synthesizeOnlineBrowserDevice(codeUpper, pulse.studentName || codeUpper, pulse.lastSeenAt, false);
+    }
+  });
 
   db.getData().devices = devices;
   if (rolledOverAny) {

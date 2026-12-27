@@ -441,6 +441,14 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
           deckTitle={activeUnit.titleAr}
           pptxFileName={`ICT_${activePack.gradeKey}_Term1_Part${activeUnit.unitNumber}_Summary.pptx`}
           sourcePdfUrl={activePack.sourcePdfUrl}
+          broadcastMeta={{
+            groupId: activeGroupObj?.id || undefined,
+            groupName: activeGroupObj?.name || undefined,
+            courseId: effectiveCourseId || undefined,
+            gradeKey: activePack.gradeKey,
+            gradeLabel: activePack.gradeLabel,
+            branchId: activeBranchId || 'global'
+          }}
         />
       </div>
 

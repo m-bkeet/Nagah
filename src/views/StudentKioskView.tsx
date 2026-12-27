@@ -1159,6 +1159,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     [webrtcStream]
   );
 
+  const [isShareFullscreen, setIsShareFullscreen] = useState<boolean>(false);
+  const [isShareMinimized, setIsShareMinimized] = useState<boolean>(false);
+  const [isBadgeCollapsed, setIsBadgeCollapsed] = useState<boolean>(false);
+  const [shareFitMode, setShareFitMode] = useState<'fit_screen' | 'fit_width'>('fit_screen');
+  const [shareZoom, setShareZoom] = useState<number>(100);
+
   useEffect(() => {
     if (webrtcVideoRef.current && webrtcStream) {
       if (webrtcVideoRef.current.srcObject !== webrtcStream) {
@@ -1196,11 +1202,6 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [attendanceFeedback, setAttendanceFeedback] = useState<any>(null);
   const [lectureWindow, setLectureWindow] = useState<any>(null);
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
-  const [isShareFullscreen, setIsShareFullscreen] = useState<boolean>(false);
-  const [isShareMinimized, setIsShareMinimized] = useState<boolean>(false);
-  const [isBadgeCollapsed, setIsBadgeCollapsed] = useState<boolean>(false);
-  const [shareFitMode, setShareFitMode] = useState<'fit_screen' | 'fit_width'>('fit_screen');
-  const [shareZoom, setShareZoom] = useState<number>(100);
   const [viewerFitMode, setViewerFitMode] = useState<'fit_width' | 'fit_screen'>('fit_width');
   const [viewerZoom, setViewerZoom] = useState<number>(100);
   const [viewerPage, setViewerPage] = useState<number>(1);
