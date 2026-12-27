@@ -38,6 +38,7 @@
       "screen-overlay.html",
       "icon.png",
       "icon.ico",
+      "logo-transparent.png",
       "package.json"
     ],
     "extraResources": [

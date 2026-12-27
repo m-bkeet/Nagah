@@ -108,9 +108,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not $env:CSC_LINK) { $env:CSC_IDENTITY_AUTO_DISCOVERY = "false" }
+          if (-not $env:CSC_LINK -and -not $env:AZURE_CLIENT_SECRET) { $env:CSC_IDENTITY_AUTO_DISCOVERY = "false" }
           node desktop/prepare-runtime.cjs
           Push-Location desktop/server-runtime
           npm install --omit=dev --no-audit --no-fund
@@ -134,9 +137,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not $env:CSC_LINK) { $env:CSC_IDENTITY_AUTO_DISCOVERY = "false" }
+          if (-not $env:CSC_LINK -and -not $env:AZURE_CLIENT_SECRET) { $env:CSC_IDENTITY_AUTO_DISCOVERY = "false" }
           Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
           npm install --no-audit --no-fund
           $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json

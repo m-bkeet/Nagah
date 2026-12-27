@@ -3,39 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>شريط أدوات النجاح</title>
+    <title>أدوات النجاح العائمة</title>
     <style>
-      :root {
-        --glass-bg: rgba(255, 255, 255, 0.80);
-        --glass-border: rgba(255, 255, 255, 0.85);
-        --glass-edge: rgba(148, 163, 184, 0.36);
-        --glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-        --text-main: #0f172a;
-        --text-sub: #475569;
-        --btn-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(226, 232, 240, 0.82));
-        --btn-border: rgba(148, 163, 184, 0.42);
-        --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 10px rgba(15, 23, 42, 0.12);
-        --btn-hover: linear-gradient(155deg, #ffffff, #e2e8f0);
-        --divider: rgba(148, 163, 184, 0.35);
-        --peek-bg: rgba(255, 255, 255, 0.82);
-        --peek-border: rgba(148, 163, 184, 0.45);
-      }
-      html[data-theme="night"] {
-        --glass-bg: rgba(15, 23, 42, 0.78);
-        --glass-border: rgba(255, 255, 255, 0.18);
-        --glass-edge: rgba(148, 163, 184, 0.22);
-        --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-        --text-main: #f8fafc;
-        --text-sub: #cbd5e1;
-        --btn-bg: linear-gradient(155deg, rgba(51, 65, 85, 0.88), rgba(15, 23, 42, 0.86));
-        --btn-border: rgba(255, 255, 255, 0.16);
-        --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 12px rgba(0, 0, 0, 0.42);
-        --btn-hover: linear-gradient(155deg, rgba(71, 85, 105, 0.95), rgba(30, 41, 59, 0.95));
-        --divider: rgba(255, 255, 255, 0.14);
-        --peek-bg: rgba(15, 23, 42, 0.82);
-        --peek-border: rgba(255, 255, 255, 0.22);
-      }
-
       * { box-sizing: border-box; }
       html, body {
         margin: 0;
@@ -44,447 +13,438 @@
         height: 100%;
         background: transparent;
         overflow: hidden;
-        font-family: 'Segoe UI', Tahoma, sans-serif;
+        font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
         user-select: none;
+        -webkit-user-select: none;
+      }
+
+      @keyframes nagahFloat {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-3px); }
+      }
+      @keyframes spinCW {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes spinCCW {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+      @keyframes pulseGlow {
+        0%, 100% { opacity: 0.72; transform: scale(1); }
+        50% { opacity: 1; transform: scale(1.08); }
       }
 
       .stage {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        align-items: flex-start;
-        justify-content: center;
-        padding: 2px 4px;
-      }
-
-      /* Collapsed Peek Handle (when top-edge auto-hidden) */
-      .peek-handle {
-        display: none;
-        align-items: center;
-        justify-content: center;
-        gap: 7px;
-        height: 24px;
-        padding: 0 14px;
-        border-radius: 0 0 14px 14px;
-        background: var(--peek-bg);
-        border: 1px solid var(--peek-border);
-        border-top: none;
-        backdrop-filter: blur(18px) saturate(165%);
-        -webkit-backdrop-filter: blur(18px) saturate(165%);
-        box-shadow: var(--glass-shadow);
-        color: var(--text-main);
-        font-size: 11px;
-        font-weight: 800;
-        cursor: pointer;
-        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
-      }
-      .peek-handle .mini-logo {
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        background: #fff;
-        padding: 1px;
-        object-fit: contain;
-        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
-      }
-      .peek-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: #10b981;
-        box-shadow: 0 0 8px rgba(16, 185, 129, 0.75);
-      }
-
-      /* Expanded 3D Glassmorphism Bar */
-      .dock {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        padding: 6px 10px;
-        border-radius: 999px;
-        background: var(--glass-bg);
-        border: 1px solid var(--glass-edge);
-        outline: 1px solid var(--glass-border);
-        outline-offset: -2px;
-        backdrop-filter: blur(22px) saturate(175%);
-        -webkit-backdrop-filter: blur(22px) saturate(175%);
-        box-shadow: var(--glass-shadow);
-        color: var(--text-main);
-        transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-      }
-
-      .logo-chip {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 3px 8px 3px 5px;
-        border-radius: 999px;
-        cursor: grab;
-        background: var(--btn-bg);
-        border: 1px solid var(--btn-border);
-        box-shadow: var(--btn-shadow);
-        transition: transform 0.16s ease, box-shadow 0.16s ease;
-      }
-      .logo-chip:hover {
-        transform: translateY(-1px);
-      }
-      .logo-chip:active {
-        cursor: grabbing;
-        transform: scale(0.97);
-      }
-      .logo-frame {
         position: relative;
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        background: radial-gradient(circle at 30% 30%, #ffffff, #f1f5f9);
-        padding: 2px;
-        box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 3px 8px rgba(15, 23, 42, 0.18);
-        flex-shrink: 0;
+        width: 100%;
+        height: 100%;
         display: flex;
         align-items: center;
         justify-content: center;
+        background: transparent;
       }
-      .logo-frame img {
-        width: 100%;
-        height: 100%;
+
+      /* Central transparent 3D Nagah Logo Orb */
+      .orb-btn {
+        position: relative;
+        z-index: 30;
+        width: 64px;
+        height: 64px;
+        border: none;
+        padding: 0;
+        margin: 0;
         border-radius: 50%;
-        object-fit: contain;
-      }
-      .logo-title {
-        font-size: 11px;
-        font-weight: 900;
-        letter-spacing: -0.01em;
-        color: var(--text-main);
-        white-space: nowrap;
-      }
-      .brand-sub {
-        font-size: 9px;
-        font-weight: 700;
-        color: var(--text-sub);
-        display: block;
-        line-height: 1;
-      }
-
-      .divider {
-        width: 1px;
-        height: 24px;
-        background: var(--divider);
-        margin: 0 2px;
-        flex-shrink: 0;
-      }
-
-      .btn {
-        border: 1px solid var(--btn-border);
-        background: var(--btn-bg);
-        color: var(--text-main);
-        height: 34px;
-        min-width: 34px;
-        padding: 0 9px;
-        border-radius: 12px;
-        font-size: 11px;
-        font-weight: 800;
-        cursor: pointer;
-        display: inline-flex;
+        background: transparent;
+        cursor: grab;
+        display: flex;
         align-items: center;
         justify-content: center;
-        gap: 4px;
-        box-shadow: var(--btn-shadow);
-        transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease, color 0.14s ease;
-        white-space: nowrap;
+        outline: none;
+        animation: nagahFloat 3.4s ease-in-out infinite;
+        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
       }
-      .btn:hover {
-        background: var(--btn-hover);
-        transform: translateY(-2px);
-        box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 7px 14px rgba(15, 23, 42, 0.22);
-      }
-      .btn:active {
-        transform: translateY(0) scale(0.95);
-        box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.20);
-      }
-      .btn.active {
-        background: linear-gradient(145deg, #fbbf24, #d97706);
-        border-color: #fde68a;
-        color: #0f172a;
-        box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), 0 6px 16px rgba(245, 158, 11, 0.42);
-      }
-      .btn-stars {
-        background: linear-gradient(145deg, rgba(254, 243, 199, 0.92), rgba(253, 230, 138, 0.85));
-        border-color: rgba(245, 158, 11, 0.45);
-        color: #92400e;
-      }
-      html[data-theme="night"] .btn-stars {
-        background: linear-gradient(145deg, rgba(120, 53, 15, 0.72), rgba(69, 26, 3, 0.85));
-        border-color: rgba(251, 191, 36, 0.35);
-        color: #fde68a;
-      }
-      .btn-primary {
-        background: linear-gradient(145deg, #6366f1, #4338ca);
-        border-color: rgba(165, 180, 252, 0.45);
-        color: #ffffff;
-        box-shadow: inset 0 1px 0 rgba(255,255,255,0.38), 0 5px 14px rgba(79, 70, 229, 0.35);
-      }
-      .btn-primary:hover {
-        background: linear-gradient(145deg, #818cf8, #4f46e5);
-      }
-      .btn-pin.active {
-        background: linear-gradient(145deg, #10b981, #047857);
-        border-color: rgba(167, 243, 208, 0.5);
-        color: #ffffff;
-        box-shadow: inset 0 1px 0 rgba(255,255,255,0.38), 0 5px 12px rgba(16, 185, 129, 0.38);
-      }
-      .btn-icon {
-        width: 32px;
-        min-width: 32px;
-        padding: 0;
-        font-size: 13px;
-      }
-      .btn-close {
-        width: 28px;
-        min-width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        padding: 0;
-        font-size: 11px;
-        color: #e11d48;
-      }
-      html[data-theme="night"] .btn-close {
-        color: #fda4af;
-      }
+      .orb-btn:hover { transform: scale(1.09); }
+      .orb-btn:active { cursor: grabbing; transform: scale(0.95); }
 
-      /* Compact Floating Orb Mode */
-      body.compact-orb .dock {
-        padding: 5px 8px;
-        gap: 4px;
-      }
-      body.compact-orb .hide-in-orb {
-        display: none !important;
-      }
-
-      /* Collapsed state */
-      body.collapsed .dock {
-        display: none !important;
-      }
-      body.collapsed .peek-handle {
-        display: inline-flex !important;
-      }
-
-      /* Progress Ring */
-      .logo-ring-svg {
+      .orb-halo {
         position: absolute;
-        inset: -3px;
-        width: calc(100% + 6px);
-        height: calc(100% + 6px);
-        transform: rotate(-90deg);
+        inset: 4px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(251, 191, 36, 0.32) 0%, rgba(168, 85, 247, 0.24) 55%, rgba(56, 189, 248, 0.16) 80%, transparent 100%);
+        filter: blur(7px);
+        animation: pulseGlow 2.8s ease-in-out infinite;
         pointer-events: none;
+      }
+      .orb-btn.has-tool .orb-halo {
+        background: radial-gradient(circle, rgba(244, 63, 94, 0.45) 0%, rgba(251, 113, 133, 0.28) 60%, transparent 100%);
+      }
+
+      .orb-rings {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        pointer-events: none;
+        filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.8)) drop-shadow(0 0 5px rgba(168, 85, 247, 0.55));
+      }
+      .ring-outer {
+        transform-origin: 32px 32px;
+        animation: spinCW 10s linear infinite;
+      }
+      .ring-inner {
+        transform-origin: 32px 32px;
+        animation: spinCCW 6.5s linear infinite;
+      }
+
+      .orb-sparkle {
+        position: absolute;
+        width: 34px;
+        height: 34px;
         opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+        filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.95));
+      }
+      body.expanded .orb-sparkle,
+      .orb-btn.has-tool .orb-sparkle {
+        opacity: 0.9;
+        animation: spinCCW 5s linear infinite;
+      }
+
+      .orb-logo {
+        position: relative;
+        z-index: 2;
+        width: 38px;
+        height: 38px;
+        object-fit: contain;
+        pointer-events: none;
+        filter: drop-shadow(0 1px 4px rgba(88, 28, 135, 0.48)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.6));
+        transition: transform 0.2s ease;
+      }
+      body.expanded .orb-logo,
+      .orb-btn.has-tool .orb-logo {
+        transform: scale(0.84);
+      }
+
+      .update-arc {
+        position: absolute;
+        inset: -2px;
+        width: 68px;
+        height: 68px;
+        transform: rotate(-90deg);
+        opacity: 0;
+        pointer-events: none;
         transition: opacity 0.2s;
       }
-      .logo-frame.updating .logo-ring-svg {
+      .orb-btn.updating .update-arc { opacity: 1; }
+
+      .active-dot {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: #f43f5e;
+        border: 2px solid #fff;
+        box-shadow: 0 0 8px rgba(244, 63, 94, 0.9);
+        display: none;
+        z-index: 40;
+      }
+      .orb-btn.has-tool .active-dot { display: block; }
+
+      /* Radial Tool Buttons fanned smoothly around the orb */
+      .radial-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .tool-btn {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 44px;
+        height: 44px;
+        margin-left: -22px;
+        margin-top: -22px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 255, 255, 0.85);
+        color: #ffffff;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        line-height: 1;
+        padding: 0;
+        opacity: 0;
+        pointer-events: none;
+        transform: translate3d(0, 0, 0) scale(0.35);
+        transition:
+          transform 0.26s cubic-bezier(0.22, 1.25, 0.36, 1),
+          opacity 0.2s ease,
+          box-shadow 0.2s ease;
+        box-shadow: 0 0 14px var(--glow, rgba(124, 58, 237, 0.65)), 0 6px 14px rgba(15, 23, 42, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+      }
+      body.expanded .tool-btn {
         opacity: 1;
+        pointer-events: auto;
+        transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0) scale(1);
       }
-      .logo-ring-fg {
-        transition: stroke-dashoffset 0.35s ease;
+      body.expanded .tool-btn:hover {
+        transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0) scale(1.16);
+        box-shadow: 0 0 22px var(--glow, rgba(124, 58, 237, 0.9)), 0 8px 20px rgba(15, 23, 42, 0.42), inset 0 1px 2px rgba(255, 255, 255, 0.8);
       }
+      .tool-btn.active {
+        border: 2.5px solid #fef08a;
+        box-shadow: 0 0 24px rgba(251, 191, 36, 0.95), 0 0 0 3px rgba(251, 191, 36, 0.4);
+      }
+
+      .tool-label {
+        position: absolute;
+        bottom: -15px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.88);
+        color: #f8fafc;
+        font-size: 9.5px;
+        font-weight: 800;
+        white-space: nowrap;
+        pointer-events: none;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+
+      /* Tool color themes */
+      .t-pen         { background: linear-gradient(145deg, #f43f5e, #be123c); --glow: rgba(244, 63, 94, 0.72); }
+      .t-highlighter { background: linear-gradient(145deg, #eab308, #b45309); --glow: rgba(234, 179, 8, 0.72); }
+      .t-laser       { background: linear-gradient(145deg, #ef4444, #991b1b); --glow: rgba(239, 68, 68, 0.78); }
+      .t-magnifier   { background: linear-gradient(145deg, #06b6d4, #0369a1); --glow: rgba(6, 182, 212, 0.75); }
+      .t-whiteboard  { background: linear-gradient(145deg, #8b5cf6, #5b21b6); --glow: rgba(139, 92, 246, 0.75); }
+      .t-stars       { background: linear-gradient(145deg, #f59e0b, #d97706); --glow: rgba(245, 158, 11, 0.78); }
+      .t-wheel       { background: linear-gradient(145deg, #ec4899, #9d174d); --glow: rgba(236, 72, 153, 0.72); }
+      .t-home        { background: linear-gradient(145deg, #10b981, #047857); --glow: rgba(16, 185, 129, 0.75); }
+      .t-hide        { background: linear-gradient(145deg, #475569, #1e293b); --glow: rgba(100, 116, 139, 0.65); }
     </style>
   </head>
   <body>
-    <div class="stage" id="stageRoot">
-      <!-- Sleek Top-Edge Peek Handle when auto-hidden -->
-      <button type="button" class="peek-handle" id="peekHandle" title="مرر أو اضغط لإظهار شريط أدوات النجاح">
-        <span class="peek-dot"></span>
-        <img src="./icon.png" alt="النجاح" class="mini-logo" onerror="this.style.display='none'" />
-        <span>أدوات النجاح</span>
+    <div class="stage" id="stage">
+      <div class="radial-layer" id="radialLayer"></div>
+
+      <button type="button" class="orb-btn" id="orbBtn" title="أدوات النجاح — اضغط لفتح الأدوات · اسحب للتحريك · اضغط مرتين للرجوع للمنصة">
+        <span class="orb-halo"></span>
+
+        <svg class="orb-rings" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="orbOuterGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#d8b4fe" />
+              <stop offset="50%" stop-color="#a855f7" />
+              <stop offset="100%" stop-color="#38bdf8" />
+            </linearGradient>
+            <linearGradient id="orbInnerGrad" x1="100%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#fef08a" />
+              <stop offset="55%" stop-color="#fbbf24" />
+              <stop offset="100%" stop-color="#f59e0b" />
+            </linearGradient>
+          </defs>
+          <g class="ring-outer">
+            <circle cx="32" cy="32" r="29" fill="none" stroke="url(#orbOuterGrad)" stroke-width="2" stroke-dasharray="10 6" stroke-linecap="round" />
+            <circle cx="32" cy="3" r="2.2" fill="#fef08a" />
+            <circle cx="32" cy="61" r="1.8" fill="#38bdf8" />
+          </g>
+          <g class="ring-inner">
+            <circle cx="32" cy="32" r="24" fill="none" stroke="url(#orbInnerGrad)" stroke-width="2" stroke-dasharray="25 10" stroke-linecap="round" />
+            <circle cx="56" cy="32" r="2" fill="#fef08a" />
+            <circle cx="8" cy="32" r="1.6" fill="#fbbf24" />
+          </g>
+        </svg>
+
+        <svg class="orb-sparkle" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#fde047" d="M12 1l2.2 7.8L22 11l-7.8 2.2L12 21l-2.2-7.8L2 11l7.8-2.2z" />
+        </svg>
+
+        <img class="orb-logo" id="orbLogo" src="./logo-transparent.png" alt="النجاح" draggable="false" />
+
+        <svg class="update-arc" viewBox="0 0 68 68" aria-hidden="true">
+          <circle cx="34" cy="34" r="31" fill="none" stroke="rgba(16,185,129,0.22)" stroke-width="3" />
+          <circle id="progressArc" cx="34" cy="34" r="31" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-dasharray="194.78" stroke-dashoffset="194.78" />
+        </svg>
+
+        <span class="active-dot" aria-hidden="true"></span>
       </button>
-
-      <!-- Full 3D Frosted Glassmorphism Top Bar -->
-      <div class="dock" id="toolbarDock">
-        <div class="logo-chip" id="dragHandle" title="اسحب لتحريك الشريط • اضغط مرتين للرجوع للمنصة">
-          <div class="logo-frame" id="logoWrap">
-            <img src="./icon.png" alt="النجاح" onerror="this.style.display='none'" />
-            <svg class="logo-ring-svg" viewBox="0 0 38 38">
-              <circle cx="19" cy="19" r="16.5" fill="none" stroke="rgba(16,185,129,0.22)" stroke-width="2.5" />
-              <circle class="logo-ring-fg" id="logoProgressArc" cx="19" cy="19" r="16.5" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="103.67" stroke-dashoffset="103.67" />
-            </svg>
-          </div>
-          <div class="hide-in-orb">
-            <span class="logo-title">النجاح</span>
-            <span class="brand-sub" id="modeBadgeLabel">علوي ذكي</span>
-          </div>
-        </div>
-
-        <button class="btn hide-in-orb" id="btnPen" data-tool="pen" title="قلم رسم على أي برنامج">🖊️ قلم</button>
-        <button class="btn hide-in-orb" id="btnHighlighter" data-tool="highlighter" title="قلم تمييز شفاف">🖍️ تمييز</button>
-        <button class="btn hide-in-orb" id="btnLaser" data-tool="laser" title="ليزر ذكي يتلاشى فوق الشاشة">🔴 ليزر</button>
-        <button class="btn hide-in-orb" id="btnMagnifier" data-tool="magnifier" title="عدسة مكبرة حية">🔍 عدسة</button>
-        <button class="btn hide-in-orb" id="btnWhiteboard" data-tool="whiteboard" title="سبورة ذكية للشرح">⬜ سبورة</button>
-
-        <div class="divider hide-in-orb"></div>
-
-        <button class="btn btn-stars" id="btnStars" title="منح النجوم للطلاب الحاضرين">⭐ <span class="hide-in-orb">نجوم</span></button>
-        <button class="btn hide-in-orb" id="btnWheel" title="عجلة الحظ">🎡</button>
-        <button class="btn btn-primary" id="btnRestore" title="الرجوع لنافذة النجاح">🏠 <span class="hide-in-orb">المنصة</span></button>
-
-        <div class="divider hide-in-orb"></div>
-
-        <button class="btn btn-icon hide-in-orb" id="btnTheme" title="تبديل المظهر النهاري / الليلي">🌙</button>
-        <button class="btn btn-icon" id="btnCompactMode" title="تبديل بين الشريط العلوي والأيقونة العائمة">🔘</button>
-        <button class="btn btn-pin btn-icon hide-in-orb" id="btnPin" title="تثبيت الشريط مفتوحاً (إيقاف الإخفاء التلقائي)">📌</button>
-        <button class="btn btn-close hide-in-orb" id="btnHide" title="إخفاء الشريط">✕</button>
-      </div>
     </div>
 
     <script>
       const desk = window.nagahDesktop;
-      const dragHandle = document.getElementById('dragHandle');
-      const stageRoot = document.getElementById('stageRoot');
-      const peekHandle = document.getElementById('peekHandle');
-      const btnPin = document.getElementById('btnPin');
-      const btnTheme = document.getElementById('btnTheme');
-      const btnCompactMode = document.getElementById('btnCompactMode');
-      const modeBadgeLabel = document.getElementById('modeBadgeLabel');
+      const orbBtn = document.getElementById('orbBtn');
+      const orbLogo = document.getElementById('orbLogo');
+      const radialLayer = document.getElementById('radialLayer');
+      const progressArc = document.getElementById('progressArc');
 
-      let pinned = false;
-      let activeMode = 'none';
-      let isCompactOrb = false;
-      let isCollapsed = false;
-      let collapseTimer = null;
-
-      // Theme persistence (Day by default)
-      const savedTheme = localStorage.getItem('nagah_bar_theme') || 'day';
-      const applyTheme = (t) => {
-        document.documentElement.setAttribute('data-theme', t);
-        if (btnTheme) btnTheme.textContent = t === 'night' ? '☀️' : '🌙';
-        try { localStorage.setItem('nagah_bar_theme', t); } catch {}
-      };
-      applyTheme(savedTheme);
-
-      btnTheme?.addEventListener('click', () => {
-        const cur = document.documentElement.getAttribute('data-theme') === 'night' ? 'day' : 'night';
-        applyTheme(cur);
+      // Fallback if transparent cutout ever missing
+      orbLogo.addEventListener('error', () => {
+        if (!orbLogo.dataset.fallback) {
+          orbLogo.dataset.fallback = '1';
+          orbLogo.src = './icon.png';
+        }
       });
 
-      const setCollapsed = (next) => {
-        if (isCompactOrb) next = false;
-        if (pinned || activeMode !== 'none') next = false;
-        if (isCollapsed === next) return;
-        isCollapsed = next;
-        document.body.classList.toggle('collapsed', next);
-        desk?.setBubbleCollapsed?.(next);
-      };
+      const TOOLS = [
+        { id: 'pen',         emoji: '🖊️', label: 'قلم',    cls: 't-pen',         type: 'overlay' },
+        { id: 'highlighter', emoji: '🖍️', label: 'تمييز',  cls: 't-highlighter', type: 'overlay' },
+        { id: 'laser',       emoji: '🔴', label: 'ليزر',   cls: 't-laser',       type: 'overlay' },
+        { id: 'magnifier',   emoji: '🔍', label: 'عدسة',   cls: 't-magnifier',   type: 'overlay' },
+        { id: 'whiteboard',  emoji: '⬜', label: 'سبورة',  cls: 't-whiteboard',  type: 'overlay' },
+        { id: 'stars',       emoji: '⭐', label: 'نجوم',   cls: 't-stars',       type: 'action', action: 'open_quick_stars' },
+        { id: 'wheel',       emoji: '🎡', label: 'عجلة',   cls: 't-wheel',       type: 'action', action: 'open_fortune_wheel' },
+        { id: 'home',        emoji: '🏠', label: 'المنصة', cls: 't-home',        type: 'home' },
+        { id: 'hide',        emoji: '✕',  label: 'إخفاء',  cls: 't-hide',        type: 'hide' }
+      ];
 
-      const expandNow = () => {
-        if (collapseTimer) {
-          clearTimeout(collapseTimer);
-          collapseTimer = null;
+      const RADIUS = 104;
+      let isExpanded = false;
+      let activeMode = 'none';
+
+      const toolNodes = TOOLS.map((t, idx) => {
+        const angle = (-Math.PI / 2) + (idx * (2 * Math.PI) / TOOLS.length);
+        const tx = Math.round(Math.cos(angle) * RADIUS);
+        const ty = Math.round(Math.sin(angle) * RADIUS);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `tool-btn ${t.cls}`;
+        btn.dataset.toolId = t.id;
+        btn.title = t.label;
+        btn.style.setProperty('--tx', `${tx}px`);
+        btn.style.setProperty('--ty', `${ty}px`);
+        btn.style.transitionDelay = `${idx * 18}ms`;
+        btn.innerHTML = `<span>${t.emoji}</span><span class="tool-label">${t.label}</span>`;
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (t.type === 'overlay') {
+            const next = activeMode === t.id ? 'none' : t.id;
+            activeMode = next;
+            syncActiveVisuals();
+            await setExpanded(false);
+            await desk?.setOverlayMode?.(next);
+          } else if (t.type === 'action') {
+            await setExpanded(false);
+            desk?.triggerTrainerAction?.(t.action);
+          } else if (t.type === 'home') {
+            await setExpanded(false);
+            desk?.restoreMainWindow?.();
+          } else if (t.type === 'hide') {
+            activeMode = 'none';
+            syncActiveVisuals();
+            await setExpanded(false);
+            desk?.setOverlayMode?.('none');
+            desk?.hideBubble?.();
+          }
+        });
+        radialLayer.appendChild(btn);
+        return btn;
+      });
+
+      function syncActiveVisuals() {
+        const hasTool = activeMode && activeMode !== 'none';
+        orbBtn.classList.toggle('has-tool', hasTool);
+        toolNodes.forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.toolId === activeMode);
+        });
+      }
+
+      async function setExpanded(next) {
+        if (isExpanded === next) return;
+        isExpanded = next;
+        if (next) {
+          await desk?.setBubbleExpanded?.(true);
+          requestAnimationFrame(() => document.body.classList.add('expanded'));
+        } else {
+          document.body.classList.remove('expanded');
+          setTimeout(() => {
+            if (!isExpanded) desk?.setBubbleExpanded?.(false);
+          }, 190);
         }
-        setCollapsed(false);
-      };
+      }
 
-      const scheduleCollapse = () => {
-        if (pinned || activeMode !== 'none' || isCompactOrb) return;
-        if (collapseTimer) clearTimeout(collapseTimer);
-        collapseTimer = setTimeout(() => {
-          setCollapsed(true);
-        }, 650);
-      };
+      // Close radial menu if clicking outside on empty transparent canvas
+      document.getElementById('stage').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget && isExpanded) {
+          setExpanded(false);
+        }
+      });
 
-      stageRoot?.addEventListener('mouseenter', expandNow);
-      stageRoot?.addEventListener('mouseleave', scheduleCollapse);
-      peekHandle?.addEventListener('mouseenter', expandNow);
-      peekHandle?.addEventListener('click', expandNow);
-
-      // Drag window smoothly
+      // Drag orb smoothly OR click to toggle radial menu (or cancel active overlay tool)
       let dragging = false;
+      let moved = false;
+      let startX = 0;
+      let startY = 0;
       let lastX = 0;
       let lastY = 0;
-      let didDrag = false;
-      dragHandle?.addEventListener('mousedown', (e) => {
+
+      orbBtn.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         dragging = true;
-        didDrag = false;
-        lastX = e.screenX;
-        lastY = e.screenY;
+        moved = false;
+        startX = lastX = e.screenX;
+        startY = lastY = e.screenY;
       });
+
       window.addEventListener('mousemove', (e) => {
         if (!dragging || !desk?.moveBubbleBy) return;
         const dx = e.screenX - lastX;
         const dy = e.screenY - lastY;
-        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didDrag = true;
+        if (Math.hypot(e.screenX - startX, e.screenY - startY) > 4) moved = true;
         if (dx === 0 && dy === 0) return;
         lastX = e.screenX;
         lastY = e.screenY;
         desk.moveBubbleBy({ dx, dy });
       });
+
       window.addEventListener('mouseup', () => {
+        if (!dragging) return;
         dragging = false;
-      });
-      dragHandle?.addEventListener('dblclick', () => {
-        if (!didDrag) desk?.restoreMainWindow?.();
+        if (!moved) {
+          if (activeMode !== 'none' && !isExpanded) {
+            // Single click while a tool is running quickly closes the tool
+            activeMode = 'none';
+            syncActiveVisuals();
+            desk?.setOverlayMode?.('none');
+          } else {
+            setExpanded(!isExpanded);
+          }
+        }
       });
 
-      function refreshToolButtons() {
-        document.querySelectorAll('[data-tool]').forEach((btn) => {
-          const tool = btn.getAttribute('data-tool');
-          btn.classList.toggle('active', tool === activeMode);
-        });
-      }
+      orbBtn.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        if (!moved) {
+          setExpanded(false);
+          desk?.restoreMainWindow?.();
+        }
+      });
 
-      document.querySelectorAll('[data-tool]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const tool = btn.getAttribute('data-tool');
-          const next = activeMode === tool ? 'none' : tool;
-          activeMode = next;
-          refreshToolButtons();
-          expandNow();
-          await desk?.setOverlayMode?.(next);
-        });
+      // Escape closes radial menu
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isExpanded) setExpanded(false);
       });
 
       desk?.onOverlayModeChanged?.((payload) => {
         activeMode = payload?.mode || 'none';
-        refreshToolButtons();
-        if (activeMode !== 'none') expandNow();
+        syncActiveVisuals();
       });
 
-      btnPin?.addEventListener('click', async () => {
-        pinned = !pinned;
-        btnPin.classList.toggle('active', pinned);
-        btnPin.title = pinned ? 'مثبت مفتوحاً فوق النوافذ' : 'تثبيت الشريط مفتوحاً (إيقاف الإخفاء التلقائي)';
-        if (modeBadgeLabel) modeBadgeLabel.textContent = isCompactOrb ? 'أيقونة' : pinned ? 'مثبّت' : 'علوي ذكي';
-        await desk?.setBubblePinned?.(pinned);
-        if (pinned) expandNow();
-      });
-
-      btnCompactMode?.addEventListener('click', async () => {
-        isCompactOrb = !isCompactOrb;
-        document.body.classList.toggle('compact-orb', isCompactOrb);
-        if (isCompactOrb) setCollapsed(false);
-        if (modeBadgeLabel) modeBadgeLabel.textContent = isCompactOrb ? 'أيقونة' : pinned ? 'مثبّت' : 'علوي ذكي';
-        btnCompactMode.title = isCompactOrb ? 'توسيع كشريط زجاجي علوي' : 'تصغير إلى أيقونة عائمة';
-        await desk?.setBubbleMode?.(isCompactOrb ? 'compact_orb' : 'top_auto_hide');
-      });
-
-      document.getElementById('btnRestore')?.addEventListener('click', () => desk?.restoreMainWindow?.());
-      document.getElementById('btnStars')?.addEventListener('click', () => desk?.triggerTrainerAction?.('open_quick_stars'));
-      document.getElementById('btnWheel')?.addEventListener('click', () => desk?.triggerTrainerAction?.('open_fortune_wheel'));
-      document.getElementById('btnHide')?.addEventListener('click', () => {
-        activeMode = 'none';
-        refreshToolButtons();
-        desk?.setOverlayMode?.('none');
-        desk?.hideBubble?.();
-      });
-
-      // Logo progress ring during automatic silent desktop updates
-      const logoWrap = document.getElementById('logoWrap');
-      const logoProgressArc = document.getElementById('logoProgressArc');
-      const CIRC = 2 * Math.PI * 16.5;
+      const CIRC = 2 * Math.PI * 31;
       desk?.onUpdateProgress?.((p) => {
-        if (!logoWrap || !logoProgressArc) return;
         const pct = Math.max(0, Math.min(100, Number(p?.progressPercent) || 0));
         const active = p?.updatePhase === 'downloading' || p?.updatePhase === 'checking' || p?.updatePhase === 'installing';
-        logoWrap.classList.toggle('updating', active);
-        logoProgressArc.style.strokeDashoffset = String(CIRC * (1 - pct / 100));
+        orbBtn.classList.toggle('updating', active);
+        progressArc.style.strokeDashoffset = String(CIRC * (1 - pct / 100));
       });
     </script>
   </body>

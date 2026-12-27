@@ -63,6 +63,7 @@ function getDefaultAnchor(): { x: number; y: number } {
 
 export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
   student,
+  logoSrc = '/logo-transparent.png',
   handRaised = false,
   onToggleRaiseHand,
   onHelpRequest,

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const dgram = require('dgram');
 
 const AGENT_DATA_DIR =
   process.env.NAGAH_LAB_AGENT_DATA_DIR ||
@@ -287,9 +288,12 @@ class LabConnectionManager {
     for (const ip of ips) {
       push(`http://${ip}:3000`);
       const parts = ip.split('.');
-      if (parts.length === 4 && (parts[0] === '192' && parts[1] === '168' || parts[0] === '10')) {
+      if (parts.length === 4 && ((parts[0] === '192' && parts[1] === '168') || parts[0] === '10' || (parts[0] === '172' && Number(parts[1]) >= 16 && Number(parts[1]) <= 31))) {
         const prefix = `${parts[0]}.${parts[1]}.${parts[2]}`;
-        for (const host of [1, 2, 10, 11, 20, 50, 100, 101, 200]) {
+        // Prioritize common trainer IPs first, then sweep entire /24 subnet so no DHCP IP is ever missed!
+        const priority = [1, 2, 10, 11, 20, 50, 100, 101, 200];
+        for (const host of priority) push(`http://${prefix}.${host}:3000`);
+        for (let host = 1; host <= 254; host++) {
           push(`http://${prefix}.${host}:3000`);
         }
       }
@@ -378,19 +382,76 @@ class LabConnectionManager {
     }
   }
 
+  discoverViaUdpBeacon(timeoutMs = 950) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let sock = null;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (sock) {
+          try { sock.close(); } catch {}
+        }
+        resolve(val);
+      };
+      const timer = setTimeout(() => done(null), timeoutMs);
+      try {
+        sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+        sock.on('error', () => done(null));
+        sock.on('message', (msg) => {
+          try {
+            const parsed = JSON.parse(msg.toString('utf8'));
+            if (parsed && parsed.service === 'nagah-lan-server' && parsed.url) {
+              done(String(parsed.url).replace(/\/+$/, ''));
+            }
+          } catch {}
+        });
+        sock.bind(0, () => {
+          try {
+            sock.setBroadcast(true);
+            const payload = Buffer.from('NAGAH_LAN_DISCOVER');
+            sock.send(payload, 47822, '255.255.255.255', () => {});
+            for (const ip of this.getActiveLanIpv4s()) {
+              const p = ip.split('.');
+              if (p.length === 4) {
+                sock.send(payload, 47822, `${p[0]}.${p[1]}.${p[2]}.255`, () => {});
+              }
+            }
+          } catch {
+            done(null);
+          }
+        });
+      } catch {
+        done(null);
+      }
+    });
+  }
+
   async discoverLanServerFast() {
+    // 1. Sub-second UDP broadcast discovery finds Desktop server on ANY DHCP IP
+    const udpFound = await this.discoverViaUdpBeacon(950);
+    if (udpFound && (await this.checkCandidateHealth(udpFound, 1000))) {
+      return udpFound;
+    }
+    // 2. Fallback: fast batched sweep across entire /24 subnet
     const lanUrls = this.getLanDiscoveryCandidates();
     if (!lanUrls.length) return null;
-    const checks = lanUrls.map(async (url) => {
-      const ok = await this.checkCandidateHealth(url, 1200);
-      if (ok) return url;
-      throw new Error('unreachable');
-    });
-    try {
-      return await Promise.any(checks);
-    } catch {
-      return null;
+    const batchSize = 44;
+    for (let i = 0; i < lanUrls.length; i += batchSize) {
+      const slice = lanUrls.slice(i, i + batchSize);
+      const checks = slice.map(async (url) => {
+        const ok = await this.checkCandidateHealth(url, 600);
+        if (ok) return url;
+        throw new Error('unreachable');
+      });
+      try {
+        return await Promise.any(checks);
+      } catch {
+        // continue next batch
+      }
     }
+    return null;
   }
 
   async probeActiveServer({ localOnly = false } = {}) {

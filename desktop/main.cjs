@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const https = require('https');
+const dgram = require('dgram');
 const { spawn } = require('child_process');
 
 let autoUpdater = null;
@@ -1091,23 +1092,39 @@ function registerIpc() {
     bubbleWindow.setPosition(x + dx, y + dy);
     return true;
   });
-  ipcMain.handle('nagah:set-bubble-collapsed', (_evt, collapsed) => {
+  ipcMain.handle('nagah:set-bubble-expanded', (_evt, expanded) => {
     if (!bubbleWindow || bubbleWindow.isDestroyed()) return { ok: false };
     try {
       const display = screen.getDisplayMatching(bubbleWindow.getBounds()) || screen.getPrimaryDisplay();
       const area = display?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
       const curBounds = bubbleWindow.getBounds();
-      const curCenterX = curBounds.x + Math.round(curBounds.width / 2);
-      const isCollapsed = Boolean(collapsed);
-      const targetWidth = isCollapsed ? 204 : 604;
-      const targetHeight = isCollapsed ? 28 : 74;
+      const centerX = curBounds.x + Math.round(curBounds.width / 2);
+      const centerY = curBounds.y + Math.round(curBounds.height / 2);
+      const isExpanded = Boolean(expanded);
+      const targetSize = isExpanded ? 316 : 80;
       const nextX = Math.max(
-        area.x + 8,
-        Math.min(area.x + area.width - targetWidth - 8, curCenterX - Math.round(targetWidth / 2))
+        area.x + 4,
+        Math.min(area.x + area.width - targetSize - 4, centerX - Math.round(targetSize / 2))
       );
-      const nextY = isCollapsed ? area.y : area.y + 4;
-      bubbleWindow.setBounds({ x: nextX, y: nextY, width: targetWidth, height: targetHeight }, true);
-      return { ok: true, collapsed: isCollapsed };
+      const nextY = Math.max(
+        area.y + 4,
+        Math.min(area.y + area.height - targetSize - 4, centerY - Math.round(targetSize / 2))
+      );
+      bubbleWindow.setBounds({ x: nextX, y: nextY, width: targetSize, height: targetSize }, false);
+      return { ok: true, expanded: isExpanded };
+    } catch {
+      return { ok: false };
+    }
+  });
+  ipcMain.handle('nagah:set-bubble-collapsed', (_evt, _collapsed) => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed()) return { ok: false };
+    try {
+      const curBounds = bubbleWindow.getBounds();
+      const cx = curBounds.x + Math.round(curBounds.width / 2);
+      const cy = curBounds.y + Math.round(curBounds.height / 2);
+      const s = 80;
+      bubbleWindow.setBounds({ x: cx - 40, y: cy - 40, width: s, height: s }, false);
+      return { ok: true, collapsed: true };
     } catch {
       return { ok: false };
     }
@@ -1117,27 +1134,18 @@ function registerIpc() {
     try {
       const display = screen.getDisplayMatching(bubbleWindow.getBounds()) || screen.getPrimaryDisplay();
       const area = display?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
-      const m = String(mode || 'top_auto_hide');
-      if (m === 'compact_orb') {
-        const w = 136;
-        const h = 56;
-        bubbleWindow.setBounds({
-          x: area.x + area.width - w - 20,
-          y: area.y + 18,
-          width: w,
-          height: h
-        }, true);
-      } else {
-        const w = 604;
-        const h = 74;
-        bubbleWindow.setBounds({
-          x: area.x + Math.max(8, Math.round((area.width - w) / 2)),
-          y: area.y + 4,
-          width: w,
-          height: h
-        }, true);
-      }
-      return { ok: true, mode: m };
+      const curBounds = bubbleWindow.getBounds();
+      const cx = curBounds.x + Math.round(curBounds.width / 2);
+      const cy = curBounds.y + Math.round(curBounds.height / 2);
+      const s = mode === 'expanded' ? 316 : 80;
+      const half = Math.round(s / 2);
+      bubbleWindow.setBounds({
+        x: Math.max(area.x + 4, Math.min(area.x + area.width - s - 4, cx - half)),
+        y: Math.max(area.y + 4, Math.min(area.y + area.height - s - 4, cy - half)),
+        width: s,
+        height: s
+      }, false);
+      return { ok: true, mode: String(mode || 'compact_orb') };
     } catch {
       return { ok: false };
     }
@@ -1347,7 +1355,7 @@ function createScreenOverlayWindow() {
 }
 
 async function setDesktopOverlayMode(mode) {
-  const valid = ['none', 'laser', 'pen', 'highlighter', 'magnifier'];
+  const valid = ['none', 'laser', 'pen', 'highlighter', 'magnifier', 'whiteboard'];
   const next = valid.includes(mode) ? mode : 'none';
   activeOverlayMode = next;
   stopLaserTracking();
@@ -1452,14 +1460,13 @@ function createFloatingBubbleWindow(showImmediately = false) {
   }
   const primaryDisplay = screen.getPrimaryDisplay();
   const area = primaryDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
-  const bubbleWidth = 604;
-  const bubbleHeight = 74;
+  const bubbleSize = 80;
 
   bubbleWindow = new BrowserWindow({
-    width: bubbleWidth,
-    height: bubbleHeight,
-    x: area.x + Math.max(16, Math.round((area.width - bubbleWidth) / 2)),
-    y: area.y + 4,
+    width: bubbleSize,
+    height: bubbleSize,
+    x: area.x + 28,
+    y: area.y + Math.max(100, Math.round(area.height * 0.62)),
     frame: false,
     transparent: true,
     resizable: false,
@@ -1621,6 +1628,51 @@ if (process.platform === 'win32') {
   app.setAppUserModelId('com.nagah.app');
 }
 
+const LAN_DISCOVERY_PORT = 47822;
+let lanDiscoverySocket = null;
+
+function startLanDiscoveryResponder() {
+  if (lanDiscoverySocket) return;
+  try {
+    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    sock.on('error', () => {});
+    sock.on('message', (msg, rinfo) => {
+      try {
+        const text = msg.toString('utf8').trim();
+        if (text !== 'NAGAH_LAN_DISCOVER') return;
+        const cfg = readConfig();
+        const port = cfg.port || DEFAULT_PORT;
+        const ips = getLanIps();
+        const remoteParts = String(rinfo.address || '').split('.');
+        const matchingIp =
+          ips.find((ip) => {
+            const p = ip.split('.');
+            return p.length === 4 && remoteParts.length === 4 && p[0] === remoteParts[0] && p[1] === remoteParts[1] && p[2] === remoteParts[2];
+          }) || ips[0] || '';
+        if (!matchingIp) return;
+        const reply = Buffer.from(JSON.stringify({
+          service: 'nagah-lan-server',
+          url: `http://${matchingIp}:${port}`,
+          port,
+          ip: matchingIp
+        }));
+        sock.send(reply, rinfo.port, rinfo.address, () => {});
+      } catch {}
+    });
+    sock.bind(LAN_DISCOVERY_PORT, '0.0.0.0', () => {
+      try { sock.setBroadcast(true); } catch {}
+    });
+    lanDiscoverySocket = sock;
+  } catch {}
+}
+
+function stopLanDiscoveryResponder() {
+  if (lanDiscoverySocket) {
+    try { lanDiscoverySocket.close(); } catch {}
+    lanDiscoverySocket = null;
+  }
+}
+
 app.whenReady().then(async () => {
   const currentCfg = readConfig();
   const appVer = app.getVersion();
@@ -1629,6 +1681,7 @@ app.whenReady().then(async () => {
     writeConfig({ lastAppVersion: appVer });
   }
   registerIpc();
+  startLanDiscoveryResponder();
   createMainWindow();
   buildAppMenu();
   setupAutoUpdater();
@@ -1643,10 +1696,12 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
+  stopLanDiscoveryResponder();
   stopLocalServer();
 });
 
 app.on('window-all-closed', () => {
+  stopLanDiscoveryResponder();
   stopLocalServer();
   if (process.platform !== 'darwin') app.quit();
 });

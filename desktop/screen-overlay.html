@@ -12,21 +12,53 @@
       background: transparent;
       font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
     }
-    #drawCanvas {
+
+    /* Full Whiteboard Backdrop */
+    #whiteboardBg {
       position: fixed;
-      inset: 0;
+      left: 0;
+      top: 0;
       width: 100vw;
       height: 100vh;
       display: none;
+      background-color: #ffffff;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 36px 36px;
     }
+    #whiteboardBg.dark {
+      background-color: #0f172a;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+    }
+
+    #drawCanvas {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
+      display: none;
+      z-index: 10;
+    }
+
     #laserLayer {
       position: fixed;
-      inset: 0;
+      left: 0;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
       pointer-events: none;
       display: none;
+      z-index: 20;
     }
+    /* Explicit left:0 top:0 fixes RTL offset bug so coordinates match exact cursor! */
     .laser-dot {
       position: fixed;
+      left: 0;
+      top: 0;
       width: 18px;
       height: 18px;
       margin-left: -9px;
@@ -44,25 +76,37 @@
       box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);
       pointer-events: none;
     }
+
+    /* Magnifier Layer — explicit left:0 top:0 fixes RTL right-edge shift bug! */
     #magnifierLayer {
       position: fixed;
-      inset: 0;
+      left: 0;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
       display: none;
       cursor: none;
-      background: rgba(15, 23, 42, 0.06);
+      background: rgba(15, 23, 42, 0.04);
+      z-index: 30;
     }
     #lensGlass {
       position: fixed;
+      left: 0;
+      top: 0;
       width: 280px;
       height: 280px;
       border-radius: 50%;
       border: 3.5px solid #f59e0b;
-      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.75), 0 18px 45px rgba(2, 6, 23, 0.65), inset 0 0 24px rgba(255, 255, 255, 0.16);
+      box-shadow:
+        0 0 0 2px rgba(15, 23, 42, 0.75),
+        0 18px 45px rgba(2, 6, 23, 0.65),
+        inset 0 0 24px rgba(255, 255, 255, 0.16);
       overflow: hidden;
       pointer-events: none;
       background-repeat: no-repeat;
       background-color: #0f172a;
       transform: translate3d(-500px, -500px, 0);
+      will-change: transform, background-position;
     }
     #lensCrosshair {
       position: absolute;
@@ -77,7 +121,7 @@
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      border: 1.5px solid rgba(251, 191, 36, 0.65);
+      border: 1.5px solid rgba(251, 191, 36, 0.75);
     }
     #lensBadge {
       position: absolute;
@@ -94,6 +138,7 @@
       direction: ltr;
       white-space: nowrap;
     }
+
     #miniControlBar {
       position: fixed;
       bottom: 18px;
@@ -101,8 +146,8 @@
       transform: translateX(-50%);
       display: none;
       align-items: center;
-      gap: 8px;
-      padding: 8px 14px;
+      gap: 7px;
+      padding: 7px 14px;
       border-radius: 999px;
       background: rgba(15, 23, 42, 0.94);
       border: 1.5px solid rgba(251, 191, 36, 0.65);
@@ -111,6 +156,8 @@
       font-size: 12px;
       font-weight: 700;
       z-index: 9999;
+      flex-wrap: nowrap;
+      max-width: 96vw;
     }
     .swatch {
       width: 22px;
@@ -119,14 +166,15 @@
       border: 2px solid rgba(255, 255, 255, 0.4);
       cursor: pointer;
       transition: transform 0.12s ease;
+      flex-shrink: 0;
     }
     .swatch.active {
-      transform: scale(1.2);
+      transform: scale(1.22);
       border-color: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
     }
     .ctrl-btn {
-      padding: 5px 11px;
+      padding: 5px 10px;
       border-radius: 999px;
       border: 1px solid rgba(148, 163, 184, 0.35);
       background: rgba(30, 41, 59, 0.95);
@@ -134,13 +182,31 @@
       font-size: 11px;
       font-weight: 800;
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .ctrl-btn:hover { background: rgba(51, 65, 85, 1); border-color: #fbbf24; }
+    .ctrl-btn.active { background: #f59e0b; color: #0f172a; border-color: #fef08a; }
     .ctrl-btn.danger { background: #dc2626; border-color: #fca5a5; }
-    .hint-text { color: #cbd5e1; font-size: 11px; padding: 0 4px; }
+    .size-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: rgba(30, 41, 59, 0.95);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .size-dot.active { border-color: #fbbf24; background: rgba(245, 158, 11, 0.25); }
+    .size-dot span { border-radius: 50%; background: #f8fafc; display: block; }
+    .hint-text { color: #cbd5e1; font-size: 11px; padding: 0 4px; white-space: nowrap; }
   </style>
 </head>
 <body>
+  <div id="whiteboardBg"></div>
   <canvas id="drawCanvas"></canvas>
 
   <div id="laserLayer">
@@ -155,16 +221,25 @@
   </div>
 
   <div id="miniControlBar">
-    <span id="modeTitle" style="color:#fbbf24;"></span>
-    <div id="colorSwatches" style="display:flex;align-items:center;gap:6px;"></div>
+    <span id="modeTitle" style="color:#fbbf24;white-space:nowrap;"></span>
+    <div id="wbTools" style="display:none;align-items:center;gap:5px;">
+      <button class="ctrl-btn active" id="wbPenBtn" title="قلم">🖊️ قلم</button>
+      <button class="ctrl-btn" id="wbHlBtn" title="تمييز">🖍️ تمييز</button>
+      <button class="ctrl-btn" id="wbEraserBtn" title="ممحاة">🧽 ممحاة</button>
+      <button class="ctrl-btn" id="wbThemeBtn" title="تبديل خلفية السبورة">🌙</button>
+      <button class="ctrl-btn" id="wbSaveBtn" title="حفظ السبورة كصورة">💾 حفظ</button>
+    </div>
+    <div id="colorSwatches" style="display:flex;align-items:center;gap:5px;"></div>
+    <div id="sizePicker" style="display:none;align-items:center;gap:4px;"></div>
     <button class="ctrl-btn" id="undoBtn" title="تراجع">↩️ تراجع</button>
-    <button class="ctrl-btn" id="clearBtn" title="مسح الشاشة">🧹 مسح</button>
+    <button class="ctrl-btn" id="clearBtn" title="مسح">🧹 مسح</button>
     <button class="ctrl-btn" id="refreshSnapBtn" style="display:none;" title="تحديث لقطة الشاشة">🔄 تحديث</button>
     <span class="hint-text" id="modeHint"></span>
     <button class="ctrl-btn danger" id="exitBtn">✕ إغلاق (Esc)</button>
   </div>
 
   <script>
+    const whiteboardBg = document.getElementById('whiteboardBg');
     const canvas = document.getElementById('drawCanvas');
     const ctx = canvas.getContext('2d');
     const laserLayer = document.getElementById('laserLayer');
@@ -174,7 +249,14 @@
     const lensBadge = document.getElementById('lensBadge');
     const miniBar = document.getElementById('miniControlBar');
     const modeTitle = document.getElementById('modeTitle');
+    const wbTools = document.getElementById('wbTools');
+    const wbPenBtn = document.getElementById('wbPenBtn');
+    const wbHlBtn = document.getElementById('wbHlBtn');
+    const wbEraserBtn = document.getElementById('wbEraserBtn');
+    const wbThemeBtn = document.getElementById('wbThemeBtn');
+    const wbSaveBtn = document.getElementById('wbSaveBtn');
     const colorSwatches = document.getElementById('colorSwatches');
+    const sizePicker = document.getElementById('sizePicker');
     const undoBtn = document.getElementById('undoBtn');
     const clearBtn = document.getElementById('clearBtn');
     const refreshSnapBtn = document.getElementById('refreshSnapBtn');
@@ -182,21 +264,30 @@
     const exitBtn = document.getElementById('exitBtn');
 
     let currentMode = 'none';
+    let wbSubTool = 'pen'; // 'pen' | 'highlighter' | 'eraser'
+    let wbDark = false;
     let strokeColor = '#ef4444';
+    let brushSize = 4;
     let isDrawing = false;
-    let strokes = [];
+    let overlayStrokes = [];
+    let wbStrokes = [];
     let activeStroke = null;
     let trailNodes = [];
 
     // Magnifier state
     let snapDataUrl = '';
     let lensZoom = 2.4;
-    let lensSize = 280;
+    let lensSize = 290;
     let cursorX = Math.round(window.innerWidth / 2);
     let cursorY = Math.round(window.innerHeight / 2);
 
-    const PEN_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#ffffff', '#0f172a'];
+    const PEN_COLORS = ['#0f172a', '#ef4444', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#ffffff'];
     const HL_COLORS = ['rgba(250, 204, 21, 0.42)', 'rgba(74, 222, 128, 0.42)', 'rgba(56, 189, 248, 0.42)', 'rgba(244, 114, 182, 0.42)'];
+    const BRUSH_SIZES = [3, 6, 11];
+
+    function getActiveStrokes() {
+      return currentMode === 'whiteboard' ? wbStrokes : overlayStrokes;
+    }
 
     function resizeCanvas() {
       const dpr = window.devicePixelRatio || 1;
@@ -210,20 +301,27 @@
 
     function redrawAll() {
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      for (const s of strokes) {
+      const list = getActiveStrokes();
+      for (const s of list) {
         if (!s.points || s.points.length === 0) continue;
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.strokeStyle = s.color;
         ctx.lineWidth = s.width;
+        ctx.globalCompositeOperation = s.isEraser ? 'destination-out' : 'source-over';
         ctx.beginPath();
         ctx.moveTo(s.points[0].x, s.points[0].y);
-        for (let i = 1; i < s.points.length; i++) {
-          ctx.lineTo(s.points[i].x, s.points[i].y);
-        }
         if (s.points.length === 1) {
           ctx.lineTo(s.points[0].x + 0.1, s.points[0].y + 0.1);
+        } else {
+          for (let i = 1; i < s.points.length - 1; i++) {
+            const xc = (s.points[i].x + s.points[i + 1].x) / 2;
+            const yc = (s.points[i].y + s.points[i + 1].y) / 2;
+            ctx.quadraticCurveTo(s.points[i].x, s.points[i].y, xc, yc);
+          }
+          const last = s.points[s.points.length - 1];
+          ctx.lineTo(last.x, last.y);
         }
         ctx.stroke();
         ctx.restore();
@@ -232,30 +330,96 @@
 
     function renderSwatches(colors) {
       colorSwatches.innerHTML = '';
-      colors.forEach((c, idx) => {
+      if (!colors.includes(strokeColor)) strokeColor = colors[0];
+      colors.forEach((c) => {
         const btn = document.createElement('button');
-        btn.className = 'swatch' + (c === strokeColor || (idx === 0 && !colors.includes(strokeColor)) ? ' active' : '');
+        btn.type = 'button';
+        btn.className = 'swatch' + (c === strokeColor ? ' active' : '');
         btn.style.background = c;
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           strokeColor = c;
+          if (currentMode === 'whiteboard' && wbSubTool === 'eraser') {
+            setWbSubTool('pen');
+          }
           renderSwatches(colors);
         });
         colorSwatches.appendChild(btn);
       });
-      if (!colors.includes(strokeColor)) strokeColor = colors[0];
     }
+
+    function renderSizes() {
+      sizePicker.innerHTML = '';
+      BRUSH_SIZES.forEach((sz) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'size-dot' + (brushSize === sz ? ' active' : '');
+        const dot = document.createElement('span');
+        dot.style.width = Math.min(14, sz + 3) + 'px';
+        dot.style.height = Math.min(14, sz + 3) + 'px';
+        btn.appendChild(dot);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          brushSize = sz;
+          renderSizes();
+        });
+        sizePicker.appendChild(btn);
+      });
+    }
+
+    function setWbSubTool(tool) {
+      wbSubTool = tool;
+      wbPenBtn.classList.toggle('active', tool === 'pen');
+      wbHlBtn.classList.toggle('active', tool === 'highlighter');
+      wbEraserBtn.classList.toggle('active', tool === 'eraser');
+      if (tool === 'highlighter') {
+        renderSwatches(HL_COLORS);
+      } else {
+        renderSwatches(PEN_COLORS);
+      }
+    }
+
+    wbPenBtn.addEventListener('click', (e) => { e.stopPropagation(); setWbSubTool('pen'); });
+    wbHlBtn.addEventListener('click', (e) => { e.stopPropagation(); setWbSubTool('highlighter'); });
+    wbEraserBtn.addEventListener('click', (e) => { e.stopPropagation(); setWbSubTool('eraser'); });
+    wbThemeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      wbDark = !wbDark;
+      whiteboardBg.classList.toggle('dark', wbDark);
+      wbThemeBtn.textContent = wbDark ? '☀️' : '🌙';
+      if (wbDark && strokeColor === '#0f172a') strokeColor = '#ffffff';
+      if (!wbDark && strokeColor === '#ffffff') strokeColor = '#0f172a';
+      renderSwatches(wbSubTool === 'highlighter' ? HL_COLORS : PEN_COLORS);
+    });
+    wbSaveBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      try {
+        const out = document.createElement('canvas');
+        out.width = canvas.width;
+        out.height = canvas.height;
+        const octx = out.getContext('2d');
+        octx.fillStyle = wbDark ? '#0f172a' : '#ffffff';
+        octx.fillRect(0, 0, out.width, out.height);
+        octx.drawImage(canvas, 0, 0);
+        const a = document.createElement('a');
+        a.href = out.toDataURL('image/png');
+        a.download = `nagah-whiteboard-${Date.now()}.png`;
+        a.click();
+      } catch {}
+    });
 
     function updateLensPosition() {
       const half = lensSize / 2;
+      const clampedX = Math.max(0, Math.min(window.innerWidth, cursorX));
+      const clampedY = Math.max(0, Math.min(window.innerHeight, cursorY));
       lensGlass.style.width = lensSize + 'px';
       lensGlass.style.height = lensSize + 'px';
-      lensGlass.style.transform = `translate3d(${Math.round(cursorX - half)}px, ${Math.round(cursorY - half)}px, 0)`;
+      lensGlass.style.transform = `translate3d(${Math.round(clampedX - half)}px, ${Math.round(clampedY - half)}px, 0)`;
       if (snapDataUrl) {
         const bgW = Math.round(window.innerWidth * lensZoom);
         const bgH = Math.round(window.innerHeight * lensZoom);
-        const bgX = Math.round(half - cursorX * lensZoom);
-        const bgY = Math.round(half - cursorY * lensZoom);
+        const bgX = Math.round(half - clampedX * lensZoom);
+        const bgY = Math.round(half - clampedY * lensZoom);
         lensGlass.style.backgroundImage = `url("${snapDataUrl}")`;
         lensGlass.style.backgroundSize = `${bgW}px ${bgH}px`;
         lensGlass.style.backgroundPosition = `${bgX}px ${bgY}px`;
@@ -276,28 +440,51 @@
     function applyMode(payload) {
       const mode = typeof payload === 'string' ? payload : (payload?.mode || 'none');
       currentMode = mode;
+      whiteboardBg.style.display = 'none';
       canvas.style.display = 'none';
       laserLayer.style.display = 'none';
       magnifierLayer.style.display = 'none';
       miniBar.style.display = 'none';
+      wbTools.style.display = 'none';
       undoBtn.style.display = 'none';
       clearBtn.style.display = 'none';
       refreshSnapBtn.style.display = 'none';
       colorSwatches.style.display = 'none';
+      sizePicker.style.display = 'none';
+      modeHint.textContent = '';
 
       if (mode === 'laser') {
         laserLayer.style.display = 'block';
+      } else if (mode === 'whiteboard') {
+        whiteboardBg.style.display = 'block';
+        whiteboardBg.classList.toggle('dark', wbDark);
+        canvas.style.display = 'block';
+        canvas.style.cursor = 'crosshair';
+        miniBar.style.display = 'flex';
+        wbTools.style.display = 'flex';
+        colorSwatches.style.display = 'flex';
+        sizePicker.style.display = 'flex';
+        undoBtn.style.display = 'inline-block';
+        clearBtn.style.display = 'inline-block';
+        modeTitle.textContent = '⬜ سبورة النجاح';
+        strokeColor = wbDark ? '#ffffff' : '#0f172a';
+        setWbSubTool('pen');
+        renderSizes();
+        redrawAll();
       } else if (mode === 'pen') {
-        strokeColor = PEN_COLORS[0];
+        strokeColor = '#ef4444';
         canvas.style.display = 'block';
         canvas.style.cursor = 'crosshair';
         miniBar.style.display = 'flex';
         colorSwatches.style.display = 'flex';
+        sizePicker.style.display = 'flex';
         undoBtn.style.display = 'inline-block';
         clearBtn.style.display = 'inline-block';
-        modeTitle.textContent = '✏️ قلم التحديد';
-        modeHint.textContent = 'ارسم فوق أي تطبيق';
+        modeTitle.textContent = '✏️ قلم الشرح';
+        modeHint.textContent = 'ارسم فوق أي برنامج';
         renderSwatches(PEN_COLORS);
+        renderSizes();
+        redrawAll();
       } else if (mode === 'highlighter') {
         strokeColor = HL_COLORS[0];
         canvas.style.display = 'block';
@@ -309,6 +496,7 @@
         modeTitle.textContent = '🖍️ ماركر التظليل';
         modeHint.textContent = 'ظلّل فوق الشاشة';
         renderSwatches(HL_COLORS);
+        redrawAll();
       } else if (mode === 'magnifier') {
         if (payload?.snapshotDataUrl) {
           snapDataUrl = payload.snapshotDataUrl;
@@ -327,20 +515,22 @@
       }
     }
 
-    // Canvas drawing handlers (pen + highlighter)
     canvas.addEventListener('mousedown', (e) => {
-      if (currentMode !== 'pen' && currentMode !== 'highlighter') return;
+      if (currentMode !== 'pen' && currentMode !== 'highlighter' && currentMode !== 'whiteboard') return;
       if (e.button === 2) {
         window.nagahDesktop?.setOverlayMode?.('none');
         return;
       }
       isDrawing = true;
+      const isEraser = currentMode === 'whiteboard' && wbSubTool === 'eraser';
+      const isHl = currentMode === 'highlighter' || (currentMode === 'whiteboard' && wbSubTool === 'highlighter');
       activeStroke = {
         color: strokeColor,
-        width: currentMode === 'highlighter' ? 26 : 4.5,
+        isEraser,
+        width: isEraser ? Math.max(22, brushSize * 4) : isHl ? 26 : brushSize,
         points: [{ x: e.clientX, y: e.clientY }]
       };
-      strokes.push(activeStroke);
+      getActiveStrokes().push(activeStroke);
       redrawAll();
     });
 
@@ -361,7 +551,6 @@
       activeStroke = null;
     });
 
-    // Magnifier double-click step zoom + mouse wheel smooth zoom + right-click close
     magnifierLayer.addEventListener('dblclick', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -389,13 +578,14 @@
 
     undoBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      strokes.pop();
+      getActiveStrokes().pop();
       redrawAll();
     });
 
     clearBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      strokes = [];
+      if (currentMode === 'whiteboard') wbStrokes = [];
+      else overlayStrokes = [];
       redrawAll();
     });
 
@@ -412,10 +602,14 @@
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         window.nagahDesktop?.setOverlayMode?.('none');
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (currentMode === 'pen' || currentMode === 'highlighter' || currentMode === 'whiteboard') {
+          getActiveStrokes().pop();
+          redrawAll();
+        }
       }
     });
 
-    // Subscribe to main-process mode & cursor broadcasts
     window.nagahDesktop?.onOverlayModeChanged?.((payload) => {
       applyMode(payload);
     });

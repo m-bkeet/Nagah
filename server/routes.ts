@@ -15849,6 +15849,63 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
     }
   });
 
+  // Desktop cross-discovery fallback: when Firestore read quota is blocked or Desktop is running locally,
+  // softly pull online devices from the configured cloud URL (e.g. https://ngah.vercel.app) so trainer sees every open PC.
+  const desktopCloudUrl =
+    !process.env.VERCEL &&
+    !process.env.AWS_LAMBDA_FUNCTION_NAME &&
+    !process.env.K_SERVICE &&
+    process.env.NAGAH_CLOUD_URL &&
+    /^https?:\/\//i.test(process.env.NAGAH_CLOUD_URL)
+      ? process.env.NAGAH_CLOUD_URL.replace(/\/+$/, '')
+      : '';
+  if (desktopCloudUrl) {
+    try {
+      const cacheObj: any = ((globalThis as any).__nagahCloudDevicesCache ||= { at: 0, list: [] });
+      if (isFresh || Date.now() - Number(cacheObj.at || 0) > 5000) {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 2200);
+        const cloudRes = await fetch(`${desktopCloudUrl}/api/devices`, {
+          method: 'GET',
+          signal: ctrl.signal,
+          headers: { Accept: 'application/json' }
+        }).finally(() => clearTimeout(t));
+        if (cloudRes.ok) {
+          const parsed = await cloudRes.json();
+          if (Array.isArray(parsed)) {
+            cacheObj.list = parsed;
+            cacheObj.at = Date.now();
+          }
+        }
+      }
+      const remoteList: any[] = Array.isArray(cacheObj.list) ? cacheObj.list : [];
+      for (const rd of remoteList) {
+        if (!rd || !rd.isOnline) continue;
+        const rCode = String(rd.currentTraineeCode || '').trim().toUpperCase();
+        const rId = String(rd.deviceId || rd.id || '').trim();
+        if (rCode && isStudentLeftOrResetLocal(rCode, Date.parse(String(rd.lastHeartbeat || '0')) || now)) continue;
+        const existing = (rId && devById.get(rId)) || (rCode && devByCode.get(rCode));
+        if (existing) {
+          if (!existing.isOnline) {
+            existing.isOnline = true;
+            existing.status = rd.status || 'online';
+            existing.connectionStatus = rd.connectionStatus || 'online';
+            existing.lastHeartbeat = rd.lastHeartbeat || existing.lastHeartbeat;
+          }
+          continue;
+        }
+        devices.push({
+          ...rd,
+          lastScreenshotUrl: rd.lastScreenshotUrl || defaultDesktopSvg
+        });
+        if (rId) devById.set(rId, devices[devices.length - 1]);
+        if (rCode) devByCode.set(rCode, devices[devices.length - 1]);
+      }
+    } catch {
+      // Offline / unreachable cloud — keep pure local LAN list silently
+    }
+  }
+
   db.getData().devices = devices;
   if (rolledOverAny) {
     db.saveLocalOnly().catch(() => {});

@@ -34,6 +34,10 @@ if (fs.existsSync(logoPngSrc)) {
 if (fs.existsSync(logoIcoSrc)) {
   fs.copyFileSync(logoIcoSrc, path.join(__dirname, 'icon.ico'));
 }
+const transparentLogoSrc = path.join(rootDir, 'public', 'logo-transparent.png');
+if (fs.existsSync(transparentLogoSrc)) {
+  fs.copyFileSync(transparentLogoSrc, path.join(__dirname, 'logo-transparent.png'));
+}
 
 const rootPkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 const keep = [
