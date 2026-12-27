@@ -522,7 +522,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {/* Central 3D Elevated Circular Logo Shield Frame */}
             <label 
               htmlFor="logo-file-input"
-              className="relative z-20 w-28 h-28 sm:w-36 sm:h-36 xl:w-44 xl:h-44 rounded-full bg-gradient-to-b from-purple-100 via-white to-amber-50 dark:from-[#1e293b] dark:via-[#0f172a] dark:to-[#090d16] p-2 sm:p-3 shadow-2xl dark:shadow-[0_20px_50px_rgba(0,0,0,0.9),0_0_60px_rgba(245,158,11,0.35)] border-[3px] sm:border-4 border-amber-400 ring-4 sm:ring-8 ring-amber-500/30 flex flex-col items-center justify-center cursor-pointer transition-all duration-300 transform hover:scale-105 group"
+              className="relative z-20 w-32 h-32 sm:w-40 sm:h-40 xl:w-48 xl:h-48 rounded-full bg-gradient-to-b from-purple-100 via-white to-amber-50 dark:from-[#1e293b] dark:via-[#0f172a] dark:to-[#090d16] p-2 sm:p-3 shadow-2xl dark:shadow-[0_20px_50px_rgba(0,0,0,0.9),0_0_60px_rgba(245,158,11,0.35)] border-[3px] sm:border-4 border-amber-400 ring-4 sm:ring-8 ring-amber-500/30 flex flex-col items-center justify-center cursor-pointer transition-all duration-300 transform hover:scale-105 group"
               title="اضغط هنا مباشرة لتغيير شعار المركز"
             >
               <input 
@@ -588,11 +588,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
             <button
               type="button"
-              onClick={() => onNavigate('reports')}
+              onClick={() => {
+                try { sessionStorage.setItem('nagah_scroll_to_labs', '1'); } catch {}
+                onNavigate('branches');
+              }}
               className="absolute bottom-10 sm:bottom-12 xl:bottom-14 right-1 sm:right-2 xl:right-6 z-10 w-[90px] sm:w-24 xl:w-28 bg-gradient-to-b from-purple-50 via-white to-purple-100/70 dark:bg-none dark:bg-slate-900/95 backdrop-blur-md border-2 border-purple-500 text-purple-900 dark:text-purple-200 py-1 sm:py-1.5 rounded-full text-[11px] xl:text-xs font-black shadow-[0_3px_0_0_rgba(168,85,247,0.3),0_0_20px_rgba(168,85,247,0.32)] dark:shadow-[0_0_20px_rgba(168,85,247,0.35)] ring-2 ring-purple-400/50 flex items-center justify-center gap-1 sm:gap-1.5 transition-all hover:scale-110 hover:shadow-[0_0_30px_rgba(168,85,247,0.6)] cursor-pointer whitespace-nowrap"
+              title="فتح المعامل وأجهزة الطلاب"
             >
-              <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-600 dark:text-purple-400 animate-pulse shrink-0" />
-              <span>التقارير</span>
+              <Monitor className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+              <span>المعامل</span>
             </button>
 
             <button

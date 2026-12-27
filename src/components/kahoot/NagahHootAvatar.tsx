@@ -34,6 +34,12 @@ export const NAGAHHOOT_CHARACTERS: KahootCharacterMeta[] = [
   { id: 'hero', emoji: '⚡', label: 'بطل البرق', bg: 'from-amber-300 to-yellow-600', backdropFrom: '#fef9c3', backdropTo: '#ca8a04' }
 ];
 
+const FLAGSHIP_IDS = ['lion', 'fox', 'panda', 'robot', 'dragon', 'owl', 'unicorn', 'eagle'] as const;
+
+export const NAGAHHOOT_FLAGSHIP_CHARACTERS: KahootCharacterMeta[] = FLAGSHIP_IDS
+  .map((id) => NAGAHHOOT_CHARACTERS.find((c) => c.id === id))
+  .filter((c): c is KahootCharacterMeta => Boolean(c));
+
 export const NAGAHHOOT_ACCESSORIES: KahootAccessoryMeta[] = [
   { id: '', emoji: '', label: 'بدون' },
   { id: '🎧', emoji: '🎧', label: 'سماعة أذن' },
@@ -654,6 +660,8 @@ const renderFittedAccessory = (accEmoji?: string) => {
   }
 };
 
+export type NagahHootAvatarMood = 'idle' | 'happy' | 'streak' | 'oops' | 'thinking';
+
 export interface NagahHootAvatarProps {
   avatar?: string;
   hat?: string;
@@ -663,7 +671,38 @@ export interface NagahHootAvatarProps {
   ringClassName?: string;
   showBackdrop?: boolean;
   title?: string;
+  mood?: NagahHootAvatarMood;
 }
+
+const getMoodClasses = (mood?: NagahHootAvatarMood): string => {
+  switch (mood) {
+    case 'streak':
+      return 'animate-bounce motion-reduce:animate-none ring-4 ring-amber-300 shadow-[0_0_28px_rgba(251,191,36,0.75)]';
+    case 'happy':
+      return 'scale-105 transition-transform duration-300 ring-4 ring-emerald-300 shadow-[0_0_24px_rgba(52,211,153,0.65)]';
+    case 'oops':
+      return 'opacity-95 ring-4 ring-rose-400/80 shadow-[0_0_18px_rgba(244,63,94,0.45)]';
+    case 'thinking':
+      return 'animate-pulse motion-reduce:animate-none ring-4 ring-cyan-300/85 shadow-[0_0_22px_rgba(34,211,238,0.5)]';
+    default:
+      return '';
+  }
+};
+
+const getMoodBadge = (mood?: NagahHootAvatarMood): string | null => {
+  switch (mood) {
+    case 'streak':
+      return '🔥';
+    case 'happy':
+      return '🌟';
+    case 'oops':
+      return '💪';
+    case 'thinking':
+      return '💡';
+    default:
+      return null;
+  }
+};
 
 export const NagahHootAvatar: React.FC<NagahHootAvatarProps> = ({
   avatar,
@@ -673,11 +712,14 @@ export const NagahHootAvatar: React.FC<NagahHootAvatarProps> = ({
   className = 'w-16 h-16',
   ringClassName = 'ring-2 ring-white/50 shadow-lg',
   showBackdrop = true,
-  title
+  title,
+  mood = 'idle'
 }) => {
   const char = resolveCharacterMeta(avatar);
   const acc = resolveAccessoryMeta(hat);
   const uid = React.useId().replace(/:/g, '');
+  const moodClass = getMoodClasses(mood);
+  const moodBadge = getMoodBadge(mood);
 
   if (useRealPhoto && photoUrl) {
     return (
@@ -686,7 +728,7 @@ export const NagahHootAvatar: React.FC<NagahHootAvatarProps> = ({
           src={photoUrl}
           alt={title || char.label}
           referrerPolicy="no-referrer"
-          className={`w-full h-full rounded-full object-cover ${ringClassName}`}
+          className={`w-full h-full rounded-full object-cover ${moodClass || ringClassName}`}
         />
         {acc.emoji && (
           <svg
@@ -697,6 +739,14 @@ export const NagahHootAvatar: React.FC<NagahHootAvatarProps> = ({
             {renderFittedAccessory(acc.emoji)}
           </svg>
         )}
+        {moodBadge && (
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-1 -right-1 text-base sm:text-lg leading-none drop-shadow-md pointer-events-none"
+          >
+            {moodBadge}
+          </span>
+        )}
       </div>
     );
   }
@@ -705,24 +755,32 @@ export const NagahHootAvatar: React.FC<NagahHootAvatarProps> = ({
     <div
       className={`relative ${className} rounded-full shrink-0 select-none flex items-center justify-center ${
         showBackdrop ? `bg-gradient-to-br ${char.bg}` : ''
-      } ${ringClassName}`}
+      } ${moodClass || ringClassName}`}
       title={title || char.label}
     >
       <svg
         viewBox="0 0 120 120"
-        className="w-[106%] h-[106%] overflow-visible drop-shadow-[0_3px_6px_rgba(0,0,0,0.28)]"
+        className="w-[106%] h-[106%] overflow-visible drop-shadow-[0_4px_10px_rgba(0,0,0,0.3)]"
         aria-hidden="true"
       >
         <defs>
           <radialGradient id={`nh-bg-${uid}`} cx="50%" cy="35%" r="65%">
-            <stop offset="0%" stopColor={char.backdropFrom} stopOpacity="0.45" />
-            <stop offset="100%" stopColor={char.backdropTo} stopOpacity="0.05" />
+            <stop offset="0%" stopColor={char.backdropFrom} stopOpacity="0.5" />
+            <stop offset="100%" stopColor={char.backdropTo} stopOpacity="0.08" />
           </radialGradient>
         </defs>
         {showBackdrop && <circle cx="60" cy="60" r="56" fill={`url(#nh-bg-${uid})`} />}
         {renderCharacterFace(char.id)}
         {acc.emoji && renderFittedAccessory(acc.emoji)}
       </svg>
+      {moodBadge && (
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-1 -right-1 text-base sm:text-lg leading-none drop-shadow-md pointer-events-none"
+        >
+          {moodBadge}
+        </span>
+      )}
     </div>
   );
 };

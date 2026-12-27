@@ -231,7 +231,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [isNativePdfView, setIsNativePdfView] = useState<boolean>(false);
   const [studentBrowseMode, setStudentBrowseMode] = useState<'student' | 'trainer'>('student');
+  const [showLocalScreenPreview, setShowLocalScreenPreview] = useState<boolean>(false);
   const httpFrameInFlightRef = useRef<boolean>(false);
+  const inFlightFrameAbortRef = useRef<AbortController | null>(null);
   const lastHttpFrameAtRef = useRef<number>(0);
   const lastLiveDrawSendAtRef = useRef<number>(0);
 
@@ -253,12 +255,21 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     ) => {
       const ws = wsRef.current;
       if (action === 'stop') {
+        if (inFlightFrameAbortRef.current) {
+          try { inFlightFrameAbortRef.current.abort(); } catch {}
+          inFlightFrameAbortRef.current = null;
+        }
+        httpFrameInFlightRef.current = false;
         ws?.send('trainer:screen_stop');
         fetch('/api/agent/trainer-screen-frame', {
           method: 'POST',
           headers: getStaffAuthHeaders(true),
-          body: JSON.stringify({ action: 'stop' })
+          body: JSON.stringify({ action: 'stop' }),
+          keepalive: true
         }).catch(() => {});
+        return;
+      }
+      if (action === 'frame' && !isSharingScreenRef.current && payload?.sourceType !== 'pdf' && payload?.sourceType !== 'whiteboard') {
         return;
       }
 
@@ -269,7 +280,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         courseName: courseName || undefined,
         gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
         gradeLabel: resolvedGradeLabel || undefined,
-        allowUnassignedLab: true
+        allowUnassignedLab: true,
+        broadcastToAllLab: true
       };
 
       if (action === 'start') {
@@ -293,11 +305,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         !ws?.isConnected() ||
         now - lastHttpFrameAtRef.current >= 3000;
       if (shouldSendHttp && !httpFrameInFlightRef.current) {
+        const controller = new AbortController();
+        inFlightFrameAbortRef.current = controller;
         httpFrameInFlightRef.current = true;
         lastHttpFrameAtRef.current = now;
         fetch('/api/agent/trainer-screen-frame', {
           method: 'POST',
           headers: getStaffAuthHeaders(true),
+          signal: controller.signal,
           body: JSON.stringify({
             action,
             frame: payload?.frame,
@@ -311,6 +326,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         })
           .catch(() => {})
           .finally(() => {
+            if (inFlightFrameAbortRef.current === controller) {
+              inFlightFrameAbortRef.current = null;
+            }
             httpFrameInFlightRef.current = false;
           });
       }
@@ -1037,10 +1055,15 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           frameRate: { ideal: 10, max: 15 },
           width: { ideal: 1280, max: 1920 }
         } as any,
-        audio: false
-      });
+        audio: false,
+        selfBrowserSurface: 'exclude',
+        surfaceSwitching: 'include',
+        preferCurrentTab: false
+      } as any);
 
       streamRef.current = stream;
+      isSharingScreenRef.current = true;
+      setShowLocalScreenPreview(false);
       setStudioMode('screen');
       setIsSharingScreen(true);
 
@@ -1063,6 +1086,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       // Relay crisp compressed frames over LAN WebSocket + HTTP fallback (~1.5 FPS — light, fast, guaranteed delivery!)
       // Composites trainer's live marker/highlighter strokes onto the video frame for students.
       relayTimerRef.current = setInterval(() => {
+        if (!isSharingScreenRef.current) return;
+        const activeTrack = streamRef.current?.getVideoTracks()?.[0];
+        if (activeTrack && activeTrack.readyState === 'ended') {
+          stopAllStudentBroadcasts('تم إيقاف مشاركة الشاشة');
+          return;
+        }
         const video = videoRef.current;
         const canvas = captureCanvasRef.current;
         if (!video || !canvas || video.readyState < 2) return;
@@ -1131,8 +1160,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    if (inFlightFrameAbortRef.current) {
+      try { inFlightFrameAbortRef.current.abort(); } catch {}
+      inFlightFrameAbortRef.current = null;
+    }
+    httpFrameInFlightRef.current = false;
     isSharingScreenRef.current = false;
     whiteboardStartedRef.current = false;
+    setShowLocalScreenPreview(false);
     setIsSharingScreen(false);
     setIsScreenFullscreen(false);
     setIsSlideshowFullscreen(false);
@@ -1144,6 +1179,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     setDrawTool('none');
     sendScreenLaser(null, true);
     relayScreenFrameToAll('stop');
+    fetch('/api/agent/broadcast/stop', {
+      method: 'POST',
+      headers: getStaffAuthHeaders(true),
+      keepalive: true
+    }).catch(() => {});
     fetch('/api/agent/broadcast/stop-all', {
       method: 'POST',
       headers: getStaffAuthHeaders(true),
@@ -1285,8 +1325,19 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       return;
     }
     if (meta.fileType === 'ppt' || /\.(ppt|pptx)$/i.test(meta.fileName)) {
+      try {
+        const blobUrl = URL.createObjectURL(record.blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = meta.fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      } catch {}
       setStudioMode('screen');
-      onShowToast(`ملف باوربوينت "${meta.fileName}": افتحه على جهازك واضغط «بث باوربوينت»، أو اضغط زر الإرسال لفتحه عند الطلاب`, 'info');
+      setShareSourceType('powerpoint');
+      onShowToast(`تم تجهيز وفتح "${meta.fileName}" — افتحه ثم اضغط «بث باوربوينت»، أو اضغط «إرسال» لوصوله لأجهزة الطلاب فوراً`, 'success');
       return;
     }
     await openLocalPdfBlob(record.blob, meta);
@@ -1933,7 +1984,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           groupName: groupName || undefined,
           courseId: courseId || undefined,
           gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
-          gradeLabel: resolvedGradeLabel || undefined
+          gradeLabel: resolvedGradeLabel || undefined,
+          allowUnassignedLab: true,
+          broadcastToAllLab: true
         })
       });
       const data = await res.json();
@@ -2091,7 +2144,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           gradeLabel: resolvedGradeLabel || undefined,
           trainerName,
           linkToRecap: linkPushToRecap,
-          openImmediately: true
+          openImmediately: true,
+          allowUnassignedLab: true,
+          broadcastToAllLab: true
         })
       });
       const data = await res.json();
@@ -2149,7 +2204,9 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
             groupName: groupName || undefined,
             courseId: courseId || undefined,
             gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
-            gradeLabel: resolvedGradeLabel || undefined
+            gradeLabel: resolvedGradeLabel || undefined,
+            allowUnassignedLab: true,
+            broadcastToAllLab: true
           })
         });
         const data = await res.json();
@@ -2411,8 +2468,19 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                       if (isPdf && mat.url) {
                         handleOpenServerMaterialPdf(mat);
                       } else if (isPpt) {
+                        if (mat.url) {
+                          try {
+                            const link = document.createElement('a');
+                            link.href = mat.url;
+                            link.download = mat.fileName || mat.title || 'presentation.pptx';
+                            document.body.appendChild(link);
+                            link.click();
+                            link.remove();
+                          } catch {}
+                        }
                         setStudioMode('screen');
-                        onShowToast(`"${mat.fileName || mat.title}" — افتح العرض ثم اضغط «بث باوربوينت» أو أرسله للطلاب`, 'info');
+                        setShareSourceType('powerpoint');
+                        onShowToast(`تم تجهيز "${mat.fileName || mat.title}" — افتحه ثم اضغط «بث باوربوينت» لبثه لكل أجهزة المعمل`, 'success');
                       } else if (mat.url) {
                         handlePushServerMaterial(mat);
                       }
@@ -2494,11 +2562,24 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setShowLocalScreenPreview((v) => !v)}
+                    className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer border ${
+                      showLocalScreenPreview
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        : 'bg-slate-800 border-slate-600 text-slate-200 hover:bg-slate-700'
+                    }`}
+                    title="إظهار أو إخفاء معاينة الفيديو المحلية داخل نافذة المتصفح"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{showLocalScreenPreview ? 'إخفاء المعاينة' : 'معاينة محلية'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={stopScreenShare}
                     className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
                   >
                     <MonitorOff className="w-3.5 h-3.5" />
-                    <span>إيقاف</span>
+                    <span>إيقاف البث</span>
                   </button>
                 </>
               )}
@@ -2507,19 +2588,20 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
           <div
             className={`${
-              isScreenFullscreen
+              isScreenFullscreen && showLocalScreenPreview
                 ? 'fixed inset-0 z-[120] bg-slate-950 flex flex-col'
                 : 'relative bg-slate-950 aspect-video max-h-[58vh] w-full'
             } flex items-center justify-center overflow-hidden`}
           >
-            <div className="relative w-full h-full flex items-center justify-center">
+            {/* Keep the live video element mounted off-screen when local preview is off to completely prevent recursive Hall of Mirrors */}
+            <div className={showLocalScreenPreview && isSharingScreen ? 'relative w-full h-full flex items-center justify-center' : 'fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none overflow-hidden'}>
               <video
                 ref={videoRef}
                 autoPlay
                 muted
                 playsInline
                 onLoadedMetadata={syncScreenOverlaySize}
-                className={`w-full h-full object-contain ${isSharingScreen ? 'block' : 'hidden'}`}
+                className="w-full h-full object-contain block"
               />
               {/* Live Multiply Highlighter + Pen Annotation Canvases + Live Laser directly over PowerPoint / Screen Share */}
               {isSharingScreen && (
@@ -2620,12 +2702,63 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               </div>
             )}
 
-            {isSharingScreen && (
+            {isSharingScreen && !showLocalScreenPreview && (
+              <div className="w-full max-w-xl mx-auto px-6 py-8 text-center space-y-5">
+                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-rose-600 text-white text-xs sm:text-sm font-black shadow-lg">
+                  <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse motion-reduce:animate-none" />
+                  <span>{shareSourceType === 'powerpoint' ? 'بث باوربوينت مباشر للطلاب' : 'أنت تبث شاشتك الآن للطلاب'}</span>
+                </div>
+                <div className="space-y-1.5">
+                  <h4 className="text-lg sm:text-2xl font-black text-white">
+                    تم إخفاء المعاينة المحلية لمنع تكرار الشاشة (المرايا)
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    افتح نافذة الـ PowerPoint أو البرنامج الذي تشرحه وسيصل للطلاب بوضوح تام ومباشر بدون أي تداخل.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={stopScreenShare}
+                    className="px-6 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-black flex items-center gap-2 shadow-xl cursor-pointer transition-colors"
+                  >
+                    <MonitorOff className="w-4 h-4" />
+                    <span>إيقاف البث فوراً</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openSnipFromActiveSource}
+                    className="px-5 py-3 rounded-2xl bg-purple-600 hover:bg-purple-500 text-white text-sm font-black flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Crop className="w-4 h-4" />
+                    <span>التقاط سؤال</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowLocalScreenPreview(true)}
+                    className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs sm:text-sm font-black flex items-center gap-2 cursor-pointer transition-colors"
+                    title="استخدمها فقط عند مشاركة نافذة أخرى غير المتصفح"
+                  >
+                    <Eye className="w-4 h-4" />
+                    <span>معاينة محلية (اختياري)</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isSharingScreen && showLocalScreenPreview && (
               <>
                 <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center gap-1.5 shadow-lg pointer-events-none">
-                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse motion-reduce:animate-none" />
                   <span>{shareSourceType === 'powerpoint' ? 'بث باوربوينت مباشر' : 'بث الشاشة مباشر'}</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLocalScreenPreview(false)}
+                  className="absolute top-3 left-3 z-20 px-3 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/20 text-amber-200 text-[11px] font-black cursor-pointer"
+                >
+                  إخفاء المعاينة (منع المرايا)
+                </button>
 
                 {/* Floating Laser, Marker, Highlighter, Whiteboard & Snip-to-Question Toolbar over shared PowerPoint/Screen */}
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 backdrop-blur-md border border-white/15 rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1.5 flex-wrap justify-center max-w-[96%]">

@@ -3339,13 +3339,13 @@ async function loadMediaFromFirestore(filename) {
   }
 }
 var LAB_CLOUD_DOC_ID = "devices";
-var LAB_CLOUD_READ_CACHE_MS = 2500;
-var LAB_CLOUD_PREWRITE_REFRESH_MS = 2e3;
+var LAB_CLOUD_READ_CACHE_MS = 1e4;
+var LAB_CLOUD_PREWRITE_REFRESH_MS = 5e3;
 var LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1e3;
 var LAB_RECENT_PULSE_TTL_MS = 180 * 1e3;
 var LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1e3;
 var LAB_INBOX_TTL_MS = 2 * 60 * 60 * 1e3;
-var LAB_GLOBAL_NONURGENT_WRITE_MS = 12 * 1e3;
+var LAB_GLOBAL_NONURGENT_WRITE_MS = 15 * 1e3;
 var cachedLabCloudState = null;
 var lastLabCloudReadAt = 0;
 var lastLabCloudWriteAt = 0;
@@ -3372,6 +3372,7 @@ function createEmptyLabCloudState() {
     assignmentsUpdatedAt: 0,
     labStatus: {},
     activeCeremony: null,
+    activeWheel: null,
     labExamProgress: {},
     recentPulseStudents: [],
     raisedHands: [],
@@ -3592,6 +3593,7 @@ function normalizeLabCloudPayload(raw) {
       assignmentsUpdatedAt: Number(raw.assignmentsUpdatedAt || 0),
       labStatus: raw.labStatus && typeof raw.labStatus === "object" ? raw.labStatus : {},
       activeCeremony: raw.activeCeremony || null,
+      activeWheel: raw.activeWheel && typeof raw.activeWheel === "object" && raw.activeWheel.id && now - Number(raw.activeWheel.updatedAt || 0) <= 10 * 60 * 1e3 ? raw.activeWheel : null,
       labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === "object" ? raw.labExamProgress : {},
       recentPulseStudents: pulses,
       raisedHands,
@@ -3691,6 +3693,7 @@ async function patchLabCloudState(mutator, opts) {
     assignmentsUpdatedAt: Number(current.assignmentsUpdatedAt || 0),
     labStatus: current.labStatus && typeof current.labStatus === "object" ? { ...current.labStatus } : {},
     activeCeremony: current.activeCeremony ? { ...current.activeCeremony } : null,
+    activeWheel: current.activeWheel ? JSON.parse(JSON.stringify(current.activeWheel)) : null,
     labExamProgress: current.labExamProgress && typeof current.labExamProgress === "object" ? JSON.parse(JSON.stringify(current.labExamProgress)) : {},
     recentPulseStudents: Array.isArray(current.recentPulseStudents) ? current.recentPulseStudents.map((p) => ({ ...p })) : [],
     raisedHands: Array.isArray(current.raisedHands) ? current.raisedHands.map((h) => ({ ...h })) : [],
@@ -3760,9 +3763,12 @@ async function patchLabCloudState(mutator, opts) {
       groupName: draft.pushedFile.groupName ? String(draft.pushedFile.groupName).slice(0, 100) : void 0,
       gradeKey: draft.pushedFile.gradeKey ? String(draft.pushedFile.gradeKey).slice(0, 60) : void 0,
       openImmediately: draft.pushedFile.openImmediately !== false,
+      allowUnassignedLab: draft.pushedFile.allowUnassignedLab !== void 0 ? Boolean(draft.pushedFile.allowUnassignedLab) : true,
+      broadcastToAllLab: draft.pushedFile.broadcastToAllLab !== void 0 ? Boolean(draft.pushedFile.broadcastToAllLab) : true,
       timestamp: Number(draft.pushedFile.timestamp || pruneNow)
     };
-    if (typeof draft.pushedFile.fileBase64 === "string" && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= 12e4) {
+    const maxInlineB64 = !pf.fileUrl || pf.fileUrl.startsWith("/api/lab/pushed-file/") ? 45e4 : 12e4;
+    if (typeof draft.pushedFile.fileBase64 === "string" && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= maxInlineB64) {
       pf.fileBase64 = draft.pushedFile.fileBase64;
     }
     draft.pushedFile = pf.fileName && pruneNow - pf.timestamp <= LAB_INBOX_TTL_MS ? pf : null;
@@ -3778,6 +3784,8 @@ async function patchLabCloudState(mutator, opts) {
       groupName: draft.activeUrl.groupName ? String(draft.activeUrl.groupName).slice(0, 100) : void 0,
       courseId: draft.activeUrl.courseId ? String(draft.activeUrl.courseId).slice(0, 80) : void 0,
       gradeKey: draft.activeUrl.gradeKey ? String(draft.activeUrl.gradeKey).slice(0, 60) : void 0,
+      allowUnassignedLab: draft.activeUrl.allowUnassignedLab !== void 0 ? Boolean(draft.activeUrl.allowUnassignedLab) : true,
+      broadcastToAllLab: draft.activeUrl.broadcastToAllLab !== void 0 ? Boolean(draft.activeUrl.broadcastToAllLab) : true,
       timestamp: ts
     } : null;
   } else {
@@ -3812,11 +3820,14 @@ async function patchLabCloudState(mutator, opts) {
   if (draft.activeCeremony && pruneNow - Number(draft.activeCeremony.timestamp || 0) > 48e4) {
     draft.activeCeremony = null;
   }
+  if (draft.activeWheel && pruneNow - Number(draft.activeWheel.updatedAt || 0) > 10 * 60 * 1e3) {
+    draft.activeWheel = null;
+  }
   const cleanStudentScreens = {};
   if (draft.studentScreens && typeof draft.studentScreens === "object") {
     const validScreens = Object.entries(draft.studentScreens).filter(
-      ([, v]) => v && typeof v === "object" && typeof v.frame === "string" && v.frame.startsWith("data:image/") && v.frame.length <= 22e4 && Number(v.updatedAt || 0) >= pruneNow - 3 * 60 * 1e3
-    ).sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0)).slice(0, 5);
+      ([, v]) => v && typeof v === "object" && typeof v.frame === "string" && v.frame.startsWith("data:image/") && v.frame.length <= 11e4 && Number(v.updatedAt || 0) >= pruneNow - 90 * 1e3
+    ).sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0)).slice(0, 2);
     for (const [k, v] of validScreens) {
       cleanStudentScreens[String(k).trim().toUpperCase()] = {
         studentCode: String(v.studentCode || k).trim().toUpperCase(),
@@ -16062,6 +16073,7 @@ function importNagahHootSnapshot(snap) {
     if (remoteMastery < localMastery) return false;
     if (remoteMastery === localMastery && remoteEpoch < localEpoch) return false;
     if (remoteMastery === localMastery && remoteEpoch === localEpoch && remoteQIdx < localQIdx) return false;
+    if (remoteMastery === localMastery && snap.stage === "lobby" && nagahHootRoom.stage !== "lobby") return false;
   }
   const mergedKicked = Array.from(
     new Set([
@@ -16866,6 +16878,7 @@ function closeNagahHootRoom() {
   nagahHootRoom.stageStartedAt = 0;
   nagahHootRoom.updatedAt = Math.max(Date.now(), (nagahHootRoom.updatedAt || 0) + 1);
   broadcastNagahHootState();
+  broadcastLabEvent("nagahhoot:closed", { ts: nagahHootRoom.updatedAt, closedByHost: true }, "student");
   return wasActive;
 }
 function safeSend(ws, payload) {
@@ -16941,8 +16954,12 @@ function getLabScreenState() {
   return currentScreenState;
 }
 var lastLocalScreenFrameAt = 0;
+var lastScreenStoppedAt = 0;
 function getLabLastLocalScreenFrameAt() {
   return lastLocalScreenFrameAt;
+}
+function getLastScreenStoppedAt() {
+  return lastScreenStoppedAt;
 }
 function getLabLatestScreenFrame() {
   return currentScreenState.isSharing ? latestScreenFrame : "";
@@ -17033,6 +17050,7 @@ function resetAllLabBroadcastsWs(opts) {
     updatedAt: ts
   };
   latestScreenFrame = "";
+  lastScreenStoppedAt = ts;
   currentPushedFile = null;
   if (opts?.clearPushedFileHistory) {
     pushedFilesHistory.length = 0;
@@ -17121,32 +17139,51 @@ function broadcastLabQuestion(rawQuestion) {
   });
 }
 function setLabPushedFile(file) {
-  currentPushedFile = file;
-  if (file && file.id) {
-    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+  const normalized = file ? {
+    ...file,
+    allowUnassignedLab: file.allowUnassignedLab !== void 0 ? Boolean(file.allowUnassignedLab) : true,
+    broadcastToAllLab: file.broadcastToAllLab !== void 0 ? Boolean(file.broadcastToAllLab) : true
+  } : null;
+  currentPushedFile = normalized;
+  if (normalized && normalized.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === normalized.id);
     if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
-    const { fileBase64: _b64, ...lightCopy } = file;
+    const { fileBase64: _b64, ...lightCopy } = normalized;
     pushedFilesHistory.unshift(lightCopy);
     if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
   }
-  broadcastLabEvent("lab:file_push", file);
+  broadcastLabEvent("lab:file_push", normalized);
 }
 function setLabPushedFileSilent(file) {
-  currentPushedFile = file;
-  if (file && file.id) {
-    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+  const normalized = file ? {
+    ...file,
+    allowUnassignedLab: file.allowUnassignedLab !== void 0 ? Boolean(file.allowUnassignedLab) : true,
+    broadcastToAllLab: file.broadcastToAllLab !== void 0 ? Boolean(file.broadcastToAllLab) : true
+  } : null;
+  currentPushedFile = normalized;
+  if (normalized && normalized.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === normalized.id);
     if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
-    const { fileBase64: _b64, ...lightCopy } = file;
+    const { fileBase64: _b64, ...lightCopy } = normalized;
     pushedFilesHistory.unshift(lightCopy);
     if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
   }
 }
 function setLabActiveUrl(link) {
-  currentActiveUrl = link;
-  broadcastLabEvent("lab:url_open", link);
+  const normalized = link ? {
+    ...link,
+    allowUnassignedLab: link.allowUnassignedLab !== void 0 ? Boolean(link.allowUnassignedLab) : true,
+    broadcastToAllLab: link.broadcastToAllLab !== void 0 ? Boolean(link.broadcastToAllLab) : true
+  } : null;
+  currentActiveUrl = normalized;
+  broadcastLabEvent("lab:url_open", normalized);
 }
 function setLabActiveUrlSilent(link) {
-  currentActiveUrl = link;
+  currentActiveUrl = link ? {
+    ...link,
+    allowUnassignedLab: link.allowUnassignedLab !== void 0 ? Boolean(link.allowUnassignedLab) : true,
+    broadcastToAllLab: link.broadcastToAllLab !== void 0 ? Boolean(link.broadcastToAllLab) : true
+  } : null;
 }
 function setLabScreenState(state3) {
   currentScreenState = {
@@ -17157,6 +17194,9 @@ function setLabScreenState(state3) {
   };
   if (!currentScreenState.isSharing) {
     latestScreenFrame = "";
+    lastScreenStoppedAt = Date.now();
+  } else {
+    lastScreenStoppedAt = 0;
   }
   broadcastLabEvent("lab:screen_state", currentScreenState);
 }
@@ -17168,6 +17208,7 @@ function setLabScreenStateSilent(state3) {
   };
   if (!currentScreenState.isSharing) {
     latestScreenFrame = "";
+    lastScreenStoppedAt = Math.max(lastScreenStoppedAt, Number(currentScreenState.updatedAt || Date.now()));
   }
 }
 function setLabLatestScreenFrameSilent(frameDataUrl) {
@@ -17201,8 +17242,11 @@ function setLabBrowseControlSilent(next) {
   };
 }
 function relayLabScreenFrame(frameDataUrl) {
+  const now = Date.now();
+  if (!currentScreenState.isSharing) return;
+  if (lastScreenStoppedAt > 0 && now - lastScreenStoppedAt < 1500) return;
   latestScreenFrame = frameDataUrl;
-  lastLocalScreenFrameAt = Date.now();
+  lastLocalScreenFrameAt = now;
   const msg = JSON.stringify({ event: "lab:screen_frame", data: { frame: frameDataUrl }, ts: lastLocalScreenFrameAt });
   clients.forEach((c) => {
     if (c.role === "student" && c.ws.readyState === import_ws.WebSocket.OPEN) {
@@ -17944,6 +17988,8 @@ function initLabWebSocket(server) {
           courseId: msg.data?.courseId ? String(msg.data.courseId) : void 0,
           courseName: msg.data?.courseName ? String(msg.data.courseName).slice(0, 100) : void 0,
           gradeKey: msg.data?.gradeKey ? normalizeBroadcastGradeKey(String(msg.data.gradeKey)) : void 0,
+          allowUnassignedLab: msg.data?.allowUnassignedLab !== void 0 ? Boolean(msg.data.allowUnassignedLab) : true,
+          broadcastToAllLab: msg.data?.broadcastToAllLab !== void 0 ? Boolean(msg.data.broadcastToAllLab) : true,
           allowStudentAnnotations: msg.data?.allowStudentAnnotations !== void 0 ? Boolean(msg.data.allowStudentAnnotations) : Boolean(currentScreenState.allowStudentAnnotations)
         });
       } else if (msg.event === "trainer:screen_student_tools") {
@@ -17952,10 +17998,7 @@ function initLabWebSocket(server) {
         });
       } else if (msg.event === "trainer:screen_frame") {
         const frame = typeof msg.data?.frame === "string" ? msg.data.frame : "";
-        if (frame.startsWith("data:image/jpeg;base64,") || frame.startsWith("data:image/webp;base64,") || frame.startsWith("data:image/png;base64,")) {
-          if (!currentScreenState.isSharing) {
-            setLabScreenState({ isSharing: true });
-          }
+        if (currentScreenState.isSharing && !(lastScreenStoppedAt > 0 && Date.now() - lastScreenStoppedAt < 1500) && (frame.startsWith("data:image/jpeg;base64,") || frame.startsWith("data:image/webp;base64,") || frame.startsWith("data:image/png;base64,"))) {
           relayLabScreenFrame(frame);
         }
       } else if (msg.event === "trainer:screen_laser") {
@@ -21165,8 +21208,52 @@ var GRADE4_ICT_SLIDES = [
         accent: "rose",
         bullets: [
           "Restarting a device often solves many common ICT problems.",
-          "Default folders: Word files \u2192 Documents | Photos \u2192 Pictures | Internet files \u2192 Downloads.",
-          "Last step if you cannot solve it: Ask your teacher or family member for help."
+          "Default folders: Word \u2192 Documents | Photos \u2192 Pictures | Web \u2192 Downloads.",
+          "Last step if unsolved: Ask your teacher or family for help."
+        ]
+      }
+    ]
+  },
+  {
+    id: "g4-u1-l5-s2",
+    unitNumber: 1,
+    lessonNumber: 5,
+    slideIndexInLesson: 2,
+    titleEn: "Troubleshooting Mind Map",
+    titleAr: "\u062E\u0631\u064A\u0637\u0629 \u0630\u0647\u0646\u064A\u0629 \u0644\u062D\u0644 \u0627\u0644\u0623\u0639\u0637\u0627\u0644 \u0648\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A",
+    subtitle: "Unit 1 \xB7 Lesson 5 \xB7 Visual Map",
+    themeColor: "#e11d48",
+    keyTakeawayAr: "\u062E\u0637\u0648\u0627\u062A \u0633\u0631\u064A\u0639\u0629: \u0627\u0641\u062D\u0635 \u0627\u0644\u0643\u0627\u0628\u0644 \u2190 \u0623\u0639\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644 \u2190 \u062C\u0631\u0651\u0628 Ctrl+Alt+Del \u2190 \u0627\u0633\u062A\u0639\u0646 \u0628\u0645\u0639\u0644\u0645\u0643 \u0623\u0648 \u0623\u0633\u0631\u062A\u0643.",
+    radialHub: {
+      centerEn: "Fix Common\nICT Issues",
+      centerAr: "\u0645\u062E\u0637\u0637 \u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062D\u0644 \u0627\u0644\u0633\u0631\u064A\u0639",
+      nodes: [
+        { title: "1. Restart PC", subtitle: "Fixes most glitches", color: "#2563eb" },
+        { title: "2. Check Cables", subtitle: "Mouse / Keyboard / USB", color: "#059669" },
+        { title: "3. Ctrl + Alt + Del", subtitle: "When screen freezes", color: "#e11d48" },
+        { title: "4. Update / Reinstall", subtitle: "When app won\u2019t open", color: "#d97706" },
+        { title: "5. Search Box", subtitle: "Find lost files fast", color: "#7c3aed" },
+        { title: "6. Ask for Help", subtitle: "Teacher or family", color: "#0284c7" }
+      ]
+    },
+    sections: [
+      {
+        heading: "Default File Folders",
+        headingAr: "\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A\u0629 \u0644\u0644\u0645\u0644\u0641\u0627\u062A",
+        accent: "indigo",
+        bullets: [
+          "Word reports & homework \u2192 Documents.",
+          "Photos & saved images \u2192 Pictures.",
+          "Files from the Internet \u2192 Downloads."
+        ]
+      },
+      {
+        heading: "Golden Rule",
+        headingAr: "\u0627\u0644\u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0630\u0647\u0628\u064A\u0629",
+        accent: "rose",
+        bullets: [
+          "Always try safe simple steps first (check cable & restart).",
+          "Never delete system files when troubleshooting."
         ]
       }
     ]
@@ -49934,19 +50021,48 @@ apiRouter.post("/interactive/quizzes", requireRole(LAB_OPERATIONAL_ROLES), (req,
   db.save();
   res.json({ success: true, quiz: newQuiz });
 });
-apiRouter.post("/interactive-sessions/broadcast-question", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+apiRouter.post("/interactive-sessions/broadcast-question", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { sessionId, question } = req.body;
   if (!question || !question.text) {
     return res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0633\u0624\u0627\u0644 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
   }
+  const qNow = Date.now();
   masterBroadcast.activeQuestion = {
     question,
     sessionId,
-    timestamp: Date.now()
+    timestamp: qNow
   };
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const normalizedOpts = Array.isArray(question.options) ? question.options.map(
+    (opt, i) => typeof opt === "string" ? { key: String.fromCharCode(65 + i), label: opt } : { key: String(opt?.key || String.fromCharCode(65 + i)), label: String(opt?.label || opt?.text || "") }
+  ) : [];
+  const rawCorrect = question.correctAnswer ?? question.correctOption ?? "";
+  activeLabQuickQuestion = {
+    id: String(question.id || `q-${qNow}`),
+    version: qNow,
+    type: question.type === "true_false" ? "true_false" : "choices",
+    questionText: String(question.text || "").slice(0, 1200),
+    correctAnswer: String(rawCorrect || "").trim(),
+    correctAnswers: rawCorrect ? [String(rawCorrect).trim()] : [],
+    defaultPoints: Math.max(0, Math.min(200, Number(question.points ?? 10) || 10)),
+    revealed: false,
+    closed: false,
+    options: normalizedOpts,
+    answers: {},
+    allowUnassignedLab: true,
+    broadcastToAllLab: true,
+    createdAt: qNow,
+    updatedAt: qNow
+  };
+  if (shouldSyncLabToCloud()) {
+    const qSnap = activeLabQuickQuestion;
+    await patchLabCloudState((state3) => {
+      state3.quickQuestion = qSnap;
+      state3.quickQuestionUpdatedAt = qNow;
+    }, { forceWrite: true }).catch(() => false);
+  }
+  broadcastLabQuestion(activeLabQuickQuestion);
   const devices = db.getData().devices || [];
-  const now = Date.now();
   let count = 0;
   devices.forEach((d) => {
     const targetDeviceId = d.deviceId || d.id;
@@ -49972,7 +50088,7 @@ apiRouter.post("/interactive-sessions/broadcast-question", requireRole(LAB_OPERA
     count++;
   });
   db.save();
-  res.json({ success: true, count });
+  res.json({ success: true, count, question: activeLabQuickQuestion });
 });
 apiRouter.post("/interactive-sessions/clear-question", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   masterBroadcast.activeQuestion = null;
@@ -51266,6 +51382,7 @@ apiRouter.post("/interactive-sessions/broadcast-external", requireRole(LAB_OPERA
   if (shouldSyncLabToCloud()) {
     cloudSynced = await patchLabCloudState((state3) => {
       state3.externalActivity = sessionObj;
+      state3.externalActivityUpdatedAt = sessionObj.updatedAt;
     }, { forceWrite: true }).catch(() => false);
   }
   broadcastLabEvent("lab:external_activity", sessionObj);
@@ -51739,6 +51856,14 @@ async function hydrateLocalLabFromCloud(force = false) {
     }
     if (cloud.activeCeremony !== void 0) {
       masterBroadcast.activeCeremony = cloud.activeCeremony || null;
+    }
+    if (cloud.activeWheel !== void 0) {
+      const rWTs = Number(cloud.activeWheel?.updatedAt || 0);
+      const lWTs = Number(activeLabWheel?.updatedAt || 0);
+      if (rWTs > lWTs || !cloud.activeWheel && activeLabWheel && Date.now() - lWTs > 10 * 60 * 1e3) {
+        activeLabWheel = cloud.activeWheel || null;
+        broadcastLabEvent("lab:wheel", activeLabWheel);
+      }
     }
     if (cloud.labExamProgress && typeof cloud.labExamProgress === "object") {
       for (const [examId, mapObj] of Object.entries(cloud.labExamProgress)) {
@@ -52484,11 +52609,12 @@ apiRouter.post("/agent/broadcast/start", requireRole(LAB_OPERATIONAL_ROLES), asy
 apiRouter.post("/agent/broadcast/frame", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { frame, audioChunk, activeUrl } = req.body;
   if (frame) {
+    const stoppedAt = getLastScreenStoppedAt();
+    if (!masterBroadcast.isBroadcasting || !getLabScreenState().isSharing || stoppedAt > 0 && Date.now() - stoppedAt < 1500) {
+      return res.json({ success: true, dropped: true });
+    }
     masterBroadcast.streamFrame = frame;
     if (typeof frame === "string" && /^data:image\/(jpeg|webp|png);base64,/i.test(frame)) {
-      if (!getLabScreenState().isSharing) {
-        setLabScreenState({ isSharing: true, allowUnassignedLab: true });
-      }
       relayLabScreenFrame(frame);
       if (shouldSyncLabToCloud() && frame.length < 45e4 && Date.now() - lastBroadcastCloudFrameSyncAt >= 2200) {
         lastBroadcastCloudFrameSyncAt = Date.now();
@@ -52774,7 +52900,7 @@ apiRouter.post("/agent/push-file/kiosk-admin-delete", passcodeRateLimiter, async
   return res.json({ success: true, remaining });
 });
 apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
-  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds, courseId, courseName, groupId, groupName, gradeKey, gradeLabel, trainerName, linkToRecap } = req.body || {};
+  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds, courseId, courseName, groupId, groupName, gradeKey, gradeLabel, trainerName, linkToRecap, broadcastToAllLab, allowUnassignedLab } = req.body || {};
   if (!fileName || typeof fileName !== "string") return res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0645\u0644\u0641 \u0645\u0637\u0644\u0648\u0628" });
   const resolvedGradeKey = normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName);
   let safeFileUrl = void 0;
@@ -52903,6 +53029,8 @@ apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), async (re
     groupName: typeof groupName === "string" ? groupName.slice(0, 100) : void 0,
     gradeKey: resolvedGradeKey || void 0,
     recapId: linkedRecapId,
+    allowUnassignedLab: allowUnassignedLab !== void 0 ? Boolean(allowUnassignedLab) : true,
+    broadcastToAllLab: broadcastToAllLab !== void 0 ? Boolean(broadcastToAllLab) : true,
     timestamp: Date.now()
   };
   setLabPushedFile(pushedObj);
@@ -52935,7 +53063,7 @@ apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), async (re
   });
 });
 apiRouter.post("/agent/open-url", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
-  const { url, targetDeviceIds, groupId, groupName, courseId, courseName, gradeKey, gradeLabel } = req.body || {};
+  const { url, targetDeviceIds, groupId, groupName, courseId, courseName, gradeKey, gradeLabel, allowUnassignedLab, broadcastToAllLab } = req.body || {};
   if (!url || typeof url !== "string") return res.status(400).json({ error: "\u0627\u0644\u0631\u0627\u0628\u0637 \u0645\u0637\u0644\u0648\u0628" });
   let safeUrl = "";
   try {
@@ -52956,6 +53084,8 @@ apiRouter.post("/agent/open-url", requireRole(LAB_OPERATIONAL_ROLES), async (req
     groupName: typeof groupName === "string" && groupName ? groupName.slice(0, 100) : void 0,
     courseId: typeof courseId === "string" && courseId ? courseId : void 0,
     gradeKey: normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName) || void 0,
+    allowUnassignedLab: allowUnassignedLab !== void 0 ? Boolean(allowUnassignedLab) : true,
+    broadcastToAllLab: broadcastToAllLab !== void 0 ? Boolean(broadcastToAllLab) : true,
     timestamp: Date.now()
   };
   setLabActiveUrl(activeUrlObj);
@@ -55631,6 +55761,7 @@ function recordLiveExamProgress(raw, clientMeta) {
   return entry;
 }
 var activeLabQuickQuestion = null;
+var activeLabWheel = null;
 var activeLabExternalActivity = loadActiveBroadcastFromDisk();
 var activeLabStatus = {
   global: {
@@ -55941,6 +56072,10 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
     isWrite: Boolean(ackActivityId || ackQuestionId || ackHootRoomId),
     syncCloud: shouldSyncLabToCloud()
   }) : null;
+  if (activeLabWheel && Date.now() - Number(activeLabWheel.updatedAt || 0) > 10 * 60 * 1e3) {
+    activeLabWheel = null;
+  }
+  const activeWheel = activeLabWheel && (isTeacher || activeLabWheel.broadcastToAllLab || doesBroadcastTargetMatchStudent(activeLabWheel, studentScope)) ? activeLabWheel : null;
   const pulsePayload = {
     success: true,
     hydrationPending,
@@ -55950,6 +56085,7 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
     labStatus,
     assignments: activeAssignments,
     activeCeremony,
+    activeWheel,
     studentPoints,
     studentRank,
     lastPointsAwarded: masterBroadcast.lastPointsAwarded || null,
@@ -55964,14 +56100,22 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
     screenShareRequestedBy: qStudentCode ? getPendingScreenRequest(qStudentCode)?.trainerName || null : null,
     timestamp: Date.now()
   };
-  if (!hydrationPending) {
+  const liveNagahHoot = getNagahHootStateForRole(isTeacher ? "trainer" : "student");
+  const liveRevision = getRevisionStateForRole(isTeacher ? "trainer" : "student");
+  if (!hydrationPending || quickQuestion) {
     pulsePayload.quickQuestion = quickQuestion;
+  }
+  if (!hydrationPending || externalActivity) {
     pulsePayload.externalActivity = externalActivity;
-    pulsePayload.nagahhootState = getNagahHootStateForRole(isTeacher ? "trainer" : "student");
-    pulsePayload.revisionState = getRevisionStateForRole(isTeacher ? "trainer" : "student");
-    if (lastCanceledExamMeta && Date.now() - lastCanceledExamMeta.canceledAt <= LIVE_BROADCAST_TTL_MS) {
-      pulsePayload.externalActivityCancel = lastCanceledExamMeta;
-    }
+  }
+  if (!hydrationPending || liveNagahHoot?.isActive) {
+    pulsePayload.nagahhootState = liveNagahHoot;
+  }
+  if (!hydrationPending || liveRevision?.isActive) {
+    pulsePayload.revisionState = liveRevision;
+  }
+  if ((!hydrationPending || lastCanceledExamMeta) && lastCanceledExamMeta && Date.now() - lastCanceledExamMeta.canceledAt <= LIVE_BROADCAST_TTL_MS) {
+    pulsePayload.externalActivityCancel = lastCanceledExamMeta;
   }
   res.json(pulsePayload);
 });
@@ -56421,6 +56565,10 @@ apiRouter.post("/agent/trainer-screen-frame", requireRole(LAB_OPERATIONAL_ROLES)
       return res.json({ success: true, screenState: getLabScreenState() });
     }
     const frame = typeof body.frame === "string" && body.frame.startsWith("data:image/") ? body.frame : "";
+    const stoppedAt = getLastScreenStoppedAt();
+    if (action !== "start" && (!getLabScreenState().isSharing || stoppedAt > 0 && Date.now() - stoppedAt < 1500)) {
+      return res.json({ success: true, dropped: true, screenState: getLabScreenState() });
+    }
     const sourceType = body.sourceType === "powerpoint" || body.sourceType === "pdf" || body.sourceType === "screen" || body.sourceType === "whiteboard" ? body.sourceType : getLabScreenState().sourceType || "screen";
     const incomingGradeKey = normalizeBroadcastGradeKey(body.gradeKey || body.gradeLabel || body.courseName || body.groupName);
     const nextState = {
@@ -56436,6 +56584,8 @@ apiRouter.post("/agent/trainer-screen-frame", requireRole(LAB_OPERATIONAL_ROLES)
       courseName: typeof body.courseName === "string" && body.courseName ? body.courseName.slice(0, 100) : getLabScreenState().courseName,
       gradeKey: incomingGradeKey || getLabScreenState().gradeKey,
       allowStudentAnnotations: body.allowStudentAnnotations !== void 0 ? Boolean(body.allowStudentAnnotations) : Boolean(getLabScreenState().allowStudentAnnotations),
+      allowUnassignedLab: body.allowUnassignedLab !== void 0 ? Boolean(body.allowUnassignedLab) : true,
+      broadcastToAllLab: body.broadcastToAllLab !== void 0 ? Boolean(body.broadcastToAllLab) : true,
       updatedAt: Date.now()
     };
     if (action === "start" || !getLabScreenState().isSharing || body.slideIndex !== void 0 || body.allowStudentAnnotations !== void 0) {
@@ -56757,6 +56907,8 @@ apiRouter.post("/lab/quick-question/broadcast", requireRole(LAB_OPERATIONAL_ROLE
     groupName: typeof groupName === "string" && groupName ? groupName.slice(0, 100) : void 0,
     courseId: typeof courseId === "string" && courseId ? courseId : void 0,
     gradeKey: normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName) || void 0,
+    allowUnassignedLab: true,
+    broadcastToAllLab: Boolean(req.body?.broadcastToAllLab || !groupId && !courseId && !gradeKey),
     createdAt: qNow,
     updatedAt: qNow
   };
@@ -56867,6 +57019,64 @@ apiRouter.post("/lab/quick-question/clear", requireRole(LAB_OPERATIONAL_ROLES), 
   }
   broadcastLabQuestion(null);
   res.json({ success: true });
+});
+apiRouter.post("/lab/wheel/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  const {
+    id,
+    phase,
+    items,
+    targetIndex,
+    winnerLabel,
+    winnerId,
+    winnerPoints,
+    rotationDeg,
+    durationMs,
+    title,
+    groupId,
+    groupName,
+    broadcastToAllLab
+  } = req.body || {};
+  const now = Date.now();
+  if (phase === "closed" || phase === "clear") {
+    activeLabWheel = null;
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state3) => {
+        state3.activeWheel = null;
+      }, { forceWrite: true }).catch(() => false);
+    }
+    broadcastLabEvent("lab:wheel", null);
+    return res.json({ success: true, activeWheel: null });
+  }
+  const safeItems = Array.isArray(items) ? items.slice(0, 40).map((it, idx) => ({
+    id: String(it?.id || idx),
+    label: String(it?.label || it?.name || "").slice(0, 48),
+    color: typeof it?.color === "string" ? it.color : void 0
+  })).filter((it) => it.label) : [];
+  activeLabWheel = {
+    id: String(id || `wheel-${now}`),
+    phase: phase === "spinning" || phase === "winner" ? phase : "open",
+    items: safeItems,
+    targetIndex: typeof targetIndex === "number" ? targetIndex : void 0,
+    winnerLabel: winnerLabel ? String(winnerLabel).slice(0, 64) : void 0,
+    winnerId: winnerId ? String(winnerId) : void 0,
+    winnerPoints: typeof winnerPoints === "number" ? winnerPoints : void 0,
+    rotationDeg: typeof rotationDeg === "number" ? rotationDeg : void 0,
+    durationMs: typeof durationMs === "number" ? durationMs : 4200,
+    title: title ? String(title).slice(0, 80) : "\u0639\u062C\u0644\u0629 \u0627\u0644\u062D\u0638 \u0627\u0644\u0645\u0628\u0627\u0634\u0631\u0629",
+    groupId: typeof groupId === "string" && groupId ? groupId : void 0,
+    groupName: typeof groupName === "string" && groupName ? groupName.slice(0, 80) : void 0,
+    broadcastToAllLab: broadcastToAllLab !== false,
+    startedAt: phase === "spinning" ? now : activeLabWheel?.startedAt || now,
+    updatedAt: now
+  };
+  if (shouldSyncLabToCloud()) {
+    const snap = activeLabWheel;
+    await patchLabCloudState((state3) => {
+      state3.activeWheel = snap;
+    }, { forceWrite: true }).catch(() => false);
+  }
+  broadcastLabEvent("lab:wheel", activeLabWheel);
+  res.json({ success: true, activeWheel: activeLabWheel });
 });
 apiRouter.post("/lab/quick-question/answer", async (req, res) => {
   await hydrateLocalLabFromCloud();

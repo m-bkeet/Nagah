@@ -122,6 +122,7 @@ import {
   saveLocalExamQuestions,
   markExamDeletedLocally
 } from '../utils/localExamsVault';
+import { ALL_REVISION_PACKS, matchesRevisionPackGrade } from '../data/revisionPacksRegistry';
 
 export const ExamsView: React.FC = () => {
   const { 
@@ -731,8 +732,24 @@ export const ExamsView: React.FC = () => {
       const qbData = Array.isArray(fetchedQB) ? fetchedQB : [];
       setQuestionBank(qbData);
 
+      const packConfigs = ALL_REVISION_PACKS.map((pack) => {
+        const matchedCourse = ctxCourses.find((c) =>
+          matchesRevisionPackGrade(
+            pack.gradeKey,
+            `${c.name || ''} ${(c as any).title || ''} ${(c as any).grade || ''} ${(c as any).gradeLabel || ''}`
+          )
+        );
+        return {
+          pack,
+          courseId: matchedCourse?.id || `course-${pack.gradeKey}`,
+          courseName: matchedCourse?.name || pack.gradeLabel,
+          branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'branch-1'
+        };
+      });
+
       const examData = mergeServerAndLocalExams(Array.isArray(fetchedExams) ? fetchedExams : [], {
-        includeCachedVault: true
+        includeCachedVault: true,
+        packs: packConfigs
       });
       setExams(examData);
 
@@ -742,7 +759,16 @@ export const ExamsView: React.FC = () => {
       }
     } catch (error) {
       console.error('Error loading exam engine data:', error);
-      const fallbackExams = mergeServerAndLocalExams([], { includeCachedVault: true });
+      const packConfigs = ALL_REVISION_PACKS.map((pack) => ({
+        pack,
+        courseId: `course-${pack.gradeKey}`,
+        courseName: pack.gradeLabel,
+        branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'branch-1'
+      }));
+      const fallbackExams = mergeServerAndLocalExams([], {
+        includeCachedVault: true,
+        packs: packConfigs
+      });
       if (fallbackExams.length > 0) setExams(fallbackExams);
       showToast('تم تحميل الاختبارات من النسخة المحلية الاحتياطية', 'info');
     } finally {
@@ -1468,6 +1494,13 @@ export const ExamsView: React.FC = () => {
           activeBranchId={activeBranchId}
           activeGroupId={examListGroupFilter !== 'all' ? examListGroupFilter : getSavedActiveGroupId()}
           onExamsCreated={loadData}
+          onExamBroadcasted={(examId) => {
+            setLiveBroadcastExamId(examId);
+            setSelectedExamId(examId);
+            const found = exams.find((e) => e.id === examId);
+            if (found) setSelectedExam(found);
+            setActiveTab('exams');
+          }}
           onShowToast={showToast}
         />
       )}

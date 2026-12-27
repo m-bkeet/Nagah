@@ -32,7 +32,8 @@ import {
   ThumbsUp,
   ArrowLeft,
   Star,
-  Zap
+  Zap,
+  Share2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -51,6 +52,12 @@ import { getStaffAuthHeaders } from '../../utils/authHeaders';
 import { audioService } from '../../services/audioService';
 import { getGradeShortCode, isArabicTrackGroup } from '../../utils/groupHierarchy';
 import { speakRevisionQuestion, stopRevisionSpeech } from '../../utils/revisionSpeech';
+import { getPublicBaseUrl } from '../../utils/urlHelper';
+import {
+  getDeterministicRevisionModelId,
+  saveExamsToLocalVault,
+  saveLocalExamQuestions
+} from '../../utils/localExamsVault';
 
 export interface RevisionStudentItem {
   id: string;
@@ -76,6 +83,7 @@ interface FinalRevisionStudioProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   onAwardPointsToStudent?: (student: any, points: number, reason: string) => void;
   onRevisionPlanChange?: (plan: CustomRevisionPlanOverride | null) => void;
+  onExamBroadcasted?: (examId: string, modelTitle: string) => void;
 }
 
 interface LectureStage {
@@ -168,7 +176,8 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
   branchId = 'global',
   onShowToast,
   onAwardPointsToStudent,
-  onRevisionPlanChange
+  onRevisionPlanChange,
+  onExamBroadcasted
 }) => {
   const [manualPackId, setManualPackId] = useState<string>('');
 
@@ -247,6 +256,7 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
       onShowToast={onShowToast}
       onAwardPointsToStudent={onAwardPointsToStudent}
       onRevisionPlanChange={onRevisionPlanChange}
+      onExamBroadcasted={onExamBroadcasted}
     />
   );
 };
@@ -268,7 +278,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   branchId = 'global',
   onShowToast,
   onAwardPointsToStudent,
-  onRevisionPlanChange
+  onRevisionPlanChange,
+  onExamBroadcasted
 }) => {
   // Strictly obeys parent group's pack — NO duplicate grade switcher inside the studio!
   const [unitIdx, setUnitIdx] = useState<number>(0);
@@ -1033,22 +1044,16 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     setSlideIdx(0);
                     setSelectedQuestionIdx(0);
                   }}
-                  className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer transition-colors ${
+                  className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer transition-colors whitespace-nowrap ${
                     unitIdx === idx
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
                   }`}
                 >
-                  {u.lectureLabelAr} ({u.lessons.length} دروس)
+                  محاضرة {idx + 1} · وحدة {u.unitNumber} · {u.lessons.length} دروس
                 </button>
               ))}
             </div>
-
-            {activeStage && (
-              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold text-indigo-800 dark:text-indigo-200">
-                <span>{activeStage.labelAr}</span>
-              </span>
-            )}
 
             {confusedStudents.length > 0 && (
               <button
@@ -1108,8 +1113,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           </div>
         </div>
 
-        {/* Lesson Chips Row */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 border-t border-slate-100 dark:border-slate-800 pt-2">
+        {/* Compact Responsive Lesson Selector (Zero Horizontal Scroll) */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 dark:border-slate-800 pt-2">
           {activeUnit.lessons.map((l, idx) => (
             <button
               key={l.id}
@@ -1119,13 +1124,13 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                 setSlideIdx(0);
                 setSelectedQuestionIdx(0);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black shrink-0 cursor-pointer transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer transition-colors whitespace-nowrap ${
                 lessonIdx === idx
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-700'
               }`}
             >
-              د{l.lessonNumber}: {l.titleAr.slice(0, 22)}{l.titleAr.length > 22 ? '…' : ''}
+              د{l.lessonNumber}: {l.titleAr.slice(0, 18)}{l.titleAr.length > 18 ? '…' : ''}
             </button>
           ))}
         </div>
@@ -1749,6 +1754,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         setLaunchingModelId(model.id);
                         try {
                           const targetCourseId = courseId || `course-${pack.gradeKey}`;
+                          const detId = getDeterministicRevisionModelId(pack.gradeKey, model.modelNumber);
                           const payload = buildInteractiveExamPayloadForModel(model, {
                             courseId: targetCourseId,
                             groupId: groupId || undefined,
@@ -1757,30 +1763,86 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           const created = await fetch('/api/exams/create-full', {
                             method: 'POST',
                             headers: getStaffAuthHeaders(true),
-                            body: JSON.stringify(payload)
-                          }).then((r) => r.json());
-                          const createdExamId = created?.exam?.id;
-                          if (createdExamId) {
-                            await fetch('/api/agent/broadcast', {
-                              method: 'POST',
-                              headers: getStaffAuthHeaders(true),
-                              body: JSON.stringify({
-                                platform: 'nagah_exam',
-                                title: model.title,
-                                examId: createdExamId,
+                            body: JSON.stringify({
+                              ...payload,
+                              exam: { ...payload.exam, id: payload.exam.id || detId }
+                            })
+                          }).then((r) => r.json()).catch(() => null);
+                          const finalExamId = String(created?.exam?.id || detId);
+                          try {
+                            saveExamsToLocalVault([
+                              {
+                                ...(payload.exam as any),
+                                id: finalExamId,
+                                courseId: targetCourseId,
+                                courseName: courseName || pack.gradeLabel,
                                 groupId: groupId || undefined,
                                 groupName: groupName || undefined,
-                                courseId: targetCourseId,
-                                courseName: courseName || undefined,
-                                gradeKey: pack.gradeKey,
+                                grade: pack.gradeKey,
                                 gradeLabel: pack.gradeLabel,
-                                mode: 'live',
-                                branchId: branchId && branchId !== 'all' ? branchId : 'global'
-                              })
-                            });
-                            onShowToast(`تم بث «${model.title}» لأجهزة طلاب المجموعة الآن!`, 'success');
+                                questionsCount: payload.questions.length,
+                                examDate: new Date().toISOString().split('T')[0],
+                                status: 'ongoing'
+                              }
+                            ]);
+                            saveLocalExamQuestions(
+                              finalExamId,
+                              payload.questions.map((q, idx) => ({
+                                ...q,
+                                id: `${finalExamId}-q-${idx + 1}`,
+                                examId: finalExamId
+                              })) as any
+                            );
+                          } catch {}
+                          const sanitizedQs = payload.questions.slice(0, 60).map((q, idx) => ({
+                            id: `${finalExamId}-q-${idx + 1}`,
+                            questionType: q.questionType || 'mcq',
+                            questionText: String(q.questionText || '').slice(0, 1500),
+                            options: Array.isArray(q.options) ? q.options.slice(0, 10) : [],
+                            marks: Number(q.marks) || 1,
+                            ...(q.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr) } : {})
+                          }));
+                          const bRes = await fetch('/api/lab/active-activity/broadcast', {
+                            method: 'POST',
+                            headers: getStaffAuthHeaders(true),
+                            body: JSON.stringify({
+                              title: model.title,
+                              platform: 'NagahExam',
+                              url: `/?view=interactive-exam&examId=${encodeURIComponent(finalExamId)}`,
+                              examId: finalExamId,
+                              groupId: groupId || undefined,
+                              groupName: groupName || undefined,
+                              courseId: targetCourseId,
+                              courseName: courseName || undefined,
+                              gradeKey: pack.gradeKey,
+                              gradeLabel: pack.gradeLabel,
+                              mode: 'live',
+                              branchId: branchId && branchId !== 'all' ? branchId : 'global',
+                              examSnapshot: {
+                                exam: {
+                                  id: finalExamId,
+                                  title: model.title,
+                                  courseId: targetCourseId,
+                                  groupId: groupId || undefined,
+                                  grade: pack.gradeKey,
+                                  gradeLabel: pack.gradeLabel,
+                                  durationMinutes: model.durationMinutes || 20,
+                                  totalMarks: payload.exam.totalMarks || model.questions.length,
+                                  passingMarks: payload.exam.passingMarks || Math.ceil(model.questions.length * 0.5),
+                                  instructions: payload.exam.instructions,
+                                  language: payload.exam.language || 'en',
+                                  policy: payload.exam.policy
+                                },
+                                questions: sanitizedQs
+                              }
+                            })
+                          }).then((r) => r.json()).catch(() => null);
+                          if (bRes?.success) {
+                            audioService.playFanfare();
+                            onShowToast(`تم بث «${model.title}» لأجهزة طلاب ${groupName || pack.gradeLabel} الآن!`, 'success');
+                            onExamBroadcasted?.(finalExamId, model.title);
                           } else {
-                            onShowToast(created?.error || 'تعذر نشر النموذج حالياً', 'error');
+                            onShowToast(bRes?.error || 'تعذر بث النموذج لأجهزة الطلاب حالياً', 'error');
                           }
                         } catch {
                           onShowToast('تعذر الاتصال بالخادم لبث النموذج', 'error');
@@ -1789,11 +1851,22 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         }
                       }}
                       className="flex-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
-                      title="نشر وبث الاختبار فوراً لأجهزة الطلاب"
+                      title="نشر وبث الاختبار فوراً لأجهزة الطلاب والانتقال لشاشة المتابعة"
                     >
                       {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
                       <span>بث</span>
                     </button>
+                    <a
+                      href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                        `السلام عليكم 🌟\nإليكم رابط اختبار المراجعة التفاعلي: "${model.title}"\nافتح الرابط واكتب كود الطالب وابدأ الحل مباشرة (يعمل حتى مع ضعف الإنترنت):\n${getPublicBaseUrl()}/?view=interactive-exam&examId=${encodeURIComponent(getDeterministicRevisionModelId(pack.gradeKey, model.modelNumber))}\nبالتوفيق لأبطالنا!`
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-2 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-[10.5px] font-black flex items-center justify-center"
+                      title="مشاركة رابط الاختبار مباشرة عبر واتساب"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </a>
                   </div>
                 </div>
               );
@@ -2008,7 +2081,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
 
         const wheelOverlayNode = (
           <div
-            className="fixed inset-0 z-[100010] bg-gradient-to-br from-slate-50 via-white to-indigo-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 flex flex-col overflow-hidden"
+            className="fixed inset-0 z-[9000] bg-gradient-to-br from-slate-50 via-white to-indigo-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 flex flex-col overflow-hidden"
             dir="rtl"
           >
             {/* Slim Top Presentation Toolbar */}

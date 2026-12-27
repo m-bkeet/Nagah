@@ -200,6 +200,15 @@ export function mergeServerAndLocalExams(
     branchId?: string;
     trainerId?: string;
     includeCachedVault?: boolean;
+    packs?: Array<{
+      pack: RevisionPack;
+      courseId: string;
+      courseName?: string;
+      groupId?: string;
+      groupName?: string;
+      branchId?: string;
+      trainerId?: string;
+    }>;
   }
 ): Exam[] {
   const deleted = getDeletedExamIdSet();
@@ -247,9 +256,20 @@ export function mergeServerAndLocalExams(
     });
   }
 
-  // 3. Built-in 10 official models for the active grade pack (always linked & present!)
+  // 3. Built-in official revision models (single active pack OR all grade packs!)
+  const packsToMerge: Array<{
+    pack: RevisionPack;
+    courseId: string;
+    courseName?: string;
+    groupId?: string;
+    groupName?: string;
+    branchId?: string;
+    trainerId?: string;
+  }> = [];
+
   if (options?.pack && options.courseId) {
-    const builtIns = buildBuiltInRevisionModelsExams(options.pack, {
+    packsToMerge.push({
+      pack: options.pack,
       courseId: options.courseId,
       courseName: options.courseName,
       groupId: options.groupId,
@@ -257,24 +277,36 @@ export function mergeServerAndLocalExams(
       branchId: options.branchId,
       trainerId: options.trainerId
     });
+  }
+  if (Array.isArray(options?.packs) && options.packs.length > 0) {
+    packsToMerge.push(...options.packs);
+  }
+
+  for (const cfg of packsToMerge) {
+    if (!cfg?.pack || !cfg?.courseId) continue;
+    const builtIns = buildBuiltInRevisionModelsExams(cfg.pack, {
+      courseId: cfg.courseId,
+      courseName: cfg.courseName,
+      groupId: cfg.groupId,
+      groupName: cfg.groupName,
+      branchId: cfg.branchId,
+      trainerId: cfg.trainerId
+    });
     for (const entry of builtIns) {
       const normTitle = entry.exam.title.trim().toLowerCase();
       // Always keep local questions available in vault for instant preview/broadcast
       saveLocalExamQuestions(entry.exam.id, entry.questions);
-      // If a real server exam with the exact same title already exists for this grade/group, keep it; otherwise include built-in model!
+      // If a real server exam with the exact same title already exists, keep it; otherwise include built-in model!
       const existingSameTitle = Array.from(byId.values()).find(
         (ex) => String(ex.title || '').trim().toLowerCase() === normTitle
       );
       if (!existingSameTitle) {
         putExam(entry.exam, false);
-      } else {
-        // Also cache questions under the existing exam's ID if it has none cached
-        if (loadLocalExamQuestions(existingSameTitle.id).length === 0) {
-          saveLocalExamQuestions(
-            existingSameTitle.id,
-            entry.questions.map((q) => ({ ...q, examId: existingSameTitle.id }))
-          );
-        }
+      } else if (loadLocalExamQuestions(existingSameTitle.id).length === 0) {
+        saveLocalExamQuestions(
+          existingSameTitle.id,
+          entry.questions.map((q) => ({ ...q, examId: existingSameTitle.id }))
+        );
       }
     }
   }

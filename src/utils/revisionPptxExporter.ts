@@ -522,14 +522,14 @@ function drawSectionCard(
   const textX = x + 56;
   const textMaxW = Math.max(140, w - 78);
 
-  let chosenFont = 24;
-  let chosenLineH = 34;
-  let chosenGap = 18;
+  let chosenFont = 28;
+  let chosenLineH = 38;
+  let chosenGap = 20;
   let measuredTotalH = 0;
 
-  for (const candidateFont of [26, 24, 22, 20, 18, 16.5, 15]) {
-    const lh = Math.round(candidateFont * 1.38);
-    const gap = Math.round(candidateFont * 0.68);
+  for (const candidateFont of [34, 31, 28, 26, 24, 22, 20]) {
+    const lh = Math.round(candidateFont * 1.36);
+    const gap = Math.round(candidateFont * 0.58);
     let total = 0;
     for (const item of items) {
       const endY = drawStyledBulletLines(ctx, item, textX, 0, textMaxW, candidateFont, lh, pal.badge || themeColor, true);
@@ -716,20 +716,20 @@ function drawRadialHubInfographic(
     ctx.textAlign = 'left';
     const textLeft = rx + 40;
     const maxTxtW = nodeW - 48;
-    const titleFont = node.subtitle ? 14.5 : 15;
-    ctx.font = `800 ${titleFont}px Plus Jakarta Sans, system-ui, sans-serif`;
+    const titleFont = node.subtitle ? 18 : 19;
+    ctx.font = `900 ${titleFont}px Plus Jakarta Sans, system-ui, sans-serif`;
     ctx.fillStyle = '#0f172a';
     const titleLines = wrapLines(ctx, node.title, maxTxtW).slice(0, 2);
 
     if (node.subtitle) {
-      ctx.fillText(titleLines[0] || node.title, textLeft, ny - 10);
-      ctx.font = '600 12.5px Plus Jakarta Sans, system-ui, sans-serif';
-      ctx.fillStyle = '#475569';
+      ctx.fillText(titleLines[0] || node.title, textLeft, ny - 11);
+      ctx.font = '700 15px Plus Jakarta Sans, system-ui, sans-serif';
+      ctx.fillStyle = '#334155';
       const subLines = wrapLines(ctx, node.subtitle, maxTxtW).slice(0, 1);
-      ctx.fillText(subLines[0] || node.subtitle, textLeft, ny + 11);
+      ctx.fillText(subLines[0] || node.subtitle, textLeft, ny + 13);
     } else if (titleLines.length === 2) {
-      ctx.fillText(titleLines[0], textLeft, ny - 9);
-      ctx.fillText(titleLines[1], textLeft, ny + 10);
+      ctx.fillText(titleLines[0], textLeft, ny - 10);
+      ctx.fillText(titleLines[1], textLeft, ny + 12);
     } else {
       ctx.fillText(titleLines[0] || node.title, textLeft, ny + 1);
     }
@@ -779,39 +779,39 @@ export function drawRevisionSlideToCanvas(
 
   // Main English Title (left)
   ctx.fillStyle = '#ffffff';
-  let titleSize = 36;
+  let titleSize = 42;
   ctx.font = `900 ${titleSize}px Plus Jakarta Sans, system-ui, sans-serif`;
-  while (titleSize > 24 && ctx.measureText(slide.titleEn).width > width * 0.62) {
+  while (titleSize > 28 && ctx.measureText(slide.titleEn).width > width * 0.62) {
     titleSize -= 2;
     ctx.font = `900 ${titleSize}px Plus Jakarta Sans, system-ui, sans-serif`;
   }
-  ctx.fillText(slide.titleEn, 36, 80);
+  ctx.fillText(slide.titleEn, 36, 82);
 
   // Slide Index Pill + Arabic Title (right)
   ctx.textAlign = 'right';
   if (typeof slideIndex === 'number' && typeof totalSlides === 'number' && totalSlides > 0) {
     const pillText = `${slideIndex + 1} / ${totalSlides}`;
-    ctx.font = '900 16px Plus Jakarta Sans, system-ui, sans-serif';
-    const pw = ctx.measureText(pillText).width + 26;
+    ctx.font = '900 18px Plus Jakarta Sans, system-ui, sans-serif';
+    const pw = ctx.measureText(pillText).width + 28;
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
     ctx.beginPath();
-    ctx.roundRect(width - 36 - pw, 14, pw, 28, 14);
+    ctx.roundRect(width - 36 - pw, 12, pw, 30, 15);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(pillText, width - 36 - pw / 2, 28);
+    ctx.fillText(pillText, width - 36 - pw / 2, 27);
   }
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'right';
   ctx.fillStyle = '#f8fafc';
-  let arSize = 24;
+  let arSize = 30;
   ctx.font = `900 ${arSize}px Cairo, Tajawal, system-ui, sans-serif`;
-  while (arSize > 17 && ctx.measureText(slide.titleAr).width > width * 0.36) {
+  while (arSize > 20 && ctx.measureText(slide.titleAr).width > width * 0.36) {
     arSize -= 1;
     ctx.font = `900 ${arSize}px Cairo, Tajawal, system-ui, sans-serif`;
   }
-  ctx.fillText(slide.titleAr, width - 36, 82);
+  ctx.fillText(slide.titleAr, width - 36, 84);
 
   // 3. Main Content Area (118 .. 728px -> 610px FULL HEIGHT!)
   const padX = 28;
@@ -854,7 +854,7 @@ export function drawRevisionSlideToCanvas(
     // FULL-HEIGHT TABLE MODE (+ optional sleek top intro strip)
     let tableTop = contentTop;
     if (slide.sections.length > 0) {
-      const introH = Math.min(165, Math.max(118, slide.sections[0].bullets.length * 42 + 68));
+      const introH = Math.min(265, Math.max(175, slide.sections[0].bullets.length * 56 + 76));
       drawSectionCard(ctx, slide.sections[0], padX, contentTop, contentW, introH, theme);
       tableTop = contentTop + introH + 16;
     }
@@ -876,14 +876,14 @@ export function drawRevisionSlideToCanvas(
     ctx.clip();
 
     const rowCount = slide.table.rows.length;
-    const thH = Math.min(54, Math.max(42, Math.floor(tableH / (rowCount + 1.2))));
+    const thH = Math.min(60, Math.max(46, Math.floor(tableH / (rowCount + 1.2))));
     const rowH = Math.floor((tableH - thH) / rowCount);
 
     // Table Header
     ctx.fillStyle = theme;
     ctx.fillRect(padX, tableTop, contentW, thH);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 20px Plus Jakarta Sans, system-ui, sans-serif';
+    ctx.font = '900 24px Plus Jakarta Sans, system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     let hx = padX;
@@ -893,7 +893,7 @@ export function drawRevisionSlideToCanvas(
     });
 
     // Table Data Rows
-    const cellFont = rowH >= 64 ? 20 : rowH >= 50 ? 18 : 16;
+    const cellFont = rowH >= 74 ? 26 : rowH >= 58 ? 23 : 20;
     slide.table.rows.forEach((row, ri) => {
       const ry = tableTop + thH + ri * rowH;
       ctx.fillStyle = ri % 2 === 0 ? '#f8fafc' : '#ffffff';
@@ -963,9 +963,9 @@ export function drawRevisionSlideToCanvas(
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#78350f';
-  let tkFont = 22;
+  let tkFont = 27;
   ctx.font = `900 ${tkFont}px Cairo, Tajawal, system-ui, sans-serif`;
-  while (tkFont > 15 && ctx.measureText(takeawayText).width > contentW - 56) {
+  while (tkFont > 19 && ctx.measureText(takeawayText).width > contentW - 56) {
     tkFont -= 1;
     ctx.font = `900 ${tkFont}px Cairo, Tajawal, system-ui, sans-serif`;
   }

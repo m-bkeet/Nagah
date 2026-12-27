@@ -1054,7 +1054,11 @@ export class GoogleDriveService {
       Array.isArray(backupData.exams) ? backupData.exams.length : 0,
       Array.isArray(backupData.questions) ? backupData.questions.length : 0,
       Array.isArray(backupData.examResults) ? backupData.examResults.length : 0,
-      Array.isArray(backupData.attendance) ? backupData.attendance.length : 0
+      Array.isArray(backupData.attendance) ? backupData.attendance.length : 0,
+      Array.isArray(backupData.pointTransactions) ? backupData.pointTransactions.length : 0,
+      Array.isArray(backupData.sessionGrades) ? backupData.sessionGrades.length : 0,
+      Array.isArray(backupData.certificates) ? backupData.certificates.length : 0,
+      Array.isArray(backupData.homeworkSubmissions) ? backupData.homeworkSubmissions.length : 0
     ].join(':');
 
     try {

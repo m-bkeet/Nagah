@@ -201,8 +201,52 @@ export const GRADE4_ICT_SLIDES: RevisionSlide[] = [
         accent: 'rose',
         bullets: [
           'Restarting a device often solves many common ICT problems.',
-          'Default folders: Word files → Documents | Photos → Pictures | Internet files → Downloads.',
-          'Last step if you cannot solve it: Ask your teacher or family member for help.'
+          'Default folders: Word → Documents | Photos → Pictures | Web → Downloads.',
+          'Last step if unsolved: Ask your teacher or family for help.'
+        ]
+      }
+    ]
+  },
+  {
+    id: 'g4-u1-l5-s2',
+    unitNumber: 1,
+    lessonNumber: 5,
+    slideIndexInLesson: 2,
+    titleEn: 'Troubleshooting Mind Map',
+    titleAr: 'خريطة ذهنية لحل الأعطال والمجلدات',
+    subtitle: 'Unit 1 · Lesson 5 · Visual Map',
+    themeColor: '#e11d48',
+    keyTakeawayAr: 'خطوات سريعة: افحص الكابل ← أعد التشغيل ← جرّب Ctrl+Alt+Del ← استعن بمعلمك أو أسرتك.',
+    radialHub: {
+      centerEn: 'Fix Common\nICT Issues',
+      centerAr: 'مخطط خطوات الحل السريع',
+      nodes: [
+        { title: '1. Restart PC', subtitle: 'Fixes most glitches', color: '#2563eb' },
+        { title: '2. Check Cables', subtitle: 'Mouse / Keyboard / USB', color: '#059669' },
+        { title: '3. Ctrl + Alt + Del', subtitle: 'When screen freezes', color: '#e11d48' },
+        { title: '4. Update / Reinstall', subtitle: 'When app won’t open', color: '#d97706' },
+        { title: '5. Search Box', subtitle: 'Find lost files fast', color: '#7c3aed' },
+        { title: '6. Ask for Help', subtitle: 'Teacher or family', color: '#0284c7' }
+      ]
+    },
+    sections: [
+      {
+        heading: 'Default File Folders',
+        headingAr: 'المجلدات الافتراضية للملفات',
+        accent: 'indigo',
+        bullets: [
+          'Word reports & homework → Documents.',
+          'Photos & saved images → Pictures.',
+          'Files from the Internet → Downloads.'
+        ]
+      },
+      {
+        heading: 'Golden Rule',
+        headingAr: 'القاعدة الذهبية',
+        accent: 'rose',
+        bullets: [
+          'Always try safe simple steps first (check cable & restart).',
+          'Never delete system files when troubleshooting.'
         ]
       }
     ]

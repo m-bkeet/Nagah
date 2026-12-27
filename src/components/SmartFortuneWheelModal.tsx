@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import confetti from 'canvas-confetti';
 import {
   X,
@@ -712,6 +713,63 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
     [voiceSpeakEnabled, sourceMode]
   );
 
+  const wheelBroadcastIdRef = useRef<string>(`wheel-${Date.now()}`);
+  const wasOpenForBroadcastRef = useRef<boolean>(false);
+  const broadcastWheelState = useCallback(
+    (
+      phase: 'open' | 'spinning' | 'winner' | 'closed',
+      extra?: {
+        items?: WheelSliceItem[];
+        targetIndex?: number;
+        winnerLabel?: string;
+        winnerId?: string;
+        rotationDeg?: number;
+        durationMs?: number;
+      }
+    ) => {
+      try {
+        const itemsList = (extra?.items || activeWheelItems).slice(0, 40).map((it, idx) => ({
+          id: it.id,
+          label: it.label,
+          color: activeTheme.colors[idx % activeTheme.colors.length]
+        }));
+        fetch('/api/lab/wheel/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getStaffAuthHeaders() },
+          body: JSON.stringify({
+            id: wheelBroadcastIdRef.current,
+            phase,
+            items: phase === 'closed' ? [] : itemsList,
+            targetIndex: extra?.targetIndex,
+            winnerLabel: extra?.winnerLabel,
+            winnerId: extra?.winnerId,
+            rotationDeg: extra?.rotationDeg,
+            durationMs: extra?.durationMs,
+            title: 'عجلة الحظ المباشرة',
+            broadcastToAllLab: true
+          })
+        }).catch(() => {});
+      } catch {}
+    },
+    [activeWheelItems, activeTheme.colors]
+  );
+
+  useEffect(() => {
+    if (isOpen) {
+      if (!wasOpenForBroadcastRef.current) {
+        wheelBroadcastIdRef.current = `wheel-${Date.now()}`;
+        wasOpenForBroadcastRef.current = true;
+      }
+      if (!isSpinning && !winnerItem && activeWheelItems.length > 0) {
+        broadcastWheelState('open');
+      }
+    } else if (wasOpenForBroadcastRef.current) {
+      wasOpenForBroadcastRef.current = false;
+      broadcastWheelState('closed');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, activeWheelItems.length]);
+
   // Precision 60fps Spin Engine with Real-Time Peg Tick Sound & Exact Angle Math
   const handleSpin = useCallback(() => {
     if (isSpinning) return;
@@ -745,6 +803,14 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
     const totalChange = targetRot - startRot;
     const durationMs = spinDurationSec * 1000;
     const startTime = performance.now();
+
+    // Broadcast exact spin parameters immediately so all open student screens spin in sync!
+    broadcastWheelState('spinning', {
+      items: activeWheelItems,
+      targetIndex: chosenIdx,
+      rotationDeg: targetRot,
+      durationMs
+    });
 
     let lastSliceIdx = Math.floor((((-startRot % 360) + 360) % 360) / sliceAngle) % n;
 
@@ -791,6 +857,13 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
         const won = activeWheelItems[winIdx] || activeWheelItems[0];
 
         setWinnerItem(won);
+        broadcastWheelState('winner', {
+          items: activeWheelItems,
+          targetIndex: winIdx,
+          winnerLabel: won.label,
+          winnerId: won.id,
+          rotationDeg: targetRot
+        });
         if (won.trainee) {
           setLinkedContestant(won.trainee);
         }
@@ -930,8 +1003,8 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
   };
 
   const labelFontSize =
-    sliceCount <= 6 ? 18 : sliceCount <= 12 ? 14.5 : sliceCount <= 20 ? 11.5 : sliceCount <= 30 ? 9.5 : 8;
-  const maxLabelChars = sliceCount <= 8 ? 22 : sliceCount <= 16 ? 17 : 13;
+    sliceCount <= 5 ? 21 : sliceCount <= 8 ? 18.5 : sliceCount <= 12 ? 16 : sliceCount <= 18 ? 13.5 : sliceCount <= 26 ? 11.5 : 10;
+  const maxLabelChars = sliceCount <= 8 ? 24 : sliceCount <= 14 ? 20 : sliceCount <= 22 ? 16 : 13;
 
   // Live points total for currently featured winner trainee
   const liveFeaturedTrainee = targetTraineeForPoints
@@ -941,9 +1014,9 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
     ? Number(liveFeaturedTrainee.totalPoints !== undefined ? liveFeaturedTrainee.totalPoints : liveFeaturedTrainee.points || 0)
     : 0;
 
-  return (
+  const modalNode = (
     <div
-      className="fixed inset-0 z-[100015] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 dir-rtl animate-in fade-in duration-150"
+      className="fixed inset-0 z-[100080] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 dir-rtl animate-in fade-in duration-150"
       dir="rtl"
     >
       <div
@@ -1224,7 +1297,7 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
                         const pegY = cy + 235 * Math.sin(toRad(startDeg));
 
                         // Place text radially from inner-mid to outer rim, readable along slice radius
-                        const textRadius = sliceCount <= 6 ? 138 : 148;
+                        const textRadius = sliceCount <= 6 ? 132 : sliceCount <= 14 ? 142 : 150;
                         const flipText = midDeg > 90 && midDeg < 270;
 
                         return (
@@ -1233,11 +1306,11 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
                               d={buildSlicePath(startDeg, endDeg)}
                               fill={sliceColor}
                               stroke="#ffffff"
-                              strokeOpacity="0.85"
-                              strokeWidth={sliceCount > 24 ? 1 : 2}
+                              strokeOpacity="0.92"
+                              strokeWidth={sliceCount > 24 ? 1.2 : 2.5}
                             />
                             {/* Boundary Peg */}
-                            <circle cx={pegX} cy={pegY} r="3.5" fill="#ffffff" fillOpacity="0.9" />
+                            <circle cx={pegX} cy={pegY} r="4" fill="#ffffff" fillOpacity="0.95" />
                             {/* Radial Slice Text */}
                             <g transform={`translate(${cx}, ${cy}) rotate(${midDeg})`}>
                               <text
@@ -1245,16 +1318,19 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
                                 y={0}
                                 fill={activeTheme.textColor}
                                 fontSize={labelFontSize}
-                                fontWeight="800"
+                                fontWeight="900"
                                 textAnchor="middle"
                                 dominantBaseline="central"
                                 transform={flipText ? 'rotate(180)' : undefined}
                                 style={{
                                   fontFamily: 'inherit',
-                                  textShadow:
+                                  paintOrder: 'stroke fill',
+                                  stroke:
                                     activeTheme.textColor === '#ffffff'
-                                      ? '0 1px 3px rgba(0,0,0,0.55)'
-                                      : 'none'
+                                      ? 'rgba(15,23,42,0.45)'
+                                      : 'rgba(255,255,255,0.45)',
+                                  strokeWidth: '2.5px',
+                                  strokeLinejoin: 'round'
                                 }}
                               >
                                 {truncated}
@@ -2055,4 +2131,9 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };

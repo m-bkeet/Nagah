@@ -6755,6 +6755,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               onShowToast={showToast}
               onAwardPointsToStudent={(student, pts, reason) => handleAwardPoints(student, pts, reason)}
               onRevisionPlanChange={setFinalRevisionPlanOverride}
+              onExamBroadcasted={(examId, modelTitle) => {
+                setPinnedExamIds((prev) => (prev.includes(examId) ? prev : [examId, ...prev]));
+                setActiveBroadcast((prev: any) => ({
+                  ...(prev || {}),
+                  platform: 'NagahExam',
+                  examId,
+                  title: modelTitle,
+                  groupId: effectiveGroup?.id || undefined,
+                  mode: 'live'
+                }));
+                setActiveTab('exams');
+              }}
             />
           </div>
         );

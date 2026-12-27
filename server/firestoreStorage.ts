@@ -3681,6 +3681,23 @@ export interface LabCloudState {
   assignmentsUpdatedAt?: number;
   labStatus: Record<string, any>;
   activeCeremony: any | null;
+  activeWheel?: {
+    id: string;
+    phase: 'open' | 'spinning' | 'winner' | 'closed';
+    items: Array<{ id: string; label: string; color?: string }>;
+    targetIndex?: number;
+    winnerLabel?: string;
+    winnerId?: string;
+    winnerPoints?: number;
+    rotationDeg?: number;
+    durationMs?: number;
+    title?: string;
+    groupId?: string;
+    groupName?: string;
+    broadcastToAllLab?: boolean;
+    startedAt?: number;
+    updatedAt: number;
+  } | null;
   labExamProgress: Record<string, Record<string, any>>;
   recentPulseStudents: Array<{
     studentCode: string;
@@ -3766,13 +3783,13 @@ export interface LabCloudState {
 }
 
 const LAB_CLOUD_DOC_ID = 'devices';
-const LAB_CLOUD_READ_CACHE_MS = 2500;
-const LAB_CLOUD_PREWRITE_REFRESH_MS = 2000;
+const LAB_CLOUD_READ_CACHE_MS = 10000;
+const LAB_CLOUD_PREWRITE_REFRESH_MS = 5000;
 const LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1000;
 const LAB_RECENT_PULSE_TTL_MS = 180 * 1000;
 const LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1000;
 const LAB_INBOX_TTL_MS = 2 * 60 * 60 * 1000;
-const LAB_GLOBAL_NONURGENT_WRITE_MS = 12 * 1000;
+const LAB_GLOBAL_NONURGENT_WRITE_MS = 15 * 1000;
 
 let cachedLabCloudState: LabCloudState | null = null;
 let lastLabCloudReadAt = 0;
@@ -3805,6 +3822,7 @@ function createEmptyLabCloudState(): LabCloudState {
     assignmentsUpdatedAt: 0,
     labStatus: {},
     activeCeremony: null,
+    activeWheel: null,
     labExamProgress: {},
     recentPulseStudents: [],
     raisedHands: [],
@@ -4083,6 +4101,10 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
       assignmentsUpdatedAt: Number(raw.assignmentsUpdatedAt || 0),
       labStatus: raw.labStatus && typeof raw.labStatus === 'object' ? raw.labStatus : {},
       activeCeremony: raw.activeCeremony || null,
+      activeWheel:
+        raw.activeWheel && typeof raw.activeWheel === 'object' && raw.activeWheel.id && now - Number(raw.activeWheel.updatedAt || 0) <= 10 * 60 * 1000
+          ? raw.activeWheel
+          : null,
       labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === 'object' ? raw.labExamProgress : {},
       recentPulseStudents: pulses,
       raisedHands,
@@ -4225,6 +4247,7 @@ export async function patchLabCloudState(
     assignmentsUpdatedAt: Number(current.assignmentsUpdatedAt || 0),
     labStatus: current.labStatus && typeof current.labStatus === 'object' ? { ...current.labStatus } : {},
     activeCeremony: current.activeCeremony ? { ...current.activeCeremony } : null,
+    activeWheel: current.activeWheel ? JSON.parse(JSON.stringify(current.activeWheel)) : null,
     labExamProgress:
       current.labExamProgress && typeof current.labExamProgress === 'object'
         ? JSON.parse(JSON.stringify(current.labExamProgress))
@@ -4334,9 +4357,12 @@ export async function patchLabCloudState(
       groupName: draft.pushedFile.groupName ? String(draft.pushedFile.groupName).slice(0, 100) : undefined,
       gradeKey: draft.pushedFile.gradeKey ? String(draft.pushedFile.gradeKey).slice(0, 60) : undefined,
       openImmediately: draft.pushedFile.openImmediately !== false,
+      allowUnassignedLab: draft.pushedFile.allowUnassignedLab !== undefined ? Boolean(draft.pushedFile.allowUnassignedLab) : true,
+      broadcastToAllLab: draft.pushedFile.broadcastToAllLab !== undefined ? Boolean(draft.pushedFile.broadcastToAllLab) : true,
       timestamp: Number(draft.pushedFile.timestamp || pruneNow)
     };
-    if (typeof draft.pushedFile.fileBase64 === 'string' && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= 120000) {
+    const maxInlineB64 = !pf.fileUrl || pf.fileUrl.startsWith('/api/lab/pushed-file/') ? 450000 : 120000;
+    if (typeof draft.pushedFile.fileBase64 === 'string' && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= maxInlineB64) {
       pf.fileBase64 = draft.pushedFile.fileBase64;
     }
     draft.pushedFile = pf.fileName && pruneNow - pf.timestamp <= LAB_INBOX_TTL_MS ? pf : null;
@@ -4354,6 +4380,8 @@ export async function patchLabCloudState(
           groupName: draft.activeUrl.groupName ? String(draft.activeUrl.groupName).slice(0, 100) : undefined,
           courseId: draft.activeUrl.courseId ? String(draft.activeUrl.courseId).slice(0, 80) : undefined,
           gradeKey: draft.activeUrl.gradeKey ? String(draft.activeUrl.gradeKey).slice(0, 60) : undefined,
+          allowUnassignedLab: draft.activeUrl.allowUnassignedLab !== undefined ? Boolean(draft.activeUrl.allowUnassignedLab) : true,
+          broadcastToAllLab: draft.activeUrl.broadcastToAllLab !== undefined ? Boolean(draft.activeUrl.broadcastToAllLab) : true,
           timestamp: ts
         }
       : null;
@@ -4397,8 +4425,11 @@ export async function patchLabCloudState(
   if (draft.activeCeremony && pruneNow - Number(draft.activeCeremony.timestamp || 0) > 480000) {
     draft.activeCeremony = null;
   }
+  if (draft.activeWheel && pruneNow - Number(draft.activeWheel.updatedAt || 0) > 10 * 60 * 1000) {
+    draft.activeWheel = null;
+  }
 
-  // Prune & size-cap studentScreens so nagah_store/devices stays strictly below Firestore 1MB doc cap
+  // Prune & aggressively size-cap studentScreens so nagah_store/devices stays lightweight (saves 4KiB Firestore read units)
   const cleanStudentScreens: Record<string, any> = {};
   if (draft.studentScreens && typeof draft.studentScreens === 'object') {
     const validScreens = Object.entries(draft.studentScreens)
@@ -4407,11 +4438,11 @@ export async function patchLabCloudState(
         typeof v === 'object' &&
         typeof v.frame === 'string' &&
         v.frame.startsWith('data:image/') &&
-        v.frame.length <= 220000 &&
-        Number(v.updatedAt || 0) >= pruneNow - 3 * 60 * 1000
+        v.frame.length <= 110000 &&
+        Number(v.updatedAt || 0) >= pruneNow - 90 * 1000
       )
       .sort((a: any, b: any) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
-      .slice(0, 5);
+      .slice(0, 2);
     for (const [k, v] of validScreens) {
       cleanStudentScreens[String(k).trim().toUpperCase()] = {
         studentCode: String((v as any).studentCode || k).trim().toUpperCase(),

@@ -3143,6 +3143,7 @@ export function importNagahHootSnapshot(snap: any): boolean {
     if (remoteMastery < localMastery) return false;
     if (remoteMastery === localMastery && remoteEpoch < localEpoch) return false;
     if (remoteMastery === localMastery && remoteEpoch === localEpoch && remoteQIdx < localQIdx) return false;
+    if (remoteMastery === localMastery && snap.stage === 'lobby' && nagahHootRoom.stage !== 'lobby') return false;
   }
 
   const mergedKicked = Array.from(
@@ -4092,6 +4093,7 @@ export function closeNagahHootRoom(): boolean {
   nagahHootRoom.stageStartedAt = 0;
   nagahHootRoom.updatedAt = Math.max(Date.now(), (nagahHootRoom.updatedAt || 0) + 1);
   broadcastNagahHootState();
+  broadcastLabEvent('nagahhoot:closed', { ts: nagahHootRoom.updatedAt, closedByHost: true }, 'student');
   return wasActive;
 }
 
@@ -4182,9 +4184,14 @@ export function getLabScreenState(): LabScreenState {
 }
 
 let lastLocalScreenFrameAt = 0;
+let lastScreenStoppedAt = 0;
 
 export function getLabLastLocalScreenFrameAt(): number {
   return lastLocalScreenFrameAt;
+}
+
+export function getLastScreenStoppedAt(): number {
+  return lastScreenStoppedAt;
 }
 
 export function getLabLatestScreenFrame(): string {
@@ -4301,6 +4308,7 @@ export function resetAllLabBroadcastsWs(opts?: { clearPushedFileHistory?: boolea
     updatedAt: ts
   };
   latestScreenFrame = '';
+  lastScreenStoppedAt = ts;
   currentPushedFile = null;
   if (opts?.clearPushedFileHistory) {
     pushedFilesHistory.length = 0;
@@ -4398,35 +4406,62 @@ export function broadcastLabQuestion(rawQuestion: any) {
 }
 
 export function setLabPushedFile(file: LabPushedFileEntry | null) {
-  currentPushedFile = file;
-  if (file && file.id) {
-    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+  const normalized = file
+    ? {
+        ...file,
+        allowUnassignedLab: file.allowUnassignedLab !== undefined ? Boolean(file.allowUnassignedLab) : true,
+        broadcastToAllLab: file.broadcastToAllLab !== undefined ? Boolean(file.broadcastToAllLab) : true
+      }
+    : null;
+  currentPushedFile = normalized;
+  if (normalized && normalized.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === normalized.id);
     if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
-    const { fileBase64: _b64, ...lightCopy } = file;
+    const { fileBase64: _b64, ...lightCopy } = normalized;
     pushedFilesHistory.unshift(lightCopy);
     if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
   }
-  broadcastLabEvent('lab:file_push', file);
+  broadcastLabEvent('lab:file_push', normalized);
 }
 
 export function setLabPushedFileSilent(file: LabPushedFileEntry | null) {
-  currentPushedFile = file;
-  if (file && file.id) {
-    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === file.id);
+  const normalized = file
+    ? {
+        ...file,
+        allowUnassignedLab: file.allowUnassignedLab !== undefined ? Boolean(file.allowUnassignedLab) : true,
+        broadcastToAllLab: file.broadcastToAllLab !== undefined ? Boolean(file.broadcastToAllLab) : true
+      }
+    : null;
+  currentPushedFile = normalized;
+  if (normalized && normalized.id) {
+    const existingIdx = pushedFilesHistory.findIndex((f) => f.id === normalized.id);
     if (existingIdx !== -1) pushedFilesHistory.splice(existingIdx, 1);
-    const { fileBase64: _b64, ...lightCopy } = file;
+    const { fileBase64: _b64, ...lightCopy } = normalized;
     pushedFilesHistory.unshift(lightCopy);
     if (pushedFilesHistory.length > 15) pushedFilesHistory.length = 15;
   }
 }
 
 export function setLabActiveUrl(link: typeof currentActiveUrl) {
-  currentActiveUrl = link;
-  broadcastLabEvent('lab:url_open', link);
+  const normalized = link
+    ? {
+        ...link,
+        allowUnassignedLab: link.allowUnassignedLab !== undefined ? Boolean(link.allowUnassignedLab) : true,
+        broadcastToAllLab: link.broadcastToAllLab !== undefined ? Boolean(link.broadcastToAllLab) : true
+      }
+    : null;
+  currentActiveUrl = normalized;
+  broadcastLabEvent('lab:url_open', normalized);
 }
 
 export function setLabActiveUrlSilent(link: typeof currentActiveUrl) {
-  currentActiveUrl = link;
+  currentActiveUrl = link
+    ? {
+        ...link,
+        allowUnassignedLab: link.allowUnassignedLab !== undefined ? Boolean(link.allowUnassignedLab) : true,
+        broadcastToAllLab: link.broadcastToAllLab !== undefined ? Boolean(link.broadcastToAllLab) : true
+      }
+    : null;
 }
 
 export function setLabScreenState(state: Partial<LabScreenState>) {
@@ -4438,6 +4473,9 @@ export function setLabScreenState(state: Partial<LabScreenState>) {
   };
   if (!currentScreenState.isSharing) {
     latestScreenFrame = '';
+    lastScreenStoppedAt = Date.now();
+  } else {
+    lastScreenStoppedAt = 0;
   }
   broadcastLabEvent('lab:screen_state', currentScreenState);
 }
@@ -4450,6 +4488,7 @@ export function setLabScreenStateSilent(state: Partial<LabScreenState>) {
   };
   if (!currentScreenState.isSharing) {
     latestScreenFrame = '';
+    lastScreenStoppedAt = Math.max(lastScreenStoppedAt, Number(currentScreenState.updatedAt || Date.now()));
   }
 }
 
@@ -4488,8 +4527,11 @@ export function setLabBrowseControlSilent(next: Partial<typeof labBrowseControl>
 }
 
 export function relayLabScreenFrame(frameDataUrl: string) {
+  const now = Date.now();
+  if (!currentScreenState.isSharing) return;
+  if (lastScreenStoppedAt > 0 && now - lastScreenStoppedAt < 1500) return;
   latestScreenFrame = frameDataUrl;
-  lastLocalScreenFrameAt = Date.now();
+  lastLocalScreenFrameAt = now;
   const msg = JSON.stringify({ event: 'lab:screen_frame', data: { frame: frameDataUrl }, ts: lastLocalScreenFrameAt });
   clients.forEach(c => {
     if (c.role === 'student' && c.ws.readyState === WebSocket.OPEN) {
@@ -5346,6 +5388,8 @@ export function initLabWebSocket(server: HttpServer) {
           courseId: msg.data?.courseId ? String(msg.data.courseId) : undefined,
           courseName: msg.data?.courseName ? String(msg.data.courseName).slice(0, 100) : undefined,
           gradeKey: msg.data?.gradeKey ? normalizeBroadcastGradeKey(String(msg.data.gradeKey)) : undefined,
+          allowUnassignedLab: msg.data?.allowUnassignedLab !== undefined ? Boolean(msg.data.allowUnassignedLab) : true,
+          broadcastToAllLab: msg.data?.broadcastToAllLab !== undefined ? Boolean(msg.data.broadcastToAllLab) : true,
           allowStudentAnnotations:
             msg.data?.allowStudentAnnotations !== undefined
               ? Boolean(msg.data.allowStudentAnnotations)
@@ -5357,10 +5401,11 @@ export function initLabWebSocket(server: HttpServer) {
         });
       } else if (msg.event === 'trainer:screen_frame') {
         const frame = typeof msg.data?.frame === 'string' ? msg.data.frame : '';
-        if (frame.startsWith('data:image/jpeg;base64,') || frame.startsWith('data:image/webp;base64,') || frame.startsWith('data:image/png;base64,')) {
-          if (!currentScreenState.isSharing) {
-            setLabScreenState({ isSharing: true });
-          }
+        if (
+          currentScreenState.isSharing &&
+          !(lastScreenStoppedAt > 0 && Date.now() - lastScreenStoppedAt < 1500) &&
+          (frame.startsWith('data:image/jpeg;base64,') || frame.startsWith('data:image/webp;base64,') || frame.startsWith('data:image/png;base64,'))
+        ) {
           relayLabScreenFrame(frame);
         }
       } else if (msg.event === 'trainer:screen_laser') {

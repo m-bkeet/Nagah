@@ -85,12 +85,14 @@ if ('serviceWorker' in navigator) {
         .then((reg) => {
           console.log('[PWA] Service Worker active:', reg.scope);
 
-          // Check immediately and whenever window regains focus / every 5 min (zero API quota)
+          // Check immediately and whenever window regains focus / online / every 60s (zero API quota)
           const triggerSwCheck = () => {
             try { reg.update().catch(() => {}); } catch {}
           };
           triggerSwCheck();
-          window.setInterval(triggerSwCheck, 5 * 60 * 1000);
+          window.setInterval(triggerSwCheck, 60 * 1000);
+          window.addEventListener('focus', triggerSwCheck);
+          window.addEventListener('online', triggerSwCheck);
           document.addEventListener('visibilitychange', () => {
             if (!document.hidden) triggerSwCheck();
           });
@@ -143,6 +145,112 @@ if ('serviceWorker' in navigator) {
           caches.delete(key).catch(() => {});
         }
       }).catch(() => {});
+    }
+  }
+}
+
+// Fallback live-deploy watcher: catches new GitHub/Vercel builds even on kiosks/browsers without an active Service Worker
+if (typeof window !== 'undefined') {
+  const host = window.location.hostname || '';
+  const isPreviewOrLocal =
+    host.includes('ais-dev') ||
+    host.includes('ais-pre') ||
+    host === 'localhost' ||
+    host === '127.0.0.1';
+
+  if (import.meta.env.PROD && !isPreviewOrLocal) {
+    const extractEntryScript = (html: string): string | null => {
+      const m = html.match(/src=["'](\/assets\/index-[^"']+\.js)["']/i);
+      return m ? m[1] : null;
+    };
+
+    const getCurrentEntryScript = (): string | null => {
+      const scripts = document.querySelectorAll('script[src*="/assets/index-"]');
+      for (const s of Array.from(scripts)) {
+        const src = s.getAttribute('src');
+        if (src) {
+          try {
+            return new URL(src, window.location.origin).pathname;
+          } catch {
+            return src;
+          }
+        }
+      }
+      return null;
+    };
+
+    const initialEntry = getCurrentEntryScript();
+    if (initialEntry) {
+      let pendingReload = false;
+      let checking = false;
+
+      const isBusyAnswering = (): boolean => {
+        try {
+          if (window.location.pathname.includes('/exam')) return true;
+          if (document.querySelector('[data-no-autofit="true"]')) return true;
+        } catch {}
+        return false;
+      };
+
+      const applyPendingReload = () => {
+        if (!pendingReload) return;
+        if (isBusyAnswering()) return;
+        window.dispatchEvent(
+          new CustomEvent('nagah-update-progress', {
+            detail: {
+              updatePhase: 'installed',
+              downloadProgressPct: 100,
+              tooltipText: 'تم تحديث المنصة — جارٍ تحديث الشاشة تلقائياً'
+            }
+          })
+        );
+        window.setTimeout(() => window.location.reload(), 650);
+      };
+
+      const checkLatestBuild = async () => {
+        if (checking || document.hidden || !navigator.onLine) return;
+        if (pendingReload) {
+          applyPendingReload();
+          return;
+        }
+        checking = true;
+        try {
+          const res = await fetch(`/?_v=${Date.now()}`, {
+            cache: 'no-store',
+            headers: { 'Cache-Control': 'no-cache' }
+          });
+          if (!res.ok) return;
+          const html = await res.text();
+          const latestEntry = extractEntryScript(html);
+          if (latestEntry && latestEntry !== initialEntry) {
+            pendingReload = true;
+            window.dispatchEvent(
+              new CustomEvent('nagah-update-progress', {
+                detail: {
+                  updatePhase: 'installing',
+                  downloadProgressPct: 90,
+                  tooltipText: 'يتوفر تحديث جديد — جارٍ تطبيقه تلقائياً'
+                }
+              })
+            );
+            applyPendingReload();
+          }
+        } catch {
+          // Ignore transient offline/network errors silently
+        } finally {
+          checking = false;
+        }
+      };
+
+      window.setInterval(checkLatestBuild, 90 * 1000);
+      window.setInterval(() => {
+        if (pendingReload) applyPendingReload();
+      }, 15 * 1000);
+      window.addEventListener('focus', checkLatestBuild);
+      window.addEventListener('online', checkLatestBuild);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkLatestBuild();
+      });
     }
   }
 }

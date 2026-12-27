@@ -52,6 +52,7 @@ import {
   getLabCurrentActiveUrl,
   getLabScreenState,
   getLabLastLocalScreenFrameAt,
+  getLastScreenStoppedAt,
   getLabLatestScreenFrame,
   getLabConnectedStudents,
   clearLabConnectedStudents,
@@ -13351,29 +13352,62 @@ apiRouter.post('/interactive/quizzes', requireRole(LAB_OPERATIONAL_ROLES), (req:
 });
 
 // Broadcast a question to all active devices in the lab
-apiRouter.post('/interactive-sessions/broadcast-question', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/interactive-sessions/broadcast-question', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { sessionId, question } = req.body;
   if (!question || !question.text) {
     return res.status(400).json({ error: 'بيانات السؤال غير مكتملة' });
   }
 
+  const qNow = Date.now();
   // Update masterBroadcast for instant sync on all devices
   masterBroadcast.activeQuestion = {
     question,
     sessionId,
-    timestamp: Date.now()
+    timestamp: qNow
   };
   masterBroadcast.updatedAt = new Date().toISOString();
 
+  // Unify with activeLabQuickQuestion + WS + Cloud sync so StudentKioskView receives it instantly
+  const normalizedOpts = Array.isArray(question.options)
+    ? question.options.map((opt: any, i: number) =>
+        typeof opt === 'string'
+          ? { key: String.fromCharCode(65 + i), label: opt }
+          : { key: String(opt?.key || String.fromCharCode(65 + i)), label: String(opt?.label || opt?.text || '') }
+      )
+    : [];
+  const rawCorrect = question.correctAnswer ?? question.correctOption ?? '';
+  activeLabQuickQuestion = {
+    id: String(question.id || `q-${qNow}`),
+    version: qNow,
+    type: question.type === 'true_false' ? 'true_false' : 'choices',
+    questionText: String(question.text || '').slice(0, 1200),
+    correctAnswer: String(rawCorrect || '').trim(),
+    correctAnswers: rawCorrect ? [String(rawCorrect).trim()] : [],
+    defaultPoints: Math.max(0, Math.min(200, Number(question.points ?? 10) || 10)),
+    revealed: false,
+    closed: false,
+    options: normalizedOpts,
+    answers: {},
+    allowUnassignedLab: true,
+    broadcastToAllLab: true,
+    createdAt: qNow,
+    updatedAt: qNow
+  } as any;
+
+  if (shouldSyncLabToCloud()) {
+    const qSnap = activeLabQuickQuestion;
+    await patchLabCloudState((state) => {
+      state.quickQuestion = qSnap;
+      state.quickQuestionUpdatedAt = qNow;
+    }, { forceWrite: true }).catch(() => false);
+  }
+  broadcastLabQuestion(activeLabQuickQuestion);
+
   const devices = db.getData().devices || [];
-  const now = Date.now();
   let count = 0;
 
   devices.forEach(d => {
-    // Use deviceId (client side ID) for targeting, fallback to internal id
     const targetDeviceId = d.deviceId || d.id;
-    
-    // Add device command for device heartbeat
     const cmd: DeviceCommand = {
       id: 'cmd-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
       deviceId: targetDeviceId,
@@ -13390,8 +13424,6 @@ apiRouter.post('/interactive-sessions/broadcast-question', requireRole(LAB_OPERA
     };
     if (!db.getData().deviceCommands) db.getData().deviceCommands = [];
     db.getData().deviceCommands.push(cmd);
-    
-    // If id and deviceId differ, push both to ensure delivery
     if (d.id && d.id !== targetDeviceId) {
       db.getData().deviceCommands.push({ ...cmd, id: cmd.id + '-alt', deviceId: d.id });
     }
@@ -13399,7 +13431,7 @@ apiRouter.post('/interactive-sessions/broadcast-question', requireRole(LAB_OPERA
   });
 
   db.save();
-  res.json({ success: true, count });
+  res.json({ success: true, count, question: activeLabQuickQuestion });
 });
 
 // Clear active question broadcast
@@ -14890,7 +14922,10 @@ apiRouter.post('/interactive-sessions/broadcast-external', requireRole(LAB_OPERA
   masterBroadcast.updatedAt = new Date().toISOString();
   let cloudSynced = !shouldSyncLabToCloud();
   if (shouldSyncLabToCloud()) {
-    cloudSynced = await patchLabCloudState((state) => { state.externalActivity = sessionObj; }, { forceWrite: true }).catch(() => false);
+    cloudSynced = await patchLabCloudState((state) => {
+      state.externalActivity = sessionObj;
+      state.externalActivityUpdatedAt = sessionObj.updatedAt;
+    }, { forceWrite: true }).catch(() => false);
   }
   broadcastLabEvent('lab:external_activity', sessionObj);
 
@@ -15454,6 +15489,14 @@ async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
     }
     if (cloud.activeCeremony !== undefined) {
       masterBroadcast.activeCeremony = cloud.activeCeremony || null;
+    }
+    if (cloud.activeWheel !== undefined) {
+      const rWTs = Number(cloud.activeWheel?.updatedAt || 0);
+      const lWTs = Number(activeLabWheel?.updatedAt || 0);
+      if (rWTs > lWTs || (!cloud.activeWheel && activeLabWheel && Date.now() - lWTs > 10 * 60 * 1000)) {
+        activeLabWheel = cloud.activeWheel || null;
+        broadcastLabEvent('lab:wheel', activeLabWheel);
+      }
     }
     if (cloud.labExamProgress && typeof cloud.labExamProgress === 'object') {
       for (const [examId, mapObj] of Object.entries(cloud.labExamProgress)) {
@@ -16312,11 +16355,12 @@ apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), asy
 apiRouter.post('/agent/broadcast/frame', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { frame, audioChunk, activeUrl } = req.body;
   if (frame) {
+    const stoppedAt = getLastScreenStoppedAt();
+    if (!masterBroadcast.isBroadcasting || !getLabScreenState().isSharing || (stoppedAt > 0 && Date.now() - stoppedAt < 1500)) {
+      return res.json({ success: true, dropped: true });
+    }
     masterBroadcast.streamFrame = frame;
     if (typeof frame === 'string' && /^data:image\/(jpeg|webp|png);base64,/i.test(frame)) {
-      if (!getLabScreenState().isSharing) {
-        setLabScreenState({ isSharing: true, allowUnassignedLab: true });
-      }
       relayLabScreenFrame(frame);
       // Throttled cloud frame sync (every 2.2s) only when cloud mode is active, preventing quota spikes
       if (shouldSyncLabToCloud() && frame.length < 450_000 && Date.now() - lastBroadcastCloudFrameSyncAt >= 2200) {
@@ -16651,7 +16695,7 @@ apiRouter.post('/agent/push-file/kiosk-admin-delete', passcodeRateLimiter, async
 
 // Push File / Assignment to All or Selected Lab PCs
 apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
-  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds, courseId, courseName, groupId, groupName, gradeKey, gradeLabel, trainerName, linkToRecap } = req.body || {};
+  const { fileName, fileUrl, fileBase64, fileType, openImmediately, targetDeviceIds, courseId, courseName, groupId, groupName, gradeKey, gradeLabel, trainerName, linkToRecap, broadcastToAllLab, allowUnassignedLab } = req.body || {};
   if (!fileName || typeof fileName !== 'string') return res.status(400).json({ error: 'اسم الملف مطلوب' });
   const resolvedGradeKey = normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName);
 
@@ -16808,6 +16852,8 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), async (re
     groupName: typeof groupName === 'string' ? groupName.slice(0, 100) : undefined,
     gradeKey: resolvedGradeKey || undefined,
     recapId: linkedRecapId,
+    allowUnassignedLab: allowUnassignedLab !== undefined ? Boolean(allowUnassignedLab) : true,
+    broadcastToAllLab: broadcastToAllLab !== undefined ? Boolean(broadcastToAllLab) : true,
     timestamp: Date.now()
   };
   setLabPushedFile(pushedObj);
@@ -16844,7 +16890,7 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), async (re
 
 // Remote Launch URL on Lab PCs
 apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
-  const { url, targetDeviceIds, groupId, groupName, courseId, courseName, gradeKey, gradeLabel } = req.body || {};
+  const { url, targetDeviceIds, groupId, groupName, courseId, courseName, gradeKey, gradeLabel, allowUnassignedLab, broadcastToAllLab } = req.body || {};
   if (!url || typeof url !== 'string') return res.status(400).json({ error: 'الرابط مطلوب' });
 
   let safeUrl = '';
@@ -16867,6 +16913,8 @@ apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), async (req
     groupName: typeof groupName === 'string' && groupName ? groupName.slice(0, 100) : undefined,
     courseId: typeof courseId === 'string' && courseId ? courseId : undefined,
     gradeKey: normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName) || undefined,
+    allowUnassignedLab: allowUnassignedLab !== undefined ? Boolean(allowUnassignedLab) : true,
+    broadcastToAllLab: broadcastToAllLab !== undefined ? Boolean(broadcastToAllLab) : true,
     timestamp: Date.now()
   };
   setLabActiveUrl(activeUrlObj);
@@ -20088,6 +20136,23 @@ function recordLiveExamProgress(raw: any, clientMeta?: { studentCode?: string; s
 }
 
 let activeLabQuickQuestion: LabQuickQuestion | null = null;
+let activeLabWheel: {
+  id: string;
+  phase: 'open' | 'spinning' | 'winner' | 'closed';
+  items: Array<{ id: string; label: string; color?: string }>;
+  targetIndex?: number;
+  winnerLabel?: string;
+  winnerId?: string;
+  winnerPoints?: number;
+  rotationDeg?: number;
+  durationMs?: number;
+  title?: string;
+  groupId?: string;
+  groupName?: string;
+  broadcastToAllLab?: boolean;
+  startedAt?: number;
+  updatedAt: number;
+} | null = null;
 let activeLabExternalActivity: {
   id?: string;
   title: string;
@@ -20505,6 +20570,15 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
         })
       : null;
 
+  if (activeLabWheel && Date.now() - Number(activeLabWheel.updatedAt || 0) > 10 * 60 * 1000) {
+    activeLabWheel = null;
+  }
+  const activeWheel =
+    activeLabWheel &&
+    (isTeacher || activeLabWheel.broadcastToAllLab || doesBroadcastTargetMatchStudent(activeLabWheel as any, studentScope))
+      ? activeLabWheel
+      : null;
+
   const pulsePayload: Record<string, any> = {
     success: true,
     hydrationPending,
@@ -20514,6 +20588,7 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
     labStatus,
     assignments: activeAssignments,
     activeCeremony,
+    activeWheel,
     studentPoints,
     studentRank,
     lastPointsAwarded: masterBroadcast.lastPointsAwarded || null,
@@ -20528,15 +20603,24 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
     screenShareRequestedBy: qStudentCode ? (getPendingScreenRequest(qStudentCode)?.trainerName || null) : null,
     timestamp: Date.now()
   };
-  // Omit volatile live broadcast states on transient cold-Lambda hydration failure so clients never flap shut!
-  if (!hydrationPending) {
+  // On transient cold-Lambda hydration failure, only omit empty fields so clients never flap shut —
+  // ALWAYS send any live active state already held in local server RAM (critical for LAN & quota fallback).
+  const liveNagahHoot = getNagahHootStateForRole(isTeacher ? 'trainer' : 'student');
+  const liveRevision = getRevisionStateForRole(isTeacher ? 'trainer' : 'student');
+  if (!hydrationPending || quickQuestion) {
     pulsePayload.quickQuestion = quickQuestion;
+  }
+  if (!hydrationPending || externalActivity) {
     pulsePayload.externalActivity = externalActivity;
-    pulsePayload.nagahhootState = getNagahHootStateForRole(isTeacher ? 'trainer' : 'student');
-    pulsePayload.revisionState = getRevisionStateForRole(isTeacher ? 'trainer' : 'student');
-    if (lastCanceledExamMeta && Date.now() - lastCanceledExamMeta.canceledAt <= LIVE_BROADCAST_TTL_MS) {
-      pulsePayload.externalActivityCancel = lastCanceledExamMeta;
-    }
+  }
+  if (!hydrationPending || liveNagahHoot?.isActive) {
+    pulsePayload.nagahhootState = liveNagahHoot;
+  }
+  if (!hydrationPending || liveRevision?.isActive) {
+    pulsePayload.revisionState = liveRevision;
+  }
+  if ((!hydrationPending || lastCanceledExamMeta) && lastCanceledExamMeta && Date.now() - lastCanceledExamMeta.canceledAt <= LIVE_BROADCAST_TTL_MS) {
+    pulsePayload.externalActivityCancel = lastCanceledExamMeta;
   }
   res.json(pulsePayload);
 });
@@ -21030,6 +21114,11 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
     }
 
     const frame = typeof body.frame === 'string' && body.frame.startsWith('data:image/') ? body.frame : '';
+    const stoppedAt = getLastScreenStoppedAt();
+    // Never allow a delayed HTTP frame to resurrect a stopped broadcast (only an explicit 'start' can restart sharing)
+    if (action !== 'start' && (!getLabScreenState().isSharing || (stoppedAt > 0 && Date.now() - stoppedAt < 1500))) {
+      return res.json({ success: true, dropped: true, screenState: getLabScreenState() });
+    }
     const sourceType =
       body.sourceType === 'powerpoint' || body.sourceType === 'pdf' || body.sourceType === 'screen' || body.sourceType === 'whiteboard'
         ? body.sourceType
@@ -21051,6 +21140,8 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
         body.allowStudentAnnotations !== undefined
           ? Boolean(body.allowStudentAnnotations)
           : Boolean(getLabScreenState().allowStudentAnnotations),
+      allowUnassignedLab: body.allowUnassignedLab !== undefined ? Boolean(body.allowUnassignedLab) : true,
+      broadcastToAllLab: body.broadcastToAllLab !== undefined ? Boolean(body.broadcastToAllLab) : true,
       updatedAt: Date.now()
     };
 
@@ -21410,6 +21501,8 @@ apiRouter.post('/lab/quick-question/broadcast', requireRole(LAB_OPERATIONAL_ROLE
     groupName: typeof groupName === 'string' && groupName ? groupName.slice(0, 100) : undefined,
     courseId: typeof courseId === 'string' && courseId ? courseId : undefined,
     gradeKey: normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName) || undefined,
+    allowUnassignedLab: true,
+    broadcastToAllLab: Boolean(req.body?.broadcastToAllLab || (!groupId && !courseId && !gradeKey)),
     createdAt: qNow,
     updatedAt: qNow
   } as any;
@@ -21532,6 +21625,72 @@ apiRouter.post('/lab/quick-question/clear', requireRole(LAB_OPERATIONAL_ROLES), 
   }
   broadcastLabQuestion(null);
   res.json({ success: true });
+});
+
+// Trainer broadcasts live Fortune Wheel state (open / spinning / winner / closed) to all open students
+apiRouter.post('/lab/wheel/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const {
+    id,
+    phase,
+    items,
+    targetIndex,
+    winnerLabel,
+    winnerId,
+    winnerPoints,
+    rotationDeg,
+    durationMs,
+    title,
+    groupId,
+    groupName,
+    broadcastToAllLab
+  } = req.body || {};
+
+  const now = Date.now();
+  if (phase === 'closed' || phase === 'clear') {
+    activeLabWheel = null;
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state) => {
+        state.activeWheel = null;
+      }, { forceWrite: true }).catch(() => false);
+    }
+    broadcastLabEvent('lab:wheel', null);
+    return res.json({ success: true, activeWheel: null });
+  }
+
+  const safeItems = Array.isArray(items)
+    ? items.slice(0, 40).map((it: any, idx: number) => ({
+        id: String(it?.id || idx),
+        label: String(it?.label || it?.name || '').slice(0, 48),
+        color: typeof it?.color === 'string' ? it.color : undefined
+      })).filter((it) => it.label)
+    : [];
+
+  activeLabWheel = {
+    id: String(id || `wheel-${now}`),
+    phase: phase === 'spinning' || phase === 'winner' ? phase : 'open',
+    items: safeItems,
+    targetIndex: typeof targetIndex === 'number' ? targetIndex : undefined,
+    winnerLabel: winnerLabel ? String(winnerLabel).slice(0, 64) : undefined,
+    winnerId: winnerId ? String(winnerId) : undefined,
+    winnerPoints: typeof winnerPoints === 'number' ? winnerPoints : undefined,
+    rotationDeg: typeof rotationDeg === 'number' ? rotationDeg : undefined,
+    durationMs: typeof durationMs === 'number' ? durationMs : 4200,
+    title: title ? String(title).slice(0, 80) : 'عجلة الحظ المباشرة',
+    groupId: typeof groupId === 'string' && groupId ? groupId : undefined,
+    groupName: typeof groupName === 'string' && groupName ? groupName.slice(0, 80) : undefined,
+    broadcastToAllLab: broadcastToAllLab !== false,
+    startedAt: phase === 'spinning' ? now : activeLabWheel?.startedAt || now,
+    updatedAt: now
+  };
+
+  if (shouldSyncLabToCloud()) {
+    const snap = activeLabWheel;
+    await patchLabCloudState((state) => {
+      state.activeWheel = snap;
+    }, { forceWrite: true }).catch(() => false);
+  }
+  broadcastLabEvent('lab:wheel', activeLabWheel);
+  res.json({ success: true, activeWheel: activeLabWheel });
 });
 
 // Student submits answer to quick challenge (In-Memory locally + compact cloud sync on Vercel)

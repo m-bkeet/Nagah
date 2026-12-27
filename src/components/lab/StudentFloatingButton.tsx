@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Hand,
   HelpCircle,
@@ -16,6 +17,7 @@ import {
   MonitorUp
 } from 'lucide-react';
 import { LogoUpdateProgressRing } from '../LogoUpdateProgressRing';
+import { NagahStarMedallion } from '../NagahStarMedallion';
 import { saveAndSubmitToNagah } from '../../services/nagahLocalWorkspace';
 import { transliterateArabicToEnglish } from '../../utils/certificateHelpers';
 
@@ -485,13 +487,13 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
     ? { left: '50%', bottom: '42px', transform: 'translateX(-50%)' }
     : { left: `${pos.x}px`, top: `${pos.y}px` };
 
-  return (
+  const floatingContent = (
     <>
       <input ref={fileInputRef} type="file" className="hidden" onChange={handleSubmitFileSelected} />
 
       {menuOpen && (
         <div
-          className="fixed inset-0 z-[975]"
+          className="fixed inset-0 z-[100045]"
           onClick={() => setMenuOpen(false)}
           aria-hidden="true"
         />
@@ -499,52 +501,32 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
 
       <div
         data-magnifier-ignore="true"
-        className={`fixed z-[980] select-none touch-none flex flex-col items-center ${
+        className={`fixed z-[100050] select-none touch-none flex flex-col items-center ${
           isDragging ? 'transition-none' : 'transition-all duration-200'
         }`}
         style={positionStyle}
         dir="rtl"
       >
-        {/* Golden Infographic Stars Number Badge floating cleanly above the orb */}
+        {/* Compact translucent glowing golden stars badge floating in sync above the orb */}
         <div
-          className="mb-1 px-2 py-0.5 rounded-full bg-gradient-to-l from-amber-500 via-yellow-400 to-amber-500 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.65)] border border-white/80 flex items-center gap-1 pointer-events-none"
+          className="relative mb-0.5 p-[1.5px] rounded-full overflow-hidden shadow-[0_0_10px_rgba(251,191,36,0.5)] pointer-events-none nagah-float-gold motion-reduce:animate-none"
           title={`رصيد نجومك: ${stars}`}
         >
-          <Star className="w-2.5 h-2.5 fill-slate-950 text-slate-950 shrink-0" />
-          <span className="text-[11px] font-black tabular-nums leading-none tracking-tight">
-            {stars}
-          </span>
+          <div
+            aria-hidden="true"
+            className="absolute inset-[-100%] bg-[conic-gradient(from_0deg,rgba(251,191,36,0.15),rgba(254,240,138,0.95),rgba(245,158,11,0.25),rgba(254,240,138,0.9),rgba(251,191,36,0.15))] animate-[spin_4.5s_linear_infinite] motion-reduce:animate-none"
+          />
+          <div className="relative px-1.5 py-[1px] rounded-full bg-white/30 dark:bg-slate-900/35 backdrop-blur-md text-amber-600 dark:text-amber-300 flex items-center gap-0.5">
+            <Star className="w-2 h-2 fill-amber-400 text-amber-500 drop-shadow-[0_0_4px_rgba(251,191,36,0.9)] shrink-0" />
+            <span className="text-[9.5px] font-black tabular-nums leading-none tracking-tight drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] dark:drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+              {stars}
+            </span>
+          </div>
         </div>
 
-        {/* Central Purple/Gold Sparkle Orb with Orbiting Golden Ring */}
+        {/* Central Compact Transparent 3D Logo Orb */}
         <div className="relative flex items-center justify-center">
-          {/* Infographic Orbiting Golden Stars Arc */}
-          <svg
-            className="absolute -inset-2.5 w-[72px] h-[72px] pointer-events-none animate-[spin_9s_linear_infinite] motion-reduce:animate-none"
-            viewBox="0 0 80 80"
-          >
-            <defs>
-              <linearGradient id="nagahGoldOrbit" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#fde047" stopOpacity="0.95" />
-                <stop offset="50%" stopColor="#f59e0b" stopOpacity="0.45" />
-                <stop offset="100%" stopColor="#a855f7" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <circle
-              cx="40"
-              cy="40"
-              r="36"
-              fill="none"
-              stroke="url(#nagahGoldOrbit)"
-              strokeWidth="2"
-              strokeDasharray="62 164"
-              strokeLinecap="round"
-            />
-            <circle cx="40" cy="4" r="3" fill="#fde047" />
-            <circle cx="72" cy="56" r="1.8" fill="#fbbf24" opacity="0.8" />
-          </svg>
-
-          <LogoUpdateProgressRing size={54} strokeWidth={3} showTopBanner={false}>
+          <LogoUpdateProgressRing size={44} strokeWidth={2.5} showTopBanner={false}>
             <button
               type="button"
               onPointerDown={handlePointerDown}
@@ -556,40 +538,25 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
               }}
               aria-label={TOOLTIP_TEXT}
               aria-expanded={menuOpen}
-              className={`relative overflow-hidden w-12 h-12 rounded-full flex items-center justify-center transition-all duration-300 active:scale-95 ${
+              className={`relative bg-transparent border-0 p-0 rounded-full flex items-center justify-center transition-transform duration-200 hover:scale-115 active:scale-95 focus:outline-none ${
                 centerLockedCentered ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
-              } backdrop-blur-2xl ${
-                menuOpen
-                  ? 'bg-gradient-to-br from-white/95 via-sky-50/90 to-amber-50/90 border-2 border-white ring-4 ring-amber-300/75 shadow-[0_12px_30px_rgba(14,165,233,0.32),0_0_22px_rgba(251,191,36,0.45),inset_0_2px_6px_rgba(255,255,255,0.95)] scale-105'
-                  : handRaised
-                  ? 'bg-gradient-to-br from-amber-100/95 via-yellow-50/90 to-orange-100/90 border-2 border-amber-300 ring-4 ring-amber-300/60 animate-pulse motion-reduce:animate-none shadow-xl'
-                  : 'bg-gradient-to-br from-white/90 via-sky-50/85 to-indigo-50/85 border-2 border-white/95 shadow-[0_10px_28px_rgba(59,130,246,0.28),0_0_18px_rgba(251,191,36,0.38),inset_0_2px_6px_rgba(255,255,255,0.95)] hover:scale-108'
               }`}
             >
-              {menuOpen ? (
-                <X className="relative z-10 w-5 h-5 text-amber-600" />
-              ) : (
-                <>
-                  <img
-                    src="/logo.png"
-                    alt=""
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-1.5 w-[calc(100%-12px)] h-[calc(100%-12px)] rounded-full object-contain opacity-40 animate-pulse motion-reduce:animate-none drop-shadow-[0_0_10px_rgba(14,165,233,0.45)]"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-0.5 left-2 w-5 h-2 rounded-full bg-white/80 blur-[1px] -rotate-12"
-                  />
-                  <Sparkles className="relative z-10 w-6 h-6 text-amber-400 fill-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.85)] animate-pulse motion-reduce:animate-none" />
-                </>
-              )}
-              {unreadNotificationsCount > 0 && !menuOpen && (
-                <span className="absolute -top-0.5 -right-0.5 z-20 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow border border-white">
-                  {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
-                </span>
-              )}
+              <NagahStarMedallion
+                logoSrc={logoSrc && logoSrc !== '/logo.png' ? logoSrc : '/logo-transparent.png'}
+                isOpen={menuOpen}
+                handRaised={handRaised}
+                size={34}
+              />
             </button>
           </LogoUpdateProgressRing>
+
+          {/* Unread notifications badge outside button overflow */}
+          {unreadNotificationsCount > 0 && !menuOpen && (
+            <span className="absolute -top-0.5 right-0 z-20 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow border-2 border-white pointer-events-none">
+              {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+            </span>
+          )}
 
           {/* Radial Circular Ring Menu */}
           {menuOpen && (
@@ -649,19 +616,23 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
                       top: `calc(50% + ${offset.y}px)`
                     }}
                   >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-1 rounded-full bg-gradient-to-tr from-amber-300/45 via-purple-400/35 to-cyan-300/45 blur-[4px] animate-pulse motion-reduce:animate-none"
+                    />
                     <button
                       type="button"
                       onClick={item.onClick}
                       aria-label={item.label}
-                      className={`relative w-9 h-9 rounded-full flex items-center justify-center border backdrop-blur-xl bg-gradient-to-br transition-all duration-200 hover:scale-120 active:scale-95 cursor-pointer ${
-                        item.active ? `${sphereTheme.active} scale-110` : sphereTheme.idle
+                      className={`relative w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-xl bg-gradient-to-br transition-all duration-200 hover:scale-120 active:scale-95 cursor-pointer ${
+                        item.active ? `${sphereTheme.active} scale-110 ring-2 ring-amber-300/80` : sphereTheme.idle
                       }`}
                     >
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-0.5 left-1.5 w-3.5 h-2 rounded-full bg-white/75 blur-[0.7px] -rotate-12"
+                        className="pointer-events-none absolute top-0.5 left-1.5 w-3 h-1.5 rounded-full bg-white/80 blur-[0.6px] -rotate-12"
                       />
-                      <Icon className="relative z-10 w-4 h-4 drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)]" />
+                      <Icon className="relative z-10 w-3.5 h-3.5 drop-shadow-[0_1px_2px_rgba(255,255,255,0.55)]" />
                       {item.badge !== undefined && (
                         <span className="absolute -top-1 -right-1 z-20 min-w-[15px] h-[15px] px-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-white">
                           {item.badge > 9 ? '9+' : item.badge}
@@ -692,4 +663,9 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
       </div>
     </>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(floatingContent, document.body);
+  }
+  return floatingContent;
 };

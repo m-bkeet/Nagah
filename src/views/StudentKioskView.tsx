@@ -23,7 +23,7 @@ import { BookletAnnotationLayer } from '../components/session/BookletAnnotationL
 import { StudentRevisionWheelOverlay } from '../components/student/StudentRevisionWheelOverlay';
 import { speakRevisionQuestion } from '../utils/revisionSpeech';
 import { saveOfflineExamBundle } from '../utils/sealedExamVault';
-import { StudentDailyQuotaStrip, StudentDailyQuotaInfo } from '../components/lab/StudentDailyQuotaStrip';
+import type { StudentDailyQuotaInfo } from '../components/lab/StudentDailyQuotaStrip';
 import {
   CheckCircle2,
   Hand,
@@ -381,6 +381,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const topLogoTapCountRef = useRef<number>(0);
   const topLogoTapTimerRef = useRef<number | null>(null);
   const screenStateTsRef = useRef<number>(0);
+  const lastScreenStoppedTsRef = useRef<number>(0);
   const lastWsScreenFrameAtRef = useRef<number>(0);
 
   const openLabSetupModal = useCallback(() => {
@@ -941,6 +942,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [isLabLocked, setIsLabLocked] = useState<boolean>(false);
   const [activeCeremony, setActiveCeremony] = useState<CeremonyBroadcastData | null>(null);
   const [dismissedCeremonyTimestamp, setDismissedCeremonyTimestamp] = useState<number | null>(null);
+  const [activeWheel, setActiveWheel] = useState<any | null>(null);
+  const [dismissedWheelId, setDismissedWheelId] = useState<string>('');
 
   // Real-time Lab State (Screen/PPT/PDF share, Files, Links, Nagah Book, Zero-Firestore Help/Hands)
   const wsConnRef = useRef<LabWsConnection | null>(null);
@@ -1021,7 +1024,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           return;
         }
         nhInactiveStreakRef.current += 1;
-        if (nhInactiveStreakRef.current < 3) {
+        // Tolerate transient Vercel Lambda cold starts / quota pauses without kicking students out mid-question
+        if (nhInactiveStreakRef.current < 10) {
           return;
         }
         nhInactiveStreakRef.current = 0;
@@ -1917,6 +1921,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setActiveCeremony(null);
       }
 
+      if ('activeWheel' in json) {
+        const w = json.activeWheel;
+        if (w && w.id && w.phase !== 'closed' && Array.isArray(w.items) && w.items.length > 0) {
+          if (w.id !== dismissedWheelId || w.phase === 'spinning' || w.phase === 'winner') {
+            setActiveWheel(w);
+          }
+        } else {
+          setActiveWheel(null);
+        }
+      }
+
       if ('sessionNotice' in json) {
         applyServerSessionNotice(json.sessionNotice);
       }
@@ -2044,15 +2059,26 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       if (json.screenState) {
         const incomingTs = Number(json.screenState.updatedAt || 0);
         const wsFrameFresh = Date.now() - lastWsScreenFrameAtRef.current < 5000;
-        // Never allow a stale HTTP poll snapshot to flicker or hide a newer WS whiteboard/screen share
-        if (incomingTs >= screenStateTsRef.current || screenStateTsRef.current === 0) {
-          if (json.screenState.isSharing || !wsFrameFresh || incomingTs > screenStateTsRef.current) {
+        if (!json.screenState.isSharing) {
+          // Always honor an explicit stop immediately when timestamp is current or missing (never stick on last frame)
+          if (incomingTs >= screenStateTsRef.current || !incomingTs) {
+            screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs || Date.now());
+            lastScreenStoppedTsRef.current = Date.now();
+            setLiveScreenState({ ...json.screenState, isSharing: false });
+            setLiveScreenFrame('');
+            setLiveScreenLaser(null);
+            if (webrtcPcRef.current) {
+              try { webrtcPcRef.current.close(); } catch { /* ignore */ }
+              webrtcPcRef.current = null;
+            }
+            setWebrtcStream(null);
+          }
+        } else if (incomingTs >= screenStateTsRef.current || screenStateTsRef.current === 0) {
+          // Never allow a stale HTTP poll snapshot to flicker or hide a newer WS whiteboard/screen share
+          if (Date.now() - lastScreenStoppedTsRef.current >= 2500 || incomingTs > lastScreenStoppedTsRef.current) {
             screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs);
             setLiveScreenState(json.screenState);
-            if (!json.screenState.isSharing) {
-              setLiveScreenFrame('');
-              setLiveScreenLaser(null);
-            } else if (json.latestFrame && (!liveScreenFrame || !wsFrameFresh || json.screenState?.sourceType === 'pdf')) {
+            if (json.latestFrame && (!liveScreenFrame || !wsFrameFresh || json.screenState?.sourceType === 'pdf')) {
               setLiveScreenFrame(json.latestFrame);
             }
           }
@@ -2339,6 +2365,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           applyBrowseControl(data);
         } else if (event === 'nagahhoot:state') {
           applyNagahHootState(data);
+        } else if (event === 'nagahhoot:closed') {
+          const closedTs = Number(data?.ts || Date.now());
+          nhInactiveStreakRef.current = 0;
+          lastNagahHootAppliedRef.current = {
+            roomId: '',
+            updatedAt: Math.max(closedTs, lastNagahHootAppliedRef.current.updatedAt),
+            chimedRoomId: '',
+            masteryRoundCount: 0,
+            questionEpoch: 0,
+            questionIndex: 0
+          };
+          ackedHootRoomIdRef.current = '';
+          setNagahHootState(null);
+          setNagahHootTimer(null);
+          setIsNagahHootOpen(false);
+          nagahHootDismissedRoomRef.current = '';
+          setNagahHootDismissedRoomId('');
+          setTrainerReplyToast('تم إنهاء المسابقة والعودة للشاشة الرئيسية');
+          setTimeout(() => setTrainerReplyToast(''), 4000);
         } else if (event === 'nagahhoot:kicked') {
           const rId = String(data?.roomId || lastNagahHootAppliedRef.current.roomId || '');
           kickedNagahHootRoomRef.current = rId;
@@ -2356,10 +2401,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setNagahHootTimer(data.timerSeconds);
         } else if (event === 'lab:screen_state') {
           const incomingTs = Number(data?.updatedAt || Date.now());
-          if (incomingTs >= screenStateTsRef.current) {
-            screenStateTsRef.current = incomingTs;
+          if (!data?.isSharing || incomingTs >= screenStateTsRef.current) {
+            screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs);
             setLiveScreenState(data);
             if (!data?.isSharing) {
+              lastScreenStoppedTsRef.current = Date.now();
               setLiveScreenFrame('');
               setLiveScreenLaser(null);
               if (webrtcPcRef.current) {
@@ -2367,15 +2413,27 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 webrtcPcRef.current = null;
               }
               setWebrtcStream(null);
+            } else {
+              lastScreenStoppedTsRef.current = 0;
             }
           }
         } else if (event === 'lab:screen_frame' && data?.frame) {
           const now = Date.now();
+          if (lastScreenStoppedTsRef.current > 0 && now - lastScreenStoppedTsRef.current < 4000) {
+            return;
+          }
           lastWsScreenFrameAtRef.current = now;
-          setLiveScreenFrame(data.frame);
           setLiveScreenState((prev) => {
-            if (prev?.isSharing) return prev;
+            if (prev?.isSharing) {
+              setLiveScreenFrame(data.frame);
+              return prev;
+            }
+            // Do not resurrect a stopped screen share from a delayed stray frame
+            if (lastScreenStoppedTsRef.current > 0 && now - lastScreenStoppedTsRef.current < 10000) {
+              return prev;
+            }
             screenStateTsRef.current = Math.max(screenStateTsRef.current, now);
+            setLiveScreenFrame(data.frame);
             return { ...(prev || {}), isSharing: true, sourceType: prev?.sourceType || 'whiteboard', updatedAt: now };
           });
         } else if (event === 'lab:screen_laser') {
@@ -2537,6 +2595,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           } else {
             setActiveCeremony(null);
           }
+        } else if (event === 'lab:wheel') {
+          if (data && data.id && data.phase !== 'closed' && Array.isArray(data.items) && data.items.length > 0) {
+            if (data.phase === 'spinning' || data.phase === 'open') {
+              setDismissedWheelId('');
+            }
+            setActiveWheel(data);
+          } else {
+            setActiveWheel(null);
+          }
         } else if (event === 'lab:session_notice' && Array.isArray(data?.notices)) {
           const myUpper = String(activeStudentCodeRef.current || '').trim().toUpperCase();
           const myId = String(activeTraineeIdRef.current || '').trim();
@@ -2614,6 +2681,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           clearAllBooksFromStudentCache().catch(() => {});
         } else if (event === 'lab:broadcast_reset') {
           screenStateTsRef.current = Number(data?.ts || Date.now());
+          lastScreenStoppedTsRef.current = Date.now();
           setLiveScreenState({ isSharing: false, sourceType: null, title: '', trainerName: '', updatedAt: screenStateTsRef.current });
           setLiveScreenFrame('');
           setLiveScreenLaser(null);
@@ -2622,6 +2690,18 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setPushedUrl(null);
           setActiveQuestion(null);
           setSubmittedAnswer(null);
+          setNagahHootState(null);
+          setNagahHootTimer(null);
+          setIsNagahHootOpen(false);
+          ackedHootRoomIdRef.current = '';
+          lastNagahHootAppliedRef.current = {
+            roomId: '',
+            updatedAt: Math.max(Number(data?.ts || Date.now()), lastNagahHootAppliedRef.current.updatedAt),
+            chimedRoomId: '',
+            masteryRoundCount: 0,
+            questionEpoch: 0,
+            questionIndex: 0
+          };
           if (!data?.preserveActiveExam && !activeLabExamIdRef.current) {
             setActiveExternalActivity(null);
             lastHandledActivityKeyRef.current = '';
@@ -4564,11 +4644,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/40 text-amber-800 dark:text-amber-300'
                   : 'bg-sky-50 dark:bg-sky-500/15 border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-sky-300'
               }`}
-              title="الوقت المتبقي على نهاية الحصة"
+              title={
+                dailyQuota && Number.isFinite(dailyQuota.dailyMinutesBudget)
+                  ? `الوقت المتبقي على نهاية الحصة — رصيد اليوم: ${dailyQuota.remainingMinutes}/${dailyQuota.dailyMinutesBudget} د`
+                  : 'الوقت المتبقي على نهاية الحصة'
+              }
             >
               <Clock className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[10px] font-bold opacity-80 hidden lg:inline">متبقي</span>
               <span className="font-mono" dir="ltr">{headerRemaining.text}</span>
+              {dailyQuota && Number.isFinite(dailyQuota.dailyMinutesBudget) && (
+                <span className="hidden xl:inline text-[10px] font-bold opacity-80 border-r border-current/25 pr-1.5 mr-0.5 tabular-nums">
+                  {dailyQuota.remainingMinutes} د
+                </span>
+              )}
             </div>
 
             {studentRank && (
@@ -4751,7 +4840,6 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             : 'pt-[4rem]'
         }`}
       >
-        {dailyQuota && <StudentDailyQuotaStrip quota={dailyQuota} />}
         {trainerReplyToast && (
           <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-md flex items-center justify-between gap-2 text-xs sm:text-sm font-black">
             <span>{trainerReplyToast}</span>
@@ -5924,6 +6012,106 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           }}
         />
       )}
+
+      {/* Live Synced Fortune Wheel Broadcast Overlay */}
+      {activeWheel && Array.isArray(activeWheel.items) && activeWheel.items.length > 0 && (() => {
+        const wItems: Array<{ id: string; label: string; color?: string }> = activeWheel.items;
+        const n = wItems.length;
+        const sliceAng = 360 / Math.max(1, n);
+        const cx = 200;
+        const cy = 200;
+        const rad = 180;
+        const defaultColors = ['#f59e0b', '#0ea5e9', '#10b981', '#ec4899', '#8b5cf6', '#f97316', '#06b6d4', '#e11d48'];
+        const toR = (d: number) => (d * Math.PI) / 180;
+        const buildArc = (s: number, e: number) => {
+          if (n === 1) return `M ${cx} ${cy - rad} A ${rad} ${rad} 0 1 1 ${cx} ${cy + rad} A ${rad} ${rad} 0 1 1 ${cx} ${cy - rad} Z`;
+          const x1 = cx + rad * Math.cos(toR(s));
+          const y1 = cy + rad * Math.sin(toR(s));
+          const x2 = cx + rad * Math.cos(toR(e));
+          const y2 = cy + rad * Math.sin(toR(e));
+          return `M ${cx} ${cy} L ${x1} ${y1} A ${rad} ${rad} 0 ${e - s > 180 ? 1 : 0} 1 ${x2} ${y2} Z`;
+        };
+        const rotDeg = Number(activeWheel.rotationDeg || 0);
+        const isWinner = activeWheel.phase === 'winner' && Boolean(activeWheel.winnerLabel);
+        const isSpin = activeWheel.phase === 'spinning';
+        const durMs = Math.max(800, Number(activeWheel.durationMs || 4200));
+
+        return (
+          <div className="fixed inset-0 z-[100060] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4" dir="rtl">
+            <div className="relative bg-white dark:bg-slate-900 border border-amber-300/60 dark:border-amber-500/40 rounded-3xl shadow-2xl max-w-md w-full p-5 flex flex-col items-center gap-3 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setDismissedWheelId(String(activeWheel.id || ''));
+                  setActiveWheel(null);
+                }}
+                className="absolute top-3 left-3 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                aria-label="إغلاق عجلة الحظ"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Trophy className="w-5 h-5 text-amber-500" />
+                <span>{activeWheel.title || 'عجلة الحظ المباشرة'}</span>
+              </div>
+              <div className="relative w-[290px] h-[290px] sm:w-[340px] sm:h-[340px] flex items-center justify-center">
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1 z-10 w-0 h-0 border-l-[12px] border-r-[12px] border-t-[24px] border-l-transparent border-r-transparent border-t-amber-500 drop-shadow-md" />
+                <svg viewBox="0 0 400 400" className="w-full h-full drop-shadow-xl">
+                  <circle cx={cx} cy={cy} r={192} fill="#f59e0b" />
+                  <circle cx={cx} cy={cy} r={183} fill="#0f172a" />
+                  <g
+                    style={{
+                      transformOrigin: '200px 200px',
+                      transform: `rotate(${rotDeg}deg)`,
+                      transition: isSpin ? `transform ${durMs}ms cubic-bezier(0.16, 1, 0.3, 1)` : 'none'
+                    }}
+                  >
+                    {wItems.map((it, idx) => {
+                      const sDeg = idx * sliceAng - 90;
+                      const eDeg = (idx + 1) * sliceAng - 90;
+                      const mDeg = sDeg + sliceAng / 2;
+                      const flip = mDeg > 90 && mDeg < 270;
+                      const txt = String(it.label || '').slice(0, n <= 10 ? 18 : 13);
+                      const fSz = n <= 6 ? 16 : n <= 12 ? 13 : 10.5;
+                      return (
+                        <g key={it.id || idx}>
+                          <path d={buildArc(sDeg, eDeg)} fill={it.color || defaultColors[idx % defaultColors.length]} stroke="#fff" strokeWidth="2" />
+                          <g transform={`translate(${cx}, ${cy}) rotate(${mDeg})`}>
+                            <text
+                              x={flip ? -112 : 112}
+                              y={0}
+                              fill="#ffffff"
+                              fontSize={fSz}
+                              fontWeight="900"
+                              textAnchor="middle"
+                              dominantBaseline="central"
+                              transform={flip ? 'rotate(180)' : undefined}
+                              style={{ paintOrder: 'stroke fill', stroke: 'rgba(15,23,42,0.55)', strokeWidth: '2.5px' }}
+                            >
+                              {txt}
+                            </text>
+                          </g>
+                        </g>
+                      );
+                    })}
+                  </g>
+                  <circle cx={cx} cy={cy} r={26} fill="#ffffff" stroke="#f59e0b" strokeWidth="5" />
+                </svg>
+              </div>
+              {isWinner ? (
+                <div className="w-full rounded-2xl bg-gradient-to-l from-amber-500/20 via-yellow-400/20 to-orange-500/20 border border-amber-400/60 px-4 py-3">
+                  <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">وقع الاختيار على البطل</div>
+                  <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-0.5">{activeWheel.winnerLabel}</div>
+                </div>
+              ) : (
+                <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {isSpin ? 'جارٍ تدوير العجلة الآن... بالتوفيق للجميع!' : 'المدرب جاهز لتدوير عجلة الحظ الآن!'}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Live NagahHoot Interactive Game Arena Overlay (Zero PIN) */}
       {isNagahHootOpen && nagahHootState?.isActive && (

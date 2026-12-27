@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   PenTool,
   Highlighter,
@@ -47,6 +48,7 @@ import { FloatingPointsModal } from './FloatingPointsModal';
 import { SmartFortuneWheelModal } from './SmartFortuneWheelModal';
 import { CelebrationBalloonsOverlay } from './CelebrationBalloonsOverlay';
 import { LogoUpdateProgressRing } from './LogoUpdateProgressRing';
+import { NagahStarMedallion } from './NagahStarMedallion';
 import { TeacherLabCommandHubModal } from './lab/TeacherLabCommandHubModal';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import {
@@ -1430,7 +1432,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     ];
   }, [isStudentMode, studentHandRaised]);
 
-  return (
+  const overlayContent = (
     <>
       {/* ---------------------------------------------------- */}
       {/* OVERLAY 1: Canvas Drawing Pen / Highlighter Overlay */}
@@ -1745,43 +1747,35 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* ---------------------------------------------------- */}
       <div
         data-magnifier-ignore="true"
-        className={`block fixed z-[100020] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
+        className={`block fixed z-[100050] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
         style={{
           left: `${Math.max(8, Math.min(position.x, window.innerWidth - 68))}px`,
           top: `${Math.max(64, Math.min(position.y, window.innerHeight - 84))}px`
         }}
       >
         <div className="relative flex flex-col items-center justify-center">
-          {/* Student Infographic Golden Stars Badge above the orb */}
+          {/* Compact translucent glowing golden stars badge floating in sync above the orb */}
           {isStudentMode && orbStudentBadge && (
             <div
-              className="mb-1 px-2 py-0.5 rounded-full bg-gradient-to-l from-amber-500 via-yellow-400 to-amber-500 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.65)] border border-white/80 flex items-center gap-1 pointer-events-none"
+              className="relative mb-0.5 p-[1.5px] rounded-full overflow-hidden shadow-[0_0_10px_rgba(251,191,36,0.5)] pointer-events-none nagah-float-gold motion-reduce:animate-none"
               title={`رصيد نجومك: ${orbStudentBadge.stars}`}
             >
-              <Star className="w-2.5 h-2.5 fill-slate-950 text-slate-950 shrink-0" />
-              <span className="text-[11px] font-black tabular-nums leading-none">{orbStudentBadge.stars}</span>
+              <div
+                aria-hidden="true"
+                className="absolute inset-[-100%] bg-[conic-gradient(from_0deg,rgba(251,191,36,0.15),rgba(254,240,138,0.95),rgba(245,158,11,0.25),rgba(254,240,138,0.9),rgba(251,191,36,0.15))] animate-[spin_4.5s_linear_infinite] motion-reduce:animate-none"
+              />
+              <div className="relative px-1.5 py-[1px] rounded-full bg-white/30 dark:bg-slate-900/35 backdrop-blur-md text-amber-600 dark:text-amber-300 flex items-center gap-0.5">
+                <Star className="w-2 h-2 fill-amber-400 text-amber-500 drop-shadow-[0_0_4px_rgba(251,191,36,0.9)] shrink-0" />
+                <span className="text-[9.5px] font-black tabular-nums leading-none drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] dark:drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                  {orbStudentBadge.stars}
+                </span>
+              </div>
             </div>
           )}
 
           <div className="relative flex items-center justify-center">
-            {isStudentMode && (
-              <svg
-                className="absolute -inset-2.5 w-[72px] h-[72px] pointer-events-none animate-[spin_9s_linear_infinite] motion-reduce:animate-none"
-                viewBox="0 0 80 80"
-              >
-                <defs>
-                  <linearGradient id="nagahOverlayGoldOrbit" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#fde047" stopOpacity="0.95" />
-                    <stop offset="50%" stopColor="#f59e0b" stopOpacity="0.45" />
-                    <stop offset="100%" stopColor="#a855f7" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <circle cx="40" cy="40" r="36" fill="none" stroke="url(#nagahOverlayGoldOrbit)" strokeWidth="2" strokeDasharray="62 164" strokeLinecap="round" />
-                <circle cx="40" cy="4" r="3" fill="#fde047" />
-              </svg>
-            )}
-          {/* Main Floating Nagah Orb Button */}
-          <LogoUpdateProgressRing size={54} strokeWidth={3} showTopBanner={false}>
+          {/* Main Floating Nagah Compact Transparent 3D Logo Orb */}
+          <LogoUpdateProgressRing size={44} strokeWidth={2.5} showTopBanner={false}>
           <button
             onMouseDown={handleMouseDownDrag}
             onTouchStart={handleTouchStartDrag}
@@ -1807,13 +1801,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                 audioService.playChime([700, 900]);
               }
             }}
-            className={`relative overflow-hidden w-11 h-11 sm:w-13 sm:h-13 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 cursor-grab active:cursor-grabbing backdrop-blur-2xl ${
-              activeTool !== 'none'
-                ? 'bg-gradient-to-br from-rose-500/90 via-red-500/85 to-rose-600/90 text-white ring-4 ring-rose-300/70 border-2 border-white shadow-[0_10px_28px_rgba(244,63,94,0.45),inset_0_2px_4px_rgba(255,255,255,0.65)]'
-                : isOpen
-                ? 'bg-gradient-to-br from-white/95 via-sky-50/90 to-amber-50/90 text-amber-500 border-2 border-white ring-3 ring-amber-300/75 shadow-[0_12px_30px_rgba(14,165,233,0.32),0_0_22px_rgba(251,191,36,0.42),inset_0_2px_6px_rgba(255,255,255,0.95)] scale-105'
-                : 'bg-gradient-to-br from-white/90 via-sky-50/85 to-indigo-50/85 text-amber-500 border-2 border-white/95 shadow-[0_10px_28px_rgba(59,130,246,0.28),0_0_18px_rgba(251,191,36,0.38),inset_0_2px_6px_rgba(255,255,255,0.95)] hover:scale-108'
-            }`}
+            className="relative bg-transparent border-0 p-0 rounded-full flex items-center justify-center transition-transform duration-200 hover:scale-115 active:scale-95 cursor-grab active:cursor-grabbing focus:outline-none"
             aria-label={
               activeTool !== 'none'
                 ? 'إغلاق وإلغاء الأداة الحالية'
@@ -1822,30 +1810,19 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                 : 'أدوات المعلم العائمة'
             }
           >
-            {activeTool !== 'none' ? (
-              <X className="relative z-10 w-5 h-5 text-white animate-spin-once motion-reduce:animate-none" />
-            ) : (
-              <>
-                <img
-                  src="/logo.png"
-                  alt=""
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-1.5 w-[calc(100%-12px)] h-[calc(100%-12px)] rounded-full object-contain opacity-40 animate-pulse motion-reduce:animate-none drop-shadow-[0_0_10px_rgba(14,165,233,0.45)]"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0.5 left-2 w-5 h-2 rounded-full bg-white/80 blur-[1px] -rotate-12"
-                />
-                <Sparkles className="relative z-10 w-5 h-5 sm:w-6 sm:h-6 text-amber-400 fill-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.85)] animate-pulse motion-reduce:animate-none" />
-              </>
-            )}
+            <NagahStarMedallion
+              logoSrc="/logo-transparent.png"
+              isOpen={isOpen}
+              isActiveTool={activeTool !== 'none'}
+              size={34}
+            />
           </button>
           </LogoUpdateProgressRing>
 
           {/* Pinned State Badge Indicator */}
           {isPinned && (
             <span
-              className="absolute -bottom-1 -left-1 w-4 h-4 bg-amber-500 text-slate-950 rounded-full flex items-center justify-center shadow-md border border-slate-900 pointer-events-none"
+              className="absolute -bottom-0.5 left-0 z-20 w-4 h-4 bg-amber-500 text-white rounded-full flex items-center justify-center shadow-md border border-white pointer-events-none"
               aria-hidden="true"
             >
               <Pin className="w-2.5 h-2.5 fill-current" />
@@ -1854,7 +1831,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
           {/* Active Tool Indicator Badge */}
           {activeTool !== 'none' && (
-            <span className="absolute -top-1 -right-1 px-1.5 py-0.5 bg-emerald-500 text-slate-950 text-[9px] font-black rounded-full shadow-md animate-bounce motion-reduce:animate-none">
+            <span className="absolute -top-0.5 right-0 z-20 px-1.5 py-0.5 bg-amber-400 text-slate-950 text-[9px] font-black rounded-full shadow-md animate-bounce motion-reduce:animate-none">
               نشط
             </span>
           )}
@@ -1926,18 +1903,22 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                       top: `calc(50% + ${pos.y}px)`
                     }}
                   >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-1 rounded-full bg-gradient-to-tr from-amber-300/45 via-purple-400/35 to-cyan-300/45 blur-[4px] animate-pulse motion-reduce:animate-none"
+                    />
                     <button
                       onClick={() => handleSelectTool(tool.id)}
                       aria-label={tool.shortcut ? `${tool.label} (${tool.shortcut})` : tool.label}
-                      className={`relative w-9 h-9 rounded-full flex items-center justify-center border backdrop-blur-xl transition-all duration-200 transform hover:scale-120 active:scale-95 cursor-pointer bg-gradient-to-br ${
-                        isSelected ? `${sphereTheme.active} scale-110` : sphereTheme.idle
+                      className={`relative w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-xl transition-all duration-200 transform hover:scale-120 active:scale-95 cursor-pointer bg-gradient-to-br ${
+                        isSelected ? `${sphereTheme.active} scale-110 ring-2 ring-amber-300/80` : sphereTheme.idle
                       }`}
                     >
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-0.5 left-1.5 w-3.5 h-2 rounded-full bg-white/75 blur-[0.7px] -rotate-12"
+                        className="pointer-events-none absolute top-0.5 left-1.5 w-3 h-1.5 rounded-full bg-white/80 blur-[0.6px] -rotate-12"
                       />
-                      <ToolIcon className="relative z-10 w-4 h-4 drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)]" />
+                      <ToolIcon className="relative z-10 w-3.5 h-3.5 drop-shadow-[0_1px_2px_rgba(255,255,255,0.55)]" />
                     </button>
 
                     {/* Recent Tool Indicator Glow */}
@@ -2327,7 +2308,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         });
 
         return (
-          <div className="fixed inset-0 z-[100025] bg-slate-900/65 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl" onClick={() => setActiveTool('none')}>
+          <div className="fixed inset-0 z-[100080] bg-slate-900/65 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl" onClick={() => setActiveTool('none')}>
             <div
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-amber-500/40 p-5 sm:p-6 rounded-3xl shadow-2xl text-slate-900 dark:text-white max-w-lg w-full space-y-3.5 relative max-h-[90vh] flex flex-col"
               onClick={(e) => e.stopPropagation()}
@@ -2690,7 +2671,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         };
 
         return (
-          <div className="fixed inset-0 z-[100025] bg-slate-900/65 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl" onClick={() => setActiveTool('none')}>
+          <div className="fixed inset-0 z-[100080] bg-slate-900/65 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl" onClick={() => setActiveTool('none')}>
             <div
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-indigo-500/40 p-5 sm:p-6 rounded-3xl shadow-2xl text-slate-900 dark:text-white max-w-lg w-full space-y-4 relative max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
@@ -2870,7 +2851,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* POPUP MODAL: RANDOM STUDENT PICKER */}
       {/* ---------------------------------------------------- */}
       {activeTool === 'picker' && (
-        <div className="fixed inset-0 z-[100016] bg-black/30 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl">
+        <div className="fixed inset-0 z-[100075] bg-black/30 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 rounded-3xl shadow-2xl text-slate-900 dark:text-white max-w-md w-full space-y-4 relative text-center">
             <button
               onClick={() => setActiveTool('none')}
@@ -2928,7 +2909,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
       {/* POPUP MODAL: QUICK CLASSROOM / GROUP SWITCHER ("فصل") */}
       {activeTool === 'class_switcher' && !isStudentMode && (
-        <div className="fixed inset-0 z-[100025] bg-slate-900/55 dark:bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl" onClick={() => setActiveTool('none')}>
+        <div className="fixed inset-0 z-[100080] bg-slate-900/55 dark:bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 dir-rtl" onClick={() => setActiveTool('none')}>
           <div
             className="bg-white/92 dark:bg-slate-900/92 backdrop-blur-2xl border border-white/80 dark:border-white/15 p-5 rounded-3xl shadow-2xl text-slate-900 dark:text-white max-w-md w-full space-y-3.5 relative max-h-[84vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
@@ -3056,4 +3037,9 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       />
     </>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(overlayContent, document.body);
+  }
+  return overlayContent;
 };

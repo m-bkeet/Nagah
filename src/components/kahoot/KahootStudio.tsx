@@ -1070,12 +1070,6 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
         if (json.state) applyServerState(json.state);
-        // Mirror over live LAN WebSocket when linked so desktop/LAN lab devices get it instantly
-        if (wsConnRef.current?.isConnected()) {
-          try {
-            wsConnRef.current.send(event, data);
-          } catch {}
-        }
         if (json.cloudSynced === false) {
           const now = Date.now();
           const lastWarn = Number((window as any).__nagahLastNhCloudWarnAt || 0);
@@ -1150,9 +1144,6 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   };
 
   const handleCancelAndCloseRoom = async () => {
-    try {
-      wsConnRef.current?.send('nagahhoot:close', { branchId: sessionContext?.branchId || 'global' });
-    } catch {}
     await sendHostCommand('nagahhoot:close');
     kahootAudio.stopLobbyMusic();
     setRoomActiveOnServer(false);
@@ -1160,7 +1151,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     setJoinedPlayers([]);
     setResponsesCount(0);
     prevStageRef.current = 'lobby';
-    onShowToast('تم إلغاء وإغلاق المسابقة على جميع أجهزة الطلاب بنجاح', 'info');
+    onShowToast('تم إلغاء وإغلاق المسابقة على جميع أجهزة الطلاب والعودة للشاشة الرئيسية', 'info');
   };
 
   const handlePullConnectedStudents = async () => {
@@ -3116,7 +3107,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       )}
                     </div>
                   ) : (
-                    <div className={`flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-2 auto-rows-fr gap-2 sm:gap-3 ${isReadOpts ? 'opacity-75' : ''}`}>
+                    <div className={`flex-1 min-h-0 overflow-y-auto pr-0.5 ${isReadOpts ? 'opacity-75' : ''}`}>
+                      <div className="min-h-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 content-stretch">
                       {currentQ.options.map((option, optIdx) => {
                         const color = kahootColors[optIdx % 4];
                         const isCorrectHighlight = showReviewAnswers && optIdx === currentQ.correctIndex;
@@ -3124,15 +3116,15 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         return (
                           <div
                             key={optIdx}
-                            className={`${color.bg} ${color.text} p-3 sm:p-4 rounded-2xl shadow-lg border-x-2 border-t-2 border-b-[4px] border-b-black/35 flex items-center justify-between gap-3 min-h-[58px] sm:min-h-[70px] lg:min-h-[82px] ${
+                            className={`${color.bg} ${color.text} p-3 sm:p-4 rounded-2xl shadow-lg border-x-2 border-t-2 border-b-[4px] border-b-black/35 flex items-center justify-between gap-3 min-h-[54px] sm:min-h-[68px] lg:min-h-[78px] overflow-hidden ${
                               isCorrectHighlight ? 'ring-4 ring-amber-200 border-amber-200' : 'border-white/25'
                             }`}
                           >
                             <div className="flex items-center gap-3 min-w-0 w-full">
                               <span
-                                className="w-10 h-10 sm:w-12 sm:h-12 text-xl sm:text-2xl rounded-xl bg-black/20 flex items-center justify-center font-black shrink-0"
+                                className="w-9 h-9 sm:w-11 sm:h-11 text-lg sm:text-xl rounded-xl bg-black/20 flex items-center justify-center font-black shrink-0"
                               >
-                                {isReadOpts ? <Lock className="w-5 h-5 sm:w-6 sm:h-6" /> : isCorrectHighlight ? '✓' : color.shape}
+                                {isReadOpts ? <Lock className="w-4 h-4 sm:w-5 sm:h-5" /> : isCorrectHighlight ? '✓' : color.shape}
                               </span>
                               <div className={`flex-1 min-w-0 ${optDir === 'ltr' ? 'text-left' : 'text-right'}`}>
                                 <div
@@ -3149,6 +3141,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           </div>
                         );
                       })}
+                      </div>
                     </div>
                   )}
 
@@ -4017,7 +4010,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 </h3>
               </div>
 
-              <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 auto-rows-fr gap-4 sm:gap-5">
+              <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 content-stretch">
                 {activeGame.questions[soloCurrentIndex].options.map((opt, oIdx) => {
                   const color = kahootColors[oIdx % 4];
                   const isCorrect = oIdx === activeGame.questions[soloCurrentIndex].correctIndex;
@@ -4041,15 +4034,15 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           kahootAudio.playCorrect();
                         }
                       }}
-                      className={`p-5 sm:p-7 rounded-2xl sm:rounded-3xl font-black flex items-center justify-between gap-4 cursor-pointer min-h-[112px] sm:min-h-[144px] border-b-[6px] border-black/30 ${getOptionSizeClass(opt)} ${style}`}
+                      className={`p-4 sm:p-5 rounded-2xl font-black flex items-center justify-between gap-3 cursor-pointer min-h-[64px] sm:min-h-[84px] lg:min-h-[96px] border-b-[5px] border-black/30 overflow-hidden ${getOptionSizeClass(opt)} ${style}`}
                     >
-                      <div className="flex items-center gap-4 min-w-0 w-full">
-                        <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-black/20 flex items-center justify-center text-3xl sm:text-4xl shrink-0">
+                      <div className="flex items-center gap-3 min-w-0 w-full">
+                        <span className="w-11 h-11 sm:w-13 sm:h-13 rounded-xl bg-black/20 flex items-center justify-center text-2xl sm:text-3xl shrink-0">
                           {color.shape}
                         </span>
                         <span className={`flex-1 break-words leading-snug ${optDir === 'ltr' ? 'text-left' : 'text-right'}`} dir={optDir}>{opt}</span>
                       </div>
-                      {soloShowAnswer && isCorrect && <CheckCircle2 className="w-9 h-9 shrink-0" />}
+                      {soloShowAnswer && isCorrect && <CheckCircle2 className="w-8 h-8 shrink-0" />}
                     </button>
                   );
                 })}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Star, Users, Search, Target, Zap, ShieldCheck, CheckSquare, Square, Award } from 'lucide-react';
 import { api } from '../services/api';
 import { Trainee, Group } from '../types';
@@ -99,8 +100,8 @@ export const FloatingPointsModal: React.FC<FloatingPointsModalProps> = ({ isOpen
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[100025] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-md animate-in fade-in dir-rtl" onClick={onClose}>
+  const modalContent = (
+    <div className="fixed inset-0 z-[100090] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-md animate-in fade-in dir-rtl" onClick={onClose}>
       <div 
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100" 
         onClick={e => e.stopPropagation()}
@@ -291,4 +292,9 @@ export const FloatingPointsModal: React.FC<FloatingPointsModalProps> = ({ isOpen
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 };

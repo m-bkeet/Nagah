@@ -83,6 +83,18 @@ export const BranchesView: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [activeBranch, setActiveBranch] = useState<Branch | null>(null);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('nagah_scroll_to_labs') === '1') {
+        sessionStorage.removeItem('nagah_scroll_to_labs');
+        const timer = setTimeout(() => {
+          document.getElementById('branch-lab-management-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 250);
+        return () => clearTimeout(timer);
+      }
+    } catch {}
+  }, []);
   const [branchToDelete, setBranchToDelete] = useState<Branch | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -691,7 +703,9 @@ export const BranchesView: React.FC = () => {
       )}
 
       {/* Branch Labs, Windows Lab Agents, Local/Cloud/Dual Policy & Unified Quota Management */}
-      <BranchLabManagementPanel branches={branchList} onToast={showToast} />
+      <div id="branch-lab-management-anchor" className="scroll-mt-20">
+        <BranchLabManagementPanel branches={branchList} onToast={showToast} />
+      </div>
 
       {/* Delete Confirmation Modal */}
       {branchToDelete && (
