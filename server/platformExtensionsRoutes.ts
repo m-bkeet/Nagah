@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import dgram from 'dgram';
 import { Router, Request, Response } from 'express';
 import {
   AuthenticatedRequest,
@@ -12,7 +13,13 @@ import {
   ADMIN_FINANCE_ROLES
 } from './securityMiddleware.ts';
 import { db, hashPassword } from './db.ts';
-import { setStudentScreenFrameHttp } from './labWs.ts';
+import {
+  setStudentScreenFrameHttpAsync,
+  requestStudentScreenHttp,
+  replyToStudentHttp,
+  pushSignedCommandToAgentWs,
+  isLabAgentWsOnline
+} from './labWs.ts';
 import {
   createIdempotencyGuard,
   loadSavedNagahHootQuizzes,
@@ -34,6 +41,7 @@ import {
   autoEnrollLabAgentDevice,
   renameLabAgentDevice,
   syncLabAgentsHubFromCloud,
+  persistLabAgentsHubToCloud,
   touchLabAgentSession,
   authenticateLabAgentToken,
   revokeLabAgentDevice,
@@ -84,7 +92,11 @@ import {
   TemporaryPassMode
 } from './branchGatewayAndTestStore.ts';
 import { TraineeRepo, AttendanceRepo, TrainerRepo } from './data/index.ts';
-import { allocateNextTraineeCode } from './firestoreStorage.ts';
+import {
+  allocateNextTraineeCode,
+  shouldSyncLabToCloud,
+  patchLabCloudState
+} from './firestoreStorage.ts';
 import { computeSubstituteLecturePayout } from '../src/utils/trainerSplitUtils.ts';
 
 interface PracticeAttemptRecord {
@@ -434,24 +446,27 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     return res.json({ success: true, ...listLabAgentsSummary(effectiveBranch) });
   });
 
-  apiRouter.put('/lab-agents/policy', requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
+  apiRouter.put('/lab-agents/policy', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     if (body.mode && !['cloud', 'local', 'dual'].includes(body.mode)) {
       return res.status(400).json({ success: false, error: 'وضع الاتصال يجب أن يكون cloud أو local أو dual فقط.' });
     }
+    await syncLabAgentsHubFromCloud(false);
     const updated = updateLabConnectionPolicy(body, {
       id: req.user!.id,
       name: req.user!.fullName || req.user!.username,
       role: req.user!.role
     });
+    await persistLabAgentsHubToCloud(true);
     return res.json({ success: true, policy: updated });
   });
 
-  apiRouter.post('/lab-agents/register', requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
+  apiRouter.post('/lab-agents/register', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
     const { deviceId, machineName, labSeatLabel, branchId, branchName, branchApiKey, labName, macAddress, ipAddress, osVersion, agentVersion, appRole } = req.body || {};
     if (!machineName || !branchId) {
       return res.status(400).json({ success: false, error: 'اسم الجهاز والفرع مطلوبان لتسجيل وكيل المعمل.' });
     }
+    await syncLabAgentsHubFromCloud(true);
     const result = registerLabAgentDevice({
       deviceId,
       machineName: String(machineName),
@@ -474,10 +489,12 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if ('error' in result) {
       return res.status(result.statusCode || 403).json({ success: false, error: result.error });
     }
+    await persistLabAgentsHubToCloud(true);
     return res.json({ success: true, ...result });
   });
 
-  apiRouter.post('/lab-agents/:deviceId/revoke', requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
+  apiRouter.post('/lab-agents/:deviceId/revoke', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
+    await syncLabAgentsHubFromCloud(true);
     const ok = revokeLabAgentDevice(String(req.params.deviceId || ''), {
       id: req.user!.id,
       name: req.user!.fullName || req.user!.username,
@@ -486,10 +503,12 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!ok) {
       return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
     }
+    await persistLabAgentsHubToCloud(true);
     return res.json({ success: true });
   });
 
-  apiRouter.put('/lab-agents/:deviceId', requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
+  apiRouter.put('/lab-agents/:deviceId', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
+    await syncLabAgentsHubFromCloud(true);
     const { machineName, labSeatLabel, labName, branchId, branchName } = req.body || {};
     const updated = renameLabAgentDevice(
       String(req.params.deviceId || ''),
@@ -509,6 +528,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!updated) {
       return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
     }
+    await persistLabAgentsHubToCloud(true);
     return res.json({ success: true, device: updated });
   });
 
@@ -516,7 +536,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   const autoEnrollLimiter = createRateLimiter(30, 60_000);
   apiRouter.post('/lab-agents/agent/auto-enroll', autoEnrollLimiter, async (req: Request, res: Response) => {
     try {
-      const { deviceId, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
+      const { deviceId, deviceToken, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
       const cleanName = String(machineName || '').trim();
       if (!cleanName) {
         return res.status(400).json({ success: false, error: 'اسم الجهاز مطلوب للتسجيل التلقائي.' });
@@ -528,6 +548,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
 
       const enrolled = await autoEnrollLabAgentDevice({
         deviceId: deviceId ? String(deviceId) : undefined,
+        deviceToken: deviceToken ? String(deviceToken) : undefined,
         machineName: cleanName,
         macAddress: macAddress ? String(macAddress) : undefined,
         ipAddress: ipAddress ? String(ipAddress) : undefined,
@@ -544,7 +565,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     }
   });
 
-  apiRouter.post('/lab-agents/:deviceId/commands', requireRole(LAB_OPERATIONAL_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  apiRouter.post('/lab-agents/:deviceId/commands', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
     const allowedCommands: LabAgentCommandType[] = [
       'lock_session',
       'unlock_session',
@@ -555,6 +576,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       'end_session',
       'restart_pc',
       'shutdown_pc',
+      'sleep_pc',
       'notify_student',
       'set_allowed_apps',
       'update_policy',
@@ -565,8 +587,10 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       'remote_control_stop',
       'remote_mouse_move',
       'remote_mouse_click',
+      'remote_mouse_wheel',
       'remote_key_press',
       'launch_approved_app',
+      'install_package',
       'distribute_file',
       'collect_file',
       'broadcast_screen_start',
@@ -580,14 +604,16 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (req.user!.role === 'accountant' || req.user!.portalRole === 'collector') {
       return res.status(403).json({ success: false, error: '403 Forbidden: دور المحاسب مقتصر على الشؤون المالية ولا يتحكم في أجهزة المعمل.' });
     }
-    // Restrict destructive OS commands (restart/shutdown/update/allowed_apps) to admin/branch_manager
-    const adminOnlyCommands: LabAgentCommandType[] = ['restart_pc', 'shutdown_pc', 'trigger_update', 'set_allowed_apps', 'update_policy'];
+    // Restrict destructive OS commands (restart/shutdown/sleep/install/update/allowed_apps) to admin/branch_manager
+    const adminOnlyCommands: LabAgentCommandType[] = ['restart_pc', 'shutdown_pc', 'sleep_pc', 'install_package', 'trigger_update', 'set_allowed_apps', 'update_policy'];
     if (adminOnlyCommands.includes(type) && !['super_admin', 'admin', 'branch_manager'].includes(req.user!.role)) {
       return res.status(403).json({ success: false, error: '403 Forbidden: هذا الأمر الحساس يتطلب صلاحية إدارة الفرع أو المدير العام.' });
     }
 
-    const result = enqueueSignedLabCommand({
-      deviceId: String(req.params.deviceId || ''),
+    const targetDeviceId = String(req.params.deviceId || '').trim();
+    await syncLabAgentsHubFromCloud(false);
+    let result = enqueueSignedLabCommand({
+      deviceId: targetDeviceId,
       type,
       payload: req.body?.payload || {},
       idempotencyKey: String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || '') || undefined,
@@ -598,12 +624,102 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       }
     });
     if ('error' in result) {
+      // Cold serverless fallback: force-refresh from Firestore in case device enrolled milliseconds ago
+      await syncLabAgentsHubFromCloud(true);
+      result = enqueueSignedLabCommand({
+        deviceId: targetDeviceId,
+        type,
+        payload: req.body?.payload || {},
+        idempotencyKey: String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || '') || undefined,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.username,
+          role: req.user!.role
+        }
+      });
+    }
+    if ('error' in result) {
       return res.status(404).json({ success: false, error: result.error });
     }
-    return res.json({ success: true, command: result });
+    await persistLabAgentsHubToCloud(true);
+
+    // Mirror notifications/screen requests over web inbox channel if student is logged in on this PC
+    try {
+      const overview = listLabAgentsSummary('all');
+      const dev = overview.devices.find((d) => d.deviceId === targetDeviceId);
+      const studentCode = String(dev?.currentStudentCode || '').trim().toUpperCase();
+      if (studentCode) {
+        if (type === 'request_screen_share') {
+          requestStudentScreenHttp(studentCode, req.user!.fullName || req.user!.username || 'المدرب');
+        } else if (type === 'notify_student' && (req.body?.payload?.message || req.body?.payload?.title)) {
+          const txt = String(req.body?.payload?.message || req.body?.payload?.title).trim();
+          replyToStudentHttp(studentCode, dev?.currentStudentName || studentCode, txt, dev?.branchId || 'global');
+        }
+      }
+    } catch {}
+
+    // Push signed command IMMEDIATELY down live LAN WebSocket (<5ms) if connected
+    const pushedRealtime = pushSignedCommandToAgentWs(targetDeviceId, result as Record<string, any>);
+
+    return res.json({
+      success: true,
+      command: result,
+      pushedRealtime,
+      wsOnline: isLabAgentWsOnline(targetDeviceId)
+    });
   });
 
-  apiRouter.post('/lab-agents/broadcast-update', requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
+  // Real UDP Wake-on-LAN (Magic Packet broadcast) for powering on student PCs from the hub
+  apiRouter.post('/lab-agents/:deviceId/wol', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+    if (req.user!.role === 'accountant' || req.user!.portalRole === 'collector') {
+      return res.status(403).json({ success: false, error: '403 Forbidden' });
+    }
+    const targetDeviceId = String(req.params.deviceId || '').trim();
+    const overview = listLabAgentsSummary('all');
+    const dev = overview.devices.find((d) => d.deviceId === targetDeviceId);
+    const macRaw = String(req.body?.macAddress || dev?.macAddress || '').trim();
+    if (!/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(macRaw)) {
+      return res.status(400).json({
+        success: false,
+        error: 'عنوان MAC غير متوفر أو غير صالح لهذا الجهاز. تأكد من تفعيل Wake-on-LAN في BIOS.'
+      });
+    }
+    const macBytes = macRaw.split(/[:-]/).map((h) => parseInt(h, 16));
+    const magicPacket = Buffer.alloc(6 + 16 * 6, 0xff);
+    for (let i = 0; i < 16; i++) {
+      for (let j = 0; j < 6; j++) {
+        magicPacket[6 + i * 6 + j] = macBytes[j];
+      }
+    }
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const sock = dgram.createSocket('udp4');
+        sock.once('error', (err) => {
+          try { sock.close(); } catch {}
+          reject(err);
+        });
+        sock.bind(() => {
+          try {
+            sock.setBroadcast(true);
+            sock.send(magicPacket, 0, magicPacket.length, 9, '255.255.255.255', (err) => {
+              try { sock.close(); } catch {}
+              if (err) reject(err);
+              else resolve();
+            });
+          } catch (e) {
+            try { sock.close(); } catch {}
+            reject(e);
+          }
+        });
+      });
+      return res.json({ success: true, macAddress: macRaw, deviceId: targetDeviceId });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: `تعذر إرسال حزمة Wake-on-LAN: ${err?.message || err}` });
+    }
+  });
+
+  apiRouter.post('/lab-agents/broadcast-update', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
+    await syncLabAgentsHubFromCloud(true);
     const { branchId, deviceIds, targetVersion } = req.body || {};
     const overview = listLabAgentsSummary(branchId || 'all');
     const targets = overview.devices.filter((d) => {
@@ -624,6 +740,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         }
       });
     });
+    await persistLabAgentsHubToCloud(true);
     return res.json({ success: true, count: dispatched.length, commands: dispatched });
   });
 
@@ -635,9 +752,10 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!deviceId || !token) {
       return res.status(401).json({ success: false, error: '401 Unauthorized: بيانات مصادقة الجهاز مفقودة.' });
     }
+    // Always sync pending commands & device updates from cloud on heartbeat when cloud sync is active
+    await syncLabAgentsHubFromCloud(false);
     let dev = authenticateLabAgentToken(deviceId, token);
     if (!dev) {
-      // On cold serverless instance, hydrate registered devices from cloud before rejecting
       await syncLabAgentsHubFromCloud(true);
       dev = authenticateLabAgentToken(deviceId, token);
     }
@@ -648,18 +766,26 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!result) {
       return res.status(403).json({ success: false, error: '403 Forbidden' });
     }
+    if (result.needsImmediateCloudSync) {
+      await persistLabAgentsHubToCloud(true);
+    }
     const lockPause = getLabLockPauseState(dev.branchId || 'all');
-    return res.json({ success: true, ...result, lockPause });
+    return res.json({ success: true, policy: result.policy, pendingCommands: result.pendingCommands, releaseManifest: result.releaseManifest, lockPause });
   });
 
-  apiRouter.post('/lab-agents/agent/command-ack', agentHeartbeatLimiter, (req: Request, res: Response) => {
+  apiRouter.post('/lab-agents/agent/command-ack', agentHeartbeatLimiter, async (req: Request, res: Response) => {
     const deviceId = String(req.headers['x-lab-device-id'] || req.body?.deviceId || '').trim();
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!deviceId || !token) {
       return res.status(401).json({ success: false, error: '401 Unauthorized' });
     }
-    const dev = authenticateLabAgentToken(deviceId, token);
+    await syncLabAgentsHubFromCloud(false);
+    let dev = authenticateLabAgentToken(deviceId, token);
+    if (!dev) {
+      await syncLabAgentsHubFromCloud(true);
+      dev = authenticateLabAgentToken(deviceId, token);
+    }
     if (!dev) {
       return res.status(401).json({ success: false, error: '401 Unauthorized: توكن الجهاز غير صالح.' });
     }
@@ -667,7 +793,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!commandId || !['executed', 'failed', 'rejected'].includes(status)) {
       return res.status(400).json({ success: false, error: 'معرف الأمر وحالة التنفيذ الفعلية مطلوبة.' });
     }
-    const ackRes = acknowledgeLabCommandExecution(deviceId, String(commandId), {
+    let ackRes = acknowledgeLabCommandExecution(deviceId, String(commandId), {
       nonce: nonce ? String(nonce) : undefined,
       status,
       exitCode: typeof exitCode === 'number' ? exitCode : undefined,
@@ -675,32 +801,55 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       diagnostics: diagnostics && typeof diagnostics === 'object' ? diagnostics : undefined
     });
     if ('error' in ackRes) {
+      await syncLabAgentsHubFromCloud(true);
+      ackRes = acknowledgeLabCommandExecution(deviceId, String(commandId), {
+        nonce: nonce ? String(nonce) : undefined,
+        status,
+        exitCode: typeof exitCode === 'number' ? exitCode : undefined,
+        resultMessage: resultMessage ? String(resultMessage) : undefined,
+        diagnostics: diagnostics && typeof diagnostics === 'object' ? diagnostics : undefined
+      });
+    }
+    if ('error' in ackRes) {
       return res.status(400).json({ success: false, error: ackRes.error });
     }
+    await persistLabAgentsHubToCloud(true);
     return res.json({ success: true, command: ackRes });
   });
 
   // Live Lab Agent screen frame relay (LAN-first when agent points to local server; cloud fallback when remote)
   const screenFrameLimiter = createRateLimiter(60, 10_000);
-  apiRouter.post('/lab-agents/agent/screen-frame', screenFrameLimiter, (req: Request, res: Response) => {
+  apiRouter.post('/lab-agents/agent/screen-frame', screenFrameLimiter, async (req: Request, res: Response) => {
     const deviceId = String(req.headers['x-lab-device-id'] || req.body?.deviceId || '').trim();
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!deviceId || !token) {
       return res.status(401).json({ success: false, error: '401 Unauthorized: بيانات مصادقة الجهاز مفقودة.' });
     }
-    const dev = authenticateLabAgentToken(deviceId, token);
+    let dev = authenticateLabAgentToken(deviceId, token);
+    if (!dev) {
+      await syncLabAgentsHubFromCloud(true);
+      dev = authenticateLabAgentToken(deviceId, token);
+    }
     if (!dev) {
       return res.status(401).json({ success: false, error: '401 Unauthorized: توكن الجهاز غير صالح.' });
     }
     const frame = String(req.body?.frame || '');
-    const studentCode = String(req.body?.studentCode || dev.currentStudentCode || dev.machineName || deviceId).trim().toUpperCase();
+    const isAutoPreview = Boolean(req.body?.isAutoPreview);
+    const studentCode = String(req.body?.studentCode || dev.currentStudentCode || deviceId || dev.machineName).trim().toUpperCase();
     const studentName = String(req.body?.studentName || dev.currentStudentName || dev.machineName || deviceId).trim();
-    const preview = setStudentScreenFrameHttp(studentCode, studentName, frame, true, dev.branchId || 'global');
+    const preview = await setStudentScreenFrameHttpAsync(
+      studentCode,
+      studentName,
+      frame,
+      true,
+      dev.branchId || 'global',
+      { skipCloud: isAutoPreview, deviceId, isAutoPreview }
+    );
     if (!preview) {
       return res.status(400).json({ success: false, error: 'إطار الشاشة غير صالح أو يتجاوز الحجم المسموح.' });
     }
-    return res.json({ success: true, relayed: true, studentCode: preview.studentCode, updatedAt: preview.updatedAt });
+    return res.json({ success: true, relayed: true, studentCode: preview.studentCode, deviceId, isAutoPreview, updatedAt: preview.updatedAt });
   });
 
   // =========================================================================
@@ -1144,6 +1293,80 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         return res.status(400).json({ success: false, error: 'أدخل كود الطالب أو كود الزيارة أولاً.' });
       }
 
+      const syncUnlockedSession = async (session: {
+        studentId?: string | null;
+        studentCode?: string | null;
+        studentName: string;
+        studentPhoto?: string | null;
+        branchId?: string;
+        groupId?: string;
+      }) => {
+        touchLabAgentSession(deviceId, {
+          studentCode: session.studentCode ?? null,
+          studentName: session.studentName,
+          studentPhoto: session.studentPhoto ?? null,
+          sessionActive: true
+        });
+        const nowIso = new Date().toISOString();
+        if (!Array.isArray(db.getData().devices)) {
+          db.getData().devices = [];
+        }
+        const list = db.getData().devices as any[];
+        let existingDev = list.find((d: any) => d && (d.deviceId === deviceId || d.id === deviceId));
+        if (existingDev) {
+          existingDev.isOnline = true;
+          existingDev.status = 'online';
+          existingDev.connectionStatus = 'online';
+          existingDev.currentTraineeId = session.studentId || existingDev.currentTraineeId || (session.studentCode ? `agent-${session.studentCode}` : deviceId);
+          existingDev.currentTraineeCode = session.studentCode || '';
+          existingDev.currentTraineeName = session.studentName;
+          existingDev.currentTraineePhoto = session.studentPhoto || '';
+          existingDev.assignedUser = session.studentName;
+          existingDev.branchId = session.branchId || existingDev.branchId || 'branch-1';
+          existingDev.groupId = session.groupId || existingDev.groupId || '';
+          existingDev.lastHeartbeat = nowIso;
+          existingDev.loggedInAt = nowIso;
+          existingDev.leftAt = undefined;
+          existingDev.sessionLocked = false;
+        } else {
+          existingDev = {
+            id: deviceId,
+            deviceId,
+            name: deviceId,
+            branchId: session.branchId || 'branch-1',
+            groupId: session.groupId || '',
+            isOnline: true,
+            status: 'online',
+            connectionStatus: 'online',
+            currentTraineeId: session.studentId || (session.studentCode ? `agent-${session.studentCode}` : deviceId),
+            currentTraineeCode: session.studentCode || '',
+            currentTraineeName: session.studentName,
+            currentTraineePhoto: session.studentPhoto || '',
+            assignedUser: session.studentName,
+            lastHeartbeat: nowIso,
+            loggedInAt: nowIso,
+            sessionLocked: false
+          };
+          list.push(existingDev);
+        }
+        db.saveLocalOnly().catch(() => {});
+        await persistLabAgentsHubToCloud(true).catch(() => {});
+        if (shouldSyncLabToCloud()) {
+          const snapshot = { ...existingDev };
+          await patchLabCloudState((state) => {
+            if (session.studentCode && state.leftStudents) {
+              delete state.leftStudents[String(session.studentCode).toUpperCase()];
+            }
+            const idx = (state.devices || []).findIndex((d: any) => d && (d.deviceId === deviceId || d.id === deviceId));
+            if (idx >= 0) {
+              state.devices[idx] = { ...state.devices[idx], ...snapshot };
+            } else {
+              state.devices = [...(state.devices || []), snapshot];
+            }
+          }, { forceWrite: true }).catch(() => {});
+        }
+      };
+
       // 1. Silent Admin Override ("admin" + real admin passcode or admin user password — zero visible hints)
       if (rawCode.toLowerCase() === 'admin') {
         if (!rawPassword) {
@@ -1210,10 +1433,10 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           { deviceId, kind: quickCheck.kind },
           { roleType: 'temp_lab_user', passMode: 'temp_pc' }
         );
-        touchLabAgentSession(deviceId, {
+        await syncUnlockedSession({
           studentCode: matchedCode,
           studentName: isMaint ? 'وضع الصيانة' : isTest ? 'اختبار المعمل' : 'زائر / ضيف',
-          sessionActive: true
+          branchId: 'all'
         });
         return res.json({
           success: true,
@@ -1236,10 +1459,12 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           return res.status(403).json({ success: false, error: tempCheck.reason || 'كود الزيارة غير صالح حالياً.' });
         }
         const displayName = tempCheck.account.visitorName || tempCheck.account.label || 'ضيف المعمل';
-        touchLabAgentSession(deviceId, {
+        await syncUnlockedSession({
+          studentId: tempCheck.account.id,
           studentCode: tempCheck.account.code,
           studentName: displayName,
-          sessionActive: true
+          branchId: tempCheck.account.branchId || 'branch-1',
+          groupId: tempCheck.account.groupId || ''
         });
         return res.json({
           success: true,
@@ -1308,11 +1533,13 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (matchedStudent) {
         const sCode = String(matchedStudent.code || matchedStudent.id || rawCode).trim().toUpperCase();
         const sName = String(matchedStudent.fullName || sCode).trim();
-        touchLabAgentSession(deviceId, {
+        await syncUnlockedSession({
+          studentId: matchedStudent.id,
           studentCode: sCode,
           studentName: sName,
           studentPhoto: matchedStudent.photoUrl || null,
-          sessionActive: true
+          branchId: String(matchedStudent.branchId || 'branch-1'),
+          groupId: String(matchedStudent.groupId || '')
         });
         appendLabAudit({
           action: 'lab_device_student_unlock',

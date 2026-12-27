@@ -15,13 +15,26 @@ import {
 } from 'lucide-react';
 import { audioService } from '../../services/audioService';
 
-export type SessionTabKey = 'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams';
+export type SessionTabKey = 'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams' | 'final_revision';
 
 export interface RevisionPlanStep {
   id: string;
   label: string;
   minutes: number;
   targetTab?: SessionTabKey;
+}
+
+export interface CustomRevisionPlanOverride {
+  title: string;
+  items: Array<{
+    id: string;
+    label: string;
+    minutes?: number;
+    active?: boolean;
+    done?: boolean;
+    onClick: () => void;
+  }>;
+  rightSlot?: React.ReactNode;
 }
 
 interface SessionRevisionPlanBarProps {
@@ -32,6 +45,7 @@ interface SessionRevisionPlanBarProps {
   matchedTimeRange?: string;
   activeTab: SessionTabKey;
   onJumpTab: (tab: SessionTabKey) => void;
+  customPlanOverride?: CustomRevisionPlanOverride | null;
 }
 
 const DEFAULT_STEPS: RevisionPlanStep[] = [
@@ -177,7 +191,8 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
   endTime,
   matchedTimeRange,
   activeTab,
-  onJumpTab
+  onJumpTab,
+  customPlanOverride
 }) => {
   const todayKey = useMemo(() => getCairoToday(), []);
   const stepsStorageKey = `nagah_rev_steps_${groupId || 'default'}`;
@@ -452,6 +467,52 @@ export const SessionRevisionPlanBar: React.FC<SessionRevisionPlanBarProps> = ({
           </span>
           <ChevronDown className="w-3.5 h-3.5" />
         </button>
+      </div>
+    );
+  }
+
+  if (customPlanOverride && activeTab === 'final_revision') {
+    return (
+      <div className="bg-gradient-to-b from-white via-slate-50/70 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/60 border-b-[3px] border-b-indigo-300/80 rounded-2xl px-2.5 py-1.5 shadow-sm">
+        <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center shrink-0">
+              <ListChecks className="w-3.5 h-3.5" />
+            </div>
+            <span className="text-[11px] font-black text-slate-900 dark:text-white whitespace-nowrap">
+              {customPlanOverride.title}
+            </span>
+          </div>
+          <div className="flex-1 flex items-center gap-1 overflow-x-auto py-0.5 min-w-0">
+            {customPlanOverride.items.map((item, idx) => {
+              const palette = STEP_3D_PALETTES[idx % STEP_3D_PALETTES.length];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  className={`px-2.5 py-1 rounded-xl border border-b-2 text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer transition-all ${
+                    item.active
+                      ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
+                      : item.done
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                      : `${palette.idle}`
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {item.minutes ? (
+                    <span className={`text-[9.5px] font-mono opacity-80 ${item.active ? 'text-white/90' : ''}`}>
+                      {item.minutes}د
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          {customPlanOverride.rightSlot && (
+            <div className="flex items-center gap-1.5 shrink-0">{customPlanOverride.rightSlot}</div>
+          )}
+        </div>
       </div>
     );
   }

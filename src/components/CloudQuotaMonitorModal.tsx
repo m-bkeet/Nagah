@@ -85,11 +85,13 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 
   return (
     <div
+      data-no-autofit="true"
       className="fixed inset-0 z-[150] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3"
       dir="rtl"
       onClick={onClose}
     >
       <div
+        data-no-autofit="true"
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl text-xs overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >

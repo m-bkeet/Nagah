@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v22-scoped-manifests';
+const CACHE_NAME = 'nagah-pwa-v23-autofit-lan-fix';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 const PRECACHE_ASSETS = [

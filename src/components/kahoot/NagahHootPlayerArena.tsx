@@ -916,16 +916,16 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 
   const getQuestionSizeClass = (text?: string) => {
     const len = String(text || '').trim().length;
-    if (len <= 65) return 'text-3xl sm:text-5xl md:text-6xl lg:text-7xl';
-    if (len <= 130) return 'text-2xl sm:text-4xl md:text-5xl lg:text-6xl';
-    return 'text-xl sm:text-3xl md:text-4xl lg:text-5xl';
+    if (len <= 65) return 'text-[clamp(1.35rem,3vw,3rem)]';
+    if (len <= 130) return 'text-[clamp(1.15rem,2.4vw,2.35rem)]';
+    return 'text-[clamp(1rem,1.9vw,1.9rem)]';
   };
 
   const getOptionSizeClass = (text?: string) => {
     const len = String(text || '').trim().length;
-    if (len <= 36) return 'text-2xl sm:text-3xl lg:text-4xl xl:text-5xl';
-    if (len <= 85) return 'text-xl sm:text-2xl lg:text-3xl xl:text-4xl';
-    return 'text-lg sm:text-xl lg:text-2xl xl:text-3xl';
+    if (len <= 36) return 'text-[clamp(1rem,1.75vw,1.95rem)]';
+    if (len <= 85) return 'text-[clamp(0.9rem,1.4vw,1.5rem)]';
+    return 'text-[clamp(0.82rem,1.15vw,1.2rem)]';
   };
 
   return (
@@ -934,19 +934,19 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       data-no-autofit="true"
       className={`${
         standalone ? 'relative h-[100dvh] w-full' : 'fixed inset-0 z-[160] h-[100dvh]'
-      } bg-slate-950 text-white flex flex-col overflow-hidden`}
+      } bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-white flex flex-col overflow-hidden`}
     >
       {/* Joyful Studio Backdrop Artwork */}
       <img
         src={isPodium ? '/assets/nagahhoot/podium_stage.jpg' : '/assets/nagahhoot/studio_backdrop.jpg'}
         alt=""
         referrerPolicy="no-referrer"
-        className="pointer-events-none select-none fixed inset-0 w-full h-full object-cover opacity-55"
+        className="pointer-events-none select-none fixed inset-0 w-full h-full object-cover opacity-10 dark:opacity-55"
         onError={(e) => {
           (e.currentTarget as HTMLImageElement).style.display = 'none';
         }}
       />
-      <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-indigo-950/75 via-slate-950/55 to-slate-950/90" />
+      <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-indigo-100/80 via-slate-50/85 to-slate-100/95 dark:from-indigo-950/75 dark:via-slate-950/55 dark:to-slate-950/90" />
 
       {/* Festive CSS Confetti on Podium */}
       {isPodium && (
@@ -986,19 +986,19 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         </div>
       )}
 
-      {/* Top HUD Bar — bold & legible */}
-      <div className="relative z-20 px-4 py-2.5 sm:px-6 sm:py-3 bg-slate-950/90 border-b border-white/15 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          {renderAvatarCircle(activeAvatar, activeHat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-11 h-11 sm:w-14 sm:h-14 text-2xl sm:text-3xl', true)}
+      {/* Top HUD Bar — adapts to Day/Light Mode and Dark Mode */}
+      <div className="relative z-20 px-3 py-1.5 sm:px-5 sm:py-2 bg-white/95 dark:bg-slate-950/95 border-b border-slate-200 dark:border-white/15 flex items-center justify-between gap-2 shrink-0 text-slate-900 dark:text-white shadow-xs">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          {renderAvatarCircle(activeAvatar, activeHat, presetStudent?.realPhotoUrl, useRealPhoto, 'w-9 h-9 sm:w-11 sm:h-11 lg:w-12 lg:h-12 text-lg sm:text-2xl', true)}
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-black text-base sm:text-xl lg:text-2xl truncate">
+              <span className="font-black text-sm sm:text-lg lg:text-xl truncate text-slate-900 dark:text-white">
                 {myPlayerRecord?.nickname || nickname || presetStudent?.realName || 'بطل النجاح'}
               </span>
               {connected ? (
                 <span
                   title={`سرعة الاتصال: ${myPlayerRecord?.latencyMs ?? internalLatencyMs ?? '--'}ms`}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-xs font-mono tabular-nums text-emerald-300 shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-300 shrink-0"
                 >
                   <Wifi className="w-4 h-4 shrink-0" />
                   <span>
@@ -1008,25 +1008,25 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                   </span>
                 </span>
               ) : (
-                <WifiOff className="w-5 h-5 text-amber-400 shrink-0" />
+                <WifiOff className="w-5 h-5 text-amber-500 dark:text-amber-400 shrink-0" />
               )}
               {(roomState?.masteryRoundCount ?? 0) > 0 && (
-                <span className="px-2.5 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-xs sm:text-sm font-black text-amber-200 whitespace-nowrap shrink-0">
+                <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-500/20 border border-amber-400/50 text-xs sm:text-sm font-black text-amber-800 dark:text-amber-200 whitespace-nowrap shrink-0">
                   🛡️ حارس الإتقان 2x
                 </span>
               )}
               {restoredRoundNotice && (
-                <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-xs sm:text-sm font-black text-emerald-200 whitespace-nowrap shrink-0">
+                <span className="px-2.5 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400/40 text-xs sm:text-sm font-black text-emerald-800 dark:text-emerald-200 whitespace-nowrap shrink-0">
                   {restoredRoundNotice}
                 </span>
               )}
             </div>
-            <div className="text-sm sm:text-base lg:text-lg text-indigo-200 font-black flex items-center gap-2.5 tabular-nums leading-tight">
-              <span className="font-mono text-amber-300">{myPlayerRecord?.score ?? 0} نقطة</span>
+            <div className="text-sm sm:text-base lg:text-lg text-indigo-700 dark:text-indigo-200 font-black flex items-center gap-2.5 tabular-nums leading-tight">
+              <span className="font-mono text-amber-600 dark:text-amber-300">{myPlayerRecord?.score ?? 0} نقطة</span>
               {myRank && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-emerald-300">المركز #{myRank}</span>
+                  <span className="text-emerald-700 dark:text-emerald-300">المركز #{myRank}</span>
                 </>
               )}
               {(stage === 'read_question' || stage === 'read_options' || stage === 'question') &&
@@ -1190,11 +1190,11 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         </div>
       )}
 
-      {/* Main Arena Content — True Edge-to-Edge Scrollable Layout (no justify-center clip bug!) */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y flex flex-col items-center px-3 py-3 pb-10 sm:px-6 sm:py-5 lg:px-8 lg:py-6 w-full max-w-none mx-auto">
+      {/* Main Arena Content — Fluid Full-Viewport Layout across mobile, laptop & 15"-22" screens */}
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y flex flex-col items-center px-2.5 py-2 pb-4 sm:px-4 sm:py-3 lg:px-6 lg:py-4 w-full max-w-none mx-auto">
         {/* Waiting Room */}
         {!roomState?.isActive && (
-          <div className="text-center space-y-6 max-w-2xl w-full bg-slate-950/88 border-2 border-white/15 rounded-3xl p-8 sm:p-12 shadow-2xl my-auto">
+          <div className="text-center space-y-6 max-w-2xl w-full bg-white dark:bg-slate-950/88 border-2 border-slate-200 dark:border-white/15 rounded-3xl p-8 sm:p-12 shadow-2xl my-auto">
             <img
               src="/assets/nagahhoot/mascot_emblem.jpg"
               alt="نجاح هوت"
@@ -1205,13 +1205,13 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               }}
             />
             <div className="space-y-3">
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white">استوديو نجاح هوت للأبطال</h1>
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 dark:text-white">استوديو نجاح هوت للأبطال</h1>
               {kickedNotice ? (
-                <div className="px-4 py-3 rounded-2xl bg-rose-600/25 border border-rose-400/50 text-rose-200 text-base sm:text-lg font-black">
+                <div className="px-4 py-3 rounded-2xl bg-rose-100 dark:bg-rose-600/25 border border-rose-400/50 text-rose-700 dark:text-rose-200 text-base sm:text-lg font-black">
                   {kickedNotice}
                 </div>
               ) : (
-                <p className="text-base sm:text-xl text-indigo-100 leading-relaxed font-bold">
+                <p className="text-base sm:text-xl text-indigo-700 dark:text-indigo-100 leading-relaxed font-bold">
                   {connected
                     ? 'أنت جاهز! بمجرد أن يبدأ المدرب المسابقة ستظهر هنا فوراً بدون كود.'
                     : 'جاري الاتصال بسيرفر المعمل...'}
@@ -1402,8 +1402,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
             </div>
 
             {/* Side Panel: Joined Heroes */}
-            <div className="w-full lg:w-80 shrink-0 bg-slate-950/85 border-2 border-white/15 rounded-3xl p-4 sm:p-5 flex flex-col gap-3">
-              <div className="flex items-center justify-center gap-2 text-base sm:text-lg font-black text-amber-300 pb-2 border-b border-white/10 shrink-0">
+            <div className="w-full lg:w-80 shrink-0 bg-white dark:bg-slate-950/85 border-2 border-slate-200 dark:border-white/15 rounded-3xl p-4 sm:p-5 flex flex-col gap-3 shadow-lg">
+              <div className="flex items-center justify-center gap-2 text-base sm:text-lg font-black text-amber-600 dark:text-amber-300 pb-2 border-b border-slate-200 dark:border-white/10 shrink-0">
                 <Users className="w-5 h-5" />
                 <span className="tabular-nums">أبطال الغرفة ({sortedPlayers.length})</span>
               </div>
@@ -1413,8 +1413,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     key={p.id}
                     className={`px-3 py-2 rounded-xl border flex items-center gap-2.5 ${
                       p.id === myPlayerRecord?.id
-                        ? 'bg-indigo-600/50 border-amber-300'
-                        : 'bg-slate-900/80 border-white/10'
+                        ? 'bg-indigo-100 dark:bg-indigo-600/50 border-indigo-500 dark:border-amber-300 text-slate-900 dark:text-white'
+                        : 'bg-slate-50 dark:bg-slate-900/80 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white'
                     }`}
                   >
                     {renderAvatarCircle(p.avatar, p.hat, p.realPhotoUrl, p.useRealPhoto, 'w-9 h-9 text-lg', p.id === myPlayerRecord?.id)}
@@ -1428,7 +1428,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
 
         {/* Active Game — GET READY */}
         {roomState?.isActive && hasConfirmedJoin && stage === 'get_ready' && (
-          <div className="text-center space-y-6 bg-slate-950/85 rounded-3xl p-10 sm:p-14 border-2 border-amber-300/45 shadow-2xl max-w-3xl w-full my-auto">
+          <div className="text-center space-y-6 bg-white dark:bg-slate-950/85 rounded-3xl p-10 sm:p-14 border-2 border-amber-400/60 dark:border-amber-300/45 shadow-2xl max-w-3xl w-full my-auto">
             <img
               src="/assets/nagahhoot/mascot_emblem.jpg"
               alt=""
@@ -1438,8 +1438,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 (e.currentTarget as HTMLImageElement).style.display = 'none';
               }}
             />
-            <h2 className="text-5xl sm:text-6xl lg:text-7xl font-black text-white">استعد للتحدي</h2>
-            <p className="text-xl sm:text-2xl lg:text-3xl text-amber-300 font-bold">السؤال الأول ينطلق الآن...</p>
+            <h2 className="text-5xl sm:text-6xl lg:text-7xl font-black text-slate-900 dark:text-white">استعد للتحدي</h2>
+            <p className="text-xl sm:text-2xl lg:text-3xl text-amber-600 dark:text-amber-300 font-bold">السؤال الأول ينطلق الآن...</p>
           </div>
         )}
 
@@ -1465,15 +1465,15 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
               currentQ.useSpeed === true ||
               (currentQ.useSpeed === undefined && roomState?.gameMode === 'speed');
             return (
-              <div className="w-full shrink-0 flex flex-col gap-3 sm:gap-4 lg:gap-5 pb-6">
+              <div className="w-full flex-1 min-h-0 flex flex-col gap-2 sm:gap-3 lg:gap-3.5 pb-2">
                 {(() => {
                   const maxDur = Math.max(1, Number(roomState?.currentMaxDurationSec || roomState?.defaultTimeLimit || 15));
                   const pct = Math.max(0, Math.min(100, Math.round((timerSeconds / maxDur) * 100)));
                   return (
-                    <div className="bg-slate-950/90 border border-white/15 rounded-2xl overflow-hidden shrink-0">
-                      <div className="flex items-center justify-between gap-2.5 flex-wrap px-4 py-2.5 sm:px-6 sm:py-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-base sm:text-xl font-black text-indigo-200 bg-indigo-600/35 border border-indigo-400/50 px-3.5 py-1 rounded-xl tabular-nums">
+                    <div className="bg-white/95 dark:bg-slate-950/95 border border-slate-200 dark:border-white/15 rounded-2xl overflow-hidden shrink-0 shadow-xs">
+                      <div className="flex items-center justify-between gap-2 flex-wrap px-3 py-1.5 sm:px-4 sm:py-2">
+                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                          <span className="text-sm sm:text-lg font-black text-indigo-800 dark:text-indigo-200 bg-indigo-100 dark:bg-indigo-600/35 border border-indigo-300 dark:border-indigo-400/50 px-3 py-0.5 rounded-xl tabular-nums">
                             {currentQIndex + 1}/{roomState.totalQuestions}
                           </span>
                           <span
@@ -1512,20 +1512,20 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                         </div>
 
                         <div
-                          className={`flex items-center gap-2 px-5 py-1.5 rounded-xl border-2 font-mono text-2xl sm:text-3xl lg:text-4xl font-black tabular-nums ${
+                          className={`flex items-center gap-1.5 px-3 py-1 sm:px-4 sm:py-1 rounded-xl border-2 font-mono text-lg sm:text-2xl lg:text-3xl font-black tabular-nums ${
                             isGo && timerSeconds <= 5
                               ? 'bg-rose-600 border-rose-200 text-white animate-pulse'
                               : isGo
-                              ? 'bg-emerald-950/80 border-emerald-400/70 text-emerald-300'
-                              : 'bg-slate-900 border-amber-300/50 text-amber-300'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/80 border-emerald-500/70 dark:border-emerald-400/70 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-amber-50 dark:bg-slate-900 border-amber-400/70 text-amber-800 dark:text-amber-300'
                           }`}
                         >
-                          <Clock className="w-6 h-6 sm:w-7 sm:h-7" />
+                          <Clock className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
                           <span>{timerSeconds}s</span>
                         </div>
 
                         {assistLevel === 'exam_strict' ? (
-                          <span className="text-sm sm:text-base font-black text-rose-300 flex items-center gap-1.5">
+                          <span className="text-sm sm:text-base font-black text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
                             <Lock className="w-5 h-5" />
                             <span>وضع اختبار</span>
                           </span>
@@ -1573,8 +1573,10 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                                   .finally(() => clearTimeout(t));
                               }
                             }}
-                            className={`px-4 py-2 rounded-xl text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer ${
-                              showTranslation ? 'bg-emerald-600 text-white' : 'bg-white/10 hover:bg-white/20 text-slate-100'
+                            className={`px-3.5 py-1.5 rounded-xl text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer border ${
+                              showTranslation
+                                ? 'bg-emerald-600 border-emerald-500 text-white'
+                                : 'bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border-slate-300 dark:border-white/15 text-slate-800 dark:text-slate-100'
                             }`}
                           >
                             <Languages className="w-5 h-5" />
@@ -1598,8 +1600,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                   );
                 })()}
 
-                {/* Question Prompt — Pure Continuous Giant Sentence (ZERO boxes around any word) */}
-                <div className="relative overflow-hidden bg-slate-950/92 border-2 border-indigo-400/45 rounded-3xl p-6 sm:p-10 lg:p-12 text-center space-y-4 shadow-2xl flex flex-col items-center justify-center min-h-[22vh] sm:min-h-[26vh]">
+                {/* Question Prompt — Big Crisp Typography + Day/Dark Mode */}
+                <div className="relative overflow-hidden bg-white dark:bg-slate-950/95 border-2 border-indigo-300 dark:border-indigo-400/45 rounded-2xl sm:rounded-3xl p-4 sm:p-5 lg:p-6 text-center space-y-2 sm:space-y-3 shadow-xl flex flex-col items-center justify-center shrink-0">
                   {activeLaser && (
                     <span
                       style={{ left: `${activeLaser.x}%`, top: `${activeLaser.y}%` }}
@@ -1607,7 +1609,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     />
                   )}
                   <h2
-                    className={`block w-full text-center font-black leading-snug text-white ${getQuestionSizeClass(currentQ.question)}`}
+                    className={`block w-full text-center font-black leading-snug text-slate-900 dark:text-white ${getQuestionSizeClass(currentQ.question)}`}
                     dir={qDir}
                   >
                     {hlIndices.length === 0 ? (
@@ -1642,15 +1644,15 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     const trAr = currentQ.questionAr || dyn?.translationAr || '';
                     const expAr = currentQ.explanationAr || currentQ.explanation || dyn?.explanationAr || '';
                     return (
-                      <div className="w-full pt-3 mt-2 border-t border-white/15 text-lg sm:text-2xl font-bold text-emerald-200 space-y-1.5">
+                      <div className="w-full pt-3 mt-2 border-t border-slate-200 dark:border-white/15 text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-200 space-y-1.5">
                         {dyn?.loading && !trAr && (
-                          <div className="text-sm sm:text-base text-indigo-200 animate-pulse">جاري ترجمة وتوضيح السؤال...</div>
+                          <div className="text-sm sm:text-base text-indigo-600 dark:text-indigo-200 animate-pulse">جاري ترجمة وتوضيح السؤال...</div>
                         )}
                         {trAr && trAr !== currentQ.question && <div dir="rtl">{trAr}</div>}
                         {currentQ.questionEn && currentQ.questionEn !== currentQ.question && <div dir="ltr">{currentQ.questionEn}</div>}
-                        {expAr && <div className="text-base sm:text-xl text-amber-200" dir="rtl">{expAr}</div>}
+                        {expAr && <div className="text-base sm:text-xl text-amber-700 dark:text-amber-200" dir="rtl">{expAr}</div>}
                         {!dyn?.loading && !trAr && !expAr && (
-                          <div className="text-sm sm:text-base text-slate-300" dir="rtl">تعذّر جلب الترجمة التلقائية حالياً — أعد الضغط على زر «ترجمة» للمحاولة مجدداً.</div>
+                          <div className="text-sm sm:text-base text-slate-500 dark:text-slate-300" dir="rtl">تعذّر جلب الترجمة التلقائية حالياً — أعد الضغط على زر «ترجمة» للمحاولة مجدداً.</div>
                         )}
                       </div>
                     );
@@ -1887,7 +1889,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     </div>
                   )
                 ) : (
-                  <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 auto-rows-fr gap-4 sm:gap-5 lg:gap-6">
+                  <div className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-2 auto-rows-fr gap-2.5 sm:gap-3.5 lg:gap-4">
                     {(currentQ.options || []).map((opt: string, idx: number) => {
                       const st = OPTION_STYLES[idx % 4];
                       const lockedByPhase = isReadOpts;
@@ -1899,34 +1901,32 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                           type="button"
                           disabled={lockedByPhase}
                           onClick={() => handleAnswer(idx)}
-                          className={`relative ${st.bg} ${
+                          className={`relative ${st.bg} text-white ${
                             lockedByPhase
                               ? 'opacity-70 grayscale-[20%]'
                               : 'hover:brightness-105 active:scale-[0.98]'
-                          } ${
-                            isPicked ? 'ring-4 ring-white shadow-2xl' : 'shadow-xl'
-                          } p-5 sm:p-7 lg:p-8 rounded-2xl sm:rounded-3xl border-b-[6px] border-black/30 flex items-center gap-4 sm:gap-6 transition-all duration-100 cursor-pointer disabled:cursor-default min-h-[104px] sm:min-h-[144px] lg:min-h-[175px]`}
+                          } shadow-lg p-3 sm:p-4 lg:p-5 pb-4 rounded-2xl border-b-[5px] border-black/30 flex items-center gap-3 sm:gap-4 transition-all duration-100 cursor-pointer disabled:cursor-default min-h-[60px] sm:min-h-[78px] lg:min-h-[96px] xl:min-h-[112px]`}
                         >
-                          {isPicked && (
-                            <span
-                              aria-label="اختيارك الحالي"
-                              className="absolute top-3.5 left-3.5 w-5 h-5 rounded-full bg-white shadow pointer-events-none"
-                            />
-                          )}
-                          <span className="w-14 h-14 sm:w-16 sm:h-16 lg:w-20 lg:h-20 rounded-2xl bg-black/25 flex items-center justify-center text-3xl sm:text-4xl lg:text-5xl font-black shrink-0">
-                            {lockedByPhase ? <Lock className="w-7 h-7 sm:w-9 sm:h-9 opacity-85" /> : st.shape}
+                          <span className="w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14 rounded-xl sm:rounded-2xl bg-black/25 flex items-center justify-center text-xl sm:text-2xl lg:text-3xl font-black shrink-0">
+                            {lockedByPhase ? <Lock className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 opacity-85" /> : st.shape}
                           </span>
                           <div className={`flex-1 min-w-0 ${optDir === 'ltr' ? 'text-left' : 'text-right'}`}>
-                            <div className={`${getOptionSizeClass(opt)} font-black break-words leading-snug`} dir={optDir}>
+                            <div className={`${getOptionSizeClass(opt)} font-black break-words leading-snug text-white`} dir={optDir}>
                               {opt}
                             </div>
                             {showTranslation &&
                               assistLevel !== 'exam_strict' &&
                               currentQ.optionsAr?.[idx] &&
                               currentQ.optionsAr[idx] !== opt && (
-                                <div className="text-base sm:text-xl font-bold opacity-95 leading-snug mt-1.5" dir="rtl">{currentQ.optionsAr[idx]}</div>
+                                <div className="text-xs sm:text-sm lg:text-base font-bold opacity-95 leading-snug mt-1 text-white" dir="rtl">{currentQ.optionsAr[idx]}</div>
                               )}
                           </div>
+                          {isPicked && (
+                            <span
+                              aria-label="اختيارك"
+                              className="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-white/80 pointer-events-none"
+                            />
+                          )}
                         </button>
                       );
                     })}
@@ -1934,20 +1934,21 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                 )}
 
                 {isReadOpts && (
-                  <div className="text-center text-base sm:text-xl font-black text-amber-200 bg-slate-950/90 border border-amber-400/45 rounded-2xl py-3 shrink-0">
+                  <div className="text-center text-sm sm:text-lg font-black text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-slate-950/90 border border-amber-400/50 rounded-2xl py-2.5 shrink-0">
                     راجع الاختيارات بهدوء — الأزرار ستُفتح مع إشارة البدء!
                   </div>
                 )}
 
                 {isGo && selectedOption !== null && (
-                  <div className="flex items-center justify-center gap-3 flex-wrap py-1 shrink-0">
+                  <div className="flex items-center justify-center gap-2.5 flex-wrap py-1 shrink-0">
                     {lastAckKey === `${roomState?.roomId || ''}:${currentQIndex}` && (
-                      <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-sm sm:text-base font-black text-emerald-200">
-                        ✓ محفوظة بالسيرفر
+                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400/50 text-xs sm:text-sm font-black text-emerald-800 dark:text-emerald-200">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        تم تسجيل اختيارك بسرية
                       </span>
                     )}
-                    <span className="text-sm sm:text-base font-bold text-slate-200">
-                      يمكنك الضغط على خيار آخر لتغيير إجابتك قبل انتهاء الوقت
+                    <span className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
+                      يمكنك تغيير اختيارك قبل انتهاء الوقت
                     </span>
                   </div>
                 )}
@@ -2002,12 +2003,12 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
             )}
 
             {/* Full Question + All Options with Exact Texts & Winning Highlight */}
-            <div className="bg-slate-950/92 border-2 border-white/15 rounded-3xl p-6 sm:p-8 space-y-4 text-right">
-              <div className="text-2xl sm:text-3xl lg:text-4xl font-black text-white text-center leading-snug" dir={getTextDirection(currentQ.question)}>
+            <div className="bg-white dark:bg-slate-950/92 border-2 border-slate-200 dark:border-white/15 rounded-3xl p-6 sm:p-8 space-y-4 text-right shadow-xl">
+              <div className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 dark:text-white text-center leading-snug" dir={getTextDirection(currentQ.question)}>
                 {currentQ.question}
               </div>
               {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
-                <div className="text-lg sm:text-xl font-bold text-emerald-300 text-center" dir="rtl">{currentQ.questionAr}</div>
+                <div className="text-lg sm:text-xl font-bold text-emerald-700 dark:text-emerald-300 text-center" dir="rtl">{currentQ.questionAr}</div>
               )}
               {Array.isArray(currentQ.options) && currentQ.options.length > 0 && currentQ.type !== 'fill_blank' && currentQ.type !== 'short_answer' && currentQ.type !== 'word_bank' && currentQ.type !== 'matching' && currentQ.type !== 'ordering' && currentQ.type !== 'puzzle' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
@@ -2021,23 +2022,23 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                         key={idx}
                         className={`p-5 sm:p-6 rounded-2xl border-2 flex items-center gap-4 transition-all ${
                           isCorrect
-                            ? 'bg-emerald-600/90 border-amber-300 text-white shadow-lg ring-2 ring-amber-300/60'
+                            ? 'bg-emerald-600 dark:bg-emerald-600/90 border-amber-300 text-white shadow-lg ring-2 ring-amber-300/60'
                             : isMyPick
-                            ? 'bg-rose-900/75 border-rose-400 text-rose-100'
-                            : 'bg-slate-900/75 border-white/10 text-slate-300 opacity-75'
+                            ? 'bg-rose-100 dark:bg-rose-900/75 border-rose-400 text-rose-900 dark:text-rose-100'
+                            : 'bg-slate-100 dark:bg-slate-900/75 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 opacity-80'
                         }`}
                       >
-                        <span className="w-14 h-14 rounded-2xl bg-black/25 flex items-center justify-center text-2xl sm:text-3xl font-black shrink-0">
+                        <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-black/15 dark:bg-black/25 flex items-center justify-center text-2xl sm:text-3xl font-black shrink-0">
                           {isCorrect ? '✓' : st.shape}
                         </span>
                         <div className={`flex-1 min-w-0 ${optDir === 'ltr' ? 'text-left' : 'text-right'}`}>
-                          <div className="text-xl sm:text-2xl lg:text-3xl font-black break-words leading-snug" dir={optDir}>{optText}</div>
+                          <div className="text-lg sm:text-2xl lg:text-3xl font-black break-words leading-snug" dir={optDir}>{optText}</div>
                           {currentQ.optionsAr?.[idx] && currentQ.optionsAr[idx] !== optText && (
                             <div className="text-base font-bold opacity-90 mt-1" dir="rtl">{currentQ.optionsAr[idx]}</div>
                           )}
                         </div>
                         {isMyPick && (
-                          <span className="text-sm font-black px-3 py-1 rounded-xl bg-black/35 shrink-0">
+                          <span className="text-sm font-black px-3 py-1 rounded-xl bg-black/15 dark:bg-black/35 shrink-0">
                             إجابتك
                           </span>
                         )}

@@ -3751,6 +3751,10 @@ export interface LabCloudState {
     updatedAt: number;
     branchId: string;
   }>;
+  pendingScreenRequests?: Record<string, {
+    trainerName: string;
+    requestedAt: number;
+  }>;
   leftStudents?: Record<string, number>;
   lastResetAt: number;
   updatedAt: number;
@@ -3801,6 +3805,7 @@ function createEmptyLabCloudState(): LabCloudState {
     pushedFile: null,
     activeUrl: null,
     studentScreens: {},
+    pendingScreenRequests: {},
     leftStudents: {},
     lastResetAt: 0,
     updatedAt: 0
@@ -3818,6 +3823,8 @@ function compactDeviceForLabCloud(d: any): any {
     ipAddress: d.ipAddress || '',
     isOnline: Boolean(d.isOnline),
     status: d.status || (d.isOnline ? 'online' : 'idle'),
+    sessionLocked: Boolean(d.sessionLocked || d.status === 'locked'),
+    focusLocked: Boolean(d.focusLocked),
     assignedUser: d.assignedUser || 'جهاز معمل (متاح)',
     lastHeartbeat: d.lastHeartbeat || new Date(0).toISOString(),
     loggedInAt: d.loggedInAt || null,
@@ -4218,6 +4225,10 @@ export async function patchLabCloudState(
       current.studentScreens && typeof current.studentScreens === 'object'
         ? { ...current.studentScreens }
         : {},
+    pendingScreenRequests:
+      current.pendingScreenRequests && typeof current.pendingScreenRequests === 'object'
+        ? { ...current.pendingScreenRequests }
+        : {},
     leftStudents: current.leftStudents && typeof current.leftStudents === 'object' ? { ...current.leftStudents } : {},
     lastResetAt: Number(current.lastResetAt || 0),
     updatedAt: Number(current.updatedAt || 0)
@@ -4354,11 +4365,11 @@ export async function patchLabCloudState(
         typeof v === 'object' &&
         typeof v.frame === 'string' &&
         v.frame.startsWith('data:image/') &&
-        v.frame.length <= 180000 &&
+        v.frame.length <= 220000 &&
         Number(v.updatedAt || 0) >= pruneNow - 3 * 60 * 1000
       )
       .sort((a: any, b: any) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
-      .slice(0, 6);
+      .slice(0, 5);
     for (const [k, v] of validScreens) {
       cleanStudentScreens[String(k).trim().toUpperCase()] = {
         studentCode: String((v as any).studentCode || k).trim().toUpperCase(),
@@ -4371,6 +4382,21 @@ export async function patchLabCloudState(
     }
   }
   draft.studentScreens = cleanStudentScreens;
+
+  const cleanPendingScreenReqs: Record<string, { trainerName: string; requestedAt: number }> = {};
+  if (draft.pendingScreenRequests && typeof draft.pendingScreenRequests === 'object') {
+    for (const [k, v] of Object.entries(draft.pendingScreenRequests)) {
+      if (!k || !v || typeof v !== 'object') continue;
+      const reqTs = Number((v as any).requestedAt || 0);
+      if (reqTs > 0 && pruneNow - reqTs <= 3 * 60 * 1000) {
+        cleanPendingScreenReqs[String(k).trim().toUpperCase()] = {
+          trainerName: String((v as any).trainerName || 'المدرب').slice(0, 60),
+          requestedAt: reqTs
+        };
+      }
+    }
+  }
+  draft.pendingScreenRequests = cleanPendingScreenReqs;
 
   if (
     typeof draft.latestScreenFrame === 'string' &&
@@ -4411,19 +4437,64 @@ export async function patchLabCloudState(
 }
 
 // =========================================================================
-// PERMANENT REGISTERED WINDOWS LAB PCs CLOUD SYNC (nagah_store/devices_p9)
-// Persists devices registered once forever so admins always see Power ON/OFF
-// across Vercel Serverless cold starts & Desktop server restarts.
+// PERMANENT REGISTERED WINDOWS LAB PCs & SIGNED COMMANDS CLOUD SYNC (nagah_store/devices_p9)
+// Persists devices, pending/recent signed commands, and connection policy across
+// Vercel Serverless Lambdas & Desktop server restarts while keeping pure LAN 0-quota.
 // =========================================================================
+export interface LabAgentsHubCloudSnapshot {
+  devices: Record<string, any>;
+  commands: any[];
+  policy: any | null;
+  updatedAt?: number;
+}
+
 const LAB_AGENTS_HUB_CLOUD_DOC = 'devices_p9';
-let cachedLabAgentsHubCloud: Record<string, any> | null = null;
+let cachedLabAgentsHubCloud: LabAgentsHubCloudSnapshot | null = null;
 let lastLabAgentsHubReadAt = 0;
 let lastLabAgentsHubWriteAt = 0;
 let lastLabAgentsHubWriteHash = '';
 
-export async function loadLabAgentsHubCloud(force = false): Promise<Record<string, any> | null> {
+const COMMAND_STATUS_RANK: Record<string, number> = {
+  queued: 1,
+  dispatched: 2,
+  executed: 3,
+  failed: 3,
+  rejected: 3,
+  expired: 3
+};
+
+function compactLabAgentCommandsForCloud(commands: any[]): any[] {
+  const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+  return (Array.isArray(commands) ? commands : [])
+    .filter((c) => c && c.commandId && c.deviceId && (Date.parse(String(c.issuedAt || '')) || 0) >= cutoff)
+    .slice(0, 120)
+    .map((c) => ({
+      commandId: String(c.commandId),
+      idempotencyKey: c.idempotencyKey ? String(c.idempotencyKey) : undefined,
+      deviceId: String(c.deviceId),
+      branchId: String(c.branchId || 'branch-1'),
+      labName: String(c.labName || 'المعمل الرئيسي'),
+      type: String(c.type),
+      payload: c.payload && typeof c.payload === 'object' ? c.payload : {},
+      nonce: String(c.nonce),
+      issuedAt: String(c.issuedAt),
+      expiresAt: String(c.expiresAt),
+      issuedById: String(c.issuedById || ''),
+      issuedByName: String(c.issuedByName || ''),
+      issuedByRole: String(c.issuedByRole || ''),
+      signature: String(c.signature || ''),
+      status: String(c.status || 'queued'),
+      dispatchedAt: c.dispatchedAt || undefined,
+      executedAt: c.executedAt || undefined,
+      exitCode: typeof c.exitCode === 'number' ? c.exitCode : undefined,
+      resultMessage: c.resultMessage ? String(c.resultMessage).slice(0, 240) : undefined
+    }));
+}
+
+export async function loadLabAgentsHubCloud(force = false): Promise<LabAgentsHubCloudSnapshot | null> {
+  if (!shouldSyncLabToCloud()) return null;
   const now = Date.now();
-  if (!force && cachedLabAgentsHubCloud && now - lastLabAgentsHubReadAt < 8000) {
+  if (!force && cachedLabAgentsHubCloud && now - lastLabAgentsHubReadAt < 4000) {
     return cachedLabAgentsHubCloud;
   }
   if (isFirestoreReadBlocked()) return cachedLabAgentsHubCloud;
@@ -4431,13 +4502,18 @@ export async function loadLabAgentsHubCloud(force = false): Promise<Record<strin
     const res = await readDeltaDocSafe(LAB_AGENTS_HUB_CLOUD_DOC);
     lastLabAgentsHubReadAt = Date.now();
     if (res.status === 'ok' && res.data && typeof res.data === 'object') {
-      const devices = res.data.devices && typeof res.data.devices === 'object' ? res.data.devices : {};
-      cachedLabAgentsHubCloud = devices;
-      return devices;
+      const snap: LabAgentsHubCloudSnapshot = {
+        devices: res.data.devices && typeof res.data.devices === 'object' ? res.data.devices : {},
+        commands: Array.isArray(res.data.commands) ? res.data.commands : [],
+        policy: res.data.policy && typeof res.data.policy === 'object' ? res.data.policy : null,
+        updatedAt: Number(res.data.updatedAt || 0)
+      };
+      cachedLabAgentsHubCloud = snap;
+      return snap;
     }
     if (res.status === 'not_found') {
-      cachedLabAgentsHubCloud = {};
-      return {};
+      cachedLabAgentsHubCloud = { devices: {}, commands: [], policy: null, updatedAt: 0 };
+      return cachedLabAgentsHubCloud;
     }
     return cachedLabAgentsHubCloud;
   } catch {
@@ -4445,13 +4521,35 @@ export async function loadLabAgentsHubCloud(force = false): Promise<Record<strin
   }
 }
 
-export async function saveLabAgentsHubCloud(devices: Record<string, any>, force = false): Promise<boolean> {
+export async function saveLabAgentsHubCloud(
+  payload: Record<string, any> | { devices: Record<string, any>; commands?: any[]; policy?: any },
+  force = false
+): Promise<boolean> {
+  if (!shouldSyncLabToCloud()) return false;
   if (isFirestoreWriteBlocked()) return false;
   const now = Date.now();
-  // Compact snapshot (strip volatile large arrays if any, keep deviceTokenHash & status/lastHeartbeatAt)
+
+  const isStructured =
+    payload &&
+    typeof payload === 'object' &&
+    'devices' in payload &&
+    typeof (payload as any).devices === 'object' &&
+    !Array.isArray((payload as any).devices);
+  const rawDevices: Record<string, any> = isStructured ? (payload as any).devices : (payload as Record<string, any>);
+  const rawCommands: any[] = isStructured && Array.isArray((payload as any).commands) ? (payload as any).commands : [];
+  const rawPolicy: any = isStructured ? (payload as any).policy : null;
+
+  // On cold serverless instance or forced write, merge fresh cloud devices & commands before writing
+  // so two Lambdas never erase each other's enrolled devices or queued commands.
+  let existingCloud = cachedLabAgentsHubCloud;
+  if ((force || !existingCloud) && !isFirestoreReadBlocked()) {
+    const fresh = await loadLabAgentsHubCloud(true).catch(() => null);
+    if (fresh) existingCloud = fresh;
+  }
+
   const compactDevices: Record<string, any> = {};
-  for (const [id, d] of Object.entries(devices || {})) {
-    if (!d || typeof d !== 'object') continue;
+  const addCompactDevice = (id: string, d: any) => {
+    if (!id || !d || typeof d !== 'object') return;
     compactDevices[id] = {
       deviceId: d.deviceId || id,
       machineName: d.machineName || id,
@@ -4486,31 +4584,75 @@ export async function saveLabAgentsHubCloud(devices: Record<string, any>, force 
       revokedAt: d.revokedAt || undefined,
       alerts: Array.isArray(d.alerts) ? d.alerts.slice(0, 5) : []
     };
+  };
+
+  if (existingCloud?.devices) {
+    for (const [id, cd] of Object.entries(existingCloud.devices)) {
+      addCompactDevice(id, cd);
+    }
+  }
+  for (const [id, ld] of Object.entries(rawDevices || {})) {
+    if (!id || !ld || typeof ld !== 'object') continue;
+    const prev = compactDevices[id];
+    const lHb = Date.parse(String(ld.lastHeartbeatAt || '0')) || 0;
+    const pHb = prev ? Date.parse(String(prev.lastHeartbeatAt || '0')) || 0 : -1;
+    if (!prev || lHb >= pHb || ld.status === 'revoked') {
+      addCompactDevice(id, { ...(prev || {}), ...ld });
+    }
   }
 
+  // Merge commands cleanly (preserve highest status rank so delivered/executed states are never rolled back)
+  const mergedCmdMap = new Map<string, any>();
+  for (const c of existingCloud?.commands || []) {
+    if (c?.commandId) mergedCmdMap.set(String(c.commandId), c);
+  }
+  for (const c of rawCommands) {
+    if (!c?.commandId) continue;
+    const key = String(c.commandId);
+    const prev = mergedCmdMap.get(key);
+    if (!prev || (COMMAND_STATUS_RANK[c.status] || 0) >= (COMMAND_STATUS_RANK[prev.status] || 0)) {
+      mergedCmdMap.set(key, c);
+    }
+  }
+  const mergedCommands = compactLabAgentCommandsForCloud(
+    Array.from(mergedCmdMap.values()).sort(
+      (a, b) => (Date.parse(String(b.issuedAt || '')) || 0) - (Date.parse(String(a.issuedAt || '')) || 0)
+    )
+  );
+
+  const mergedPolicy =
+    rawPolicy && (!existingCloud?.policy || Number(rawPolicy.policyVersion || 0) >= Number(existingCloud.policy.policyVersion || 0))
+      ? rawPolicy
+      : existingCloud?.policy || rawPolicy || null;
+
   // Hash ignores minor heartbeat timestamp jitter unless force=true or >35s elapsed
-  const structural = Object.fromEntries(
+  const structuralDevices = Object.fromEntries(
     Object.entries(compactDevices).map(([k, v]) => [
       k,
       { ...v, lastHeartbeatAt: force ? v.lastHeartbeatAt : Math.floor(Date.parse(v.lastHeartbeatAt || '0') / 35000) }
     ])
   );
-  const nextHash = hashPayload(structural);
+  const nextHash = hashPayload({
+    devices: structuralDevices,
+    commands: mergedCommands.map((c) => ({ id: c.commandId, s: c.status })),
+    pv: mergedPolicy?.policyVersion || 0
+  });
   if (!force && nextHash === lastLabAgentsHubWriteHash) {
     return true;
   }
-  if (!force && now - lastLabAgentsHubWriteAt < 25000) {
+  if (!force && now - lastLabAgentsHubWriteAt < 20000) {
     return false;
   }
 
-  const ok = await writeDeltaDoc(
-    LAB_AGENTS_HUB_CLOUD_DOC,
-    { devices: compactDevices, updatedAt: now },
-    'devices',
-    false
-  );
+  const nextSnap: LabAgentsHubCloudSnapshot = {
+    devices: compactDevices,
+    commands: mergedCommands,
+    policy: mergedPolicy,
+    updatedAt: now
+  };
+  const ok = await writeDeltaDoc(LAB_AGENTS_HUB_CLOUD_DOC, nextSnap, 'devices', false);
   if (ok) {
-    cachedLabAgentsHubCloud = compactDevices;
+    cachedLabAgentsHubCloud = nextSnap;
     lastLabAgentsHubWriteAt = now;
     lastLabAgentsHubWriteHash = nextHash;
   }

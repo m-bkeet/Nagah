@@ -84,10 +84,14 @@ class LabConnectionManager {
       cloudServerUrl: cleanCloud,
       localPriority: true,
       autoFailoverToCloud: true,
-      heartbeatIntervalSec: 15,
+      heartbeatIntervalSec: 4,
       commandSigningSecret: '',
+      tokensByServer: {},
       ...savedConfig,
-      cloudServerUrl: cleanCloud
+      cloudServerUrl: cleanCloud,
+      tokensByServer: (savedConfig && typeof savedConfig.tokensByServer === 'object' && savedConfig.tokensByServer)
+        ? savedConfig.tokensByServer
+        : {}
     };
     this.activeEndpoint =
       this.hubState.lastWorkingServerUrl && !isDeadEphemeralUrl(this.hubState.lastWorkingServerUrl)
@@ -95,9 +99,56 @@ class LabConnectionManager {
         : null;
     this.activeChannel = this.activeEndpoint
       ? (isLocalLanUrl(this.activeEndpoint) ? 'local' : 'cloud')
-      : 'offline'; // 'local' | 'cloud' | 'offline'
+      : 'offline'; // 'local' | 'cloud' | 'dual' | 'offline'
     this.offlineQueue = readJsonSafe('offline-queue.json', []);
     this.consecutiveFailures = 0;
+  }
+
+  normalizeServerUrl(url) {
+    return String(url || '').trim().replace(/\/+$/, '');
+  }
+
+  getCredentialsForUrl(url) {
+    const key = this.normalizeServerUrl(url);
+    const map = this.config.tokensByServer && typeof this.config.tokensByServer === 'object'
+      ? this.config.tokensByServer
+      : {};
+    const entry = key && map[key] ? map[key] : null;
+    if (entry && entry.deviceId && entry.deviceToken) {
+      return {
+        deviceId: entry.deviceId,
+        deviceToken: entry.deviceToken,
+        commandSigningSecret: entry.commandSigningSecret || this.config.commandSigningSecret || ''
+      };
+    }
+    return {
+      deviceId: this.config.deviceId || '',
+      deviceToken: this.config.deviceToken || '',
+      commandSigningSecret: this.config.commandSigningSecret || ''
+    };
+  }
+
+  saveCredentialsForUrl(url, creds) {
+    const key = this.normalizeServerUrl(url);
+    if (!key || !creds?.deviceId || !creds?.deviceToken) return;
+    const nextMap = {
+      ...(this.config.tokensByServer && typeof this.config.tokensByServer === 'object' ? this.config.tokensByServer : {})
+    };
+    nextMap[key] = {
+      deviceId: creds.deviceId,
+      deviceToken: creds.deviceToken,
+      commandSigningSecret: creds.commandSigningSecret || nextMap[key]?.commandSigningSecret || this.config.commandSigningSecret || '',
+      updatedAt: new Date().toISOString()
+    };
+    this.config.tokensByServer = nextMap;
+    this.config.deviceId = creds.deviceId;
+    this.config.deviceToken = creds.deviceToken;
+    if (creds.commandSigningSecret) {
+      this.config.commandSigningSecret = creds.commandSigningSecret;
+    }
+    try {
+      writeJsonAtomic('agent-config.json', this.config);
+    } catch {}
   }
 
   getConfig() {
@@ -142,16 +193,32 @@ class LabConnectionManager {
     const safeCloud = cloudServerUrl && !isDeadEphemeralUrl(cloudServerUrl)
       ? String(cloudServerUrl).trim().replace(/\/+$/, '')
       : this.config.cloudServerUrl;
+    const nextLocal = localServerUrl ? String(localServerUrl).trim().replace(/\/+$/, '') : this.config.localServerUrl;
+    const nextTokens = {
+      ...(this.config.tokensByServer && typeof this.config.tokensByServer === 'object' ? this.config.tokensByServer : {})
+    };
+    const finalDeviceId = deviceId || this.config.deviceId;
+    const finalDeviceToken = deviceToken || this.config.deviceToken;
+    const finalSecret = commandSigningSecret || this.config.commandSigningSecret;
+    if (finalDeviceId && finalDeviceToken) {
+      if (nextLocal) {
+        nextTokens[nextLocal] = { deviceId: finalDeviceId, deviceToken: finalDeviceToken, commandSigningSecret: finalSecret };
+      }
+      if (safeCloud) {
+        nextTokens[safeCloud] = { deviceId: finalDeviceId, deviceToken: finalDeviceToken, commandSigningSecret: finalSecret };
+      }
+    }
     this.config = {
       ...this.config,
-      deviceId: deviceId || this.config.deviceId,
-      deviceToken: deviceToken || this.config.deviceToken,
+      deviceId: finalDeviceId,
+      deviceToken: finalDeviceToken,
       branchId: branchId || this.config.branchId,
       labName: labName || this.config.labName,
-      localServerUrl: localServerUrl ? String(localServerUrl).trim().replace(/\/+$/, '') : this.config.localServerUrl,
+      localServerUrl: nextLocal,
       cloudServerUrl: safeCloud,
       mode: mode || this.config.mode,
-      commandSigningSecret: commandSigningSecret || this.config.commandSigningSecret
+      commandSigningSecret: finalSecret,
+      tokensByServer: nextTokens
     };
     writeJsonAtomic('agent-config.json', this.config);
     appendDiagnosticLog('INFO', 'ConnectionManager', 'Saved device registration', {
@@ -172,7 +239,7 @@ class LabConnectionManager {
     }
     if (typeof policy.localPriority === 'boolean') this.config.localPriority = policy.localPriority;
     if (typeof policy.autoFailoverToCloud === 'boolean') this.config.autoFailoverToCloud = policy.autoFailoverToCloud;
-    if (typeof policy.heartbeatIntervalSec === 'number' && policy.heartbeatIntervalSec >= 5) {
+    if (typeof policy.heartbeatIntervalSec === 'number' && policy.heartbeatIntervalSec >= 3) {
       this.config.heartbeatIntervalSec = policy.heartbeatIntervalSec;
     }
     this.config.policy = policy;
@@ -363,109 +430,301 @@ class LabConnectionManager {
     return { ok: false, serverUrl: null, channel: 'offline' };
   }
 
-  async ensureAutoEnrolled(appRole, agentVersion) {
-    const candidates = this.getCandidateServers();
+  async enrollOnCandidate(candidate, appRole, agentVersion) {
+    if (!candidate?.url) return false;
     const macAddress = this.getPrimaryMacAddress();
     const machineName = this.config.machineName || os.hostname();
     const safeHost = String(machineName || 'PC').replace(/[^A-Za-z0-9]/g, '').slice(0, 12).toUpperCase() || 'PC';
-
-    for (const candidate of candidates) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.getTimeoutForCandidate(candidate));
-      try {
-        const res = await fetch(`${candidate.url}/api/lab-agents/agent/auto-enroll`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            deviceId: this.config.deviceId || `DEV-${safeHost}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
-            deviceToken: this.config.deviceToken || '',
-            machineName,
-            macAddress,
-            appRole: appRole || 'nagah_lab',
-            agentVersion: agentVersion || '1.4.0',
-            osVersion: `${os.type()} ${os.release()} (${os.arch()})`
-          }),
-          signal: controller.signal
+    const existingCreds = this.getCredentialsForUrl(candidate.url);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.getTimeoutForCandidate(candidate));
+    try {
+      const res = await fetch(`${candidate.url}/api/lab-agents/agent/auto-enroll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deviceId: existingCreds.deviceId || this.config.deviceId || `DEV-${safeHost}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+          deviceToken: existingCreds.deviceToken || this.config.deviceToken || '',
+          machineName,
+          macAddress,
+          appRole: appRole || 'nagah_lab',
+          agentVersion: agentVersion || '1.5.0',
+          osVersion: `${os.type()} ${os.release()} (${os.arch()})`
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      const data = await res.json().catch(() => ({}));
+      const dev = data?.device || data;
+      const enrolledDeviceId = dev?.deviceId || data?.deviceId;
+      const enrolledToken = data?.deviceToken || dev?.deviceToken;
+      if (res.ok && enrolledDeviceId && enrolledToken) {
+        this.saveCredentialsForUrl(candidate.url, {
+          deviceId: enrolledDeviceId,
+          deviceToken: enrolledToken,
+          commandSigningSecret: data?.commandSigningSecret || existingCreds.commandSigningSecret || this.config.commandSigningSecret || ''
         });
-        clearTimeout(timer);
-        const data = await res.json().catch(() => ({}));
-        const dev = data?.device || data;
-        const enrolledDeviceId = dev?.deviceId || data?.deviceId;
-        const enrolledToken = data?.deviceToken || dev?.deviceToken;
-        if (res.ok && enrolledDeviceId && enrolledToken) {
-          this.saveRegistration({
-            deviceId: enrolledDeviceId,
-            deviceToken: enrolledToken,
-            branchId: dev?.branchId || data?.branchId || this.config.branchId || 'main',
-            labName: dev?.labName || data?.labName || this.config.labName || 'المعمل الرئيسي',
-            commandSigningSecret: data?.commandSigningSecret || this.config.commandSigningSecret || ''
-          });
-          if (data?.policy) {
-            this.applySignedPolicy(data.policy);
-          }
-          this.persistWorkingServer(candidate.url, candidate.channel);
-          appendDiagnosticLog('INFO', 'ConnectionManager', 'Auto-enrolled device successfully', {
-            deviceId: enrolledDeviceId,
-            channel: candidate.channel,
-            alreadyExisted: Boolean(data?.alreadyExisted)
-          });
-          return true;
+        this.saveRegistration({
+          deviceId: enrolledDeviceId,
+          deviceToken: enrolledToken,
+          branchId: dev?.branchId || data?.branchId || this.config.branchId || 'main',
+          labName: dev?.labName || data?.labName || this.config.labName || 'المعمل الرئيسي',
+          commandSigningSecret: data?.commandSigningSecret || this.config.commandSigningSecret || ''
+        });
+        if (data?.policy) {
+          this.applySignedPolicy(data.policy);
         }
-      } catch {
-        clearTimeout(timer);
+        this.persistWorkingServer(candidate.url, candidate.channel);
+        return true;
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+    return false;
+  }
+
+  async ensureAutoEnrolled(appRole, agentVersion, targetCandidate = null) {
+    if (targetCandidate) {
+      return this.enrollOnCandidate(targetCandidate, appRole, agentVersion);
+    }
+    const candidates = this.getCandidateServers();
+    if (this.config.mode === 'dual') {
+      const localCands = candidates.filter((c) => c.channel === 'local');
+      const cloudCands = candidates.filter((c) => c.channel === 'cloud');
+      let anySuccess = false;
+      for (const lc of localCands) {
+        if (await this.enrollOnCandidate(lc, appRole, agentVersion)) {
+          anySuccess = true;
+          break;
+        }
+      }
+      for (const cc of cloudCands) {
+        if (await this.enrollOnCandidate(cc, appRole, agentVersion)) {
+          anySuccess = true;
+          break;
+        }
+      }
+      return anySuccess;
+    }
+    for (const candidate of candidates) {
+      if (await this.enrollOnCandidate(candidate, appRole, agentVersion)) {
+        return true;
       }
     }
     return false;
   }
 
+  getLocalLanTarget() {
+    const all = this.getCandidateServers({ localOnly: true });
+    if (this.activeEndpoint && isLocalLanUrl(this.activeEndpoint)) {
+      return { url: this.normalizeServerUrl(this.activeEndpoint), channel: 'local' };
+    }
+    return all.find((c) => c.channel === 'local') || null;
+  }
+
+  getDualChannelTargets() {
+    const mode = ['local', 'cloud', 'dual'].includes(this.config.mode) ? this.config.mode : 'dual';
+    const all = this.getCandidateServers({ localOnly: mode === 'local' });
+    if (mode === 'local') return all.slice(0, 1);
+    if (mode === 'cloud') {
+      const cloudTarget = all.find((c) => c.channel === 'cloud');
+      return cloudTarget ? [cloudTarget] : all.slice(0, 1);
+    }
+    const targets = [];
+    const primaryLocal = this.getLocalLanTarget();
+    if (primaryLocal) targets.push(primaryLocal);
+    const cloudTarget = all.find((c) => c.channel === 'cloud');
+    if (cloudTarget && (!primaryLocal || cloudTarget.url !== primaryLocal.url)) {
+      targets.push(cloudTarget);
+    }
+    return targets;
+  }
+
+  async sendSingleCandidateJson(candidate, apiPath, { method = 'POST', body, timeoutMs, idempotencyKey, _retried = false } = {}) {
+    const creds = this.getCredentialsForUrl(candidate.url);
+    const effectiveDeviceId = creds.deviceId || this.config.deviceId || '';
+    const effectiveToken = creds.deviceToken || this.config.deviceToken || '';
+    const payloadBody = body && typeof body === 'object' && !Array.isArray(body) && 'deviceId' in body && effectiveDeviceId
+      ? { ...body, deviceId: effectiveDeviceId }
+      : body;
+
+    const controller = new AbortController();
+    const effectiveTimeout = this.getTimeoutForCandidate(candidate, timeoutMs || (candidate.channel === 'cloud' ? 5000 : 2200));
+    const timer = setTimeout(() => controller.abort(), effectiveTimeout);
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Lab-Device-Id': effectiveDeviceId
+      };
+      if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
+      if (idempotencyKey) headers['X-Idempotency-Key'] = idempotencyKey;
+      const res = await fetch(`${candidate.url}${apiPath}`, {
+        method,
+        headers,
+        body: payloadBody !== undefined ? JSON.stringify(payloadBody) : undefined,
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return { ok: true, status: res.status, channel: candidate.channel, serverUrl: candidate.url, creds, data };
+      }
+      if (
+        (res.status === 401 || res.status === 403) &&
+        !_retried &&
+        apiPath.startsWith('/api/lab-agents/agent/') &&
+        !apiPath.includes('auto-enroll')
+      ) {
+        const enrolled = await this.enrollOnCandidate(candidate);
+        if (enrolled) {
+          return this.sendSingleCandidateJson(candidate, apiPath, {
+            method, body, timeoutMs, idempotencyKey, _retried: true
+          });
+        }
+      }
+      return { ok: false, status: res.status, channel: candidate.channel, serverUrl: candidate.url, creds, data, error: data?.error || `HTTP ${res.status}` };
+    } catch (err) {
+      clearTimeout(timer);
+      return { ok: false, status: 0, channel: candidate.channel, serverUrl: candidate.url, creds, data: null, error: String(err?.message || err) };
+    }
+  }
+
+  async requestDualJson(apiPath, { method = 'POST', body, timeoutMs, idempotencyKey, targetUrls = null, localOnly = false } = {}) {
+    const mode = ['local', 'cloud', 'dual'].includes(this.config.mode) ? this.config.mode : 'dual';
+    if (localOnly || (mode === 'local' && !targetUrls)) {
+      return this.requestJson(apiPath, { method, body, timeoutMs, idempotencyKey, localOnly: true });
+    }
+    if (mode === 'cloud' && !targetUrls) {
+      return this.requestJson(apiPath, { method, body, timeoutMs, idempotencyKey, localOnly: false });
+    }
+    const targets = Array.isArray(targetUrls) && targetUrls.length > 0
+      ? targetUrls.map((u) => this.normalizeServerUrl(u)).filter(Boolean).map((u) => ({ url: u, channel: isLocalLanUrl(u) ? 'local' : 'cloud' }))
+      : this.getDualChannelTargets();
+
+    if (!targets.length) {
+      return this.requestJson(apiPath, { method, body, timeoutMs, idempotencyKey });
+    }
+    const settled = await Promise.allSettled(
+      targets.map((t) => this.sendSingleCandidateJson(t, apiPath, { method, body, timeoutMs, idempotencyKey }))
+    );
+    const results = settled.filter((s) => s.status === 'fulfilled').map((s) => s.value);
+    const successes = results.filter((r) => r.ok);
+    if (successes.length === 0) {
+      const clientErr = results.find((r) => r.status >= 400 && r.status < 500 && r.status !== 404);
+      if (clientErr) {
+        return { ok: false, status: clientErr.status, channel: clientErr.channel, serverUrl: clientErr.serverUrl, data: clientErr.data || {}, error: clientErr.error };
+      }
+      return this.requestJson(apiPath, { method, body, timeoutMs, idempotencyKey });
+    }
+
+    const localOk = successes.find((r) => r.channel === 'local');
+    const cloudOk = successes.find((r) => r.channel === 'cloud');
+    const primary = localOk || cloudOk || successes[0];
+    this.persistWorkingServer(primary.serverUrl, primary.channel);
+    if (localOk && cloudOk) this.activeChannel = 'dual';
+
+    const seenCmdIds = new Set();
+    const mergedCommands = [];
+    let bestPolicy = primary.data?.policy || null;
+    let bestLockPause = primary.data?.lockPause || null;
+    for (const okRes of successes) {
+      const cmds = Array.isArray(okRes.data?.pendingCommands) ? okRes.data.pendingCommands : [];
+      for (const cmd of cmds) {
+        if (!cmd || !cmd.commandId || seenCmdIds.has(cmd.commandId)) continue;
+        seenCmdIds.add(cmd.commandId);
+        mergedCommands.push({
+          ...cmd,
+          _serverUrl: okRes.serverUrl,
+          _serverChannel: okRes.channel,
+          _serverDeviceId: okRes.creds?.deviceId || this.config.deviceId,
+          _serverSecret: okRes.creds?.commandSigningSecret || this.config.commandSigningSecret
+        });
+      }
+      if (okRes.data?.policy) {
+        const curVer = Number(bestPolicy?.policyVersion || 0);
+        const candVer = Number(okRes.data.policy?.policyVersion || 0);
+        if (!bestPolicy || candVer > curVer) bestPolicy = okRes.data.policy;
+      }
+      if (okRes.data?.lockPause && (!bestLockPause || (okRes.data.lockPause.active && !bestLockPause.active))) {
+        bestLockPause = okRes.data.lockPause;
+      }
+    }
+
+    const unlockedMatch = successes.find((r) => r.data && r.data.unlocked === true);
+    const mergedData = unlockedMatch
+      ? unlockedMatch.data
+      : {
+          ...(primary.data || {}),
+          ...(mergedCommands.length > 0 || Array.isArray(primary.data?.pendingCommands) ? { pendingCommands: mergedCommands } : {}),
+          ...(bestPolicy ? { policy: bestPolicy } : {}),
+          ...(bestLockPause ? { lockPause: bestLockPause } : {})
+        };
+    return {
+      ok: true,
+      status: primary.status,
+      channel: localOk && cloudOk ? 'dual' : primary.channel,
+      serverUrl: primary.serverUrl,
+      data: mergedData,
+      channelsSucceeded: successes.map((s) => s.channel)
+    };
+  }
+
   async requestJson(apiPath, { method = 'POST', body, timeoutMs, idempotencyKey, localOnly = false, _retried = false } = {}) {
-    // Zero-quota safeguard: if already connected locally and caller requested localOnly (or mode is local), never touch cloud
     const effectiveLocalOnly = Boolean(localOnly || this.config.mode === 'local');
     const candidates = this.getCandidateServers({ localOnly: effectiveLocalOnly });
     let lastError = new Error('لا يوجد خادم متصل ضمن سياسة الاتصال الحالية');
 
     for (const candidate of candidates) {
+      const creds = this.getCredentialsForUrl(candidate.url);
+      const effectiveDeviceId = creds.deviceId || this.config.deviceId || '';
+      const effectiveToken = creds.deviceToken || this.config.deviceToken || '';
+      const payloadBody = body && typeof body === 'object' && !Array.isArray(body) && 'deviceId' in body && effectiveDeviceId
+        ? { ...body, deviceId: effectiveDeviceId }
+        : body;
+
       const controller = new AbortController();
       const effectiveTimeout = this.getTimeoutForCandidate(candidate, timeoutMs);
       const timer = setTimeout(() => controller.abort(), effectiveTimeout);
       try {
         const headers = {
           'Content-Type': 'application/json',
-          'X-Lab-Device-Id': this.config.deviceId || ''
+          'X-Lab-Device-Id': effectiveDeviceId
         };
-        if (this.config.deviceToken) {
-          headers['Authorization'] = `Bearer ${this.config.deviceToken}`;
-        }
-        if (idempotencyKey) {
-          headers['X-Idempotency-Key'] = idempotencyKey;
-        }
+        if (effectiveToken) headers['Authorization'] = `Bearer ${effectiveToken}`;
+        if (idempotencyKey) headers['X-Idempotency-Key'] = idempotencyKey;
         const res = await fetch(`${candidate.url}${apiPath}`, {
           method,
           headers,
-          body: body !== undefined ? JSON.stringify(body) : undefined,
+          body: payloadBody !== undefined ? JSON.stringify(payloadBody) : undefined,
           signal: controller.signal
         });
         clearTimeout(timer);
-
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           this.persistWorkingServer(candidate.url, candidate.channel);
+          if (Array.isArray(data?.pendingCommands)) {
+            data.pendingCommands = data.pendingCommands.map((cmd) => ({
+              ...cmd,
+              _serverUrl: candidate.url,
+              _serverChannel: candidate.channel,
+              _serverDeviceId: creds.deviceId || this.config.deviceId,
+              _serverSecret: creds.commandSigningSecret || this.config.commandSigningSecret
+            }));
+          }
           return { ok: true, status: res.status, channel: candidate.channel, serverUrl: candidate.url, data };
         }
-        // Only auto-enroll on 401/403 for lab agent endpoints (never on unlock password rejection!)
         if (
           (res.status === 401 || res.status === 403) &&
           !_retried &&
           apiPath.startsWith('/api/lab-agents/agent/') &&
           !apiPath.includes('auto-enroll')
         ) {
-          const enrolled = await this.ensureAutoEnrolled();
+          const enrolled = await this.enrollOnCandidate(candidate);
           if (enrolled) {
             return this.requestJson(apiPath, { method, body, timeoutMs, idempotencyKey, localOnly: effectiveLocalOnly, _retried: true });
           }
           return { ok: false, status: res.status, channel: candidate.channel, serverUrl: candidate.url, data };
         }
-        // For non-agent 4xx responses (like wrong unlock code/password), return immediately without failover spam
         if (res.status >= 400 && res.status < 500 && res.status !== 404) {
           this.persistWorkingServer(candidate.url, candidate.channel);
           return { ok: false, status: res.status, channel: candidate.channel, serverUrl: candidate.url, data };

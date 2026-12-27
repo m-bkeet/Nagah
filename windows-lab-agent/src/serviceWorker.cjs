@@ -111,6 +111,7 @@ class NagahLabService {
     this.updateInitTimer = null;
     this.updateIntervalTimer = null;
     this.ipcServer = null;
+    this.bootProbed = false;
   }
 
   getLocalIp() {
@@ -125,7 +126,8 @@ class NagahLabService {
 
   async sendHeartbeatCycle() {
     let cfg = this.connectionManager.getConfig();
-    if (!cfg.deviceId || !cfg.deviceToken) {
+    if (!this.bootProbed || !cfg.deviceId || !cfg.deviceToken) {
+      this.bootProbed = true;
       await this.connectionManager.probeActiveServer();
       await this.connectionManager.ensureAutoEnrolled(this.appRole, pkg.version);
       cfg = this.connectionManager.getConfig();
@@ -164,7 +166,7 @@ class NagahLabService {
       updateMessage: updateState.updateMessage
     };
 
-    const res = await this.connectionManager.requestJson('/api/lab-agents/agent/heartbeat', {
+    const res = await this.connectionManager.requestDualJson('/api/lab-agents/agent/heartbeat', {
       method: 'POST',
       body: payload
     });
@@ -176,21 +178,27 @@ class NagahLabService {
       if (res.data.lockPause && typeof res.data.lockPause === 'object') {
         const lp = res.data.lockPause;
         const localPrev = readJsonSafe('lock-pause.json', { active: false, source: 'local_admin' });
-        // Apply server pause if active, OR clear remote pause when server resumes (preserve active local_admin pause unless server explicitly sent relock command)
-        if (lp.active) {
-          writeJsonAtomic('lock-pause.json', { ...lp, source: 'server', updatedAt: lp.updatedAt || new Date().toISOString() });
-          this.uiEventsQueue.push({ type: 'lock_pause_changed', lockPause: { ...lp, source: 'server' } });
-        } else if (localPrev?.source !== 'local_admin') {
-          writeJsonAtomic('lock-pause.json', { active: false, mode: lp.mode || 'manual', until: null, source: 'server', updatedAt: lp.updatedAt || new Date().toISOString() });
-          this.uiEventsQueue.push({ type: 'lock_pause_changed', lockPause: { active: false, mode: lp.mode || 'manual', until: null, source: 'server' } });
+        const nextActive = Boolean(lp.active);
+        const nextKey = `${nextActive ? 1 : 0}|${lp.mode || 'manual'}|${lp.until || ''}`;
+        const prevActive = Boolean(localPrev?.active);
+        const prevKey = `${prevActive ? 1 : 0}|${localPrev?.mode || 'manual'}|${localPrev?.until || ''}`;
+        // ONLY emit lock_pause_changed when state ACTUALLY transitions (prevents lock/unlock flapping!)
+        if (nextKey !== prevKey) {
+          if (nextActive) {
+            writeJsonAtomic('lock-pause.json', { ...lp, active: true, source: 'server', updatedAt: lp.updatedAt || new Date().toISOString() });
+            this.uiEventsQueue.push({ type: 'lock_pause_changed', lockPause: { ...lp, active: true, source: 'server' }, relockNow: false });
+          } else if (localPrev?.source !== 'local_admin') {
+            writeJsonAtomic('lock-pause.json', { active: false, mode: lp.mode || 'manual', until: null, source: 'server', updatedAt: lp.updatedAt || new Date().toISOString() });
+            this.uiEventsQueue.push({ type: 'lock_pause_changed', lockPause: { active: false, mode: lp.mode || 'manual', until: null, source: 'server' }, relockNow: prevActive });
+          }
+          if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
         }
-        if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
       }
       if (Array.isArray(res.data.pendingCommands) && res.data.pendingCommands.length > 0) {
         for (const cmd of res.data.pendingCommands) {
           const execRes = await this.executor.execute(cmd, this.sessionState);
           const ackBody = {
-            deviceId: cfg.deviceId,
+            deviceId: cmd._serverDeviceId || cfg.deviceId,
             commandId: cmd.commandId,
             nonce: cmd.nonce,
             status: execRes.status,
@@ -198,10 +206,11 @@ class NagahLabService {
             resultMessage: execRes.resultMessage,
             diagnostics: execRes.diagnostics
           };
-          const ackSend = await this.connectionManager.requestJson('/api/lab-agents/agent/command-ack', {
+          const ackSend = await this.connectionManager.requestDualJson('/api/lab-agents/agent/command-ack', {
             method: 'POST',
             body: ackBody,
-            idempotencyKey: `ack:${cmd.commandId}`
+            idempotencyKey: `ack:${cmd.commandId}`,
+            targetUrls: cmd._serverUrl ? [cmd._serverUrl] : null
           });
           if (!ackSend.ok) {
             this.connectionManager.enqueueOfflineEvent(
@@ -279,7 +288,7 @@ class NagahLabService {
                 ...body,
                 deviceId: body.deviceId || cfgNow.deviceId || 'WIN-LAB'
               };
-              const verifyRes = await this.connectionManager.requestJson('/api/temp-access/verify-unlock', {
+              const verifyRes = await this.connectionManager.requestDualJson('/api/temp-access/verify-unlock', {
                 method: 'POST',
                 body: unlockPayload
               });
@@ -329,13 +338,28 @@ class NagahLabService {
               if (!cfg.deviceId || !cfg.deviceToken || !body.frame) {
                 return res.end(JSON.stringify({ ok: false, skipped: true }));
               }
-              const sendRes = await this.connectionManager.requestJson('/api/lab-agents/agent/screen-frame', {
+              const isAutoPreview = Boolean(body.isAutoPreview);
+              const sCode = body.studentCode || this.sessionState.currentStudentCode || cfg.deviceId || cfg.machineName;
+              const sName = body.studentName || this.sessionState.currentStudentName || cfg.machineName || cfg.deviceId;
+              // Fast-path: stream frames straight over live LAN WebSocket when connected (0 HTTP overhead!)
+              if (this.wsConnected && this.wsClient && this.wsClient.readyState === 1) {
+                try {
+                  this.wsClient.send(JSON.stringify({
+                    event: 'agent:screen_frame',
+                    data: { studentCode: sCode, studentName: sName, frame: body.frame, isAutoPreview }
+                  }));
+                  return res.end(JSON.stringify({ ok: true, channel: 'ws_realtime' }));
+                } catch {}
+              }
+              const sendRes = await this.connectionManager.requestDualJson('/api/lab-agents/agent/screen-frame', {
                 method: 'POST',
+                localOnly: isAutoPreview,
                 body: {
                   deviceId: cfg.deviceId,
-                  studentCode: body.studentCode || this.sessionState.currentStudentCode || cfg.machineName || cfg.deviceId,
-                  studentName: body.studentName || this.sessionState.currentStudentName || cfg.machineName || cfg.deviceId,
-                  frame: body.frame
+                  studentCode: sCode,
+                  studentName: sName,
+                  frame: body.frame,
+                  isAutoPreview
                 }
               });
               return res.end(JSON.stringify({
@@ -359,15 +383,18 @@ class NagahLabService {
               const studentName = String(this.sessionState.currentStudentName || cfg.machineName || studentCode).trim();
               const branchId = String(cfg.branchId || 'global');
               if (action === 'raise_hand') {
-                await this.connectionManager.requestJson('/api/lab/raise-hand', {
+                const raised = Boolean(body.raised);
+                this.sessionState.handRaised = raised;
+                await this.connectionManager.requestDualJson('/api/lab/raise-hand', {
                   method: 'POST',
-                  body: { studentCode, studentName, raised: Boolean(body.raised), reason: 'رفع اليد من الزر العائم', branchId }
+                  body: { studentCode, studentName, raised, reason: 'رفع اليد من الزر العائم', branchId }
                 }).catch(() => {});
-                this.uiEventsQueue.push({ type: 'notify_student', title: body.raised ? 'تم رفع يدك للمدرب' : 'تم خفض اليد', message: body.raised ? 'سيراك المدرب في لوحة المعمل الآن.' : '' });
-                return res.end(JSON.stringify({ ok: true }));
+                this.uiEventsQueue.push({ type: 'notify_student', title: raised ? 'تم رفع يدك للمدرب' : 'تم خفض اليد', message: raised ? 'سيراك المدرب في لوحة المعمل الآن.' : '' });
+                return res.end(JSON.stringify({ ok: true, raised }));
               }
               if (action === 'request_help') {
-                await this.connectionManager.requestJson('/api/lab/raise-hand', {
+                this.sessionState.handRaised = true;
+                await this.connectionManager.requestDualJson('/api/lab/raise-hand', {
                   method: 'POST',
                   body: { studentCode, studentName, raised: true, reason: 'طلب مساعدة من الزر العائم', branchId }
                 }).catch(() => {});
@@ -377,7 +404,7 @@ class NagahLabService {
               if (action === 'help_message' && (body.text || body.screenshot)) {
                 const text = String(body.text || 'طلب مساعدة (مرفق لقطة شاشة)').slice(0, 300);
                 const screenshot = typeof body.screenshot === 'string' && body.screenshot.startsWith('data:image/') ? body.screenshot : undefined;
-                await this.connectionManager.requestJson('/api/lab/help-message', {
+                await this.connectionManager.requestDualJson('/api/lab/help-message', {
                   method: 'POST',
                   body: { studentCode, studentName, text, screenshot, branchId }
                 }).catch(() => {});
@@ -439,7 +466,14 @@ class NagahLabService {
       } catch (err) {
         appendDiagnosticLog('ERROR', 'ServiceWorker', 'Heartbeat cycle error', { error: String(err?.message || err) });
       } finally {
-        const intervalMs = Math.max(5000, (this.connectionManager.getConfig().heartbeatIntervalSec || 15) * 1000);
+        const channel = this.connectionManager.activeChannel;
+        const cfgNow = this.connectionManager.getConfig();
+        const intervalMs =
+          channel === 'local'
+            ? 3000
+            : this.sessionState.sessionActive || this.sessionState.screenShareActive
+              ? Math.max(3000, Math.min(4000, (cfgNow.heartbeatIntervalSec || 4) * 1000))
+              : Math.max(4000, Math.min(8000, (cfgNow.heartbeatIntervalSec || 4) * 1000));
         this.timer = setTimeout(run, intervalMs);
       }
     };
@@ -460,9 +494,104 @@ class NagahLabService {
     };
     this.updateInitTimer = setTimeout(runAutoUpdateCheck, 15000);
     this.updateIntervalTimer = setInterval(runAutoUpdateCheck, 30 * 60 * 1000);
+    this.connectRealtimeAgentWs();
+  }
+
+  connectRealtimeAgentWs() {
+    if (this.stopped) return;
+    const WS = globalThis.WebSocket;
+    if (typeof WS !== 'function') return;
+    const cfg = this.connectionManager.getConfig();
+    const targetHttp = this.connectionManager.activeEndpoint || cfg.localServerUrl || '';
+    if (!targetHttp || !cfg.deviceId || !cfg.deviceToken) {
+      this.wsRetryTimer = setTimeout(() => this.connectRealtimeAgentWs(), 4000);
+      return;
+    }
+    let wsUrl = '';
+    try {
+      const parsed = new URL(targetHttp);
+      const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsUrl = `${proto}//${parsed.host}/ws/lab?role=agent&branchId=${encodeURIComponent(cfg.branchId || 'global')}`;
+    } catch {
+      this.wsRetryTimer = setTimeout(() => this.connectRealtimeAgentWs(), 5000);
+      return;
+    }
+    try {
+      const sock = new WS(wsUrl);
+      this.wsClient = sock;
+      sock.onopen = () => {
+        sock.send(JSON.stringify({
+          event: 'agent:register',
+          data: { deviceId: cfg.deviceId, deviceToken: cfg.deviceToken }
+        }));
+      };
+      sock.onmessage = async (ev) => {
+        let msg = null;
+        try { msg = JSON.parse(String(ev.data || '{}')); } catch { return; }
+        if (msg?.event === 'agent:registered') {
+          this.wsConnected = Boolean(msg.data?.ok);
+          return;
+        }
+        if ((msg?.event === 'agent:remote_input' || msg?.event === 'agent:command') && msg.data) {
+          const cmd = msg.data;
+          const execRes = await this.executor.execute(cmd, this.sessionState);
+          if (msg.event === 'agent:command') {
+            try {
+              sock.send(JSON.stringify({
+                event: 'agent:command_ack',
+                data: {
+                  commandId: cmd.commandId,
+                  type: cmd.type,
+                  status: execRes.status,
+                  resultMessage: execRes.resultMessage,
+                  diagnostics: execRes.diagnostics
+                }
+              }));
+            } catch {}
+            // Mirror ACK to HTTP hub so history stays consistent
+            this.connectionManager.requestDualJson('/api/lab-agents/agent/command-ack', {
+              method: 'POST',
+              body: {
+                deviceId: cfg.deviceId,
+                commandId: cmd.commandId,
+                nonce: cmd.nonce,
+                status: execRes.status,
+                exitCode: execRes.exitCode,
+                resultMessage: execRes.resultMessage,
+                diagnostics: execRes.diagnostics
+              },
+              idempotencyKey: `ack:${cmd.commandId}`
+            }).catch(() => {});
+          }
+        }
+      };
+      sock.onclose = () => {
+        this.wsConnected = false;
+        this.wsClient = null;
+        if (!this.stopped) {
+          this.wsRetryTimer = setTimeout(() => this.connectRealtimeAgentWs(), 3000);
+        }
+      };
+      sock.onerror = () => {
+        try { sock.close(); } catch {}
+      };
+    } catch {
+      this.wsRetryTimer = setTimeout(() => this.connectRealtimeAgentWs(), 5000);
+    }
   }
 
   stop() {
+    this.stopped = true;
+    this.wsConnected = false;
+    if (this.wsRetryTimer) {
+      clearTimeout(this.wsRetryTimer);
+      this.wsRetryTimer = null;
+    }
+    if (this.wsClient) {
+      try { this.wsClient.close(); } catch {}
+      this.wsClient = null;
+    }
+    try { require('./interactiveHelper.cjs').stopInputWorker?.(); } catch {}
     // Graceful stop: release locks cleanly and stop timers/IPC; NEVER touch or close student open files/programs
     this.sessionState.sessionLocked = false;
     this.sessionState.focusLocked = false;

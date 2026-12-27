@@ -59,6 +59,16 @@ if ('serviceWorker' in navigator) {
         .then((reg) => {
           console.log('[PWA] Service Worker active:', reg.scope);
 
+          // Check immediately and whenever window regains focus / every 5 min (zero API quota)
+          const triggerSwCheck = () => {
+            try { reg.update().catch(() => {}); } catch {}
+          };
+          triggerSwCheck();
+          window.setInterval(triggerSwCheck, 5 * 60 * 1000);
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) triggerSwCheck();
+          });
+
           // Check for worker updates
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing;

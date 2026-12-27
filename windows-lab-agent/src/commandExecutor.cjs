@@ -48,11 +48,13 @@ class SignedCommandExecutor {
     if (this.usedNonces[cmd.nonce]) {
       return { valid: false, reason: 'تم تنفيذ هذا الـ Nonce مسبقاً (Replay Blocked)' };
     }
-    if (cfg.deviceId && cmd.deviceId !== cfg.deviceId) {
+    const expectedDevId = cmd._serverDeviceId || cfg.deviceId;
+    if (expectedDevId && cmd.deviceId !== expectedDevId) {
       return { valid: false, reason: 'الأمر مخصص لجهاز آخر' };
     }
     // Verify HMAC signature if signing secret is configured locally
-    if (cfg.commandSigningSecret) {
+    const signingSecret = cmd._serverSecret || cfg.commandSigningSecret;
+    if (signingSecret) {
       const canonicalizeValue = (val) => {
         if (Array.isArray(val)) return val.map(canonicalizeValue);
         if (val && typeof val === 'object') {
@@ -76,7 +78,7 @@ class SignedCommandExecutor {
       };
       const canonical = JSON.stringify(canonicalizeValue(signPayload));
       const expected = crypto
-        .createHmac('sha256', cfg.commandSigningSecret)
+        .createHmac('sha256', signingSecret)
         .update(canonical)
         .digest('hex');
       const a = Buffer.from(String(cmd.signature || ''), 'utf8');
@@ -325,12 +327,46 @@ class SignedCommandExecutor {
           };
         }
 
+        case 'remote_mouse_wheel': {
+          const r = await interactiveHelper.scrollMouseNormalized(
+            cmd.payload?.xNorm,
+            cmd.payload?.yNorm,
+            cmd.payload?.deltaY
+          );
+          return {
+            status: r.ok ? 'executed' : 'failed',
+            exitCode: r.exitCode,
+            resultMessage: r.ok ? `تم تمرير العجلة (${r.stdout})` : r.stderr
+          };
+        }
+
         case 'remote_key_press': {
-          const r = await interactiveHelper.sendInteractiveKeys(cmd.payload?.keys || '');
+          const r = await interactiveHelper.sendInteractiveKeys(cmd.payload?.keys || cmd.payload?.text || '');
           return {
             status: r.ok ? 'executed' : 'failed',
             exitCode: r.exitCode,
             resultMessage: r.ok ? 'تم إرسال المدخلات للجلسة التفاعلية' : r.stderr
+          };
+        }
+
+        case 'sleep_pc': {
+          const r = await interactiveHelper.executePowerAction('sleep');
+          return {
+            status: r.ok ? 'executed' : 'failed',
+            exitCode: r.exitCode,
+            resultMessage: r.ok ? 'تم وضع الجهاز في وضع السكون' : r.stderr
+          };
+        }
+
+        case 'install_package': {
+          const r = await interactiveHelper.installApprovedPackage({
+            mode: cmd.payload?.mode === 'url' ? 'url' : 'winget',
+            target: cmd.payload?.target || ''
+          });
+          return {
+            status: r.ok ? 'executed' : 'failed',
+            exitCode: r.exitCode,
+            resultMessage: r.ok ? `تم تثبيت الحزمة (${cmd.payload?.target}) بنجاح` : r.stderr
           };
         }
 

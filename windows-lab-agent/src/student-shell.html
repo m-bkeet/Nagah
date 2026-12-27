@@ -129,9 +129,17 @@
     }
     .modal.visible { display: flex; }
     .card {
-      width: 100%; max-width: 470px; background: #1e293b; border: 1px solid #334155;
-      border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 10px;
+      width: 100%; max-width: min(92vw, 760px); background: #1e293b; border: 1px solid #334155;
+      border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 12px;
     }
+    .admin-fields-grid {
+      display: grid; grid-template-columns: 1fr; gap: 10px 14px;
+    }
+    @media (min-width: 640px) {
+      .admin-fields-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .admin-field-full { grid-column: 1 / -1; }
+    }
+    .admin-field { display: flex; flex-direction: column; gap: 5px; }
     .card h3 { font-size: 16px; color: #ffffff; }
     .card label { font-size: 12px; color: #cbd5e1; font-weight: 700; }
     .card input, .card select {
@@ -259,27 +267,39 @@
         <div id="adminPauseDesc" style="font-size:11px;color:#94a3b8;line-height:1.5;">
           يسمح للطلاب الجدد باستخدام الجهاز مباشرة دون كود حتى انتهاء المدة أو إعادة التفعيل.
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;">
           <button class="btn btn-amber" id="btnPause1h" type="button" style="padding:8px;font-size:12px;">إيقاف ساعة</button>
           <button class="btn btn-amber" id="btnPauseToday" type="button" style="padding:8px;font-size:12px;">إيقاف لآخر اليوم</button>
           <button class="btn btn-primary" id="btnPauseManual" type="button" style="padding:8px;font-size:12px;">إيقاف مفتوح</button>
           <button class="btn" id="btnResumeLock" type="button" style="padding:8px;font-size:12px;background:#e11d48;color:#fff;">إعادة تفعيل القفل</button>
         </div>
       </div>
-      <label style="margin-top:6px;">معرف الجهاز (Device ID)</label>
-      <input id="inpDeviceId" placeholder="WIN-LAB1-XXXXXX" dir="ltr" />
-      <label>رمز مصادقة الجهاز (Device Token)</label>
-      <input id="inpDeviceToken" type="password" placeholder="nglab_..." dir="ltr" />
-      <label>عنوان الخادم المحلي (LAN Server URL)</label>
-      <input id="inpLocalUrl" value="http://192.168.1.10:3000" dir="ltr" />
-      <label>عنوان المنصة السحابية (Cloud URL)</label>
-      <input id="inpCloudUrl" value="https://ngah.vercel.app" dir="ltr" />
-      <label>وضع الاتصال</label>
-      <select id="inpMode">
-        <option value="dual">مزدوج (أولوية المحلي LAN + تحويل للسحابة)</option>
-        <option value="local">محلي فقط (LAN)</option>
-        <option value="cloud">سحابي فقط (إنترنت)</option>
-      </select>
+      <div class="admin-fields-grid">
+        <div class="admin-field">
+          <label>معرف الجهاز (Device ID)</label>
+          <input id="inpDeviceId" placeholder="WIN-LAB1-XXXXXX" dir="ltr" />
+        </div>
+        <div class="admin-field">
+          <label>رمز مصادقة الجهاز (Device Token)</label>
+          <input id="inpDeviceToken" type="password" placeholder="nglab_..." dir="ltr" />
+        </div>
+        <div class="admin-field">
+          <label>عنوان الخادم المحلي (LAN Server URL)</label>
+          <input id="inpLocalUrl" value="http://192.168.1.10:3000" dir="ltr" />
+        </div>
+        <div class="admin-field">
+          <label>عنوان المنصة السحابية (Cloud URL)</label>
+          <input id="inpCloudUrl" value="https://ngah.vercel.app" dir="ltr" />
+        </div>
+        <div class="admin-field admin-field-full">
+          <label>وضع الاتصال</label>
+          <select id="inpMode">
+            <option value="dual">مزدوج (بث متزامن للمحلي LAN + السحابة)</option>
+            <option value="local">محلي فقط (LAN)</option>
+            <option value="cloud">سحابي فقط (إنترنت)</option>
+          </select>
+        </div>
+      </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="btnSaveReg" type="button">حفظ الربط</button>
         <button class="btn btn-amber" id="btnAdminDesktop" type="button">فتح سطح المكتب</button>
@@ -421,9 +441,36 @@
       } catch {}
     }
 
+    let pendingAutoLoginCode = '';
+    let lastSyncedDeviceId = '';
+    let lastRemoteLockActive = false;
+
+    function postDeviceIdentityToFrame() {
+      if (!currentDeviceId || !frame?.contentWindow) return;
+      try {
+        frame.contentWindow.postMessage(
+          { source: 'nagah-desktop-agent', action: 'device_identity', deviceId: currentDeviceId },
+          '*'
+        );
+      } catch {}
+    }
+
     frame?.addEventListener('load', () => {
       if (latestUpdateProgress && latestUpdateProgress.updatePhase !== 'idle') {
         forwardUpdateProgressToFrame(latestUpdateProgress);
+      }
+      postDeviceIdentityToFrame();
+      if (pendingAutoLoginCode) {
+        const codeToSend = pendingAutoLoginCode;
+        pendingAutoLoginCode = '';
+        setTimeout(() => {
+          try {
+            frame.contentWindow?.postMessage(
+              { source: 'nagah-desktop-agent', action: 'auto_login', code: codeToSend, deviceId: currentDeviceId },
+              '*'
+            );
+          } catch {}
+        }, 120);
       }
     });
 
@@ -541,25 +588,54 @@
       } catch {}
     }
 
-    function updateLiveScreenStreaming(shouldStream) {
-      if (shouldStream && !liveScreenTimer) {
-        const pushOnce = async () => {
+    let liveStreamMode = 'off'; // 'off' | 'preview' | 'active'
+    function updateLiveScreenStreaming(shouldStream, mode = 'active') {
+      const nextMode = shouldStream ? (mode === 'preview' ? 'preview' : 'active') : 'off';
+      if (nextMode === 'off') {
+        if (liveScreenTimer) {
+          clearInterval(liveScreenTimer);
+          liveScreenTimer = null;
+        }
+        if (liveStreamMode === 'active') {
           try {
-            const cap = await window.nagahLabAgent?.captureScreenFrame?.();
-            if (cap && cap.ok && cap.frame) {
-              await window.nagahLabAgent?.pushScreenFrame?.({
-                frame: cap.frame,
-                studentCode: currentStudentCode || undefined,
-                studentName: currentStudentName || undefined
-              });
-            }
+            frame.contentWindow?.postMessage({ source: 'nagah-desktop-agent', action: 'screen_share_state', active: false }, '*');
           } catch {}
-        };
-        pushOnce();
-        liveScreenTimer = setInterval(pushOnce, 1200);
-      } else if (!shouldStream && liveScreenTimer) {
+        }
+        liveStreamMode = 'off';
+        return;
+      }
+      if (liveStreamMode === nextMode && liveScreenTimer) return;
+      if (liveScreenTimer) {
         clearInterval(liveScreenTimer);
         liveScreenTimer = null;
+      }
+      liveStreamMode = nextMode;
+      const isAutoPreview = nextMode === 'preview';
+      let pushInFlight = false;
+      const pushOnce = async () => {
+        if (pushInFlight) return;
+        pushInFlight = true;
+        try {
+          const cap = await window.nagahLabAgent?.captureScreenFrame?.();
+          if (cap && cap.ok && cap.frame) {
+            await window.nagahLabAgent?.pushScreenFrame?.({
+              frame: cap.frame,
+              studentCode: currentStudentCode || currentDeviceId || undefined,
+              studentName: currentStudentName || undefined,
+              isAutoPreview
+            });
+          }
+        } catch {}
+        finally {
+          pushInFlight = false;
+        }
+      };
+      pushOnce();
+      liveScreenTimer = setInterval(pushOnce, isAutoPreview ? 2500 : 350);
+      if (!isAutoPreview) {
+        try {
+          frame.contentWindow?.postMessage({ source: 'nagah-desktop-agent', action: 'screen_share_state', active: true }, '*');
+        } catch {}
       }
     }
 
@@ -570,8 +646,18 @@
         if (evt.type === 'session_locked' || evt.type === 'focus_lock') {
           lockReason.textContent = evt.reason || evt.message || 'يرجى الانتباه ومتابعة شرح المدرب الآن.';
           lockOverlay.classList.add('visible');
+          if (!lastRemoteLockActive && !isTrRole(appRole)) {
+            lastRemoteLockActive = true;
+            window.nagahLabAgent?.setUnlockState?.({ unlocked: false, desktopMode: 'locked' });
+          }
         } else if (evt.type === 'session_unlocked' || evt.type === 'focus_unlock') {
           lockOverlay.classList.remove('visible');
+          if (lastRemoteLockActive && !isTrRole(appRole)) {
+            lastRemoteLockActive = false;
+            if (startupUnlocked) {
+              window.nagahLabAgent?.setUnlockState?.({ unlocked: true, desktopMode: 'lab' });
+            }
+          }
         } else if (evt.type === 'request_screen_share' || evt.type === 'remote_control_start') {
           remoteBanner.textContent = evt.bannerText || 'تحت العرض المباشر للمدرب — يمكنك المتابعة بأمان';
           remoteBanner.classList.add('visible');
@@ -579,6 +665,13 @@
         } else if (evt.type === 'remote_control_stop') {
           remoteBanner.classList.remove('visible');
           updateLiveScreenStreaming(false);
+        } else if (evt.type === 'broadcast_screen_start') {
+          showToast('بدأ بث شاشة المدرب المباشرة', evt.trainerName ? `بواسطة ${evt.trainerName}` : 'تابع الشرح الآن');
+          try {
+            window.nagahLabAgent?.restoreFromBubble?.();
+          } catch {}
+        } else if (evt.type === 'broadcast_screen_stop') {
+          showToast('انتهى بث شاشة المدرب', 'يمكنك المتابعة على جهازك الآن');
         } else if (evt.type === 'notify_student') {
           showToast(evt.title || 'تنبيه من المدرب', evt.message || '');
         } else if (evt.type === 'student_laser_toggle') {
@@ -594,7 +687,10 @@
         } else if (evt.type === 'bubble_screen_share_stop') {
           remoteBanner.classList.remove('visible');
         } else if (evt.type === 'lock_pause_changed' && evt.lockPause) {
-          applyLockPauseState(evt.lockPause, { relockNow: !evt.lockPause.active });
+          const wasPaused = isLockPauseCurrentlyActive(currentLockPause);
+          const nextPaused = isLockPauseCurrentlyActive(evt.lockPause);
+          const shouldRelock = typeof evt.relockNow === 'boolean' ? evt.relockNow : (wasPaused && !nextPaused);
+          applyLockPauseState(evt.lockPause, { relockNow: shouldRelock });
         } else if (evt.type === 'end_session') {
           currentStudentCode = null;
           currentStudentName = null;
@@ -618,6 +714,10 @@
           syncRoleChrome();
         }
         currentDeviceId = s.deviceId || currentDeviceId || '';
+        if (currentDeviceId && currentDeviceId !== lastSyncedDeviceId) {
+          lastSyncedDeviceId = currentDeviceId;
+          postDeviceIdentityToFrame();
+        }
         updateProgressRing(s.updateProgress);
         updateConnectionChip(s.activeChannel, s.activeServerUrl);
 
@@ -649,18 +749,33 @@
           if (s.sessionState.currentStudentCode) currentStudentCode = s.sessionState.currentStudentCode;
           if (s.sessionState.currentStudentName) currentStudentName = s.sessionState.currentStudentName;
 
-          if (s.sessionState.sessionLocked || s.sessionState.focusLocked) {
+          const isRemoteLocked = Boolean(s.sessionState.sessionLocked || s.sessionState.focusLocked);
+          if (isRemoteLocked) {
             lockOverlay.classList.add('visible');
             lockStudentMeta.textContent = s.sessionState.currentStudentName
               ? `${s.sessionState.currentStudentName} (${s.sessionState.currentStudentCode || ''})`
               : 'جلسة معمل النجاح';
+            if (!lastRemoteLockActive && !isTrRole(appRole)) {
+              lastRemoteLockActive = true;
+              window.nagahLabAgent?.setUnlockState?.({ unlocked: false, desktopMode: 'locked' });
+            }
           } else {
             lockOverlay.classList.remove('visible');
+            if (lastRemoteLockActive && !isTrRole(appRole)) {
+              lastRemoteLockActive = false;
+              if (startupUnlocked) {
+                window.nagahLabAgent?.setUnlockState?.({ unlocked: true, desktopMode: 'lab' });
+              }
+            }
           }
-          const isStreaming = Boolean(s.sessionState.remoteControlActive || s.sessionState.screenShareActive);
-          if (isStreaming) {
+          const isActiveShare = Boolean(s.sessionState.remoteControlActive || s.sessionState.screenShareActive);
+          const isLanConnected = !isTrRole(appRole) && (s.activeChannel === 'local' || s.activeChannel === 'dual');
+          if (isActiveShare) {
             remoteBanner.classList.add('visible');
-            updateLiveScreenStreaming(true);
+            updateLiveScreenStreaming(true, 'active');
+          } else if (isLanConnected) {
+            remoteBanner.classList.remove('visible');
+            updateLiveScreenStreaming(true, 'preview');
           } else {
             remoteBanner.classList.remove('visible');
             updateLiveScreenStreaming(false);
@@ -686,6 +801,16 @@
           stars: typeof msg.stars === 'number' ? msg.stars : Number(msg.stars) || 0,
           rank: msg.rank !== undefined ? msg.rank : null,
           sessionActive: hasStudent
+        }).catch(() => {});
+      } else if (msg.action === 'screen_share_toggle') {
+        const nextActive = Boolean(msg.active);
+        if (msg.studentCode) currentStudentCode = msg.studentCode;
+        if (msg.studentName) currentStudentName = msg.studentName;
+        remoteBanner.classList.toggle('visible', nextActive);
+        updateLiveScreenStreaming(nextActive);
+        window.nagahLabAgent?.studentBubbleAction?.({
+          action: 'screen_share_toggle',
+          active: nextActive
         }).catch(() => {});
       } else if (msg.action === 'logout') {
         currentStudentCode = null;
@@ -821,11 +946,9 @@
               const targetUrl = `${activeServerBase}/trainer?appRole=tr&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
               loadPortalUrl(targetUrl, true);
             } else if (studentCodeToPass && data.unlockRole !== 'maintenance' && data.unlockRole !== 'admin') {
+              pendingAutoLoginCode = studentCodeToPass;
               const targetUrl = `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}&autoCode=${encodeURIComponent(studentCodeToPass)}`;
               loadPortalUrl(targetUrl, true);
-              try {
-                frame.contentWindow?.postMessage({ source: 'nagah-desktop-agent', action: 'auto_login', code: studentCodeToPass }, '*');
-              } catch {}
             } else {
               const targetUrl = `${activeServerBase}/lab?appRole=lab&agentDeviceId=${encodeURIComponent(currentDeviceId)}`;
               loadPortalUrl(targetUrl, true);

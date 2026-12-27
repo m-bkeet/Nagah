@@ -139,25 +139,27 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
 
   const modalContent = (
     <div
+      data-no-autofit="true"
       className="fixed inset-0 z-[100060] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 font-sans dir-rtl text-right"
       dir="rtl"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-5 sm:p-6 space-y-4"
+        data-no-autofit="true"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-4 sm:p-5 space-y-3"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex items-center justify-center shadow-md">
-              <Laptop className="w-5 h-5" />
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex items-center justify-center shadow-md shrink-0">
+              <Laptop className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white leading-tight">
                 تحديث تطبيق الديسكتوب والمنصة المحلية
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 الإصدار الحالي: <strong className="font-mono text-indigo-600 dark:text-indigo-400">v1.3.0</strong>
                 {isElectron ? ' (تطبيق ويندوز رسمي)' : ' (متصفح الويب / سحابي)'}
               </p>
@@ -168,44 +170,44 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Status Body */}
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {isChecking ? (
-            <div className="p-6 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 text-center space-y-2">
-              <Loader2 className="w-8 h-8 animate-spin text-indigo-600 dark:text-indigo-400 mx-auto" />
+            <div className="p-4 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 text-center space-y-2">
+              <Loader2 className="w-6 h-6 animate-spin text-indigo-600 dark:text-indigo-400 mx-auto" />
               <p className="text-xs font-black text-indigo-900 dark:text-indigo-200">
                 جاري الاتصال بخادم التحديثات وفحص أحدث الإصدارات...
               </p>
             </div>
           ) : updateStatus.type === 'up_to_date' ? (
-            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-700/60 flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
-                <CheckCircle2 className="w-5 h-5" />
+            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-700/60 flex items-start gap-2.5">
+              <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
+                <CheckCircle2 className="w-4 h-4" />
               </div>
-              <div className="space-y-1">
-                <h4 className="text-xs sm:text-sm font-black text-emerald-900 dark:text-emerald-200">
+              <div className="space-y-0.5">
+                <h4 className="text-xs font-black text-emerald-900 dark:text-emerald-200">
                   التطبيق محدث بالكامل ✓
                 </h4>
-                <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80 leading-relaxed">
-                  أنت تستخدم الإصدار الأحدث من منصة النجاح (v{updateStatus.version}). جميع ميزات المعمل والاتزامن تعمل بأعلى كفاءة.
+                <p className="text-[11px] text-emerald-800/85 dark:text-emerald-300/85 leading-relaxed">
+                  تستخدم الإصدار الأحدث (v{updateStatus.version}) — جميع ميزات المعمل والتزامن تعمل بأعلى كفاءة.
                 </p>
               </div>
             </div>
           ) : updateStatus.type === 'update_available' ? (
-            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 space-y-3">
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
-                  <Zap className="w-5 h-5" />
+            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
+                  <Zap className="w-4 h-4" />
                 </div>
-                <div className="space-y-1">
-                  <h4 className="text-xs sm:text-sm font-black text-amber-900 dark:text-amber-200">
+                <div className="space-y-0.5">
+                  <h4 className="text-xs font-black text-amber-900 dark:text-amber-200">
                     توفر إصدار جديد: v{updateStatus.version} 🎉
                   </h4>
-                  <p className="text-xs text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                  <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
                     {updateStatus.releaseNotes}
                   </p>
                 </div>
@@ -215,22 +217,22 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
                 type="button"
                 disabled={isUpdating}
                 onClick={handleStartUpdate}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all"
+                className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm transition-all"
               >
                 {isUpdating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 <span>بدء التحديث الآن وتثبيت الإصدار الجديد</span>
               </button>
             </div>
           ) : updateStatus.type === 'error' ? (
-            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-700/60 flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0 mt-0.5">
-                <AlertCircle className="w-5 h-5" />
+            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-700/60 flex items-start gap-2.5">
+              <div className="w-7 h-7 rounded-lg bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0 mt-0.5">
+                <AlertCircle className="w-4 h-4" />
               </div>
-              <div className="space-y-1">
-                <h4 className="text-xs sm:text-sm font-black text-rose-900 dark:text-rose-200">
+              <div className="space-y-0.5">
+                <h4 className="text-xs font-black text-rose-900 dark:text-rose-200">
                   تعذر التحقق من التحديثات تلقائياً
                 </h4>
-                <p className="text-xs text-rose-800/80 dark:text-rose-300/80 leading-relaxed">
+                <p className="text-[11px] text-rose-800/85 dark:text-rose-300/85 leading-relaxed">
                   {updateStatus.errorText}
                 </p>
               </div>
@@ -238,16 +240,11 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
           ) : null}
 
           {/* Manual Tools & Shortcut Info */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-2 text-xs">
-            <div className="flex items-center justify-between font-bold text-slate-800 dark:text-slate-200">
-              <span>اختصار إعدادات الديسكتوب السريعة:</span>
-              <kbd className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-indigo-600 dark:text-indigo-400" dir="ltr">
-                Ctrl + Shift + Alt + S
-              </kbd>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              إذا كنت تستخدم تطبيق سطح المكتب (Desktop App)، يمكنك في أي وقت فتح نافذة الإعدادات والتحقق من التحديثات من داخل التطبيق أو الضغط على زر إعادة الفحص أدناه.
-            </p>
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-bold text-slate-700 dark:text-slate-300">اختصار إعدادات الديسكتوب:</span>
+            <kbd className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shrink-0" dir="ltr">
+              Ctrl + Shift + Alt + S
+            </kbd>
           </div>
         </div>
 

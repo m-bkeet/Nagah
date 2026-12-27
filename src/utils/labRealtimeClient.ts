@@ -39,6 +39,47 @@ export function connectLabWebSocket(options: {
     }
   };
 
+  const resolveLanWsBase = (): string | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const urlParams = new URLSearchParams(window.location.search || '');
+      const paramVal = (urlParams.get('lanServer') || '').trim();
+      if (paramVal) {
+        try {
+          const parsed = new URL(paramVal);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'ws:' || parsed.protocol === 'wss:') {
+            localStorage.setItem('nagah_lan_server_url', parsed.origin.replace(/^ws/i, 'http'));
+          }
+        } catch {}
+      }
+      const rawCandidate =
+        paramVal ||
+        String((window as any).__NAGAH_LAN_SERVER__ || '').trim() ||
+        String(localStorage.getItem('nagah_lan_server_url') || '').trim();
+      if (!rawCandidate) return null;
+      const parsed = new URL(rawCandidate);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:' && parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+        return null;
+      }
+      // Avoid mixed-content block if page is https and target is plain ws:// on a non-local host
+      const isLocalTarget =
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1' ||
+        /^10\./.test(parsed.hostname) ||
+        /^192\.168\./.test(parsed.hostname) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(parsed.hostname);
+      if (window.location.protocol === 'https:' && (parsed.protocol === 'http:' || parsed.protocol === 'ws:') && !isLocalTarget) {
+        return null;
+      }
+      const wsProto = parsed.protocol === 'https:' || parsed.protocol === 'wss:' ? 'wss:' : 'ws:';
+      return `${wsProto}//${parsed.host}`;
+    } catch {
+      return null;
+    }
+  };
+
+  const customLanWsBase = resolveLanWsBase();
+
   const buildUrl = () => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const qs = new URLSearchParams();
@@ -47,12 +88,14 @@ export function connectLabWebSocket(options: {
     if (options.branchId) qs.set('branchId', options.branchId);
     if (options.studentCode) qs.set('code', options.studentCode);
     if (options.studentName) qs.set('name', options.studentName);
-    return `${proto}//${window.location.host}/ws/lab?${qs.toString()}`;
+    const base = customLanWsBase || `${proto}//${window.location.host}`;
+    return `${base}/ws/lab?${qs.toString()}`;
   };
 
   const isServerlessWsUnsupported =
     typeof window !== 'undefined' &&
-    /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
+    /(^|\.)vercel\.app$/i.test(window.location.hostname || '') &&
+    !customLanWsBase;
 
   if (isServerlessWsUnsupported) {
     options.onStatusChange?.(false);

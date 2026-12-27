@@ -92,8 +92,15 @@ import { CelebrationBalloonsOverlay } from '../components/CelebrationBalloonsOve
 import { AllInOneLessonPlanModal } from '../components/trainer/AllInOneLessonPlanModal';
 import { LectureRecapManager } from '../components/homeworks/LectureRecapManager';
 import { QuickLectureRecapCard } from '../components/session/QuickLectureRecapCard';
-import { SessionRevisionPlanBar } from '../components/session/SessionRevisionPlanBar';
+import { SessionRevisionPlanBar, CustomRevisionPlanOverride } from '../components/session/SessionRevisionPlanBar';
 import { LabPresentationStudio } from '../components/session/LabPresentationStudio';
+import { FinalRevisionStudio } from '../components/session/FinalRevisionStudio';
+import {
+  ALL_REVISION_PACKS,
+  detectRevisionPackForContext,
+  buildInteractiveExamPayloadForModel
+} from '../data/revisionPacksRegistry';
+import { buildStructuredGroupOptgroups, isArabicTrackGroup } from '../utils/groupHierarchy';
 import { SessionCeremonyModal } from '../components/SessionCeremonyModal';
 import { KahootStudio } from '../components/kahoot/KahootStudio';
 import { audioService } from '../services/audioService';
@@ -181,15 +188,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [nagahHootInitialBook, setNagahHootInitialBook] = useState<{ id: string; fileName: string; fileUrl?: string } | null>(null);
 
   // Main Active Tab (persisted across portal/view navigation)
-  const [activeTab, setActiveTabState] = useState<'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams'>(() => {
+  const [activeTab, setActiveTabState] = useState<'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams' | 'final_revision'>(() => {
     try {
       const saved = sessionStorage.getItem('nagah_trainer_session_tab_v1');
-      if (saved === 'activities' || saved === 'studio' || saved === 'roster' || saved === 'recap' || saved === 'calendar' || saved === 'exams') {
+      if (saved === 'activities' || saved === 'studio' || saved === 'roster' || saved === 'recap' || saved === 'calendar' || saved === 'exams' || saved === 'final_revision') {
         return saved;
       }
     } catch {}
     return initialTab;
   });
+  const [seedingGrade6Models, setSeedingGrade6Models] = useState(false);
   const prevInitialTabRef = useRef(initialTab);
   useEffect(() => {
     if (prevInitialTabRef.current !== initialTab) {
@@ -200,12 +208,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       } catch {}
     }
   }, [initialTab]);
-  const setActiveTab = useCallback((tab: 'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams') => {
+  const setActiveTab = useCallback((tab: 'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams' | 'final_revision') => {
     setActiveTabState(tab);
     try {
       sessionStorage.setItem('nagah_trainer_session_tab_v1', tab);
     } catch {}
-    onActiveTabChange?.(tab);
+    if (tab !== 'final_revision') {
+      onActiveTabChange?.(tab);
+    }
   }, [onActiveTabChange]);
 
   const isTrainerScoped = Boolean(trainerScope?.trainer);
@@ -280,6 +290,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [filterMode, setFilterMode] = useState<'present' | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showRevisionPlanBar, setShowRevisionPlanBar] = useState<boolean>(true);
+  const [finalRevisionPlanOverride, setFinalRevisionPlanOverride] = useState<CustomRevisionPlanOverride | null>(null);
+  const [showActivitiesBankPicker, setShowActivitiesBankPicker] = useState<boolean>(false);
+  const [activitiesBankLang, setActivitiesBankLang] = useState<'en' | 'ar'>('en');
+  const [activitiesBankSearch, setActivitiesBankSearch] = useState<string>('');
   const [isLabInboxOpen, setIsLabInboxOpen] = useState<boolean>(false);
   const [labInboxInitialTab, setLabInboxInitialTab] = useState<'hands' | 'messages' | 'screens' | undefined>(undefined);
   const [labRaisedHands, setLabRaisedHands] = useState<TrainerRaisedHand[]>([]);
@@ -903,18 +917,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     } catch {}
 
-    // Zero-quota local RAM sync while visible — 0 idle polling on Vercel remote hosts
-    const isVercelHost =
-      typeof window !== 'undefined' && /(^|\.)vercel\.app$/i.test(window.location.hostname || '');
-    const labPollIntervalMs = isVercelHost ? 0 : trainerWsConnected ? 15000 : 6000;
-    const labPollTimer =
-      labPollIntervalMs > 0
-        ? setInterval(() => {
-            if (typeof document !== 'undefined' && document.hidden) return;
-            loadDevices();
-            fetchActiveLabState();
-          }, labPollIntervalMs)
-        : null;
+    // Adaptive polling: zero-quota WS push when connected on LAN, 5s HTTP polling fallback on Vercel/remote when WS isn't connected
+    const labPollIntervalMs = trainerWsConnected ? 15000 : 5000;
+    const labPollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadDevices();
+      fetchActiveLabState();
+    }, labPollIntervalMs);
 
     window.addEventListener('focus', handleFocus);
     window.addEventListener('nagah_trainee_mutated', handleTraineeMutated);
@@ -1020,7 +1029,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     }
 
     return (devices || []).filter((d: any) => {
-      if (!d || !d.isOnline) return false;
+      if (!d || (!d.isOnline && d.status !== 'online' && d.status !== 'locked')) return false;
       if (!(d.currentTraineeId || d.currentTraineeCode || d.currentTraineeName)) return false;
       const devId = d.currentTraineeId ? String(d.currentTraineeId) : '';
       const devCode = d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : '';
@@ -2328,7 +2337,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [selectedExamResults, setSelectedExamResults] = useState<RichExamResult[]>([]);
   const [isLoadingExamResults, setIsLoadingExamResults] = useState(false);
   const [examRosterFilter, setExamRosterFilter] = useState<'all' | 'graded' | 'pending' | 'in_progress' | 'online' | 'offline' | 'cheat'>('all');
-  const [examRosterScope, setExamRosterScope] = useState<'same_grade' | 'exam_group' | 'all_students'>('exam_group');
+  const [examRosterScope, setExamRosterScope] = useState<'current_group' | 'exam_group' | 'same_grade' | 'all_students'>('current_group');
   const [isSavedExamsDrawerOpen, setIsSavedExamsDrawerOpen] = useState<boolean>(false);
   const [showMoreExamActions, setShowMoreExamActions] = useState<boolean>(false);
   const [inlineDraftScores, setInlineDraftScores] = useState<
@@ -2730,6 +2739,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   (g as any).traineeIds.includes(t.id)
               ) ||
               resultByTraineeId.has(t.id)
+            );
+          })
+        : examRosterScope === 'current_group' && effectiveGroup
+        ? trainees.filter((t) => {
+            const gId = t.groupId || (t as any).currentGroupId;
+            return (
+              gId === effectiveGroup.id ||
+              (Array.isArray((effectiveGroup as any).traineeIds) && (effectiveGroup as any).traineeIds.includes(t.id))
             );
           })
         : targetGroup
@@ -3807,16 +3824,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               ) : (
                 <option value="all_branch">كل طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
               )}
-              {branchGroups.map(g => {
-                const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
-                const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
-                const isNow = scheduleMatch.reason === 'live_now' && scheduleMatch.group?.id === g.id;
-                return (
-                  <option key={g.id} value={g.id}>
-                    {isNow ? '● الآن: ' : ''}{g.name}{crsName ? ` (${crsName})` : ''} [{count}]
-                  </option>
-                );
-              })}
+              {buildStructuredGroupOptgroups(branchGroups, courses).map((sec) => (
+                <optgroup key={sec.key} label={sec.label}>
+                  {sec.groups.map((g) => {
+                    const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
+                    const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
+                    const isNow = scheduleMatch.reason === 'live_now' && scheduleMatch.group?.id === g.id;
+                    return (
+                      <option key={g.id} value={g.id}>
+                        {isNow ? '● الآن: ' : ''}{g.name}{crsName ? ` (${crsName})` : ''} [{count}]
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              ))}
             </select>
 
             <button
@@ -3898,6 +3919,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             >
               <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
               <span>الاختبارات</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('final_revision')}
+              title="وضع المراجعة النهائية (شرائح + مؤقت المحاضرة + عجلة الإنقاذ التفاعلية)"
+              className={`h-7 px-2.5 rounded-lg font-black text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+                activeTab === 'final_revision'
+                  ? 'bg-gradient-to-l from-indigo-600 to-amber-500 text-white border-indigo-700 shadow-xs'
+                  : 'bg-gradient-to-l from-amber-50 to-indigo-50 dark:from-amber-950/50 dark:to-indigo-950/60 text-indigo-900 dark:text-amber-200 border-amber-300/80 dark:border-amber-700/60 hover:border-amber-500'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>المراجعة النهائية</span>
             </button>
           </div>
 
@@ -4074,8 +4109,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           >
             <option value="auto">🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}</option>
             <option value="all_branch">كل الطلاب</option>
-            {branchGroups.map(g => (
-              <option key={g.id} value={g.id}>{g.name}</option>
+            {buildStructuredGroupOptgroups(branchGroups, courses).map((sec) => (
+              <optgroup key={sec.key} label={sec.label}>
+                {sec.groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <button
@@ -4342,6 +4381,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           matchedTimeRange={selectedGroupId === 'auto' ? scheduleMatch.matchedTimeRange : undefined}
           activeTab={activeTab}
           onJumpTab={setActiveTab}
+          customPlanOverride={activeTab === 'final_revision' ? finalRevisionPlanOverride : null}
         />
       )}
 
@@ -4728,21 +4768,225 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 />
 
                 {/* Launch Buttons Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <button
                     onClick={handleLaunchMCQ}
                     className="px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer text-xs sm:text-sm font-black"
                   >
-                    <span>🎯 إطلاق سؤال 4 خيارات (A / B / C / D)</span>
+                    <span>🎯 إطلاق 4 خيارات (A–D)</span>
                   </button>
 
                   <button
                     onClick={handleLaunchTrueFalse}
                     className="px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer text-xs sm:text-sm font-black"
                   >
-                    <span>⚖️ إطلاق سؤال صح أو خطأ (True / False)</span>
+                    <span>⚖️ إطلاق صح أو خطأ</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivitiesBankLang(
+                        isArabicTrackGroup(`${effectiveGroup?.name || ''} ${activeCourseForLab?.name || ''}`) ? 'ar' : 'en'
+                      );
+                      setShowActivitiesBankPicker((v) => !v);
+                    }}
+                    className="px-4 py-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer text-xs sm:text-sm font-black"
+                  >
+                    <span>📚 اختيار من بنك أسئلة الصف</span>
                   </button>
                 </div>
+
+                {/* Inline Grade-Scoped Question Bank Picker */}
+                {showActivitiesBankPicker && (() => {
+                  const ctxText = `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`;
+                  const matchedPack = detectRevisionPackForContext(ctxText);
+                  const gMeta = detectCurriculumGradeKey(ctxText);
+                  const rawItems: Array<{
+                    id: string;
+                    type: 'choices' | 'true_false';
+                    textEn: string;
+                    textAr: string;
+                    optionsEn: string[];
+                    optionsAr: string[];
+                    correctAnswer: string;
+                    label: string;
+                  }> = matchedPack
+                    ? matchedPack.allQuestions.map((q) => ({
+                        id: q.id,
+                        type: q.type === 'true_false' ? 'true_false' : 'choices',
+                        textEn: q.text,
+                        textAr: q.textAr || q.text,
+                        optionsEn: q.options || [],
+                        optionsAr: q.optionsAr || q.options || [],
+                        correctAnswer: q.correctAnswer,
+                        label: `Lesson ${q.lesson}`
+                      }))
+                    : getCurriculumExamQuestions(
+                        gMeta.gradeLabel || effectiveGroup?.name || 'سادس',
+                        activitiesBankLang,
+                        `activities-${effectiveGroup?.id || 'default'}`,
+                        { questionCount: 50 }
+                      )
+                        .filter((q: any) => q.questionType === 'mcq' || q.questionType === 'true_false')
+                        .map((q: any, idx: number) => ({
+                          id: String(q.id || `bank-${idx}`),
+                          type: q.questionType === 'true_false' ? 'true_false' : 'choices',
+                          textEn: String(q.questionText || ''),
+                          textAr: String(q.questionTextAr || q.questionTranslationAr || q.questionText || ''),
+                          optionsEn: Array.isArray(q.options) ? q.options : ['True', 'False'],
+                          optionsAr: Array.isArray(q.optionsAr) ? q.optionsAr : Array.isArray(q.options) ? q.options : ['صح', 'خطأ'],
+                          correctAnswer: String(q.correctAnswer || ''),
+                          label: String(q.lessonTitle || '')
+                        }));
+
+                  const qLower = activitiesBankSearch.trim().toLowerCase();
+                  const filtered = qLower
+                    ? rawItems.filter(
+                        (it) =>
+                          it.textEn.toLowerCase().includes(qLower) ||
+                          it.textAr.toLowerCase().includes(qLower) ||
+                          it.label.toLowerCase().includes(qLower)
+                      )
+                    : rawItems;
+
+                  const launchPickedQuestion = async (it: (typeof rawItems)[number]) => {
+                    const isAr = activitiesBankLang === 'ar';
+                    const qText = isAr ? it.textAr : it.textEn;
+                    const colors = [
+                      'bg-rose-600 hover:bg-rose-500',
+                      'bg-blue-600 hover:bg-blue-500',
+                      'bg-amber-500 hover:bg-amber-400',
+                      'bg-emerald-600 hover:bg-emerald-500'
+                    ];
+                    const keys = ['A', 'B', 'C', 'D'];
+                    const opts =
+                      it.type === 'true_false'
+                        ? [
+                            { key: 'true', label: isAr ? 'صح ✅' : 'True ✅', color: 'bg-emerald-600 hover:bg-emerald-500' },
+                            { key: 'false', label: isAr ? 'خطأ ❌' : 'False ❌', color: 'bg-rose-600 hover:bg-rose-500' }
+                          ]
+                        : (isAr ? it.optionsAr : it.optionsEn).slice(0, 4).map((optLabel, oi) => ({
+                            key: keys[oi],
+                            label: `${keys[oi]}: ${optLabel}`,
+                            color: colors[oi]
+                          }));
+
+                    let resolvedCorrect = '';
+                    if (it.type === 'true_false') {
+                      resolvedCorrect = /^true|صح/i.test(it.correctAnswer) ? 'true' : 'false';
+                    } else {
+                      const cIdx = it.optionsEn.findIndex((o) => o === it.correctAnswer);
+                      if (cIdx >= 0 && keys[cIdx]) resolvedCorrect = keys[cIdx];
+                    }
+
+                    try {
+                      const res = await fetch('/api/lab/quick-question/broadcast', {
+                        method: 'POST',
+                        headers: getStaffAuthHeaders(true),
+                        body: JSON.stringify({
+                          type: it.type,
+                          questionText: qText,
+                          correctAnswer: resolvedCorrect,
+                          groupId: effectiveGroup?.id || undefined,
+                          groupName: effectiveGroup?.name || undefined,
+                          courseId: activeCourseForLab?.id || effectiveGroup?.courseId || undefined,
+                          gradeKey: gMeta.gradeKey !== 'general' ? gMeta.gradeKey : undefined,
+                          gradeLabel: gMeta.gradeKey !== 'general' ? gMeta.gradeLabel : undefined,
+                          options: opts
+                        })
+                      });
+                      const data = await res.json();
+                      if (data.success) {
+                        setActiveQuickQuestion(data.question);
+                        setShowActivitiesBankPicker(false);
+                        audioService.playChime();
+                        showToast('🚀 تم بث السؤال المختار من البنك لجميع طلاب المجموعة!', 'success');
+                      } else {
+                        showToast(data.error || 'تعذر بث السؤال', 'error');
+                      }
+                    } catch {
+                      showToast('تعذر الاتصال بالخادم لبث السؤال', 'error');
+                    }
+                  };
+
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-black text-indigo-800 dark:text-indigo-200">
+                          بنك أسئلة {matchedPack ? matchedPack.gradeLabel : gMeta.gradeLabel || 'الصف الحالي'} ({filtered.length} سؤال)
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <div className="inline-flex bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setActivitiesBankLang('en')}
+                              className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${
+                                activitiesBankLang === 'en' ? 'bg-indigo-600 text-white' : 'text-slate-600'
+                              }`}
+                            >
+                              EN
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setActivitiesBankLang('ar')}
+                              className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${
+                                activitiesBankLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600'
+                              }`}
+                            >
+                              عربي
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowActivitiesBankPicker(false)}
+                            className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-black cursor-pointer"
+                          >
+                            إغلاق
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={activitiesBankSearch}
+                        onChange={(e) => setActivitiesBankSearch(e.target.value)}
+                        placeholder="ابحث داخل أسئلة الصف أو رقم الدرس..."
+                        className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                      />
+
+                      <div className="max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+                        {filtered.slice(0, 30).map((it) => (
+                          <div
+                            key={it.id}
+                            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="text-[10px] font-bold text-slate-500">
+                                {it.type === 'true_false' ? 'صح / خطأ' : 'اختيار من متعدد'}{it.label ? ` · ${it.label}` : ''}
+                              </div>
+                              <div
+                                dir={activitiesBankLang === 'ar' ? 'rtl' : 'ltr'}
+                                className={`text-xs font-bold text-slate-900 dark:text-white leading-snug ${
+                                  activitiesBankLang === 'ar' ? 'text-right' : 'text-left'
+                                }`}
+                              >
+                                {activitiesBankLang === 'ar' ? it.textAr : it.textEn}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => launchPickedQuestion(it)}
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black shrink-0 cursor-pointer"
+                            >
+                              بث الآن
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               /* ACTIVE QUESTION DISPLAY ON PROJECTOR */
@@ -6124,9 +6368,121 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       )}
 
+      {/* 4C. FINAL REVISION MODE (STRICT PER-GRADE: UNIFIED PLAN BAR + SLIDES + FORTUNE WHEEL & PEER RESCUE) */}
+      {activeTab === 'final_revision' && (() => {
+        const autoPack = detectRevisionPackForContext(
+          `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`
+        );
+        return (
+          <div className="animate-fadeIn">
+            <FinalRevisionStudio
+              pack={autoPack}
+              students={currentGroupTrainees.map((t) => ({
+                id: t.id,
+                code: t.code || t.id,
+                fullName: t.fullName || t.name || 'طالب',
+                totalPoints: Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0)),
+                isPresent: attendanceMap[t.id] === 'present' || attendanceMap[t.id] === 'late',
+                isOnlineInLab: Boolean(getOnlineDeviceForTrainee(t)),
+                raw: t
+              }))}
+              groupId={effectiveGroup?.id || ''}
+              groupName={effectiveGroup?.name || ''}
+              courseId={activeCourseForLab?.id || effectiveGroup?.courseId || ''}
+              courseName={activeCourseForLab?.name || activeCourseForLab?.title || ''}
+              trainerName={scopedTrainer?.name || user?.fullName || 'المحاضر'}
+              branchId={activeBranchId || 'global'}
+              onShowToast={showToast}
+              onAwardPointsToStudent={(student, pts, reason) => handleAwardPoints(student, pts, reason)}
+              onRevisionPlanChange={setFinalRevisionPlanOverride}
+            />
+          </div>
+        );
+      })()}
+
       {/* 7. TAB 5: EXAMS, PDF-TO-LAB & INCREMENTAL PAPER GRADING HUB */}
       {activeTab === 'exams' && (
         <div className="space-y-4 animate-fadeIn">
+          {/* Official 10 Revision Models Quick Launcher (strictly matched per grade: Grade 6 -> Grade 6, Prep 1 -> Prep 1, etc.) */}
+          {(() => {
+            const matchedPack = detectRevisionPackForContext(
+              `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`
+            );
+            if (!matchedPack) return null;
+            const handlePublishPackModelsForGroup = async () => {
+              const targetCourseId = activeCourseForLab?.id || effectiveGroup?.courseId || courses[0]?.id;
+              if (!targetCourseId) {
+                showToast(`اختر مجموعة ${matchedPack.gradeLabel} أولاً`, 'warning');
+                return;
+              }
+              setSeedingGrade6Models(true);
+              try {
+                let added = 0;
+                const createdExams: Exam[] = [];
+                for (const model of matchedPack.models) {
+                  const exists = examsList.some(
+                    (e) =>
+                      String(e.title || '').trim().toLowerCase() === model.title.toLowerCase() &&
+                      (!effectiveGroup?.id || e.groupId === effectiveGroup.id)
+                  );
+                  if (exists) continue;
+                  const payload = buildInteractiveExamPayloadForModel(model, {
+                    courseId: targetCourseId,
+                    groupId: effectiveGroup?.id,
+                    branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : 'branch-1',
+                    trainerId: scopedTrainer?.id
+                  });
+                  const res = await fetch('/api/exams/create-full', {
+                    method: 'POST',
+                    headers: getStaffAuthHeaders(true),
+                    body: JSON.stringify(payload)
+                  }).then((r) => r.json());
+                  if (res?.success && res.exam) {
+                    createdExams.push(res.exam);
+                    added += 1;
+                  }
+                }
+                if (createdExams.length > 0) {
+                  setExamsList((prev) => [...createdExams, ...prev]);
+                  setSelectedExamId(createdExams[0].id);
+                }
+                showToast(
+                  added > 0
+                    ? `تم تجهيز ونشر ${added} نموذج من نماذج المراجعة النهائية (${matchedPack.gradeLabel}) لهذه المجموعة!`
+                    : `جميع النماذج الـ ${matchedPack.models.length} (${matchedPack.gradeLabel}) جاهزة بالفعل في القائمة`,
+                  'success'
+                );
+              } finally {
+                setSeedingGrade6Models(false);
+              }
+            };
+            const readyCount = matchedPack.models.filter((m) =>
+              examsList.some((e) => String(e.title || '').trim().toLowerCase() === m.title.toLowerCase())
+            ).length;
+            return (
+              <div className="px-4 py-2.5 rounded-2xl bg-gradient-to-l from-indigo-50 via-white to-amber-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-amber-950/30 border border-indigo-200 dark:border-indigo-800/60 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-black text-indigo-950 dark:text-indigo-200">
+                  <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>
+                    نماذج المراجعة النهائية الرسمية — {matchedPack.gradeLabel} ({matchedPack.models[0]?.title.replace(/\s*-\s*Model\s*1$/i, '')} · Model 1..{matchedPack.models.length}): {readyCount}/{matchedPack.models.length} جاهز
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={seedingGrade6Models}
+                  onClick={handlePublishPackModelsForGroup}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-black cursor-pointer shadow-xs"
+                >
+                  {seedingGrade6Models
+                    ? 'جاري تجهيز النماذج...'
+                    : readyCount < matchedPack.models.length
+                    ? `تجهيز الـ ${matchedPack.models.length} نماذج للمجموعة الآن`
+                    : `تحديث النماذج الـ ${matchedPack.models.length}`}
+                </button>
+              </div>
+            );
+          })()}
+
           {/* Calm 3D Soft-Colored Action Strip */}
           <div className="bg-gradient-to-b from-white via-rose-50/25 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 border border-rose-200/70 dark:border-slate-700/80 border-b-[4px] border-b-rose-200/90 dark:border-b-rose-900/70 rounded-2xl px-3 sm:px-4 py-3 shadow-[0_6px_18px_-6px_rgba(244,63,94,0.14)] dark:shadow-[0_8px_22px_-6px_rgba(0,0,0,0.5)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 w-full max-w-full min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -6163,16 +6519,49 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     {prioritizedExams.length === 0 ? (
                       <option value="">لا توجد اختبارات مطابقة</option>
                     ) : (
-                      prioritizedExams.map((ex) => {
-                        const matchScore = getExamMatchScore(ex);
-                        const isLive = activeBroadcast?.examId === ex.id;
-                        const prefix = isLive ? '🔴 ' : matchScore === 3 ? '★ ' : matchScore === 2 ? '◆ ' : '';
-                        return (
-                          <option key={ex.id} value={ex.id}>
-                            {prefix}{ex.title} ({ex.totalMarks} د)
-                          </option>
-                        );
-                      })
+                      <>
+                        {(() => {
+                          const modelRegex = /-\s*model\s*\d+/i;
+                          const matchedOrLive = prioritizedExams.filter(
+                            (ex) => activeBroadcast?.examId === ex.id || (getExamMatchScore(ex) >= 2 && !modelRegex.test(ex.title || ''))
+                          );
+                          const revisionModels = prioritizedExams.filter(
+                            (ex) => activeBroadcast?.examId !== ex.id && modelRegex.test(ex.title || '')
+                          );
+                          const others = prioritizedExams.filter(
+                            (ex) => !matchedOrLive.includes(ex) && !revisionModels.includes(ex)
+                          );
+                          const renderOpt = (ex: Exam) => {
+                            const matchScore = getExamMatchScore(ex);
+                            const isLive = activeBroadcast?.examId === ex.id;
+                            const prefix = isLive ? '🔴 ' : matchScore === 3 ? '★ ' : matchScore === 2 ? '◆ ' : '';
+                            return (
+                              <option key={ex.id} value={ex.id}>
+                                {prefix}{ex.title} ({ex.totalMarks} د)
+                              </option>
+                            );
+                          };
+                          return (
+                            <>
+                              {matchedOrLive.length > 0 && (
+                                <optgroup label="اختبارات المجموعة الحالية">
+                                  {matchedOrLive.map(renderOpt)}
+                                </optgroup>
+                              )}
+                              {revisionModels.length > 0 && (
+                                <optgroup label="نماذج المراجعة النهائية">
+                                  {revisionModels.map(renderOpt)}
+                                </optgroup>
+                              )}
+                              {others.length > 0 && (
+                                <optgroup label="اختبارات أخرى">
+                                  {others.map(renderOpt)}
+                                </optgroup>
+                              )}
+                            </>
+                          );
+                        })()}
+                      </>
                     )}
                   </select>
                   <button
@@ -6185,7 +6574,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     }`}
                     title="التبديل بين اختبارات المجموعة والصف أو كل الاختبارات"
                   >
-                    {examListScopeFilter === 'matching' ? `المجموعة والصف (${matchingExamsCount})` : `الكل (${examsList.length})`}
+                    {examListScopeFilter === 'matching' ? `المجموعة الحالية (${matchingExamsCount})` : `الكل (${examsList.length})`}
                   </button>
                 </div>
               )}
@@ -7495,9 +7884,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           </h4>
                         <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
                           {([
-                            { id: 'same_grade', label: 'كل مجموعات نفس الصف' },
-                            { id: 'exam_group', label: 'مجموعة الاختبار فقط' },
-                            { id: 'all_students', label: 'كل طلاب المركز' }
+                            { id: 'current_group', label: 'المجموعة الحالية' },
+                            { id: 'exam_group', label: 'مجموعات الاختبار' },
+                            { id: 'same_grade', label: 'كل مجموعات الصف' }
                           ] as const).map((sc) => (
                             <button
                               key={sc.id}
@@ -8708,7 +9097,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         return (
           <div
             data-no-autofit="true"
-            className="fixed inset-0 z-[95] bg-slate-950/92 h-[100dvh] w-screen overflow-hidden p-0 flex items-stretch justify-stretch"
+            className="fixed inset-0 z-[95] bg-slate-100 dark:bg-slate-950 h-[100dvh] w-screen overflow-hidden p-0 flex items-stretch justify-stretch"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 closeNagahHootSilently();

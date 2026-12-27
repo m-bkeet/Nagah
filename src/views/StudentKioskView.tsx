@@ -20,6 +20,7 @@ import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
 import { isLockedToPwaScope } from '../utils/pwaContext';
 import { PublicStudentPortalView, LabTrainerPreviewSession } from './PublicStudentPortalView';
 import { BookletAnnotationLayer } from '../components/session/BookletAnnotationLayer';
+import { StudentRevisionWheelOverlay } from '../components/student/StudentRevisionWheelOverlay';
 import {
   CheckCircle2,
   Hand,
@@ -1118,11 +1119,61 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     updatedAt?: number;
   } | null>(null);
   const [liveScreenFrame, setLiveScreenFrame] = useState<string>('');
-  const [liveScreenLaser, setLiveScreenLaser] = useState<{ x: number; y: number } | null>(null);
+  const [liveScreenLaser, setLiveScreenLaser] = useState<{
+    x: number;
+    y: number;
+    mode?: 'cursor' | 'laser' | 'spotlight';
+    clicking?: boolean;
+  } | null>(null);
+  const [webrtcStream, setWebrtcStream] = useState<MediaStream | null>(null);
+  const webrtcPcRef = useRef<RTCPeerConnection | null>(null);
+  const webrtcVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [confusedActive, setConfusedActive] = useState(false);
+  const [studentSpotlight, setStudentSpotlight] = useState<{
+    active: boolean;
+    studentCode: string;
+    studentName: string;
+    latestFrame: string;
+  } | null>(null);
+  const [whisperIncoming, setWhisperIncoming] = useState<{ active: boolean; trainerName: string } | null>(null);
+  const [whisperAudioStream, setWhisperAudioStream] = useState<MediaStream | null>(null);
+  const whisperPcRef = useRef<RTCPeerConnection | null>(null);
+  const whisperAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [revisionArenaState, setRevisionArenaState] = useState<any>(null);
+  const [revisionCheerBursts, setRevisionCheerBursts] = useState<
+    Array<{ id: string; fromStudentName: string; emoji: string; giftPoints: number }>
+  >([]);
   const [studentShareTool, setStudentShareTool] = useState<'none' | 'pen' | 'laser'>('none');
   const [localStudentLaser, setLocalStudentLaser] = useState<{ x: number; y: number } | null>(null);
   const studentAnnoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const studentAnnoDrawingRef = useRef<boolean>(false);
+
+  const attachWebrtcVideoRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      webrtcVideoRef.current = el;
+      if (el && webrtcStream && el.srcObject !== webrtcStream) {
+        el.srcObject = webrtcStream;
+        el.play().catch(() => {});
+      }
+    },
+    [webrtcStream]
+  );
+
+  useEffect(() => {
+    if (webrtcVideoRef.current && webrtcStream) {
+      if (webrtcVideoRef.current.srcObject !== webrtcStream) {
+        webrtcVideoRef.current.srcObject = webrtcStream;
+      }
+      webrtcVideoRef.current.play().catch(() => {});
+    }
+  }, [webrtcStream, liveScreenState?.isSharing, isShareFullscreen]);
+
+  useEffect(() => {
+    if (whisperAudioRef.current && whisperAudioStream) {
+      whisperAudioRef.current.srcObject = whisperAudioStream;
+      whisperAudioRef.current.play().catch(() => {});
+    }
+  }, [whisperAudioStream]);
 
   const [pushedFile, setPushedFile] = useState<PushedFileItem | null>(null);
   const [sharedFilesHistory, setSharedFilesHistory] = useState<PushedFileItem[]>([]);
@@ -1217,7 +1268,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const ackedQuestionIdRef = useRef<string>('');
   const ackedHootRoomIdRef = useRef<string>('');
   const pendingImmediateAckRef = useRef<boolean>(false);
+  const hydrationRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fetchKioskPulseRef = useRef<(code?: string) => void>(() => {});
+
+  const pendingAutoCodeRef = useRef<string>('');
 
   const clearKioskStudentStorage = useCallback(() => {
     try {
@@ -1226,12 +1280,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       localStorage.removeItem('student_session_password');
       sessionStorage.removeItem('nagah_student_portal_token');
     } catch {}
-    setStudentCodeInput('');
+    if (!pendingAutoCodeRef.current) {
+      setStudentCodeInput('');
+    }
   }, []);
 
   // Never keep previous student credentials cached on a shared lab PC
   useEffect(() => {
-    if (!currentTrainee) {
+    if (!currentTrainee && !pendingAutoCodeRef.current) {
       clearKioskStudentStorage();
     }
   }, [currentTrainee, clearKioskStudentStorage]);
@@ -1253,7 +1309,6 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   }, [currentTrainee?.id, currentTrainee?.code, currentTrainee?.studentCode, currentTrainee?.name, currentTrainee?.fullName, currentTrainee?.photo, currentTrainee?.photoUrl, currentTrainee?.avatar, currentTrainee?.points, currentTrainee?.totalPoints, currentTrainee?.stars, currentTrainee?.rank]);
 
   // Listen to radial floating bubble laser toggle and agent auto-login from Windows Lab Agent
-  const pendingAutoCodeRef = useRef<string>('');
   useEffect(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
@@ -1279,7 +1334,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         const nextActive = Boolean(msg.active);
         setStudentShareTool(nextActive ? 'laser' : 'none');
         if (!nextActive) setLocalStudentLaser(null);
+      } else if (msg.source === 'nagah-desktop-agent' && msg.action === 'device_identity' && msg.deviceId) {
+        try {
+          localStorage.setItem('nagah_lab_device_id', String(msg.deviceId).trim());
+        } catch {}
       } else if (msg.source === 'nagah-desktop-agent' && msg.action === 'auto_login' && msg.code) {
+        if (msg.deviceId) {
+          try {
+            localStorage.setItem('nagah_lab_device_id', String(msg.deviceId).trim());
+          } catch {}
+        }
         const code = String(msg.code).trim();
         if (code) {
           pendingAutoCodeRef.current = code;
@@ -1296,6 +1360,39 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   isNagahHootOpenRef.current = isNagahHootOpen;
   nagahHootActiveRef.current = Boolean(nagahHootState?.isActive);
   activeQuestionRef.current = activeQuestion;
+
+  // Sync handRaised state bi-directionally with unified FloatingTeachingToolsOverlay orb
+  useEffect(() => {
+    try {
+      window.dispatchEvent(new CustomEvent('nagah:student-hand-state', { detail: { raised: handRaised } }));
+    } catch {}
+  }, [handRaised]);
+
+  useEffect(() => {
+    const onOrbToggleHand = (evt: Event) => {
+      const detail = (evt as CustomEvent)?.detail;
+      if (!detail) return;
+      detail.markHandled?.();
+      const next = typeof detail.raised === 'boolean' ? detail.raised : !handRaised;
+      setHandRaised(next);
+      const sCode = String(currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '').trim();
+      const sName = String(currentTrainee?.fullName || currentTrainee?.name || sCode || '').trim();
+      const sent = wsConnRef.current?.send('student:raise_hand', {
+        studentCode: sCode,
+        studentName: sName,
+        raised: next
+      });
+      if (!sent && sCode) {
+        fetch('/api/lab/raise-hand', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentCode: sCode, studentName: sName, raised: next })
+        }).catch(() => {});
+      }
+    };
+    window.addEventListener('nagah:student-toggle-hand', onOrbToggleHand);
+    return () => window.removeEventListener('nagah:student-toggle-hand', onOrbToggleHand);
+  }, [handRaised, currentTrainee]);
 
   const isClientInActiveAssessment = useCallback(() => {
     return Boolean(
@@ -1619,20 +1716,23 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setIsLabLocked(!json.labStatus.isOpen);
       }
 
-      if (json.quickQuestion) {
-        setActiveQuestion(json.quickQuestion);
-        if (codeKey && json.quickQuestion.answers && json.quickQuestion.answers[codeKey]) {
-          setSubmittedAnswer(json.quickQuestion.answers[codeKey].answer);
+      const hydrationPendingNow = Boolean(json.hydrationPending);
+      if (!hydrationPendingNow && 'quickQuestion' in json) {
+        if (json.quickQuestion) {
+          setActiveQuestion(json.quickQuestion);
+          if (codeKey && json.quickQuestion.answers && json.quickQuestion.answers[codeKey]) {
+            setSubmittedAnswer(json.quickQuestion.answers[codeKey].answer);
+          }
+          const qId = String(json.quickQuestion.id || '');
+          if (qId && ackedQuestionIdRef.current !== qId) {
+            ackedQuestionIdRef.current = qId;
+            needsFollowUpAck = true;
+          }
+        } else {
+          setActiveQuestion(null);
+          setSubmittedAnswer(null);
+          ackedQuestionIdRef.current = '';
         }
-        const qId = String(json.quickQuestion.id || '');
-        if (qId && ackedQuestionIdRef.current !== qId) {
-          ackedQuestionIdRef.current = qId;
-          needsFollowUpAck = true;
-        }
-      } else {
-        setActiveQuestion(null);
-        setSubmittedAnswer(null);
-        ackedQuestionIdRef.current = '';
       }
 
       if (json.activeCeremony && !json.activeCeremony.isCleared && Array.isArray(json.activeCeremony.top3) && json.activeCeremony.top3.length > 0) {
@@ -1893,6 +1993,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           pendingImmediateAckRef.current = false;
           fetchKioskPulseRef.current(String(codeKey));
         }, 150);
+      } else if (hydrationPendingNow && !hydrationRetryTimerRef.current) {
+        hydrationRetryTimerRef.current = setTimeout(() => {
+          hydrationRetryTimerRef.current = null;
+          if (typeof document !== 'undefined' && document.hidden) return;
+          fetchKioskPulseRef.current(codeKey ? String(codeKey) : undefined);
+        }, 1500);
+      } else if (!hydrationPendingNow && hydrationRetryTimerRef.current) {
+        clearTimeout(hydrationRetryTimerRef.current);
+        hydrationRetryTimerRef.current = null;
       }
     } catch {
       setKioskConnectionStatus('reconnecting');
@@ -2043,6 +2152,19 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           if (data?.screenShareRequestedBy) {
             setScreenShareRequestedBy(String(data.screenShareRequestedBy));
           }
+          if (data?.revisionState) {
+            const st = data.revisionState.phase || data.revisionState.stage || 'idle';
+            setRevisionArenaState(st === 'idle' ? null : { ...data.revisionState, phase: st });
+          }
+          if (typeof data?.confusedActive === 'boolean') {
+            setConfusedActive(data.confusedActive);
+          }
+          if (data?.studentSpotlight) {
+            setStudentSpotlight(data.studentSpotlight.active ? data.studentSpotlight : null);
+          }
+          if (data?.webrtcTrainerPeerId && data?.screenState?.isSharing) {
+            conn.send('webrtc:request_stream', { toPeerId: String(data.webrtcTrainerPeerId) });
+          }
           if (typeof data?.labStatus?.isOpen === 'boolean') setIsLabLocked(!data.labStatus.isOpen);
         } else if (event === 'lab:hand_status' && data) {
           setHandRaised(Boolean(data.raised));
@@ -2088,6 +2210,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             if (!data?.isSharing) {
               setLiveScreenFrame('');
               setLiveScreenLaser(null);
+              if (webrtcPcRef.current) {
+                try { webrtcPcRef.current.close(); } catch { /* ignore */ }
+                webrtcPcRef.current = null;
+              }
+              setWebrtcStream(null);
             }
           }
         } else if (event === 'lab:screen_frame' && data?.frame) {
@@ -2102,10 +2229,144 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         } else if (event === 'lab:screen_laser') {
           const p = data?.pos;
           if (p && typeof p.x === 'number' && typeof p.y === 'number') {
-            setLiveScreenLaser({ x: p.x, y: p.y });
+            setLiveScreenLaser({
+              x: p.x,
+              y: p.y,
+              mode: p.mode || 'laser',
+              clicking: Boolean(p.clicking)
+            });
           } else {
             setLiveScreenLaser(null);
           }
+        } else if (event === 'webrtc:screen_available') {
+          if (data?.active && data?.trainerPeerId) {
+            conn.send('webrtc:request_stream', { toPeerId: String(data.trainerPeerId) });
+          } else {
+            if (webrtcPcRef.current) {
+              try { webrtcPcRef.current.close(); } catch { /* ignore */ }
+              webrtcPcRef.current = null;
+            }
+            setWebrtcStream(null);
+          }
+        } else if (event === 'webrtc:offer' && data?.fromPeerId && data?.sdp) {
+          const trainerPeerId = String(data.fromPeerId);
+          try {
+            if (webrtcPcRef.current) {
+              try { webrtcPcRef.current.close(); } catch { /* ignore */ }
+            }
+            const pc = new RTCPeerConnection({
+              iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+            });
+            webrtcPcRef.current = pc;
+            pc.ontrack = (ev) => {
+              const stream = ev.streams?.[0];
+              if (stream) {
+                setWebrtcStream(stream);
+                setLiveScreenState((prev) => ({
+                  ...(prev || {}),
+                  isSharing: true,
+                  sourceType: prev?.sourceType || 'screen',
+                  title: prev?.title || 'شاشة المدرب المباشرة (فيديو حي)',
+                  updatedAt: Date.now()
+                }));
+              }
+            };
+            pc.onicecandidate = (ev) => {
+              if (ev.candidate) {
+                conn.send('webrtc:ice', { toPeerId: trainerPeerId, candidate: ev.candidate });
+              }
+            };
+            pc.setRemoteDescription(new RTCSessionDescription(data.sdp))
+              .then(() => pc.createAnswer())
+              .then((ans) => pc.setLocalDescription(ans).then(() => ans))
+              .then((ans) => {
+                conn.send('webrtc:answer', { toPeerId: trainerPeerId, sdp: ans });
+              })
+              .catch(() => {});
+          } catch {
+            // Fallback to JPEG frames seamlessly
+          }
+        } else if (event === 'webrtc:ice' && data?.candidate && webrtcPcRef.current) {
+          webrtcPcRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
+        } else if (event === 'lab:confusion_ack' && typeof data?.active === 'boolean') {
+          setConfusedActive(data.active);
+        } else if (event === 'lab:student_spotlight_state' && data) {
+          if (data.active && data.studentCode) {
+            setStudentSpotlight({
+              active: true,
+              studentCode: String(data.studentCode),
+              studentName: String(data.studentName || data.studentCode),
+              latestFrame: String(data.latestFrame || '')
+            });
+          } else {
+            setStudentSpotlight(null);
+          }
+        } else if (event === 'lab:student_spotlight_frame' && data?.frame) {
+          setStudentSpotlight((prev) => ({
+            active: true,
+            studentCode: String(data.studentCode || prev?.studentCode || ''),
+            studentName: String(data.studentName || prev?.studentName || 'طالب'),
+            latestFrame: String(data.frame)
+          }));
+        } else if (event === 'whisper:incoming' && data) {
+          if (data.active) {
+            setWhisperIncoming({ active: true, trainerName: String(data.trainerName || 'المدرب') });
+          } else {
+            setWhisperIncoming(null);
+            setWhisperAudioStream(null);
+            if (whisperPcRef.current) {
+              try { whisperPcRef.current.close(); } catch { /* ignore */ }
+              whisperPcRef.current = null;
+            }
+          }
+        } else if (event === 'whisper:offer' && data?.fromPeerId && data?.sdp) {
+          const trainerPeerId = String(data.fromPeerId);
+          try {
+            if (whisperPcRef.current) {
+              try { whisperPcRef.current.close(); } catch { /* ignore */ }
+            }
+            const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+            whisperPcRef.current = pc;
+            pc.ontrack = (ev) => {
+              const stream = ev.streams?.[0];
+              if (stream) {
+                setWhisperAudioStream(stream);
+                setWhisperIncoming((prev) => prev || { active: true, trainerName: 'المدرب' });
+              }
+            };
+            pc.onicecandidate = (ev) => {
+              if (ev.candidate) {
+                conn.send('whisper:ice', { toPeerId: trainerPeerId, candidate: ev.candidate });
+              }
+            };
+            pc.setRemoteDescription(new RTCSessionDescription(data.sdp))
+              .then(() => pc.createAnswer())
+              .then((ans) => pc.setLocalDescription(ans).then(() => ans))
+              .then((ans) => {
+                conn.send('whisper:answer', { toPeerId: trainerPeerId, sdp: ans });
+              })
+              .catch(() => {});
+          } catch {
+            // ignore
+          }
+        } else if (event === 'whisper:ice' && data?.candidate && whisperPcRef.current) {
+          whisperPcRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
+        } else if (event === 'revision:state') {
+          const st = data?.phase || data?.stage || 'idle';
+          setRevisionArenaState(!data || st === 'idle' ? null : { ...data, phase: st });
+        } else if (event === 'revision:tick' && typeof data?.rescueCountdownSec === 'number') {
+          setRevisionArenaState((prev: any) => (prev ? { ...prev, rescueCountdownSec: data.rescueCountdownSec } : prev));
+        } else if (event === 'revision:cheer_burst' && data) {
+          const burst = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            fromStudentName: String(data.fromStudentName || 'بطل'),
+            emoji: String(data.emoji || '👏'),
+            giftPoints: Number(data.giftPoints) || 0
+          };
+          setRevisionCheerBursts((prev) => [burst, ...prev].slice(0, 6));
+          window.setTimeout(() => {
+            setRevisionCheerBursts((prev) => prev.filter((x) => x.id !== burst.id));
+          }, 4200);
         } else if (event === 'lab:question') {
           if (!data) {
             setActiveQuestion(null);
@@ -2322,6 +2583,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
     wsConnRef.current = conn;
     return () => {
+      if (webrtcPcRef.current) {
+        try { webrtcPcRef.current.close(); } catch { /* ignore */ }
+        webrtcPcRef.current = null;
+      }
+      if (whisperPcRef.current) {
+        try { whisperPcRef.current.close(); } catch { /* ignore */ }
+        whisperPcRef.current = null;
+      }
       conn.close();
       wsConnRef.current = null;
     };
@@ -2345,8 +2614,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     const isLiveBroadcastRunning = Boolean(isNagahHootOpen || nagahHootState?.isActive || liveScreenState?.isSharing);
     const intervalMs = !wsConnected
       ? isVercelHost
-        ? (isLiveBroadcastRunning ? 2500 : activeStudentCode ? 4500 : 12000)
-        : (isLiveBroadcastRunning ? 2200 : 3500)
+        ? (isLiveBroadcastRunning ? 2000 : activeStudentCode ? 3500 : 10000)
+        : (isLiveBroadcastRunning ? 1800 : 3000)
       : isVercelHost
         ? 0
         : 25000;
@@ -2529,9 +2798,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     };
   }, [currentTrainee?.id, activeStudentCode, handleRefreshStats]);
 
-  const handleLogin = async (e?: React.FormEvent) => {
+  const handleLogin = async (e?: React.FormEvent, overrideCode?: string) => {
     e?.preventDefault();
-    const code = studentCodeInput
+    const rawSource = overrideCode !== undefined ? overrideCode : studentCodeInput;
+    const code = String(rawSource || '')
       .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
@@ -2636,11 +2906,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   useEffect(() => {
     const targetCode = pendingAutoCodeRef.current;
     if (!targetCode || currentTrainee || isLoggingIn) return;
-    if (studentCodeInput.trim() !== targetCode) return;
     pendingAutoCodeRef.current = '';
     const t = window.setTimeout(() => {
-      handleLogin();
-    }, 120);
+      handleLogin(undefined, targetCode);
+    }, 80);
     return () => window.clearTimeout(t);
   }, [studentCodeInput, currentTrainee, isLoggingIn]);
 
@@ -3384,12 +3653,49 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       ? 'تدريب حر'
       : 'حساب نشط';
 
+  if (revisionArenaState && revisionArenaState.phase && revisionArenaState.phase !== 'idle') {
+    const revCode = String(activeStudentCode || currentTrainee?.code || currentTrainee?.id || '').trim();
+    const revName = String(currentTrainee?.fullName || currentTrainee?.name || 'متدرب');
+    const revPts = Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0);
+    return (
+      <StudentRevisionWheelOverlay
+        arenaState={revisionArenaState}
+        myStudentCode={revCode}
+        myStudentName={revName}
+        myAvailablePoints={revPts}
+        cheerBursts={revisionCheerBursts}
+        onSendCheer={(emoji, giftPoints = 0) => {
+          wsConnRef.current?.send('revision:cheer', {
+            studentCode: revCode,
+            studentName: revName,
+            emoji,
+            giftPoints
+          });
+        }}
+        onSubmitSpotlightAnswer={(answer) => {
+          wsConnRef.current?.send('revision:spotlight_answer', {
+            studentCode: revCode,
+            studentName: revName,
+            answer
+          });
+        }}
+        onSubmitPeerRescueAnswer={(answer) => {
+          wsConnRef.current?.send('revision:peer_answer', {
+            studentCode: revCode,
+            studentName: revName,
+            answer
+          });
+        }}
+      />
+    );
+  }
+
   // FULLSCREEN SHARE TAKEOVER:
   // When the trainer shares Screen / PowerPoint / PDF, hide EVERYTHING else.
   // Normal share state shows a slim top strip with a Maximize button.
   // Maximized fullscreen fills 100% of the monitor (native Fullscreen API) with ONLY a compact
   // floating circular badge showing name, code, points, remaining session time, and Minimize.
-  if (liveScreenState?.isSharing && liveScreenFrame && !isShareMinimized) {
+  if (liveScreenState?.isSharing && (liveScreenFrame || webrtcStream) && !isShareMinimized) {
     const sourceLabel =
       liveScreenState.sourceType === 'whiteboard'
         ? 'السبورة البيضاء المباشرة'
@@ -3631,6 +3937,27 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               </span>
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !confusedActive;
+                  setConfusedActive(next);
+                  wsConnRef.current?.send('lab:confusion_toggle', {
+                    studentCode,
+                    studentName,
+                    slideKey: liveScreenState.title || 'current',
+                    active: next
+                  });
+                }}
+                title="إشارة صامتة للمدرب فقط بأنك تحتاج توضيح هذه النقطة (لا تظهر لزملائك)"
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer ${
+                  confusedActive
+                    ? 'bg-rose-600 text-white animate-pulse'
+                    : 'bg-white/10 hover:bg-rose-500/80 text-amber-200 hover:text-white'
+                }`}
+              >
+                {confusedActive ? 'تم إرسال: مش فاهم (صامت)' : 'مش فاهم النقطة دي'}
+              </button>
               <span className="hidden lg:inline text-[11px] text-slate-400 whitespace-nowrap truncate max-w-[180px]">
                 {liveScreenState.title || sourceLabel}
                 {liveScreenState.slideIndex ? ` (${liveScreenState.slideIndex}${liveScreenState.totalSlides ? `/${liveScreenState.totalSlides}` : ''})` : ''}
@@ -3742,15 +4069,34 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 : undefined
             }
           >
-            <img
-              src={liveScreenFrame}
-              alt={liveScreenState.title || sourceLabel}
-              className={
-                shareFitMode === 'fit_width' || shareZoom > 100
-                  ? 'w-full h-auto block select-none'
-                  : 'max-w-full max-h-full w-auto h-auto block select-none'
-              }
-            />
+            {webrtcStream ? (
+              <>
+                <video
+                  ref={attachWebrtcVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={
+                    shareFitMode === 'fit_width' || shareZoom > 100
+                      ? 'w-full h-auto block select-none'
+                      : 'max-w-full max-h-full w-auto h-auto block select-none'
+                  }
+                />
+                <span className="absolute top-2 left-2 z-20 px-2 py-0.5 rounded-md bg-emerald-600/85 text-white text-[10px] font-black pointer-events-none">
+                  WebRTC HD
+                </span>
+              </>
+            ) : (
+              <img
+                src={liveScreenFrame}
+                alt={liveScreenState.title || sourceLabel}
+                className={
+                  shareFitMode === 'fit_width' || shareZoom > 100
+                    ? 'w-full h-auto block select-none'
+                    : 'max-w-full max-h-full w-auto h-auto block select-none'
+                }
+              />
+            )}
             {/* Interactive Student Annotation Canvas (Pen / Laser) over Trainer Shared Screen */}
             <canvas
               ref={studentAnnoCanvasRef}
@@ -3811,10 +4157,40 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               }}
             />
             {liveScreenLaser && (
-              <div
-                className="absolute pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-rose-500 ring-2 ring-white shadow-[0_0_20px_7px_rgba(244,63,94,0.95)] transition-all duration-75"
-                style={{ left: `${liveScreenLaser.x}%`, top: `${liveScreenLaser.y}%` }}
-              />
+              liveScreenLaser.mode === 'spotlight' ? (
+                <div
+                  className="absolute pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-amber-300 bg-amber-300/15 shadow-[0_0_40px_12px_rgba(251,191,36,0.55)] transition-all duration-75"
+                  style={{ left: `${liveScreenLaser.x}%`, top: `${liveScreenLaser.y}%` }}
+                />
+              ) : liveScreenLaser.mode === 'cursor' ? (
+                <div
+                  className="absolute pointer-events-none z-20 -translate-x-1/4 -translate-y-1/4 transition-all duration-75"
+                  style={{ left: `${liveScreenLaser.x}%`, top: `${liveScreenLaser.y}%` }}
+                >
+                  {liveScreenLaser.clicking && (
+                    <span className="absolute -inset-3 rounded-full border-2 border-sky-400 animate-ping" />
+                  )}
+                  <svg width="26" height="26" viewBox="0 0 24 24" className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
+                    <path
+                      d="M4 2L20 11L12.5 13L9.5 21L4 2Z"
+                      fill="#38bdf8"
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </div>
+              ) : (
+                <div
+                  className="absolute pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 transition-all duration-75"
+                  style={{ left: `${liveScreenLaser.x}%`, top: `${liveScreenLaser.y}%` }}
+                >
+                  {liveScreenLaser.clicking && (
+                    <span className="absolute -inset-3 rounded-full border-2 border-rose-300 animate-ping" />
+                  )}
+                  <div className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-rose-500 ring-2 ring-white shadow-[0_0_20px_7px_rgba(244,63,94,0.95)]" />
+                </div>
+              )
             )}
             {studentShareTool === 'laser' && localStudentLaser && (
               <div
@@ -3992,7 +4368,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
       {/* Rock-Solid Fixed Top Bar: Student Info + Session Timer & Check-in + Rank Badge + LAN Help/Raise-Hand/Screen Share + Stars + Logout */}
       <header className="fixed top-0 inset-x-0 z-50 w-full border-b border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-xs">
-        <div className="w-full max-w-[1600px] mx-auto px-2.5 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="w-full max-w-[1920px] mx-auto px-2.5 sm:px-5 xl:px-7 h-14 flex items-center justify-between gap-2 sm:gap-3">
           {/* Student identity */}
           <div className="flex items-center gap-2 min-w-0">
             <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden ring-2 ring-amber-400/70">
@@ -4124,7 +4500,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         const latestLink = (pushedUrl?.url ? pushedUrl : sharedLinksHistory[0]) || null;
         return (
           <div className="fixed top-14 inset-x-0 z-40 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-amber-400/40 text-white shadow-md">
-            <div className="w-full max-w-[1600px] mx-auto px-2.5 sm:px-5 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <div className="w-full max-w-[1920px] mx-auto px-2.5 sm:px-5 xl:px-7 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
               <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-300 shrink-0 whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                 بث مباشر من المدرب:
@@ -4220,7 +4596,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       })()}
 
       <main
-        className={`flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-5 pb-20 space-y-3 ${
+        className={`flex-1 w-full max-w-[1920px] mx-auto px-2.5 sm:px-5 xl:px-7 pb-20 space-y-3 ${
           (nagahHootState?.isActive && !isNagahHootOpen) ||
           activeExternalActivity ||
           (!nagahHootState?.isActive && activeQuestion && !activeQuestion.closed) ||
@@ -5522,6 +5898,96 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             rank: studentRank?.rank || 1,
             totalPeers: studentRank?.totalPeers || 1
           }
+        }}
+      />
+
+      {/* Hidden Private Audio Whisper Receiver Element + Gentle Live Indicator */}
+      <audio ref={whisperAudioRef} autoPlay playsInline className="hidden" />
+      {whisperIncoming?.active && (
+        <div
+          dir="rtl"
+          className="fixed bottom-4 left-4 z-[260] px-4 py-2 rounded-2xl bg-emerald-600 text-white shadow-2xl border border-emerald-300/60 flex items-center gap-2 text-xs font-black animate-pulse"
+        >
+          <span>🎧</span>
+          <span>{whisperIncoming.trainerName} يهمس لك صوتياً الآن</span>
+        </div>
+      )}
+
+      {/* Discreet Silent "Not Clear" Confusion Button (always available without embarrassing student) */}
+      <button
+        type="button"
+        onClick={() => {
+          const next = !confusedActive;
+          setConfusedActive(next);
+          wsConnRef.current?.send('lab:confusion_toggle', {
+            studentCode,
+            studentName,
+            slideKey: liveScreenState?.title || 'current',
+            active: next
+          });
+        }}
+        title="إشارة صامتة للمدرب فقط (لا يراها زملاؤك) إذا كنت تحتاج إعادة شرح النقطة الحالية"
+        className={`fixed bottom-4 right-4 z-[170] px-3 py-1.5 rounded-xl text-[11px] font-black shadow-lg border transition-all cursor-pointer ${
+          confusedActive
+            ? 'bg-rose-600 text-white border-rose-300 animate-pulse'
+            : 'bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-rose-400'
+        }`}
+      >
+        {confusedActive ? 'تم إعلام المدرب بصمت ✓' : 'مش فاهم النقطة دي'}
+      </button>
+
+      {/* Student Spotlight Mirror Fullscreen Showcase (When Trainer Mirrors a Star Student's Screen to the Class) */}
+      {studentSpotlight?.active &&
+        studentSpotlight.latestFrame &&
+        studentSpotlight.studentCode.toUpperCase() !== String(studentCode || '').toUpperCase() && (
+          <div className="fixed inset-0 z-[225] bg-slate-950/95 flex flex-col" dir="rtl">
+            <div className="px-4 py-2.5 bg-gradient-to-l from-amber-500 via-orange-500 to-amber-500 text-slate-950 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 font-black text-xs sm:text-sm">
+                <span>⭐</span>
+                <span>شاشة زميلكم المبدع «{studentSpotlight.studentName}» — يشرح حله للفصل الآن!</span>
+              </div>
+              <span className="px-2 py-0.5 rounded-md bg-slate-950 text-amber-300 text-[10px] font-black">
+                عرض مباشر
+              </span>
+            </div>
+            <div className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden">
+              <img
+                src={studentSpotlight.latestFrame}
+                alt={studentSpotlight.studentName}
+                className="max-w-full max-h-full object-contain rounded-xl border-2 border-amber-400/60 shadow-2xl"
+              />
+            </div>
+          </div>
+        )}
+
+      {/* Live Final Revision Fortune Wheel & Peer-Rescue Arena Overlay */}
+      <StudentRevisionWheelOverlay
+        arenaState={revisionArenaState}
+        myStudentCode={studentCode}
+        myStudentName={studentName}
+        myAvailablePoints={currentPoints}
+        cheerBursts={revisionCheerBursts}
+        onSendCheer={(emoji, giftPoints = 0) => {
+          wsConnRef.current?.send('revision:cheer', {
+            studentCode,
+            studentName,
+            emoji,
+            giftPoints
+          });
+        }}
+        onSubmitSpotlightAnswer={(answer) => {
+          wsConnRef.current?.send('revision:spotlight_answer', {
+            studentCode,
+            studentName,
+            answer
+          });
+        }}
+        onSubmitPeerRescueAnswer={(answer) => {
+          wsConnRef.current?.send('revision:peer_answer', {
+            studentCode,
+            studentName,
+            answer
+          });
         }}
       />
 

@@ -142,11 +142,19 @@ export function hasVaultConsent(): boolean {
 
 export async function saveVaultConsent(accepted: boolean): Promise<void> {
   const payload = { accepted, decidedAt: Date.now() };
-  await kvSet(CONSENT_KEY, payload);
+  try {
+    localStorage.setItem(CONSENT_KEY, JSON.stringify(payload));
+  } catch {}
+  try {
+    if (!accepted) sessionStorage.setItem('nagah_vault_consent_later', '1');
+    else sessionStorage.removeItem('nagah_vault_consent_later');
+  } catch {}
+  emitVaultStatusChanged();
+  // Non-blocking IndexedDB mirror so UI never hangs if IDB is slow/blocked in WebView2
+  kvSet(CONSENT_KEY, payload).catch(() => {});
   if (accepted && typeof navigator !== 'undefined' && navigator.storage?.persist) {
     navigator.storage.persist().catch(() => {});
   }
-  emitVaultStatusChanged();
 }
 
 export async function detectNetworkContext(force = false): Promise<NetworkContextState> {

@@ -30,6 +30,7 @@ export type LabAgentCommandType =
   | 'end_session'
   | 'restart_pc'
   | 'shutdown_pc'
+  | 'sleep_pc'
   | 'notify_student'
   | 'set_allowed_apps'
   | 'update_policy'
@@ -40,8 +41,10 @@ export type LabAgentCommandType =
   | 'remote_control_stop'
   | 'remote_mouse_move'
   | 'remote_mouse_click'
+  | 'remote_mouse_wheel'
   | 'remote_key_press'
   | 'launch_approved_app'
+  | 'install_package'
   | 'distribute_file'
   | 'collect_file'
   | 'broadcast_screen_start'
@@ -251,7 +254,7 @@ function defaultPolicy(): LabConnectionPolicy {
     cloudServerUrl: process.env.APP_URL || 'https://ngah.vercel.app',
     localPriority: true,
     autoFailoverToCloud: true,
-    heartbeatIntervalSec: 15,
+    heartbeatIntervalSec: 4,
     kioskEnabled: false,
     autoLaunchStudentUi: true,
     allowTaskManager: true,
@@ -285,8 +288,12 @@ function loadHub(): LabAgentHubState {
     const filePath = getHubFilePath();
     if (fs.existsSync(filePath)) {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      const mergedPolicy = { ...defaultPolicy(), ...(parsed.policy || {}) };
+      if (mergedPolicy.heartbeatIntervalSec === 15 && ((mergedPolicy.policyVersion || 1) <= 1 || !mergedPolicy.updatedBy || mergedPolicy.updatedBy === 'system')) {
+        mergedPolicy.heartbeatIntervalSec = 4;
+      }
       hubState = {
-        policy: { ...defaultPolicy(), ...(parsed.policy || {}) },
+        policy: mergedPolicy,
         devices: parsed.devices || {},
         commands: Array.isArray(parsed.commands) ? parsed.commands.slice(-400) : [],
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(-500) : [],
@@ -305,29 +312,53 @@ function loadHub(): LabAgentHubState {
   return hubState;
 }
 
-function persistHub(forceCloud = false) {
+function writeHubToDisk(h: LabAgentHubState) {
   try {
-    const h = loadHub();
     const filePath = getHubFilePath();
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const tmp = `${filePath}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(h, null, 2), 'utf-8');
     fs.renameSync(tmp, filePath);
-  } catch (err) {
+  } catch {
     // On Vercel serverless / read-only FS, local disk write is skipped gracefully
   }
+}
+
+function persistHub(forceCloud = false) {
+  const h = loadHub();
+  writeHubToDisk(h);
   try {
-    const h = loadHub();
-    saveLabAgentsHubCloud(h.devices, forceCloud).catch(() => {});
+    saveLabAgentsHubCloud({ devices: h.devices, commands: h.commands, policy: h.policy }, forceCloud).catch(() => {});
   } catch {}
 }
 
+export async function persistLabAgentsHubToCloud(forceCloud = true): Promise<boolean> {
+  const h = loadHub();
+  writeHubToDisk(h);
+  try {
+    return await saveLabAgentsHubCloud({ devices: h.devices, commands: h.commands, policy: h.policy }, forceCloud);
+  } catch {
+    return false;
+  }
+}
+
+const HUB_CMD_RANK: Record<string, number> = {
+  queued: 1,
+  dispatched: 2,
+  executed: 3,
+  failed: 3,
+  rejected: 3,
+  expired: 3
+};
+
 export async function syncLabAgentsHubFromCloud(force = false): Promise<void> {
   try {
-    const cloudDevices = await loadLabAgentsHubCloud(force);
-    if (!cloudDevices || typeof cloudDevices !== 'object') return;
+    const snap = await loadLabAgentsHubCloud(force);
+    if (!snap || typeof snap !== 'object') return;
     const h = loadHub();
     let changed = false;
+
+    const cloudDevices = snap.devices || {};
     for (const [id, cd] of Object.entries(cloudDevices)) {
       if (!cd || typeof cd !== 'object' || !id) continue;
       const local = h.devices[id];
@@ -342,12 +373,37 @@ export async function syncLabAgentsHubFromCloud(force = false): Promise<void> {
         changed = true;
       }
     }
+
+    const cloudCommands = Array.isArray(snap.commands) ? snap.commands : [];
+    if (cloudCommands.length > 0) {
+      const cmdMap = new Map<string, SignedLabCommand>();
+      for (const lc of h.commands) {
+        if (lc?.commandId) cmdMap.set(lc.commandId, lc);
+      }
+      for (const rc of cloudCommands) {
+        if (!rc?.commandId) continue;
+        const prev = cmdMap.get(rc.commandId);
+        if (!prev || (HUB_CMD_RANK[rc.status] || 0) > (HUB_CMD_RANK[prev.status] || 0)) {
+          cmdMap.set(rc.commandId, { ...(prev || {}), ...rc });
+          changed = true;
+        }
+      }
+      h.commands = Array.from(cmdMap.values())
+        .sort((a, b) => (Date.parse(b.issuedAt || '') || 0) - (Date.parse(a.issuedAt || '') || 0))
+        .slice(0, 400);
+    }
+
+    if (snap.policy && typeof snap.policy === 'object') {
+      const cloudVer = Number(snap.policy.policyVersion || 0);
+      const localVer = Number(h.policy?.policyVersion || 0);
+      if (cloudVer > localVer) {
+        h.policy = { ...h.policy, ...snap.policy };
+        changed = true;
+      }
+    }
+
     if (changed) {
-      try {
-        const filePath = getHubFilePath();
-        fs.mkdirSync(path.dirname(filePath), { recursive: true });
-        fs.writeFileSync(filePath, JSON.stringify(h, null, 2), 'utf-8');
-      } catch {}
+      writeHubToDisk(h);
     }
   } catch {}
 }
@@ -512,6 +568,7 @@ export function registerLabAgentDevice(params: {
 
 export async function autoEnrollLabAgentDevice(params: {
   deviceId?: string;
+  deviceToken?: string;
   machineName: string;
   macAddress?: string;
   ipAddress?: string;
@@ -528,7 +585,7 @@ export async function autoEnrollLabAgentDevice(params: {
   policy: LabConnectionPolicy;
   alreadyExisted: boolean;
 }> {
-  await syncLabAgentsHubFromCloud(false);
+  await syncLabAgentsHubFromCloud(true);
   const h = loadHub();
   const cleanMachine = String(params.machineName || 'LAB-PC').trim() || 'LAB-PC';
   const normMac = String(params.macAddress || '').trim().toLowerCase();
@@ -549,7 +606,12 @@ export async function autoEnrollLabAgentDevice(params: {
     (params.deviceId && /^WIN-/i.test(params.deviceId) ? params.deviceId : null) ||
     `WIN-${normRole === 'nagah_tr' ? 'TR' : 'LAB'}-${safeHostSlug}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
-  const rawDeviceToken = `nglab_${crypto.randomBytes(24).toString('base64url')}`;
+  // Preserve valid token if caller already holds the registered bearer token (prevents multi-server token thrashing)
+  const providedTok = String(params.deviceToken || '').trim();
+  const providedMatchesExisting = Boolean(
+    existing && providedTok && existing.deviceTokenHash && hashDeviceToken(providedTok) === existing.deviceTokenHash
+  );
+  const rawDeviceToken = providedMatchesExisting ? providedTok : `nglab_${crypto.randomBytes(24).toString('base64url')}`;
   const nowIso = new Date().toISOString();
 
   const record: LabAgentRecord = {
@@ -580,7 +642,7 @@ export async function autoEnrollLabAgentDevice(params: {
     updatePhase: existing?.updatePhase || 'idle',
     downloadProgressPct: existing?.downloadProgressPct || 0,
     alerts: existing?.alerts || [],
-    deviceTokenHash: hashDeviceToken(rawDeviceToken)
+    deviceTokenHash: existing?.deviceTokenHash && providedMatchesExisting ? existing.deviceTokenHash : hashDeviceToken(rawDeviceToken)
   };
 
   h.devices[deviceId] = record;
@@ -594,7 +656,7 @@ export async function autoEnrollLabAgentDevice(params: {
     status: 'ok',
     details: `${existing ? 'Reconnected' : 'Auto-enrolled'} ${record.machineName} (${normRole}, IP=${record.ipAddress || 'n/a'})`
   });
-  persistHub(true);
+  await persistLabAgentsHubToCloud(true);
 
   const { deviceTokenHash: _hidden, ...publicDevice } = record;
   return {
@@ -769,28 +831,51 @@ export function processLabAgentHeartbeat(
 
   // Expire stale queued commands & collect fresh queued commands for this device
   const pendingCommands: SignedLabCommand[] = [];
+  let commandTransitioned = false;
   for (const cmd of h.commands) {
     if (cmd.deviceId !== deviceId) continue;
     if (cmd.status === 'queued' || cmd.status === 'dispatched') {
       if (new Date(cmd.expiresAt).getTime() < now) {
         cmd.status = 'expired';
+        commandTransitioned = true;
         continue;
       }
       if (cmd.status === 'queued') {
         cmd.status = 'dispatched';
         cmd.dispatchedAt = nowIso;
+        commandTransitioned = true;
       }
       pendingCommands.push(cmd);
     }
   }
 
   const studentChanged = prevStudent !== (dev.currentStudentCode || '');
-  persistHub(prevWasOffline || studentChanged);
+  persistHub(prevWasOffline || studentChanged || commandTransitioned);
   return {
     policy: getLabConnectionPolicy(),
     pendingCommands,
-    releaseManifest: getLabAgentReleaseManifest(dev.appRole || 'student')
+    releaseManifest: getLabAgentReleaseManifest(dev.appRole || 'student'),
+    needsImmediateCloudSync: Boolean(prevWasOffline || studentChanged || commandTransitioned)
   };
+}
+
+export function findLabAgentByStudentOrId(identifier: string): LabAgentRecord | null {
+  const key = String(identifier || '').trim();
+  if (!key) return null;
+  const keyUpper = key.toUpperCase();
+  const h = loadHub();
+  if (h.devices[key] && h.devices[key].status !== 'revoked') {
+    return h.devices[key];
+  }
+  return (
+    Object.values(h.devices).find(
+      (d) =>
+        d.status !== 'revoked' &&
+        (String(d.deviceId || '').toUpperCase() === keyUpper ||
+          String(d.machineName || '').toUpperCase() === keyUpper ||
+          (d.currentStudentCode && String(d.currentStudentCode).trim().toUpperCase() === keyUpper))
+    ) || null
+  );
 }
 
 export function enqueueSignedLabCommand(params: {

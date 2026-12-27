@@ -38,11 +38,15 @@ export const DesktopAutoUpdateNotificationModal: React.FC<DesktopAutoUpdateNotif
 
   const modalContent = (
     <div
+      data-no-autofit="true"
       className="fixed inset-0 z-[100070] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 font-sans dir-rtl text-right"
       dir="rtl"
       onClick={onClose}
     >
       <div
+        data-no-autofit="true"
+        role="alertdialog"
+        aria-modal="true"
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-5 sm:p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >

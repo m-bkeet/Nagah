@@ -5,7 +5,7 @@
     "cloudServerUrl": "https://ngah.vercel.app",
     "localPriority": true,
     "autoFailoverToCloud": true,
-    "heartbeatIntervalSec": 15,
+    "heartbeatIntervalSec": 4,
     "kioskEnabled": false,
     "autoLaunchStudentUi": true,
     "allowTaskManager": true,
@@ -51,6 +51,17 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "labaud-1798313390230-m552",
+      "timestamp": "2026-12-26T19:29:50.230Z",
+      "action": "lab_lock_paused",
+      "branchId": "all",
+      "actorId": "user-admin",
+      "actorName": "مدير عام النظام",
+      "actorRole": "super_admin",
+      "status": "ok",
+      "details": "Lock paused (manual, until=manual), notified 0 device(s)"
+    },
     {
       "id": "labaud-1798246569412-8kv3",
       "timestamp": "2026-12-26T00:56:09.412Z",

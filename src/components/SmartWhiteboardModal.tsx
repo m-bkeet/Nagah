@@ -62,6 +62,7 @@ interface SmartWhiteboardModalProps {
   defaultFullscreen?: boolean;
   autoBroadcast?: boolean;
   onBroadcastFrame?: (dataUrl: string) => void;
+  studentMode?: boolean;
 }
 
 // Built-in Algorithm and Diagram Templates
@@ -135,7 +136,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   onClose,
   defaultFullscreen = false,
   autoBroadcast = false,
-  onBroadcastFrame
+  onBroadcastFrame,
+  studentMode = false
 }) => {
   const { activeBranchId, showToast } = useCenter();
 
@@ -211,11 +213,11 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   }, [isOpen, defaultFullscreen, autoBroadcast]);
 
   const handleSafeClose = React.useCallback(() => {
-    if (isBroadcasting && !autoBroadcast) {
+    if (isBroadcasting && !autoBroadcast && !studentMode) {
       api.stopScreenBroadcast().catch(() => {});
     }
     onClose();
-  }, [isBroadcasting, autoBroadcast, onClose]);
+  }, [isBroadcasting, autoBroadcast, studentMode, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -235,9 +237,9 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
     { id: 'A003', name: 'يوسف مصطفى إبراهيم', avatar: '👨‍💻', canDraw: false, isOnline: true, score: 78 }
   ]);
 
-  // Fetch Present Students for Active Branch
+  // Fetch Present Students for Active Branch (trainer/admin mode only)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || studentMode) return;
 
     const fetchBranchStudentsForBoard = async () => {
       try {
@@ -1430,37 +1432,41 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
               <span className="hidden md:inline">قوالب الأكواد</span>
             </button>
 
-            {/* Students Collaboration Panel Toggle */}
-            <button
-              onClick={() => setShowStudentsPanel(!showStudentsPanel)}
-              className={`p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all ${
-                showStudentsPanel
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-lg'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              <span className="hidden md:inline">الطلاب ({students.filter(s => s.isOnline).length})</span>
-            </button>
+            {/* Students Collaboration Panel & Lab Broadcast (Trainer/Admin only) */}
+            {!studentMode && (
+              <>
+                <button
+                  onClick={() => setShowStudentsPanel(!showStudentsPanel)}
+                  className={`p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all ${
+                    showStudentsPanel
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-lg'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span className="hidden md:inline">الطلاب ({students.filter(s => s.isOnline).length})</span>
+                </button>
 
-            {/* Broadcast to Students Button */}
-            <button
-              onClick={handleBroadcastToStudents}
-              className="px-3 sm:px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
-            >
-              <Share2 className="w-4 h-4" />
-              <span>بث للطلاب</span>
-            </button>
+                {/* Broadcast to Students Button */}
+                <button
+                  onClick={handleBroadcastToStudents}
+                  className="px-3 sm:px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>بث للطلاب</span>
+                </button>
 
-            {/* Publish Whiteboard to Lab Wall Button */}
-            <button
-              onClick={handlePublishToLabWall}
-              className="px-3 sm:px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-purple-600/20 transition-all active:scale-95"
-              title="نشر لقطة السبورة على حائط المعمل المباشر لشاشات وأجهزة الطلاب بالفرع"
-            >
-              <Share2 className="w-4 h-4 text-purple-200" />
-              <span>نشر على حائط المعمل 📌</span>
-            </button>
+                {/* Publish Whiteboard to Lab Wall Button */}
+                <button
+                  onClick={handlePublishToLabWall}
+                  className="px-3 sm:px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-purple-600/20 transition-all active:scale-95"
+                  title="نشر لقطة السبورة على حائط المعمل المباشر لشاشات وأجهزة الطلاب بالفرع"
+                >
+                  <Share2 className="w-4 h-4 text-purple-200" />
+                  <span>نشر على حائط المعمل 📌</span>
+                </button>
+              </>
+            )}
 
             {/* Download Snapshot */}
             <button

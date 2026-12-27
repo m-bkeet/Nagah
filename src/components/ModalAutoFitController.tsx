@@ -62,6 +62,11 @@ export const ModalAutoFitController: React.FC = () => {
       if (!hasCard) return true;
     }
 
+    const isAlertDialog =
+      el.getAttribute('role') === 'alertdialog' ||
+      Boolean(el.querySelector('[role="alertdialog"]'));
+    if (isAlertDialog) return true;
+
     const isDialogRole = el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true';
     const isCenteredFlexOverlay =
       style.display === 'flex' &&
@@ -76,8 +81,18 @@ export const ModalAutoFitController: React.FC = () => {
     const children = Array.from(backdrop.children) as HTMLElement[];
     for (const child of children) {
       if (!child || child.dataset?.nagahZoomBar === 'true' || child.dataset?.noAutofit === 'true') continue;
+      if (child.getAttribute('role') === 'alertdialog') return null;
       const cls = typeof child.className === 'string' ? child.className : '';
       if (cls.includes('pointer-events-none') || cls.includes('min-h-screen') || cls.includes('min-h-[100dvh]')) continue;
+      // Leave compact notification/confirm/consent/passcode cards untouched at their natural compact width
+      if (
+        /\bmax-w-(?:xs|sm|md|lg|\[3\d{2}px\]|\[4\d{2}px\]|\[5\d{2}px\])\b/.test(cls) &&
+        !child.dataset.modalFullscreen &&
+        backdrop.dataset.modalFullscreen !== 'true' &&
+        child.dataset.allowAutofit !== 'true'
+      ) {
+        return null;
+      }
       const style = window.getComputedStyle(child);
       if (style.display === 'none' || style.position === 'fixed') continue;
       // Skip non-modal fullscreen media/kiosk overlays unless explicitly tagged as a modal dialog
@@ -89,9 +104,79 @@ export const ModalAutoFitController: React.FC = () => {
       ) {
         return null;
       }
+      // Also skip naturally small dialogs (no large max-w-* utility & compact content without multi-field form)
+      const hasLargeWidthClass =
+        /\bmax-w-(?:xl|2xl|3xl|4xl|5xl|6xl|7xl|full|none|screen)\b/.test(cls) ||
+        /max-w-\[(?:[6-9]\d{2}|1\d{3}|9[0-9]vw|9[0-9]%)/.test(cls);
+      const fieldCount = child.querySelectorAll('input:not([type="hidden"]), select, textarea').length;
+      if (
+        !hasLargeWidthClass &&
+        !child.dataset.modalFullscreen &&
+        backdrop.dataset.modalFullscreen !== 'true' &&
+        child.dataset.allowAutofit !== 'true'
+      ) {
+        const rect = child.getBoundingClientRect();
+        if (fieldCount <= 2 && rect.height <= 540) {
+          return null;
+        }
+        if (rect.width > 0 && rect.width <= 580 && rect.height <= 460) {
+          return null;
+        }
+      }
       return child;
     }
     return null;
+  };
+
+  const tagLandscapeFormStacks = (dialog: HTMLElement) => {
+    const vw = window.innerWidth || 1280;
+    const cls = typeof dialog.className === 'string' ? dialog.className : '';
+    const fieldCount = dialog.querySelectorAll('input:not([type="hidden"]), select, textarea').length;
+    const isDenseOrTall = fieldCount >= 3 || dialog.scrollHeight > 460;
+    const shouldLandscape =
+      vw >= 521 &&
+      isDenseOrTall &&
+      dialog.dataset.noLandscape !== 'true' &&
+      !cls.includes('max-w-xs') &&
+      !cls.includes('max-w-sm');
+
+    dialog.classList.toggle('nagah-landscape-modal', shouldLandscape);
+
+    const prevTagged = Array.from(dialog.querySelectorAll('.nagah-landscape-fields, .nagah-landscape-span-full'));
+    prevTagged.forEach((el) => el.classList.remove('nagah-landscape-fields', 'nagah-landscape-span-full'));
+    if (!shouldLandscape) return;
+
+    const stackCandidates = Array.from(
+      dialog.querySelectorAll('form, .space-y-3, .space-y-4, .space-y-5, .space-y-6, .grid-cols-1')
+    ) as HTMLElement[];
+
+    for (const container of stackCandidates) {
+      if (container.closest('[data-no-autofit="true"]')) continue;
+      const children = Array.from(container.children) as HTMLElement[];
+      if (children.length < 3) continue;
+      const cStyle = window.getComputedStyle(container);
+      // Do not override intentionally horizontal/row containers or complex multi-column grids
+      if (cStyle.display === 'flex' && cStyle.flexDirection === 'row') continue;
+      if (cStyle.display === 'grid' && cStyle.gridTemplateColumns.split(/\s+/).filter(Boolean).length >= 2) continue;
+
+      const directFieldRows = children.filter((ch) =>
+        Boolean(ch.querySelector('input:not([type="hidden"]), select, textarea'))
+      );
+      if (directFieldRows.length < 3) continue;
+
+      container.classList.add('nagah-landscape-fields');
+      for (const ch of children) {
+        const chCls = typeof ch.className === 'string' ? ch.className : '';
+        const hasFullChild =
+          ch.matches('h1, h2, h3, h4, hr, table') ||
+          Boolean(ch.querySelector('textarea, table, .overflow-x-auto, [data-full-width="true"]')) ||
+          /\bcol-span-/.test(chCls) ||
+          (ch.querySelectorAll('button').length >= 1 && !ch.querySelector('input:not([type="hidden"]), select, textarea'));
+        if (hasFullChild) {
+          ch.classList.add('nagah-landscape-span-full');
+        }
+      }
+    }
   };
 
   const hasDirectFlexScrollBody = (dialog: HTMLElement): boolean => {
@@ -128,10 +213,15 @@ export const ModalAutoFitController: React.FC = () => {
         'nagah-autofit-dialog',
         'nagah-autofit-scrollable-card',
         'nagah-autofit-flex-card',
-        'nagah-modal-fs-dialog'
+        'nagah-modal-fs-dialog',
+        'nagah-landscape-modal'
       );
+      dialog.querySelectorAll('.nagah-landscape-fields, .nagah-landscape-span-full').forEach((el) => {
+        el.classList.remove('nagah-landscape-fields', 'nagah-landscape-span-full');
+      });
       dialog.style.zoom = '';
       dialog.style.removeProperty('--nagah-modal-zoom');
+      delete dialog.dataset.nagahZoomed;
       if (dialog.dataset.nagahControllerFs === 'true') {
         delete dialog.dataset.nagahControllerFs;
         delete dialog.dataset.modalFullscreen;
@@ -239,6 +329,7 @@ export const ModalAutoFitController: React.FC = () => {
 
       topBackdrop.classList.add('nagah-autofit-backdrop');
       topDialog.classList.add('nagah-autofit-dialog');
+      tagLandscapeFormStacks(topDialog);
 
       const computed = window.getComputedStyle(topDialog);
       const isFlexCol = computed.display === 'flex' && computed.flexDirection === 'column';
@@ -272,8 +363,10 @@ export const ModalAutoFitController: React.FC = () => {
       const finalZoom = Number(Math.max(0.8, Math.min(1.4, userZoomRef.current)).toFixed(2));
       if (Math.abs(finalZoom - 1) > 0.005) {
         topDialog.style.zoom = String(finalZoom);
+        topDialog.dataset.nagahZoomed = 'true';
       } else {
         topDialog.style.zoom = '';
+        delete topDialog.dataset.nagahZoomed;
       }
       topDialog.style.setProperty('--nagah-modal-zoom', String(finalZoom));
 

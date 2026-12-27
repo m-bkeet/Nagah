@@ -34,7 +34,9 @@ import {
   Move, Video, Link2, Monitor,
   Lock,
   MessageSquare,
-  Crown
+  Crown,
+  Hand,
+  ExternalLink
 } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
@@ -47,7 +49,6 @@ import { PopoutPortal } from './PopoutPortal';
 import { CelebrationBalloonsOverlay } from './CelebrationBalloonsOverlay';
 import { LogoUpdateProgressRing } from './LogoUpdateProgressRing';
 import { TeacherLabCommandHubModal } from './lab/TeacherLabCommandHubModal';
-import { ExternalLink } from 'lucide-react';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
 import {
   DrawPoint,
@@ -61,6 +62,7 @@ import { captureViewportForMagnifier } from '../utils/magnifierSnapshot';
 interface FloatingTeachingToolsOverlayProps {
   activeSessionId?: string;
   onNavigateToView?: (view: string) => void;
+  portalMode?: 'trainer' | 'student';
 }
 
 const ConditionalPopoutWrapper: React.FC<{ isPoppedOut: boolean; onClose: () => void; children: React.ReactNode }> = ({ isPoppedOut, onClose, children }) => {
@@ -68,18 +70,39 @@ const ConditionalPopoutWrapper: React.FC<{ isPoppedOut: boolean; onClose: () => 
     <>
       {isPoppedOut && (
         <PopoutPortal isOpen={isPoppedOut} onClose={onClose}>
-          {children}
+          <div className="w-full h-full relative flex flex-col items-center justify-center overflow-hidden dir-rtl select-none">
+            <div className="absolute top-2.5 inset-x-3 flex items-center justify-between gap-2 z-20">
+              <span className="text-[11px] font-black text-amber-600 dark:text-amber-300 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>أدوات النجاح العائمة</span>
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-[11px] transition-colors cursor-pointer shadow"
+              >
+                استعادة ↙️
+              </button>
+            </div>
+            <div className="w-full flex-1 relative flex items-center justify-center pt-5">
+              {children}
+            </div>
+          </div>
         </PopoutPortal>
       )}
       {isPoppedOut ? (
-        <div className="fixed bottom-6 right-6 z-[9999] bg-slate-900/95 border border-indigo-500/60 p-3 rounded-2xl shadow-2xl flex items-center gap-3 text-white text-xs dir-rtl animate-bounce">
-          <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping" />
-          <span>الأدوات الذكية مفصولة في نافذة خارجية ↗️</span>
+        <div
+          data-no-autofit="true"
+          className="fixed bottom-4 right-4 z-[250] bg-white/95 dark:bg-slate-900/95 border border-indigo-400/60 px-3 py-2 rounded-2xl shadow-xl flex items-center gap-2.5 text-slate-900 dark:text-white text-xs dir-rtl"
+        >
+          <div className="w-2 h-2 rounded-full bg-indigo-500 animate-ping" />
+          <span className="font-bold">الأدوات العائمة بالخارج ↗️</span>
           <button
+            type="button"
             onClick={onClose}
-            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs transition-colors cursor-pointer shadow"
+            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-[11px] transition-colors cursor-pointer shadow"
           >
-            استعادة للمنصة ↙️
+            استعادة ↙️
           </button>
         </div>
       ) : (
@@ -91,8 +114,11 @@ const ConditionalPopoutWrapper: React.FC<{ isPoppedOut: boolean; onClose: () => 
 
 export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlayProps> = ({
   activeSessionId,
-  onNavigateToView
+  onNavigateToView,
+  portalMode = 'trainer'
 }) => {
+  const isStudentMode = portalMode === 'student';
+  const posStorageKey = isStudentMode ? 'nagah_student_orb_pos' : 'nagah_teaching_orb_pos';
   const { activeBranchId, branches, showToast, refreshKey } = useCenter();
 
   // Smart Speaker & Teacher Lab Hub Modal State
@@ -104,15 +130,51 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   const [isPoppedOut, setIsPoppedOut] = useState(false);
   const [isOpen, setIsIsOpen] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
+  const [studentHandRaised, setStudentHandRaised] = useState(false);
+  const [orbStudentBadge, setOrbStudentBadge] = useState<{ code: string; stars: number } | null>(null);
+
+  useEffect(() => {
+    if (!isStudentMode) {
+      setOrbStudentBadge(null);
+      return;
+    }
+    const readBadge = () => {
+      try {
+        const raw =
+          sessionStorage.getItem('nagah_kiosk_student') ||
+          localStorage.getItem('nagah_kiosk_student') ||
+          localStorage.getItem('nagah_student_portal_session');
+        if (!raw) {
+          setOrbStudentBadge(null);
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        const code = String(parsed?.code || parsed?.studentCode || parsed?.id || '').trim();
+        const pts = Number(parsed?.totalPoints ?? parsed?.points ?? 0);
+        const stars = Number(parsed?.stats?.stars ?? parsed?.starsCount ?? Math.max(0, Math.floor(pts / 10)));
+        if (code) setOrbStudentBadge({ code, stars: Number.isFinite(stars) ? stars : 0 });
+        else setOrbStudentBadge(null);
+      } catch {
+        setOrbStudentBadge(null);
+      }
+    };
+    readBadge();
+    const t = window.setInterval(readBadge, 4000);
+    window.addEventListener('storage', readBadge);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener('storage', readBadge);
+    };
+  }, [isStudentMode]);
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
     try {
-      const saved = localStorage.getItem('nagah_teaching_orb_pos');
+      const saved = localStorage.getItem(posStorageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
           return {
-            x: Math.max(0, Math.min(window.innerWidth - 60, parsed.x)),
-            y: Math.max(0, Math.min(window.innerHeight - 60, parsed.y))
+            x: Math.max(8, Math.min(window.innerWidth - 60, parsed.x)),
+            y: Math.max(72, Math.min(window.innerHeight - 80, parsed.y))
           };
         }
       }
@@ -128,7 +190,6 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   positionRef.current = position;
 
   // Active Tool Mode
-  // 'none' | 'pen' | 'highlighter' | 'laser' | 'lens' | 'focus' | 'whiteboard' | 'timer' | 'wheel' | 'quick_question' | 'student_picker' | 'points' | 'kahoot' | 'copilot'
   const [activeTool, setActiveTool] = useState<string>('none');
 
   // Recent Tools Persistence (Last 3 Used Tools)
@@ -392,10 +453,23 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     }
   }, [activeBranchId, selectedGroupId, showToast]);
 
-  // Initial Sync and Branch Switching Listener (event-driven, completely silent)
+  // Initial Sync and Branch Switching Listener (trainer/admin mode only — never fetch admin roster in student portal)
   useEffect(() => {
+    if (isStudentMode) return;
     syncBranchStudents(activeBranchId, false, true);
-  }, [activeBranchId, refreshKey, syncBranchStudents]);
+  }, [activeBranchId, refreshKey, isStudentMode, syncBranchStudents]);
+
+  // Keep student hand-raise badge synced with StudentKioskView
+  useEffect(() => {
+    const onHandState = (evt: Event) => {
+      const detail = (evt as CustomEvent)?.detail;
+      if (detail && typeof detail.raised === 'boolean') {
+        setStudentHandRaised(detail.raised);
+      }
+    };
+    window.addEventListener('nagah:student-hand-state', onHandState);
+    return () => window.removeEventListener('nagah:student-hand-state', onHandState);
+  }, []);
 
   // Listen to actions triggered from the Windows Desktop Floating Bubble (TR/Admin mode)
   useEffect(() => {
@@ -628,7 +702,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         else if (key === 'KeyF') { targetTool = 'focus'; toolName = 'وضع التركيز 🎯'; }
         else if (key === 'KeyW') { targetTool = 'whiteboard'; toolName = 'السبورة التفاعلية ⬛'; }
         else if (key === 'KeyT') { targetTool = 'timer'; toolName = 'المؤقت الذكي ⏱️'; }
-        else if (key === 'KeyR') { targetTool = 'wheel'; toolName = 'عجلة الحظ 🎡'; }
+        else if (key === 'KeyR' && !isStudentMode) { targetTool = 'wheel'; toolName = 'عجلة الحظ 🎡'; }
 
         if (targetTool) {
           e.preventDefault();
@@ -908,7 +982,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       if (!isDragging) return;
       setIsDragging(false);
       try {
-        localStorage.setItem('nagah_teaching_orb_pos', JSON.stringify(positionRef.current));
+        localStorage.setItem(posStorageKey, JSON.stringify(positionRef.current));
       } catch (e) {}
     };
 
@@ -926,7 +1000,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       window.removeEventListener('touchend', handleEndDrag);
       window.removeEventListener('touchcancel', handleEndDrag);
     };
-  }, [isDragging]);
+  }, [isDragging, posStorageKey]);
 
   // Window Resize Clamping for Orb Position Boundaries
   useEffect(() => {
@@ -948,9 +1022,66 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
   // Unified Central Tool Activation & History Tracking
   const handleSelectTool = (toolId: string) => {
+    if (toolId === 'raise_hand') {
+      const nextRaised = !studentHandRaised;
+      setStudentHandRaised(nextRaised);
+      let handledByKiosk = false;
+      try {
+        window.dispatchEvent(
+          new CustomEvent('nagah:student-toggle-hand', {
+            detail: {
+              raised: nextRaised,
+              markHandled: () => {
+                handledByKiosk = true;
+              }
+            }
+          })
+        );
+      } catch {}
+      if (!handledByKiosk) {
+        try {
+          const rawStudent =
+            sessionStorage.getItem('nagah_kiosk_student') ||
+            localStorage.getItem('nagah_kiosk_student') ||
+            localStorage.getItem('nagah_student_portal_session');
+          const parsed = rawStudent ? JSON.parse(rawStudent) : null;
+          const studentCode = String(parsed?.code || parsed?.studentCode || parsed?.id || '').trim();
+          const studentName = String(parsed?.fullName || parsed?.name || '').trim();
+          if (studentCode) {
+            fetch('/api/lab/raise-hand', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ studentCode, studentName, raised: nextRaised })
+            }).catch(() => {});
+          }
+        } catch {}
+      }
+      audioService.playChime(nextRaised ? [640, 880] : [500, 380]);
+      showToast(nextRaised ? 'تم رفع يدك للمدرب ✋' : 'تم إنزال اليد', 'success');
+      if (!isPinned && !isPoppedOut) setIsIsOpen(false);
+      return;
+    }
+
+    if (toolId === 'fullscreen') {
+      try {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+          showToast('تم تفعيل وضع ملء الشاشة ⛶', 'info');
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+          showToast('تم الخروج من وضع ملء الشاشة', 'info');
+        }
+      } catch {}
+      if (!isPinned && !isPoppedOut) setIsIsOpen(false);
+      return;
+    }
+
     if (toolId === 'popout') {
       const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
       const agentBridge = typeof window !== 'undefined' ? (window as any).nagahLabAgent : null;
+      try {
+        window.parent?.postMessage({ source: 'nagah-orb', action: 'set_role', role: portalMode }, '*');
+      } catch {}
       if (desktopBridge?.minimizeToFloatingToolbar) {
         desktopBridge.minimizeToFloatingToolbar();
         showToast('تم تثبيت الشريط العائم فوق سطح المكتب وتصغير المنصة ↗️', 'success');
@@ -973,42 +1104,44 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         if (!isPinned) setIsIsOpen(false);
         return;
       }
-      setIsPoppedOut(!isPoppedOut);
-      showToast(!isPoppedOut ? 'تم فتح الأدوات في نافذة منفصلة ↗️' : 'تم استعادة الأدوات ↙️', 'info');
+      const nextPopped = !isPoppedOut;
+      setIsPoppedOut(nextPopped);
+      if (nextPopped) setIsIsOpen(true);
+      showToast(nextPopped ? 'تم فتح الأدوات العائمة في نافذة مستقلة ↗️' : 'تمت استعادة الأدوات للمنصة ↙️', 'info');
       audioService.playChime([700, 900]);
-      if (!isPinned) setIsIsOpen(false);
       return;
     }
-    if (toolId === 'points') {
+
+    if (!isStudentMode && toolId === 'points') {
       setActiveTool(prev => prev === 'points' ? 'none' : 'points');
       setIsFloatingPointsOpen(true);
       audioService.playChime([700, 900]);
       showToast('جاري فتح لوحة منح وإسناد النقاط المباشرة للطلاب ⭐️', 'info');
-      if (!isPinned) setIsIsOpen(false);
+      if (!isPinned && !isPoppedOut) setIsIsOpen(false);
       return;
     }
-    if (toolId === 'smart_speaker') {
+    if (!isStudentMode && toolId === 'smart_speaker') {
       setIsSmartSpeakerOpen(true);
       audioService.playChime([520, 680, 850]);
       showToast('جاري فتح مكبر الصوت الذكي وعازل الضوضاء 📢🎙️', 'info');
-      if (!isPinned) setIsIsOpen(false);
+      if (!isPinned && !isPoppedOut) setIsIsOpen(false);
       return;
     }
-    if (toolId === 'lab_hub') {
+    if (!isStudentMode && toolId === 'lab_hub') {
       setIsLabCommandHubOpen(true);
       audioService.playChime([620, 880]);
       showToast('جاري فتح غرفة قيادة المعمل والتحكم المباشر بأجهزة الطلاب 🖥️', 'info');
-      if (!isPinned) setIsIsOpen(false);
+      if (!isPinned && !isPoppedOut) setIsIsOpen(false);
       return;
     }
-    
+
     if (toolId === 'clear') {
       clearCanvasOverlay();
       audioService.playChime([600, 800]);
       showToast('تم مسح رسم الشاشة بالكامل 🧹', 'info');
       return;
     }
-    if (toolId === 'picker') {
+    if (!isStudentMode && toolId === 'picker') {
       handlePickRandomStudent();
       audioService.playChime([600, 800]);
       return;
@@ -1026,7 +1159,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
             window.location.href = 'nagah-zoomit://draw';
           } catch (e) {}
         }
-        showToast('تم تفعيل القلم المتكامل (المنصة + سطح المكتب 🖊️)', 'success');
+        showToast('تم تفعيل القلم المتكامل 🖊️', 'success');
       } else if (toolId === 'screen_zoom') {
         try {
           const bridge = (window as any).nagahLabAgent;
@@ -1036,7 +1169,6 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
           } else if (bridge && typeof bridge.openMagnifier === 'function') {
             bridge.openMagnifier();
           } else {
-            // Fallback to built-in optical magnifier lens on web
             setActiveTool('lens');
           }
         } catch (e) {}
@@ -1068,15 +1200,25 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       audioService.playChime([400, 300]);
     }
 
-    if (!isPinned) {
+    if (!isPinned && !isPoppedOut) {
       setIsIsOpen(false);
     }
   };
 
-  // Adaptive Edge-Aware Radial Position Calculator
+  // Adaptive Edge-Aware Radial Position Calculator (full 360 ring when popped out or centered)
   const getAdaptiveToolPosition = (idx: number, total: number, orbX: number, orbY: number) => {
+    if (isPoppedOut) {
+      const radius = 92;
+      const step = 360 / Math.max(1, total);
+      const angleRad = ((-90 + idx * step) * Math.PI) / 180;
+      return {
+        x: Math.round(Math.cos(angleRad) * radius),
+        y: Math.round(Math.sin(angleRad) * radius)
+      };
+    }
+
     const isMobile = window.innerWidth < 640;
-    const radius = isMobile ? 70 : 92;
+    const radius = isMobile ? 72 : 92;
     const isNearLeft = orbX < 110;
     const isNearRight = orbX > window.innerWidth - 110;
     const isNearTop = orbY < 110;
@@ -1113,23 +1255,40 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     };
   };
 
-  const TOOLS_REGISTRY = [
-    { id: 'lab_hub', label: 'المعمل 🖥️', category: 'تحكم', shortcut: 'Alt+C', icon: Monitor, textColor: 'text-emerald-300 group-hover:text-emerald-200' },
-    { id: 'points', label: 'نقاط ⭐️', category: 'تفاعل', shortcut: 'Alt+A', icon: Star, textColor: 'text-amber-400 group-hover:text-amber-300' },
-    { id: 'smart_speaker', label: 'صوت 📢', category: 'أدوات', shortcut: 'Alt+S', icon: Volume2, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
-    { id: 'pen', label: 'قلم 🖊️', category: 'رسم', shortcut: 'Alt+P', icon: PenTool, textColor: 'text-red-400 group-hover:text-red-300' },
-    { id: 'highlighter', label: 'هايلايتر 🖍️', category: 'رسم', shortcut: 'Alt+H', icon: Highlighter, textColor: 'text-amber-400 group-hover:text-amber-300' },
-    { id: 'laser', label: 'ليزر 🔴', category: 'تركيز', shortcut: 'Alt+L', icon: Radio, textColor: 'text-red-500 group-hover:text-red-400' },
-    { id: 'screen_zoom', label: 'زوم شاشة 🔍', category: 'سطح المكتب', shortcut: 'Alt+Z', icon: Maximize2, textColor: 'text-emerald-500 group-hover:text-emerald-400' },
-    { id: 'lens', label: 'عدسة 🔎', category: 'تركيز', shortcut: 'Alt+M', icon: Search, textColor: 'text-blue-400 group-hover:text-blue-300' },
-    { id: 'focus', label: 'تركيز 🎯', category: 'تركيز', shortcut: 'Alt+F', icon: Target, textColor: 'text-purple-400 group-hover:text-purple-300' },
-    { id: 'whiteboard', label: 'سبورة بيضاء ⬜', category: 'سبورة', shortcut: 'Alt+W', icon: Square, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
-    { id: 'timer', label: 'مؤقت ⏱️', category: 'تفاعل', shortcut: 'Alt+T', icon: Clock, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
-    { id: 'wheel', label: 'عجلة 🎡', category: 'تفاعل', shortcut: 'Alt+R', icon: RotateCw, textColor: 'text-yellow-400 group-hover:text-yellow-300' },
-    { id: 'picker', label: 'طالب 👥', category: 'تفاعل', shortcut: '', icon: UserCheck, textColor: 'text-sky-400 group-hover:text-sky-300' },
-    { id: 'popout', label: isPoppedOut ? 'استعادة' : 'فصل', category: 'أدوات', shortcut: '', icon: isPoppedOut ? Minimize2 : ExternalLink, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
-    { id: 'clear', label: 'مسح 🧹', category: 'أدوات', shortcut: '', icon: Trash2, textColor: 'text-rose-400 group-hover:text-rose-300' }
-  ];
+  const TOOLS_REGISTRY = useMemo(() => {
+    if (isStudentMode) {
+      return [
+        { id: 'pen', label: 'قلم 🖊️', category: 'حل ورسم', shortcut: 'Alt+P', icon: PenTool, textColor: 'text-red-400 group-hover:text-red-300' },
+        { id: 'highlighter', label: 'هايلايتر 🖍️', category: 'تحديد', shortcut: 'Alt+H', icon: Highlighter, textColor: 'text-amber-400 group-hover:text-amber-300' },
+        { id: 'laser', label: 'مؤشر 🔴', category: 'متابعة', shortcut: 'Alt+L', icon: Radio, textColor: 'text-red-500 group-hover:text-red-400' },
+        { id: 'lens', label: 'عدسة 🔎', category: 'تكبير', shortcut: 'Alt+M', icon: Search, textColor: 'text-blue-400 group-hover:text-blue-300' },
+        { id: 'focus', label: 'تركيز 🎯', category: 'تركيز', shortcut: 'Alt+F', icon: Target, textColor: 'text-purple-400 group-hover:text-purple-300' },
+        { id: 'whiteboard', label: 'سبورة/مسودة ⬜', category: 'حل', shortcut: 'Alt+W', icon: Square, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
+        { id: 'timer', label: 'مؤقت ⏱️', category: 'تنظيم', shortcut: 'Alt+T', icon: Clock, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
+        { id: 'raise_hand', label: studentHandRaised ? 'إنزال اليد' : 'رفع اليد ✋', category: 'تفاعل', shortcut: '', icon: Hand, textColor: studentHandRaised ? 'text-amber-300' : 'text-amber-400 group-hover:text-amber-300' },
+        { id: 'fullscreen', label: 'ملء الشاشة ⛶', category: 'عرض', shortcut: '', icon: Maximize2, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
+        { id: 'popout', label: isPoppedOut ? 'استعادة' : 'فصل ↗️', category: 'أدوات', shortcut: '', icon: isPoppedOut ? Minimize2 : ExternalLink, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
+        { id: 'clear', label: 'مسح 🧹', category: 'أدوات', shortcut: '', icon: Trash2, textColor: 'text-rose-400 group-hover:text-rose-300' }
+      ];
+    }
+    return [
+      { id: 'lab_hub', label: 'المعمل 🖥️', category: 'تحكم', shortcut: 'Alt+C', icon: Monitor, textColor: 'text-emerald-300 group-hover:text-emerald-200' },
+      { id: 'points', label: 'نقاط ⭐️', category: 'تفاعل', shortcut: 'Alt+A', icon: Star, textColor: 'text-amber-400 group-hover:text-amber-300' },
+      { id: 'smart_speaker', label: 'صوت 📢', category: 'أدوات', shortcut: 'Alt+S', icon: Volume2, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
+      { id: 'pen', label: 'قلم 🖊️', category: 'رسم', shortcut: 'Alt+P', icon: PenTool, textColor: 'text-red-400 group-hover:text-red-300' },
+      { id: 'highlighter', label: 'هايلايتر 🖍️', category: 'رسم', shortcut: 'Alt+H', icon: Highlighter, textColor: 'text-amber-400 group-hover:text-amber-300' },
+      { id: 'laser', label: 'ليزر 🔴', category: 'تركيز', shortcut: 'Alt+L', icon: Radio, textColor: 'text-red-500 group-hover:text-red-400' },
+      { id: 'screen_zoom', label: 'زوم شاشة 🔍', category: 'سطح المكتب', shortcut: 'Alt+Z', icon: Maximize2, textColor: 'text-emerald-500 group-hover:text-emerald-400' },
+      { id: 'lens', label: 'عدسة 🔎', category: 'تركيز', shortcut: 'Alt+M', icon: Search, textColor: 'text-blue-400 group-hover:text-blue-300' },
+      { id: 'focus', label: 'تركيز 🎯', category: 'تركيز', shortcut: 'Alt+F', icon: Target, textColor: 'text-purple-400 group-hover:text-purple-300' },
+      { id: 'whiteboard', label: 'سبورة بيضاء ⬜', category: 'سبورة', shortcut: 'Alt+W', icon: Square, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
+      { id: 'timer', label: 'مؤقت ⏱️', category: 'تفاعل', shortcut: 'Alt+T', icon: Clock, textColor: 'text-emerald-400 group-hover:text-emerald-300' },
+      { id: 'wheel', label: 'عجلة 🎡', category: 'تفاعل', shortcut: 'Alt+R', icon: RotateCw, textColor: 'text-yellow-400 group-hover:text-yellow-300' },
+      { id: 'picker', label: 'طالب 👥', category: 'تفاعل', shortcut: '', icon: UserCheck, textColor: 'text-sky-400 group-hover:text-sky-300' },
+      { id: 'popout', label: isPoppedOut ? 'استعادة' : 'فصل', category: 'أدوات', shortcut: '', icon: isPoppedOut ? Minimize2 : ExternalLink, textColor: 'text-indigo-400 group-hover:text-indigo-300' },
+      { id: 'clear', label: 'مسح 🧹', category: 'أدوات', shortcut: '', icon: Trash2, textColor: 'text-rose-400 group-hover:text-rose-300' }
+    ];
+  }, [isStudentMode, isPoppedOut, studentHandRaised]);
 
   return (
     <>
@@ -1368,39 +1527,72 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {/* ---------------------------------------------------- */}
       {/* OVERLAY 5: Advanced Smart Interactive Whiteboard & Blackboard */}
       {/* ---------------------------------------------------- */}
-      <ConditionalPopoutWrapper isPoppedOut={isPoppedOut} onClose={() => setIsPoppedOut(false)}>
       <SmartWhiteboardModal
         isOpen={activeTool === 'whiteboard'}
         onClose={() => setActiveTool('none')}
+        studentMode={isStudentMode}
       />
 
       {/* ---------------------------------------------------- */}
       {/* FLOATING ACTION TOOLBAR BUTTON & RADIAL CIRCULAR MENU */}
       {/* ---------------------------------------------------- */}
+      <ConditionalPopoutWrapper isPoppedOut={isPoppedOut} onClose={() => setIsPoppedOut(false)}>
       <div
         data-magnifier-ignore="true"
-        className={`hidden md:block fixed z-[135] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`}
+        className={`${
+          isPoppedOut
+            ? 'relative flex items-center justify-center dir-rtl select-none touch-none'
+            : `block fixed z-[250] dir-rtl select-none touch-none max-w-full ${isDragging ? 'transition-none' : 'transition-all duration-200'}`
+        }`}
         style={
           isPoppedOut
-            ? { right: '40px', bottom: '40px', left: 'auto', top: 'auto' }
+            ? undefined
             : {
-                left: `${Math.max(8, Math.min(position.x, window.innerWidth - 52))}px`,
-                top: `${Math.max(window.innerWidth < 640 ? 156 : 72, Math.min(position.y, window.innerHeight - (window.innerWidth < 640 ? 148 : 112)))}px`
+                left: `${Math.max(8, Math.min(position.x, window.innerWidth - 54))}px`,
+                top: `${Math.max(window.innerWidth < 640 ? 68 : 68, Math.min(position.y, window.innerHeight - (window.innerWidth < 640 ? 84 : 76)))}px`
               }
         }
       >
-        <div className="relative flex items-center justify-center">
+        <div className="relative flex flex-col items-center justify-center">
+          {/* Student Infographic Golden Stars Badge above the orb */}
+          {isStudentMode && orbStudentBadge && (
+            <div
+              className="mb-1 px-2 py-0.5 rounded-full bg-gradient-to-l from-amber-500 via-yellow-400 to-amber-500 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.65)] border border-white/80 flex items-center gap-1 pointer-events-none"
+              title={`رصيد نجومك: ${orbStudentBadge.stars}`}
+            >
+              <Star className="w-2.5 h-2.5 fill-slate-950 text-slate-950 shrink-0" />
+              <span className="text-[11px] font-black tabular-nums leading-none">{orbStudentBadge.stars}</span>
+            </div>
+          )}
+
+          <div className="relative flex items-center justify-center">
+            {isStudentMode && (
+              <svg
+                className="absolute -inset-2.5 w-[72px] h-[72px] pointer-events-none animate-[spin_9s_linear_infinite]"
+                viewBox="0 0 80 80"
+              >
+                <defs>
+                  <linearGradient id="nagahOverlayGoldOrbit" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#fde047" stopOpacity="0.95" />
+                    <stop offset="50%" stopColor="#f59e0b" stopOpacity="0.45" />
+                    <stop offset="100%" stopColor="#a855f7" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <circle cx="40" cy="40" r="36" fill="none" stroke="url(#nagahOverlayGoldOrbit)" strokeWidth="2" strokeDasharray="62 164" strokeLinecap="round" />
+                <circle cx="40" cy="4" r="3" fill="#fde047" />
+              </svg>
+            )}
           {/* Main Floating Nagah Orb Button */}
           <LogoUpdateProgressRing size={54} strokeWidth={3} showTopBanner={false}>
           <button
-            onMouseDown={handleMouseDownDrag}
-            onTouchStart={handleTouchStartDrag}
+            onMouseDown={isPoppedOut ? undefined : handleMouseDownDrag}
+            onTouchStart={isPoppedOut ? undefined : handleTouchStartDrag}
             onDoubleClick={(e) => {
               e.stopPropagation();
               const next = !isPinned;
               setIsPinned(next);
               if (next) setIsIsOpen(true);
-              showToast(next ? 'تم تثبيت قائمة أدوات الشرح مفتوحة 📌 (Double-Click)' : 'تم إلغاء التثبيت 🔓', 'info');
+              showToast(next ? 'تم تثبيت قائمة الأدوات مفتوحة 📌 (Double-Click)' : 'تم إلغاء التثبيت 🔓', 'info');
             }}
             onClick={(e) => {
               if (hasDraggedRef.current) {
@@ -1417,12 +1609,14 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                 audioService.playChime([700, 900]);
               }
             }}
-            className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 cursor-grab active:cursor-grabbing backdrop-blur-xl ${
+            className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 ${
+              isPoppedOut ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+            } backdrop-blur-xl ${
               activeTool !== 'none'
                 ? 'bg-red-600/90 text-white ring-4 ring-red-500/50 shadow-lg'
-                : isOpen
-                ? 'bg-purple-950/60 text-amber-300 border-2 border-amber-400 ring-2 ring-purple-600/50 shadow-lg'
-                : 'bg-slate-900/80 dark:bg-slate-900/90 text-amber-300 border-2 border-amber-400/80 shadow-lg hover:scale-105'
+                : (isOpen || isPoppedOut)
+                ? 'bg-gradient-to-br from-purple-900 via-indigo-950 to-slate-900 text-amber-300 border-2 border-amber-400 ring-2 ring-purple-600/50 shadow-lg'
+                : 'bg-gradient-to-br from-purple-950 via-slate-900 to-indigo-950 text-amber-300 border-2 border-amber-400/90 shadow-[0_8px_24px_rgba(15,23,42,0.45),0_0_16px_rgba(251,191,36,0.3)] hover:scale-105'
             }`}
             title={
               activeTool !== 'none'
@@ -1458,14 +1652,14 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
           )}
 
           {/* Radial / Adaptive Grid Circular Menu Options */}
-          {isOpen && (
+          {(isOpen || isPoppedOut) && (
             <div className="absolute inset-0 pointer-events-none">
               {TOOLS_REGISTRY.map((tool, idx, arr) => {
                 const orbX = Math.min(position.x, window.innerWidth - 60);
                 const orbY = Math.min(position.y, window.innerHeight - 80);
                 const pos = getAdaptiveToolPosition(idx, arr.length, orbX, orbY);
                 const ToolIcon = tool.icon;
-                const isSelected = activeTool === tool.id;
+                const isSelected = activeTool === tool.id || (tool.id === 'raise_hand' && studentHandRaised);
                 const isRecent = recentTools.includes(tool.id);
 
                 return (
@@ -1505,8 +1699,20 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
               })}
             </div>
           )}
+          </div>
+
+          {/* Student Code Badge underneath the orb */}
+          {isStudentMode && orbStudentBadge?.code && (
+            <div
+              className="mt-1 px-2 py-0.5 rounded-full bg-slate-950/92 border border-amber-400/60 text-amber-300 font-mono text-[10px] font-black tracking-wide shadow-md pointer-events-none leading-none"
+              dir="ltr"
+            >
+              {orbStudentBadge.code}
+            </div>
+          )}
         </div>
       </div>
+      </ConditionalPopoutWrapper>
 
       {/* ---------------------------------------------------- */}
       {/* FLOATING ACTIVE TOOL CONTEXT CONTROL STRIP */}
@@ -2046,25 +2252,28 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         </div>
       )}
 
-      <SmartFortuneWheelModal
-        isOpen={activeTool === 'wheel'}
-        onClose={() => setActiveTool('none')}
-        activeBranchId={activeBranchId}
-        selectedGroupId={selectedGroupId !== 'all' ? selectedGroupId : 'auto'}
-      />
-      <FloatingPointsModal isOpen={isFloatingPointsOpen} onClose={() => setIsFloatingPointsOpen(false)} />
-      <SmartSpeakerModal
-        isOpen={isSmartSpeakerOpen}
-        onClose={() => setIsSmartSpeakerOpen(false)}
-        activeSessionId={activeSessionId}
-      />
-      <TeacherLabCommandHubModal
-        isOpen={isLabCommandHubOpen}
-        onClose={() => setIsLabCommandHubOpen(false)}
-        activeBranchId={activeBranchId}
-        onToast={showToast}
-      />
-      </ConditionalPopoutWrapper>
+      {!isStudentMode && (
+        <>
+          <SmartFortuneWheelModal
+            isOpen={activeTool === 'wheel'}
+            onClose={() => setActiveTool('none')}
+            activeBranchId={activeBranchId}
+            selectedGroupId={selectedGroupId !== 'all' ? selectedGroupId : 'auto'}
+          />
+          <FloatingPointsModal isOpen={isFloatingPointsOpen} onClose={() => setIsFloatingPointsOpen(false)} />
+          <SmartSpeakerModal
+            isOpen={isSmartSpeakerOpen}
+            onClose={() => setIsSmartSpeakerOpen(false)}
+            activeSessionId={activeSessionId}
+          />
+          <TeacherLabCommandHubModal
+            isOpen={isLabCommandHubOpen}
+            onClose={() => setIsLabCommandHubOpen(false)}
+            activeBranchId={activeBranchId}
+            onToast={showToast}
+          />
+        </>
+      )}
 
       <CelebrationBalloonsOverlay
         isActive={celebrationOverlay.active}

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { api } from '../services/api';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
-import { getSavedActiveGroupId, resolveConcreteGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
+import { ACTIVE_GROUP_CHANGE_EVENT, getSavedActiveGroupId, resolveConcreteGroupId, saveActiveGroupId } from '../utils/activeGroupSync';
+import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
 import {
   FileCheck2,
   Plus,
@@ -111,6 +112,7 @@ import { PrintableInteractiveExamPaper } from '../components/exams/PrintableInte
 import { SelectTopStudentsPrintModal, SelectableTopCandidate } from '../components/SelectTopStudentsPrintModal';
 import { PassingRosterAndEvalModal, PassingStudentRow } from '../components/PassingRosterAndEvalModal';
 import { printExecutiveExamReport } from '../utils/examReportPrintHelper';
+import { Grade6RevisionSummariesPanel } from '../components/exams/Grade6RevisionSummariesPanel';
 
 export const ExamsView: React.FC = () => {
   const { 
@@ -144,8 +146,8 @@ export const ExamsView: React.FC = () => {
     if (ctxGroups && ctxGroups.length > 0) setGroups(ctxGroups);
   }, [ctxGroups]);
 
-  // Active Tab: 'exams' | 'bank' | 'builder' | 'kiosk' | 'proctoring' | 'analytics'
-  const [activeTab, setActiveTab] = useState<'exams' | 'bank' | 'builder' | 'kiosk' | 'proctoring' | 'analytics'>('exams');
+  // Active Tab: 'exams' | 'summaries' | 'bank' | 'builder' | 'kiosk' | 'proctoring' | 'analytics'
+  const [activeTab, setActiveTab] = useState<'exams' | 'summaries' | 'bank' | 'builder' | 'kiosk' | 'proctoring' | 'analytics'>('exams');
 
   // Selected Exam State
   const [selectedExamId, setSelectedExamId] = useState<string>('');
@@ -168,6 +170,16 @@ export const ExamsView: React.FC = () => {
       setExamListGroupFilter('all');
     }
   }, [groups, examListGroupFilter]);
+
+  useEffect(() => {
+    const onActiveGroupChanged = (ev: Event) => {
+      const nextRaw = (ev as CustomEvent)?.detail?.groupId;
+      const concrete = resolveConcreteGroupId(nextRaw);
+      setExamListGroupFilter(concrete || 'all');
+    };
+    window.addEventListener(ACTIVE_GROUP_CHANGE_EVENT, onActiveGroupChanged);
+    return () => window.removeEventListener(ACTIVE_GROUP_CHANGE_EVENT, onActiveGroupChanged);
+  }, []);
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [unitFilter, setUnitFilter] = useState<string>('all');
   const [lessonFilter, setLessonFilter] = useState<string>('all');
@@ -1133,7 +1145,7 @@ export const ExamsView: React.FC = () => {
             <FileCheck2 className="w-4 h-4" />
           </div>
           <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate">
-            إدارة الاختبارات والتقييمات
+            الملخصات والاختبارات
           </h1>
         </div>
 
@@ -1231,6 +1243,18 @@ export const ExamsView: React.FC = () => {
         </button>
 
         <button
+          onClick={() => setActiveTab('summaries')}
+          className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            activeTab === 'summaries'
+              ? 'bg-orange-600 text-white shadow-xs'
+              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+          }`}
+        >
+          <Layers className="w-4 h-4 shrink-0" />
+          <span className="truncate">ملخصات ونماذج المراجعة (كل الصفوف)</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('bank')}
           className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'bank'
@@ -1271,6 +1295,19 @@ export const ExamsView: React.FC = () => {
           <span className="truncate">التصحيح والتحليلات</span>
         </button>
       </div>
+
+      {/* TAB 0: GRADE 6 FINAL REVISION SUMMARIES (POWERPOINT) & 10 MODELS */}
+      {activeTab === 'summaries' && (
+        <Grade6RevisionSummariesPanel
+          exams={exams}
+          courses={courses}
+          groups={groups}
+          activeBranchId={activeBranchId}
+          activeGroupId={examListGroupFilter !== 'all' ? examListGroupFilter : getSavedActiveGroupId()}
+          onExamsCreated={loadData}
+          onShowToast={showToast}
+        />
+      )}
 
       {/* ---------------------------------------------------- */}
       {/* TAB 1: EXAMS LIST & MANAGEMENT */}
@@ -1362,13 +1399,18 @@ export const ExamsView: React.FC = () => {
               className="w-full sm:w-auto px-2.5 sm:px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200"
             >
               <option value="all">جميع المجموعات</option>
-              {groups
-                .filter(g => (activeBranchId === 'all' || g.branchId === activeBranchId) && (examListCourseFilter === 'all' || g.courseId === examListCourseFilter))
-                .map(g => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
+              {buildStructuredGroupOptgroups(
+                groups.filter(g => (activeBranchId === 'all' || g.branchId === activeBranchId) && (examListCourseFilter === 'all' || g.courseId === examListCourseFilter)),
+                courses
+              ).map((sec) => (
+                <optgroup key={sec.key} label={sec.label}>
+                  {sec.groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
             </select>
 
             {(examListSearch || examListCourseFilter !== 'all' || examListGroupFilter !== 'all') && (
@@ -1715,13 +1757,46 @@ export const ExamsView: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => openQuickQuizModal(lessonFilter !== 'all' ? lessonFilter : undefined)}
-                className="px-3 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl border border-amber-500 border-b-2 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>إنشاء اختبار سريع</span>
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pool = filteredQuestionBank.slice(0, 60).map((q) => ({
+                      id: q.id,
+                      questionType: q.questionType === 'mcq' ? 'mcq' : q.questionType === 'true_false' ? 'true_false' : 'short_answer',
+                      questionText: q.questionText,
+                      options: q.options || [],
+                      correctAnswer: q.correctAnswer || '',
+                      marks: 1,
+                      explanation: q.explanation || '',
+                      lessonTitle: q.lessonTitle || '',
+                      unitNumber: q.unitNumber
+                    }));
+                    if (pool.length === 0) {
+                      showToast('لا توجد أسئلة مطابقة للفلاتر الحالية', 'warning');
+                      return;
+                    }
+                    const catLabel = BANK_GRADE_CATEGORIES.find((c) => c.key === bankGradeFilter)?.label || 'بنك الأسئلة';
+                    setPaperModalGrade(catLabel);
+                    setPaperModalTitle(`معاينة البوكليت — ${catLabel}`);
+                    setPaperModalQuestions(pool);
+                    setPaperModalAnswers({});
+                    setPaperModalSubmitted(false);
+                    setPaperModalOpen(true);
+                  }}
+                  className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black text-xs rounded-xl border border-indigo-200 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>ورقة البوكليت</span>
+                </button>
+                <button
+                  onClick={() => openQuickQuizModal(lessonFilter !== 'all' ? lessonFilter : undefined)}
+                  className="px-3 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl border border-amber-500 border-b-2 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>إنشاء اختبار سريع</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">

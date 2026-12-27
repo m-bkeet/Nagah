@@ -165,7 +165,7 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
     setLoading(true);
     try {
       const [ovRes, qRes, bpRes, gwRes, sbRes, cfRes, grpRes, stRes, quRes, lpRes] = await Promise.all([
-        fetch(`/api/lab-agents/overview?branchId=${encodeURIComponent(selectedBranchId)}`, { headers: getAuthHeaders() })
+        fetch(`/api/lab-agents/overview?branchId=${encodeURIComponent(selectedBranchId)}&refresh=1`, { headers: getAuthHeaders() })
           .then((r) => r.json())
           .catch(() => null),
         fetch('/api/quota/summary', { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => null),
@@ -185,7 +185,13 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
           .catch(() => null)
       ]);
       if (ovRes?.success) {
-        setOverview(ovRes);
+        setOverview((prev: any) => {
+          const nextDevices = Array.isArray(ovRes.devices) ? ovRes.devices : [];
+          if (nextDevices.length === 0 && Array.isArray(prev?.devices) && prev.devices.length > 0) {
+            return { ...ovRes, devices: prev.devices };
+          }
+          return ovRes;
+        });
         setPolicyForm((prev: any) => prev || ovRes.policy);
       }
       if (qRes?.success) setQuotaSummary(qRes);

@@ -726,9 +726,12 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
   .nagah-autofit-dialog {
     margin: auto !important;
     min-height: 0 !important;
-    max-width: calc((100vw - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
     max-height: calc((var(--nagah-vv-h, 100dvh) - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
     box-sizing: border-box !important;
+  }
+
+  .nagah-autofit-dialog[data-nagah-zoomed="true"] {
+    max-width: calc((100vw - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
   }
 
   .nagah-autofit-dialog.nagah-autofit-scrollable-card {
@@ -786,6 +789,27 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
     margin: 0 !important;
   }
 
+  /* Smart Horizontal / Landscape Form Modals (avoids tall narrow vertical tunnels) */
+  @media screen and (min-width: 521px) {
+    .nagah-autofit-dialog.nagah-landscape-modal:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
+      width: min(95vw, 1060px) !important;
+      max-width: min(95vw, 1060px) !important;
+    }
+    .nagah-landscape-fields {
+      display: grid !important;
+      grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)) !important;
+      gap: 0.75rem 1rem !important;
+      align-items: start !important;
+    }
+    .nagah-landscape-fields > * {
+      margin-top: 0 !important;
+      margin-bottom: 0 !important;
+    }
+    .nagah-landscape-fields > .nagah-landscape-span-full {
+      grid-column: 1 / -1 !important;
+    }
+  }
+
   /* Readable form inputs & controls inside modals across ALL screens */
   .nagah-autofit-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   .nagah-autofit-dialog select,
@@ -817,7 +841,6 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
       padding: 0.375rem !important;
     }
     .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
-      width: calc((100vw - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
       max-width: calc((100vw - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
       max-height: calc((var(--nagah-vv-h, 100dvh) - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
       border-radius: 1.125rem !important;
@@ -859,7 +882,6 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
       padding: 0.625rem !important;
     }
     .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
-      max-width: calc((100vw - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
       max-height: calc((var(--nagah-vv-h, 100dvh) - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
     }
     .nagah-autofit-dialog p,

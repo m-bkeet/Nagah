@@ -49,6 +49,7 @@ import {
   mapAnswersToServerCanonical,
   extractQuestionSourceMeta
 } from '../utils/bilingualExamTranslator';
+import { isArabicTrackGroup } from '../utils/groupHierarchy';
 
 // Seeded PRNG + Fisher-Yates Shuffle for Per-Student Anti-Cheat Ordering
 function hashSeedString(str: string): number {
@@ -458,7 +459,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           : 'يرجى قراءة كل سؤال بعناية واختيار الإجابة الصحيحة قبل انتهاء الوقت.'
     });
     setQuestions(loadedQuestions);
-    setExamLang(exam.language === 'en' ? 'en' : 'ar');
+    setExamLang(
+      isArabicTrackGroup(`${(exam as any).groupName || ''} ${exam.title || ''}`)
+        ? 'ar'
+        : exam.language === 'en'
+        ? 'en'
+        : 'ar'
+    );
     setExamViewMode((exam as any).strict15 ? 'paper' : 'paper');
     setTimeLeftSeconds(exam.durationMinutes * 60);
     setPhase('welcome');
@@ -539,8 +546,18 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           const hasArabicScript = /[\u0600-\u06FF]/.test(
             String(res.exam.title || '') + ' ' + String(loadedQuestions?.[0]?.questionText || '')
           );
-          const detectedLang: 'ar' | 'en' =
-            res.exam.language === 'en' ? 'en' : res.exam.language === 'ar' ? 'ar' : hasArabicScript ? 'ar' : 'en';
+          const isArTrack = isArabicTrackGroup(
+            `${res.exam.groupName || ''} ${res.exam.title || ''} ${(res.exam as any).courseName || ''}`
+          );
+          const detectedLang: 'ar' | 'en' = isArTrack
+            ? 'ar'
+            : res.exam.language === 'en'
+            ? 'en'
+            : res.exam.language === 'ar'
+            ? 'ar'
+            : hasArabicScript
+            ? 'ar'
+            : 'en';
           setExamLang(detectedLang);
           setPhase('welcome');
         } else {
@@ -597,15 +614,29 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     return () => clearTimeout(timer);
   }, [studentCodeInput, isPreviewMode]);
 
+  // Refs to prevent tearing down the live exam WebSocket on every keystroke
+  const liveExamStudentRef = useRef<{ code: string; name: string; id: string; title: string }>({
+    code: '',
+    name: '',
+    id: '',
+    title: 'اختبار تفاعلي'
+  });
+  liveExamStudentRef.current = {
+    code: String(studentCodeInput || matchedStudent?.code || '').trim(),
+    name: String(matchedStudent?.fullName || studentNameInput || '').trim(),
+    id: String(matchedStudent?.id || '').trim(),
+    title: String(examData?.title || 'اختبار تفاعلي')
+  };
+
   // Real-time zero-quota LAN WebSocket for live timer updates (+5m / -2m) & progress sync
   useEffect(() => {
     if (isPreviewMode || !examId) return;
-    const code = String(studentCodeInput || matchedStudent?.code || '').trim().toUpperCase();
-    const name = String(matchedStudent?.fullName || studentNameInput || '').trim();
+    const initCode = liveExamStudentRef.current.code.toUpperCase();
+    const initName = liveExamStudentRef.current.name;
     const conn = connectLabWebSocket({
       role: 'student',
-      studentCode: code || undefined,
-      studentName: name || undefined,
+      studentCode: initCode || undefined,
+      studentName: initName || undefined,
       onEvent: (event, data) => {
         if (event === 'lab:exam_time_update' && data) {
           const targetExamId = String(data.examId || '').trim();
@@ -630,8 +661,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           if (targetExamId && targetExamId !== String(examId)) return;
           const updCode = String(data.traineeCode || '').trim().toUpperCase();
           const updId = String(data.traineeId || '').trim().toUpperCase();
-          const myCode = String(matchedStudent?.code || studentCodeInput || '').trim().toUpperCase();
-          const myId = String(matchedStudent?.id || '').trim().toUpperCase();
+          const myCode = liveExamStudentRef.current.code.toUpperCase();
+          const myId = liveExamStudentRef.current.id.toUpperCase();
           const isMatch = (updCode && myCode && updCode === myCode) || (updId && myId && updId === myId);
           if (!isMatch) return;
           setSubmissionResult((prev: any) => {
@@ -683,9 +714,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           } catch {}
           saveLabExamResultToDevice({
             examId,
-            examTitle: examData?.title || 'اختبار تفاعلي',
-            traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
-            traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
+            examTitle: liveExamStudentRef.current.title,
+            traineeCode: liveExamStudentRef.current.code,
+            traineeName: liveExamStudentRef.current.name || 'طالب',
             savedAt: new Date().toISOString(),
             result: {
               score: data.score,
@@ -728,7 +759,22 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       conn.close();
       wsConnRef.current = null;
     };
-  }, [isPreviewMode, examId, studentCodeInput, matchedStudent?.code, matchedStudent?.fullName, studentNameInput]);
+  }, [isPreviewMode, examId]);
+
+  // Dynamically identify student over the already-open stable WebSocket (debounced, never reconnects)
+  useEffect(() => {
+    if (isPreviewMode || !examId) return;
+    const code = String(matchedStudent?.code || studentCodeInput || '').trim().toUpperCase();
+    const name = String(matchedStudent?.fullName || studentNameInput || '').trim();
+    if (!code && !name) return;
+    const t = window.setTimeout(() => {
+      wsConnRef.current?.send('student:identify', {
+        studentCode: code || undefined,
+        studentName: name || undefined
+      });
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [isPreviewMode, examId, matchedStudent?.code, matchedStudent?.fullName, studentCodeInput, studentNameInput]);
 
   // Restore saved draft from localStorage OR server checkpoint on reload/power-cut recovery
   const draftRestoredRef = useRef<boolean>(false);
@@ -2359,6 +2405,32 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         <span className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold rounded-xl text-[11px] border border-indigo-200/60 dark:border-indigo-800/50">
                           {qTypeLabel}
                         </span>
+                        {(() => {
+                          const prebakedAr = String(
+                            (currentQ as any).questionTranslationAr ||
+                            (currentQ as any).translationAr ||
+                            (currentQ as any).questionTextAr ||
+                            ''
+                          ).trim();
+                          if (!prebakedAr) return null;
+                          return (
+                            <span
+                              tabIndex={0}
+                              onClick={() => setUserExplanationsOpen(prev => ({ ...prev, [currentQ.id]: !prev[currentQ.id] }))}
+                              className="group/tr relative px-2.5 py-1 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700/60 font-black rounded-xl text-[11px] cursor-help inline-flex items-center gap-1 select-none"
+                              title="مرّر الماوس للترجمة العربية الفورية (بدون إنترنت)"
+                            >
+                              <span>ترجمة سريعة</span>
+                              <span
+                                dir="rtl"
+                                className="pointer-events-none opacity-0 group-hover/tr:opacity-100 group-focus/tr:opacity-100 transition-opacity absolute top-full right-0 mt-2 z-50 w-72 sm:w-96 p-3 rounded-xl bg-slate-900 text-white text-xs font-bold leading-relaxed shadow-2xl border border-amber-400/50 text-right"
+                              >
+                                <span className="block text-[10px] font-black text-amber-300 mb-1">الترجمة العربية الفورية (بدون إنترنت):</span>
+                                {prebakedAr}
+                              </span>
+                            </span>
+                          );
+                        })()}
                       </div>
                       <span className={`text-xs font-bold tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
                         {currentQ.marks || 10} درجات

@@ -570,10 +570,22 @@ const AppContent: React.FC = () => {
 
   if (standaloneView) {
     const isTrainerStandalone = ['trainer', 'trainer-portal', 'trainer_portal', 'teacher', 'teacher-portal', 'teacher_portal'].includes(activeTab);
+    const hasDedicatedStudentOrb = [
+      'student', 'student-portal', 'student_portal',
+      'kiosk', 'lab', 'lab_kiosk', 'student_kiosk'
+    ].includes(activeTab);
+    const isStudentOrPublicStandalone = [
+      'portal', 'family',
+      'quiz-challenge', 'challenge',
+      'interactive_sessions', 'nagahhoot', 'nagah_hoot', 'hoot', 'projector',
+      'public', 'home', 'landing', 'public_home', 'public-home', 'public_landing',
+      'parent', 'parent-portal', 'parent_portal'
+    ].includes(activeTab);
     return (
       <Suspense fallback={<ViewLoadingFallback />}>
         {standaloneView}
-        {isTrainerStandalone && <FloatingTeachingToolsOverlay />}
+        {isTrainerStandalone && <FloatingTeachingToolsOverlay portalMode="trainer" />}
+        {!isTrainerStandalone && !hasDedicatedStudentOrb && isStudentOrPublicStandalone && <FloatingTeachingToolsOverlay portalMode="student" />}
         <ToastContainer />
         {printData?.isOpen && <PrintModal />}
         <PwaUpdateToast />
@@ -758,13 +770,12 @@ const AppContent: React.FC = () => {
             initialTab={aiModalTab} 
           />
         )}
-        {/* Floating Teaching Tools Overlay across Admin Main Platform & Trainer Portal (excluded for accountant-only & public student/parent preview tabs) */}
-        {activeDesktopRole !== 'accountant' &&
-          user?.role !== 'accountant' &&
-          activeTab !== 'student_portal' &&
-          activeTab !== 'parent_portal' && (
-            <FloatingTeachingToolsOverlay />
-          )}
+        {/* Floating Teaching Tools Overlay across Admin Main Platform, Trainer Portal & Student/Parent Portal Previews */}
+        {activeDesktopRole !== 'accountant' && user?.role !== 'accountant' && activeTab !== 'student_portal' && (
+          <FloatingTeachingToolsOverlay
+            portalMode={activeTab === 'parent_portal' ? 'student' : 'trainer'}
+          />
+        )}
         <PwaUpdateToast />
         <IdleSleepWatcher />
         <AutoLocalBackupWatcher />

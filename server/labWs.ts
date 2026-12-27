@@ -31,9 +31,44 @@ export type { BroadcastTargetScope, StudentBroadcastScope };
 export { normalizeBroadcastGradeKey, doesBroadcastTargetMatchStudent, hasBroadcastTargetScope };
 
 import { shouldSyncLabToCloud, patchLabCloudState } from './firestoreStorage.ts';
+import { authenticateLabAgentToken, signLabPayload } from './labAgentHub.ts';
+
+interface LabAgentSocketEntry {
+  ws: WebSocket;
+  deviceId: string;
+  branchId: string;
+  connectedAt: number;
+}
+
+const labAgentSockets = new Map<string, LabAgentSocketEntry>();
+
+export function isLabAgentWsOnline(deviceId: string): boolean {
+  const entry = labAgentSockets.get(String(deviceId || '').trim().toUpperCase());
+  return Boolean(entry && entry.ws.readyState === WebSocket.OPEN);
+}
+
+export function getOnlineLabAgentWsDeviceIds(): string[] {
+  const out: string[] = [];
+  labAgentSockets.forEach((entry, key) => {
+    if (entry.ws.readyState === WebSocket.OPEN) out.push(key);
+  });
+  return out;
+}
+
+export function pushSignedCommandToAgentWs(deviceId: string, command: Record<string, any>): boolean {
+  const entry = labAgentSockets.get(String(deviceId || '').trim().toUpperCase());
+  if (!entry || entry.ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    entry.ws.send(JSON.stringify({ event: 'agent:command', data: command, ts: Date.now() }));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 interface LabClientMeta {
   ws: WebSocket;
+  peerId: string;
   role: 'trainer' | 'student';
   traineeId?: string;
   studentCode?: string;
@@ -48,6 +83,213 @@ interface LabClientMeta {
   isAlive?: boolean;
   latencyMs?: number;
   lastPingAt?: number;
+  agentDeviceId?: string;
+}
+
+export interface FinalRevisionQuestionPayload {
+  id: string;
+  text: string;
+  textAr: string;
+  type: 'mcq' | 'true_false';
+  options: Array<{ key: string; label: string; labelAr?: string }>;
+  correctAnswer: string;
+  explanationAr?: string;
+  thinkingSeconds: number;
+}
+
+export interface FinalRevisionCheerEntry {
+  id: string;
+  fromCode: string;
+  fromName: string;
+  emoji: string;
+  giftPoints?: number;
+  ts: number;
+}
+
+export interface FinalRevisionRescueAnswer {
+  studentCode: string;
+  studentName: string;
+  answer: string;
+  isCorrect: boolean;
+  ts: number;
+}
+
+export interface FinalRevisionRoomState {
+  isActive: boolean;
+  roomId: string;
+  unitTitle: string;
+  lessonTitle: string;
+  stage: 'idle' | 'spotlight_celebrate' | 'spotlight_question' | 'spotlight_correct' | 'rescue_countdown' | 'rescue_open' | 'round_summary';
+  spotlightStudent: { code: string; name: string } | null;
+  question: FinalRevisionQuestionPayload | null;
+  spotlightPoints: number;
+  rescuePoints: number;
+  rescueCountdownSec: number;
+  rescueEndsAt: number;
+  spotlightAnswer: { answer: string; isCorrect: boolean; ts: number } | null;
+  cheers: FinalRevisionCheerEntry[];
+  rescueAnswers: Record<string, FinalRevisionRescueAnswer>;
+  helpersAwarded: boolean;
+  updatedAt: number;
+}
+
+let revisionRoom: FinalRevisionRoomState = {
+  isActive: false,
+  roomId: '',
+  unitTitle: '',
+  lessonTitle: '',
+  stage: 'idle',
+  spotlightStudent: null,
+  question: null,
+  spotlightPoints: 10,
+  rescuePoints: 5,
+  rescueCountdownSec: 0,
+  rescueEndsAt: 0,
+  spotlightAnswer: null,
+  cheers: [],
+  rescueAnswers: {},
+  helpersAwarded: false,
+  updatedAt: 0
+};
+
+// ====================================================
+// WebRTC Live Broadcast + 5 Innovative Lab Features State
+// ====================================================
+let activeWebrtcTrainerPeerId: string | null = null;
+
+interface LabConfusionEntry {
+  studentCode: string;
+  studentName: string;
+  slideKey: string;
+  ts: number;
+}
+const labConfusionMap = new Map<string, LabConfusionEntry>();
+
+interface StudentSpotlightState {
+  active: boolean;
+  studentCode: string;
+  studentName: string;
+  deviceId?: string;
+  startedAt: number;
+  latestFrame: string;
+}
+let studentSpotlightState: StudentSpotlightState = {
+  active: false,
+  studentCode: '',
+  studentName: '',
+  startedAt: 0,
+  latestFrame: ''
+};
+
+interface ActiveWhisperState {
+  active: boolean;
+  trainerPeerId: string;
+  trainerName: string;
+  targetStudentCode: string;
+  targetPeerId: string;
+  startedAt: number;
+}
+let activeWhisperState: ActiveWhisperState = {
+  active: false,
+  trainerPeerId: '',
+  trainerName: '',
+  targetStudentCode: '',
+  targetPeerId: '',
+  startedAt: 0
+};
+
+function getConfusionSnapshot() {
+  const entries = Array.from(labConfusionMap.values()).sort((a, b) => b.ts - a.ts);
+  const bySlide: Record<string, number> = {};
+  entries.forEach((e) => {
+    const k = e.slideKey || 'current';
+    bySlide[k] = (bySlide[k] || 0) + 1;
+  });
+  return {
+    count: entries.length,
+    entries,
+    bySlide,
+    updatedAt: Date.now()
+  };
+}
+
+function broadcastConfusionState() {
+  broadcastLabEvent('lab:confusion_state', getConfusionSnapshot(), 'trainer');
+}
+
+function broadcastStudentSpotlightState() {
+  broadcastLabEvent('lab:student_spotlight_state', {
+    active: studentSpotlightState.active,
+    studentCode: studentSpotlightState.studentCode,
+    studentName: studentSpotlightState.studentName,
+    deviceId: studentSpotlightState.deviceId,
+    startedAt: studentSpotlightState.startedAt,
+    latestFrame: studentSpotlightState.active ? studentSpotlightState.latestFrame : ''
+  });
+}
+
+let revisionCountdownTimer: ReturnType<typeof setInterval> | null = null;
+
+function clearRevisionCountdownTimer() {
+  if (revisionCountdownTimer) {
+    clearInterval(revisionCountdownTimer);
+    revisionCountdownTimer = null;
+  }
+}
+
+function sanitizeRevisionStateForRole(role: 'trainer' | 'student') {
+  const revealCorrect =
+    role === 'trainer' ||
+    revisionRoom.stage === 'spotlight_correct' ||
+    revisionRoom.stage === 'round_summary';
+  return {
+    ...revisionRoom,
+    phase: revisionRoom.stage,
+    question: revisionRoom.question
+      ? {
+          ...revisionRoom.question,
+          correctAnswer: revealCorrect ? revisionRoom.question.correctAnswer : undefined
+        }
+      : null,
+    cheers: revisionRoom.cheers.slice(-24)
+  };
+}
+
+function broadcastRevisionState() {
+  revisionRoom.updatedAt = Date.now();
+  const trainerMsg = JSON.stringify({ event: 'revision:state', data: sanitizeRevisionStateForRole('trainer'), ts: revisionRoom.updatedAt });
+  const studentMsg = JSON.stringify({ event: 'revision:state', data: sanitizeRevisionStateForRole('student'), ts: revisionRoom.updatedAt });
+  clients.forEach((c) => {
+    if (c.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      c.ws.send(c.role === 'trainer' ? trainerMsg : studentMsg);
+    } catch {}
+  });
+}
+
+function startRevisionRescueCountdown(seconds: number) {
+  clearRevisionCountdownTimer();
+  const clamped = Math.max(3, Math.min(20, Math.round(seconds || 6)));
+  revisionRoom.stage = 'rescue_countdown';
+  revisionRoom.rescueCountdownSec = clamped;
+  revisionRoom.rescueEndsAt = Date.now() + clamped * 1000;
+  revisionRoom.rescueAnswers = {};
+  revisionRoom.helpersAwarded = false;
+  broadcastRevisionState();
+  revisionCountdownTimer = setInterval(() => {
+    const rem = Math.max(0, Math.ceil((revisionRoom.rescueEndsAt - Date.now()) / 1000));
+    revisionRoom.rescueCountdownSec = rem;
+    if (rem <= 0) {
+      clearRevisionCountdownTimer();
+      if (revisionRoom.isActive && revisionRoom.stage === 'rescue_countdown') {
+        revisionRoom.stage = 'rescue_open';
+        revisionRoom.rescueCountdownSec = 0;
+        broadcastRevisionState();
+      }
+    } else {
+      broadcastLabEvent('revision:tick', { rescueCountdownSec: rem, stage: revisionRoom.stage });
+    }
+  }, 1000);
 }
 
 export interface LabScreenState {
@@ -58,6 +300,8 @@ export interface LabScreenState {
   slideIndex?: number;
   totalSlides?: number;
   groupId?: string;
+  allowUnassignedLab?: boolean;
+  broadcastToAllLab?: boolean;
   groupName?: string;
   courseId?: string;
   courseName?: string;
@@ -376,6 +620,27 @@ export function syncStudentScreensFromCloud(
   }
 }
 
+export function syncPendingScreenRequestsFromCloud(
+  cloudRequests?: Record<string, { trainerName: string; requestedAt: number }> | null
+) {
+  if (!cloudRequests || typeof cloudRequests !== 'object') return;
+  const now = Date.now();
+  const cutoff = now - 3 * 60 * 1000;
+  for (const [rawCode, req] of Object.entries(cloudRequests)) {
+    if (!req || typeof req !== 'object') continue;
+    const code = String(rawCode || '').trim().toUpperCase();
+    const reqTs = Number(req.requestedAt || 0);
+    if (!code || reqTs < cutoff) continue;
+    const existing = labPendingScreenRequests.get(code);
+    if (!existing || reqTs > existing.requestedAt) {
+      labPendingScreenRequests.set(code, {
+        trainerName: String(req.trainerName || 'المدرب').trim().slice(0, 60),
+        requestedAt: reqTs
+      });
+    }
+  }
+}
+
 export function setStudentScreenFrameHttp(
   studentCode: string,
   studentName: string,
@@ -398,11 +663,50 @@ export function setStudentScreenFrameHttp(
   labStudentScreens.set(code, preview);
   labPendingScreenRequests.delete(code);
   broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
-  if (shouldSyncLabToCloud() && frame.length <= 180000) {
+  if (shouldSyncLabToCloud() && frame.length <= 220000) {
     patchLabCloudState((state) => {
       if (!state.studentScreens) state.studentScreens = {};
       state.studentScreens[code] = preview;
-    }, { forceWrite: false, throttleKey: `screen:${code}`, minWriteIntervalMs: 3500 }).catch(() => {});
+      if (state.pendingScreenRequests) delete state.pendingScreenRequests[code];
+    }, { forceWrite: false, throttleKey: `screen:${code}`, minWriteIntervalMs: 3000 }).catch(() => {});
+  }
+  return preview;
+}
+
+export async function setStudentScreenFrameHttpAsync(
+  studentCode: string,
+  studentName: string,
+  frame: string,
+  isLive = true,
+  branchId = 'global',
+  options?: { skipCloud?: boolean; deviceId?: string; isAutoPreview?: boolean }
+): Promise<LabStudentScreenPreview | null> {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code || typeof frame !== 'string' || !frame.startsWith('data:image/') || frame.length > 2_500_000) {
+    return null;
+  }
+  const preview: LabStudentScreenPreview & { deviceId?: string; isAutoPreview?: boolean } = {
+    studentCode: code,
+    studentName: String(studentName || code).trim().slice(0, 60),
+    frame,
+    isLive: Boolean(isLive),
+    updatedAt: Date.now(),
+    branchId: branchId || 'global',
+    ...(options?.deviceId ? { deviceId: String(options.deviceId).trim() } : {}),
+    ...(options?.isAutoPreview ? { isAutoPreview: true } : {})
+  };
+  const wasMissingInRam = !labStudentScreens.has(code);
+  labStudentScreens.set(code, preview);
+  if (!options?.isAutoPreview) {
+    labPendingScreenRequests.delete(code);
+  }
+  broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
+  if (!options?.skipCloud && shouldSyncLabToCloud() && frame.length <= 220000) {
+    await patchLabCloudState((state) => {
+      if (!state.studentScreens) state.studentScreens = {};
+      state.studentScreens[code] = preview;
+      if (state.pendingScreenRequests) delete state.pendingScreenRequests[code];
+    }, { forceWrite: wasMissingInRam, throttleKey: `screen:${code}`, minWriteIntervalMs: 2200 }).catch(() => false);
   }
   return preview;
 }
@@ -420,6 +724,21 @@ export function stopStudentScreenHttp(studentCode: string): boolean {
         }
       }, { forceWrite: true }).catch(() => {});
     }
+  }
+  return existed;
+}
+
+export async function stopStudentScreenHttpAsync(studentCode: string): Promise<boolean> {
+  const code = String(studentCode || '').trim().toUpperCase();
+  if (!code) return false;
+  const existed = labStudentScreens.delete(code);
+  broadcastLabEvent('lab:student_screen_stop', { studentCode: code }, 'trainer');
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      if (state.studentScreens) {
+        delete state.studentScreens[code];
+      }
+    }, { forceWrite: true }).catch(() => false);
   }
   return existed;
 }
@@ -3580,6 +3899,7 @@ export function setLabScreenState(state: Partial<LabScreenState>) {
   currentScreenState = {
     ...currentScreenState,
     ...state,
+    allowUnassignedLab: state.allowUnassignedLab !== undefined ? state.allowUnassignedLab : true,
     updatedAt: Date.now()
   };
   if (!currentScreenState.isSharing) {
@@ -3680,8 +4000,10 @@ export function initLabWebSocket(server: HttpServer) {
         ? studentContextProvider(studentCode)
         : null;
 
+    const peerId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const meta: LabClientMeta = {
       ws,
+      peerId,
       role: requestedRole === 'trainer' && isTrainerAuth ? 'trainer' : 'student',
       traineeId: initialStudentScope?.traineeId,
       studentCode: initialStudentScope?.studentCode || studentCode || undefined,
@@ -3768,6 +4090,7 @@ export function initLabWebSocket(server: HttpServer) {
     safeSend(ws, {
       event: 'lab:init',
       data: {
+        peerId: meta.peerId,
         role: meta.role,
         screenState: scopedScreenState,
         latestFrame: scopedScreenState.isSharing ? latestScreenFrame : '',
@@ -3779,22 +4102,47 @@ export function initLabWebSocket(server: HttpServer) {
         activeCeremony: snapshot.activeCeremony,
         labStatus: snapshot.labStatus,
         nagahhootState: sanitizeNagahHootState(meta.role),
+        revisionState: sanitizeRevisionStateForRole(meta.role),
+        webrtcTrainerPeerId: scopedScreenState.isSharing ? activeWebrtcTrainerPeerId : null,
+        studentSpotlight: studentSpotlightState.active
+          ? {
+              active: true,
+              studentCode: studentSpotlightState.studentCode,
+              studentName: studentSpotlightState.studentName,
+              deviceId: studentSpotlightState.deviceId,
+              startedAt: studentSpotlightState.startedAt,
+              latestFrame: studentSpotlightState.latestFrame
+            }
+          : { active: false, studentCode: '', studentName: '', startedAt: 0, latestFrame: '' },
         browseControl: labBrowseControl,
         stats: getLabWsStats(meta.branchId),
         ...(meta.role === 'trainer'
           ? {
               raisedHands: getLabRaisedHands(),
               labMessages: labEphemeralMessages.slice(-40),
-              studentScreens: getLabStudentScreens()
+              studentScreens: getLabStudentScreens(),
+              onlineAgentDeviceIds: getOnlineLabAgentWsDeviceIds(),
+              confusionState: getConfusionSnapshot()
             }
           : {
               handRaised: meta.studentCode ? labRaisedHands.has(meta.studentCode) : false,
+              confusedActive: meta.studentCode ? labConfusionMap.has(meta.studentCode) : false,
               labMessages: meta.studentCode ? getLabEphemeralMessages(meta.studentCode) : [],
-              screenShareRequestedBy: meta.studentCode ? (getPendingScreenRequest(meta.studentCode)?.trainerName || null) : null
+              screenShareRequestedBy: meta.studentCode ? (getPendingScreenRequest(meta.studentCode)?.trainerName || null) : null,
+              webrtcTrainerPeerId: activeWebrtcTrainerPeerId || null
             })
       },
       ts: Date.now()
     });
+
+    // If a trainer WebRTC screen broadcast is already running, immediately notify newly connected student!
+    if (meta.role === 'student' && activeWebrtcTrainerPeerId) {
+      safeSend(ws, {
+        event: 'webrtc:screen_available',
+        data: { trainerPeerId: activeWebrtcTrainerPeerId, active: true },
+        ts: Date.now()
+      });
+    }
 
     broadcastLabStatsByBranch();
 
@@ -3858,6 +4206,241 @@ export function initLabWebSocket(server: HttpServer) {
         if (nextName) meta.studentName = nextName;
         if (nextBranch && nextBranch !== 'all') meta.branchId = nextBranch;
         broadcastLabStatsByBranch();
+
+        // Immediately catch up newly identified student with ALL active classroom broadcasts!
+        const snapNow = stateProvider?.() || { quickQuestion: null, externalActivity: null, activeCeremony: null, labStatus: { isOpen: true } };
+        if (currentScreenState.isSharing && doesBroadcastTargetMatchStudent(currentScreenState, meta)) {
+          safeSend(ws, { event: 'lab:screen_state', data: currentScreenState, ts: Date.now() });
+          if (latestScreenFrame) {
+            safeSend(ws, { event: 'lab:screen_frame', data: { frame: latestScreenFrame }, ts: Date.now() });
+          }
+        }
+        if (currentPushedFile && doesBroadcastTargetMatchStudent(currentPushedFile, meta)) {
+          safeSend(ws, { event: 'lab:file_push', data: currentPushedFile, ts: Date.now() });
+        }
+        if (currentActiveUrl && doesBroadcastTargetMatchStudent(currentActiveUrl, meta)) {
+          safeSend(ws, { event: 'lab:url_open', data: currentActiveUrl, ts: Date.now() });
+        }
+        if (snapNow.quickQuestion && doesBroadcastTargetMatchStudent(snapNow.quickQuestion, meta)) {
+          const sq = snapNow.quickQuestion.revealed
+            ? snapNow.quickQuestion
+            : { ...snapNow.quickQuestion, correctAnswer: undefined, correctAnswers: undefined };
+          safeSend(ws, { event: 'lab:question', data: sq, ts: Date.now() });
+        }
+        if (snapNow.externalActivity && doesBroadcastTargetMatchStudent(snapNow.externalActivity, meta)) {
+          safeSend(ws, { event: 'lab:external_activity', data: snapNow.externalActivity, ts: Date.now() });
+        }
+        const nhSnap = sanitizeNagahHootState('student');
+        if (nhSnap?.isActive) {
+          safeSend(ws, { event: 'nagahhoot:state', data: nhSnap, ts: Date.now() });
+        }
+        if (revisionRoom.isActive) {
+          safeSend(ws, { event: 'revision:state', data: sanitizeRevisionStateForRole('student'), ts: Date.now() });
+        }
+        if (activeWebrtcTrainerPeerId && currentScreenState.isSharing && doesBroadcastTargetMatchStudent(currentScreenState, meta)) {
+          safeSend(ws, {
+            event: 'webrtc:screen_available',
+            data: { trainerPeerId: activeWebrtcTrainerPeerId, active: true },
+            ts: Date.now()
+          });
+        }
+        if (studentSpotlightState.active) {
+          safeSend(ws, {
+            event: 'lab:student_spotlight_state',
+            data: {
+              active: true,
+              studentCode: studentSpotlightState.studentCode,
+              studentName: studentSpotlightState.studentName,
+              deviceId: studentSpotlightState.deviceId,
+              startedAt: studentSpotlightState.startedAt,
+              latestFrame: studentSpotlightState.latestFrame
+            },
+            ts: Date.now()
+          });
+        }
+        return;
+      }
+
+      // ====================================================
+      // WebRTC P2P Video Signaling Relay (Zero-Quota LAN Video)
+      // ====================================================
+      if (msg.event === 'webrtc:request_stream' && meta.role === 'student') {
+        const requestedTrainerPeer = String(msg.data?.toPeerId || msg.data?.targetPeerId || '').trim();
+        clients.forEach((c) => {
+          if (
+            c.role === 'trainer' &&
+            c.ws.readyState === WebSocket.OPEN &&
+            (!requestedTrainerPeer || c.peerId === requestedTrainerPeer)
+          ) {
+            safeSend(c.ws, {
+              event: 'webrtc:request_stream',
+              data: { fromPeerId: meta.peerId, studentCode: meta.studentCode, studentName: meta.studentName },
+              ts: Date.now()
+            });
+          }
+        });
+        return;
+      }
+
+      if ((msg.event === 'webrtc:answer' || msg.event === 'webrtc:ice') && meta.role === 'student') {
+        const targetPeer = String(msg.data?.targetPeerId || msg.data?.toPeerId || '').trim();
+        if (!targetPeer) return;
+        clients.forEach((c) => {
+          if (c.peerId === targetPeer && c.ws.readyState === WebSocket.OPEN) {
+            safeSend(c.ws, {
+              event: msg.event,
+              data: { ...msg.data, fromPeerId: meta.peerId },
+              ts: Date.now()
+            });
+          }
+        });
+        return;
+      }
+
+      // ====================================================
+      // Feature 1: Live Confusion Heatmap (Silent Student Signal)
+      // ====================================================
+      if (msg.event === 'lab:confusion_toggle' && meta.role === 'student') {
+        const code = String(msg.data?.studentCode || meta.studentCode || '').trim().toUpperCase();
+        const name = String(msg.data?.studentName || meta.studentName || code || 'طالب').trim().slice(0, 60);
+        const slideKey = String(msg.data?.slideKey || currentScreenState.title || 'current').trim().slice(0, 80);
+        if (!code) return;
+        const explicitState = typeof msg.data?.active === 'boolean' ? msg.data.active : !labConfusionMap.has(code);
+        if (explicitState) {
+          labConfusionMap.set(code, { studentCode: code, studentName: name, slideKey, ts: Date.now() });
+        } else {
+          labConfusionMap.delete(code);
+        }
+        safeSend(ws, { event: 'lab:confusion_ack', data: { active: explicitState }, ts: Date.now() });
+        broadcastConfusionState();
+        return;
+      }
+
+      // ====================================================
+      // Feature 2: Student Spotlight Mirror (Student Frame Upload)
+      // ====================================================
+      if (msg.event === 'student:spotlight_frame' && meta.role === 'student') {
+        const frame = typeof msg.data?.frame === 'string' ? msg.data.frame : '';
+        const senderCode = String(msg.data?.studentCode || meta.studentCode || '').trim().toUpperCase();
+        if (
+          studentSpotlightState.active &&
+          senderCode &&
+          senderCode === studentSpotlightState.studentCode &&
+          (frame.startsWith('data:image/jpeg;base64,') || frame.startsWith('data:image/webp;base64,') || frame.startsWith('data:image/png;base64,'))
+        ) {
+          studentSpotlightState.latestFrame = frame;
+          const payloadStr = JSON.stringify({
+            event: 'lab:student_spotlight_frame',
+            data: {
+              studentCode: studentSpotlightState.studentCode,
+              studentName: studentSpotlightState.studentName,
+              frame
+            },
+            ts: Date.now()
+          });
+          clients.forEach((c) => {
+            if (c.ws.readyState === WebSocket.OPEN && c !== meta) {
+              try { c.ws.send(payloadStr); } catch {}
+            }
+          });
+        }
+        return;
+      }
+
+      // ====================================================
+      // Feature 3: Private Audio Whisper — Student Answer / ICE
+      // ====================================================
+      if ((msg.event === 'whisper:answer' || msg.event === 'whisper:ice') && meta.role === 'student') {
+        const targetPeer = String(msg.data?.targetPeerId || msg.data?.toPeerId || activeWhisperState.trainerPeerId || '').trim();
+        if (!targetPeer) return;
+        clients.forEach((c) => {
+          if (c.peerId === targetPeer && c.role === 'trainer' && c.ws.readyState === WebSocket.OPEN) {
+            safeSend(c.ws, {
+              event: msg.event,
+              data: { ...msg.data, fromPeerId: meta.peerId, studentCode: meta.studentCode },
+              ts: Date.now()
+            });
+          }
+        });
+        return;
+      }
+
+      // ====================================================
+      // Feature 5: One-Click Lab Portfolio Snapshot — Student Reply
+      // ====================================================
+      if (msg.event === 'student:portfolio_snapshot_reply' && meta.role === 'student') {
+        const frame = typeof msg.data?.frame === 'string' ? msg.data.frame : '';
+        const requestId = String(msg.data?.requestId || '').trim();
+        const code = String(msg.data?.studentCode || meta.studentCode || '').trim().toUpperCase();
+        const name = String(msg.data?.studentName || meta.studentName || code).trim().slice(0, 60);
+        if (code && frame.startsWith('data:image/')) {
+          broadcastLabEvent(
+            'lab:portfolio_snapshot_item',
+            { requestId, studentCode: code, studentName: name, frame, capturedAt: Date.now() },
+            'trainer'
+          );
+        }
+        return;
+      }
+
+      // ====================================================
+      // Final Revision Live Wheel Arena — Student Actions
+      // ====================================================
+      if (msg.event === 'revision:cheer' && msg.data) {
+        if (!revisionRoom.isActive) return;
+        const fromCode = String(msg.data.studentCode || meta.studentCode || 'GUEST').trim().toUpperCase();
+        const fromName = String(msg.data.studentName || meta.studentName || fromCode).trim().slice(0, 60);
+        const emoji = String(msg.data.emoji || '👏').slice(0, 8);
+        const rawGift = Number(msg.data.giftPoints || 0);
+        const giftPoints = rawGift === 1 || rawGift === 2 ? rawGift : undefined;
+        const entry: FinalRevisionCheerEntry = {
+          id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          fromCode,
+          fromName,
+          emoji,
+          giftPoints,
+          ts: Date.now()
+        };
+        revisionRoom.cheers.push(entry);
+        if (revisionRoom.cheers.length > 40) revisionRoom.cheers.shift();
+        broadcastLabEvent('revision:cheer_burst', entry);
+        return;
+      }
+
+      if (msg.event === 'revision:spotlight_answer' && msg.data) {
+        if (!revisionRoom.isActive || revisionRoom.stage !== 'spotlight_question' || !revisionRoom.question || !revisionRoom.spotlightStudent) return;
+        const senderCode = String(msg.data.studentCode || meta.studentCode || '').trim().toUpperCase();
+        const spotlightCode = String(revisionRoom.spotlightStudent.code || '').trim().toUpperCase();
+        if (!senderCode || senderCode !== spotlightCode) return;
+        const chosen = String(msg.data.answer || '').trim();
+        const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
+        revisionRoom.spotlightAnswer = { answer: chosen, isCorrect, ts: Date.now() };
+        if (isCorrect) {
+          revisionRoom.stage = 'spotlight_correct';
+          broadcastRevisionState();
+        } else {
+          startRevisionRescueCountdown(revisionRoom.question.thinkingSeconds || 6);
+        }
+        return;
+      }
+
+      if (msg.event === 'revision:peer_answer' && msg.data) {
+        if (!revisionRoom.isActive || revisionRoom.stage !== 'rescue_open' || !revisionRoom.question) return;
+        const senderCode = String(msg.data.studentCode || meta.studentCode || '').trim().toUpperCase();
+        const senderName = String(msg.data.studentName || meta.studentName || senderCode).trim().slice(0, 60);
+        const spotlightCode = String(revisionRoom.spotlightStudent?.code || '').trim().toUpperCase();
+        if (!senderCode || senderCode === spotlightCode) return;
+        if (revisionRoom.rescueAnswers[senderCode]) return; // idempotent: one rescue answer per student
+        const chosen = String(msg.data.answer || '').trim();
+        const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
+        revisionRoom.rescueAnswers[senderCode] = {
+          studentCode: senderCode,
+          studentName: senderName,
+          answer: chosen,
+          isCorrect,
+          ts: Date.now()
+        };
+        broadcastRevisionState();
         return;
       }
 
@@ -4051,7 +4634,7 @@ export function initLabWebSocket(server: HttpServer) {
         };
         labStudentScreens.set(code, preview);
         broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
-        if (shouldSyncLabToCloud() && frame.length <= 180000) {
+        if (shouldSyncLabToCloud() && frame.length <= 220000) {
           patchLabCloudState((state) => {
             if (!state.studentScreens) state.studentScreens = {};
             state.studentScreens[code] = preview;
@@ -4076,7 +4659,65 @@ export function initLabWebSocket(server: HttpServer) {
         return;
       }
 
-      // Only verified trainer/staff sockets may control screen, files, or host NagahHoot
+      // Real-time Windows Lab Agent WS channel (token-verified independently via authenticateLabAgentToken)
+      if (msg.event === 'agent:register' && msg.data?.deviceId && msg.data?.deviceToken) {
+        const devId = String(msg.data.deviceId || '').trim();
+        const devToken = String(msg.data.deviceToken || '').trim();
+        const devRecord = authenticateLabAgentToken(devId, devToken);
+        if (!devRecord) {
+          safeSend(ws, { event: 'agent:registered', data: { ok: false, error: 'Unauthorized agent token' }, ts: Date.now() });
+          return;
+        }
+        const key = devRecord.deviceId.toUpperCase();
+        const prev = labAgentSockets.get(key);
+        if (prev && prev.ws !== ws) {
+          try { prev.ws.close(4001, 'Replaced by newer agent socket'); } catch {}
+        }
+        meta.agentDeviceId = devRecord.deviceId;
+        meta.branchId = devRecord.branchId || meta.branchId;
+        labAgentSockets.set(key, {
+          ws,
+          deviceId: devRecord.deviceId,
+          branchId: meta.branchId,
+          connectedAt: Date.now()
+        });
+        safeSend(ws, { event: 'agent:registered', data: { ok: true, deviceId: devRecord.deviceId }, ts: Date.now() });
+        broadcastLabEvent('lab:agent_ws_status', { deviceId: devRecord.deviceId, online: true }, 'trainer');
+        return;
+      }
+
+      if (msg.event === 'agent:screen_frame' && msg.data?.frame && meta.agentDeviceId) {
+        const frame = String(msg.data.frame);
+        if (!frame.startsWith('data:image/') || frame.length > 1_200_000) return;
+        const devId = meta.agentDeviceId;
+        const code = String(msg.data.studentCode || devId).trim().toUpperCase();
+        const preview: LabStudentScreenPreview = {
+          studentCode: code,
+          studentName: String(msg.data.studentName || code).trim().slice(0, 60),
+          frame,
+          isLive: true,
+          deviceId: devId,
+          isAutoPreview: Boolean(msg.data.isAutoPreview),
+          updatedAt: Date.now()
+        };
+        labStudentScreens.set(code, preview);
+        broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
+        return;
+      }
+
+      if (msg.event === 'agent:command_ack' && msg.data && meta.agentDeviceId) {
+        broadcastLabEvent('lab:agent_command_result', {
+          deviceId: meta.agentDeviceId,
+          commandId: msg.data.commandId,
+          type: msg.data.type,
+          status: msg.data.status,
+          resultMessage: msg.data.resultMessage,
+          diagnostics: msg.data.diagnostics
+        }, 'trainer');
+        return;
+      }
+
+      // Only verified trainer/staff sockets may control screen, files, remote input, or host NagahHoot
       if (!meta.authenticated || meta.role !== 'trainer') {
         return;
       }
@@ -4140,8 +4781,48 @@ export function initLabWebSocket(server: HttpServer) {
         return;
       }
 
+
+
       if (msg.event.startsWith('nagahhoot:')) {
         handleNagahHootHostCommand(msg.event, msg.data, meta.branchId);
+        return;
+      }
+
+      if (msg.event === 'trainer:remote_input' && msg.data?.deviceId) {
+        const targetId = String(msg.data.deviceId || '').trim().toUpperCase();
+        const inputType = String(msg.data.type || '').trim();
+        const allowedInputs = new Set(['remote_mouse_move', 'remote_mouse_click', 'remote_mouse_wheel', 'remote_key_press']);
+        if (!allowedInputs.has(inputType)) return;
+        const target = labAgentSockets.get(targetId);
+        if (!target || target.ws.readyState !== WebSocket.OPEN) {
+          safeSend(ws, { event: 'lab:remote_input_fallback', data: { deviceId: targetId, type: inputType }, ts: Date.now() });
+          return;
+        }
+        const nonce = `ws_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        const payload = msg.data.payload && typeof msg.data.payload === 'object' ? msg.data.payload : {};
+        const cmdObj: Record<string, any> = {
+          commandId: nonce,
+          deviceId: target.deviceId,
+          type: inputType,
+          payload,
+          nonce,
+          issuedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 10_000).toISOString(),
+          issuedByName: meta.studentName || 'المدرب',
+          fastWs: true
+        };
+        cmdObj.signature = signLabPayload({
+          commandId: cmdObj.commandId,
+          deviceId: cmdObj.deviceId,
+          type: cmdObj.type,
+          payload: cmdObj.payload,
+          nonce: cmdObj.nonce,
+          issuedAt: cmdObj.issuedAt,
+          expiresAt: cmdObj.expiresAt
+        });
+        try {
+          target.ws.send(JSON.stringify({ event: 'agent:remote_input', data: cmdObj, ts: Date.now() }));
+        } catch {}
         return;
       }
 
@@ -4169,15 +4850,219 @@ export function initLabWebSocket(server: HttpServer) {
         }
       } else if (msg.event === 'trainer:screen_laser') {
         const rawPos = msg.data?.pos;
+        const modeVal = msg.data?.mode === 'cursor' || msg.data?.mode === 'spotlight' ? msg.data.mode : 'laser';
         const pos =
           rawPos && typeof rawPos.x === 'number' && typeof rawPos.y === 'number' &&
           Number.isFinite(rawPos.x) && Number.isFinite(rawPos.y)
             ? {
                 x: Math.max(0, Math.min(100, rawPos.x)),
-                y: Math.max(0, Math.min(100, rawPos.y))
+                y: Math.max(0, Math.min(100, rawPos.y)),
+                mode: modeVal,
+                clicking: Boolean(rawPos.clicking || msg.data?.clicking)
               }
             : null;
         broadcastLabEvent('lab:screen_laser', { pos }, 'student');
+      } else if (msg.event === 'trainer:webrtc_announce') {
+        const isActive = Boolean(msg.data?.active);
+        activeWebrtcTrainerPeerId = isActive ? meta.peerId : null;
+        broadcastLabEvent('webrtc:screen_available', { trainerPeerId: meta.peerId, active: isActive }, 'student');
+      } else if (msg.event === 'webrtc:offer' || msg.event === 'webrtc:ice') {
+        const targetPeer = String(msg.data?.targetPeerId || msg.data?.toPeerId || '').trim();
+        if (targetPeer) {
+          clients.forEach((c) => {
+            if (c.peerId === targetPeer && c.ws.readyState === WebSocket.OPEN) {
+              safeSend(c.ws, {
+                event: msg.event,
+                data: { ...msg.data, fromPeerId: meta.peerId },
+                ts: Date.now()
+              });
+            }
+          });
+        }
+      } else if (msg.event === 'lab:confusion_clear') {
+        labConfusionMap.clear();
+        broadcastConfusionState();
+        broadcastLabEvent('lab:confusion_ack', { active: false }, 'student');
+      } else if (msg.event === 'trainer:spotlight_student_start' && msg.data?.studentCode) {
+        const targetCode = String(msg.data.studentCode).trim().toUpperCase();
+        const targetName = String(msg.data.studentName || targetCode).trim().slice(0, 80);
+        const deviceId = msg.data.deviceId ? String(msg.data.deviceId).trim() : undefined;
+        const initialFrame = typeof msg.data.initialFrame === 'string' && msg.data.initialFrame.startsWith('data:image/')
+          ? msg.data.initialFrame
+          : '';
+        studentSpotlightState = {
+          active: true,
+          studentCode: targetCode,
+          studentName: targetName,
+          deviceId,
+          startedAt: Date.now(),
+          latestFrame: initialFrame
+        };
+        broadcastStudentSpotlightState();
+      } else if (msg.event === 'trainer:spotlight_student_frame' && typeof msg.data?.frame === 'string') {
+        // Allows trainer hub to mirror an agent-captured student frame to all classmates in real time!
+        if (studentSpotlightState.active && msg.data.frame.startsWith('data:image/')) {
+          studentSpotlightState.latestFrame = msg.data.frame;
+          const payloadStr = JSON.stringify({
+            event: 'lab:student_spotlight_frame',
+            data: {
+              studentCode: studentSpotlightState.studentCode,
+              studentName: studentSpotlightState.studentName,
+              frame: msg.data.frame
+            },
+            ts: Date.now()
+          });
+          clients.forEach((c) => {
+            if (c.role === 'student' && c.ws.readyState === WebSocket.OPEN) {
+              try { c.ws.send(payloadStr); } catch {}
+            }
+          });
+        }
+      } else if (msg.event === 'trainer:spotlight_student_stop') {
+        studentSpotlightState = {
+          active: false,
+          studentCode: '',
+          studentName: '',
+          startedAt: 0,
+          latestFrame: ''
+        };
+        broadcastStudentSpotlightState();
+      } else if (msg.event === 'whisper:start' && msg.data?.studentCode) {
+        const targetCode = String(msg.data.studentCode).trim().toUpperCase();
+        const trainerLabel = String(msg.data.trainerName || 'المدرب').trim().slice(0, 60);
+        let matchedPeerId = '';
+        clients.forEach((c) => {
+          if (c.role === 'student' && c.studentCode === targetCode && c.ws.readyState === WebSocket.OPEN) {
+            matchedPeerId = c.peerId;
+            safeSend(c.ws, {
+              event: 'whisper:incoming',
+              data: { active: true, trainerPeerId: meta.peerId, trainerName: trainerLabel },
+              ts: Date.now()
+            });
+          }
+        });
+        activeWhisperState = {
+          active: Boolean(matchedPeerId),
+          trainerPeerId: meta.peerId,
+          trainerName: trainerLabel,
+          targetStudentCode: targetCode,
+          targetPeerId: matchedPeerId,
+          startedAt: Date.now()
+        };
+        safeSend(ws, {
+          event: 'whisper:target_ready',
+          data: {
+            studentCode: targetCode,
+            targetPeerId: matchedPeerId,
+            online: Boolean(matchedPeerId)
+          },
+          ts: Date.now()
+        });
+      } else if (msg.event === 'whisper:offer' || msg.event === 'whisper:ice') {
+        const targetPeer = String(msg.data?.targetPeerId || msg.data?.toPeerId || activeWhisperState.targetPeerId || '').trim();
+        if (targetPeer) {
+          clients.forEach((c) => {
+            if (c.peerId === targetPeer && c.role === 'student' && c.ws.readyState === WebSocket.OPEN) {
+              safeSend(c.ws, {
+                event: msg.event,
+                data: { ...msg.data, fromPeerId: meta.peerId },
+                ts: Date.now()
+              });
+            }
+          });
+        }
+      } else if (msg.event === 'whisper:stop') {
+        const prevTargetPeer = String(msg.data?.targetPeerId || msg.data?.toPeerId || activeWhisperState.targetPeerId || '').trim();
+        const prevTargetCode = String(msg.data?.studentCode || activeWhisperState.targetStudentCode || '').trim().toUpperCase();
+        clients.forEach((c) => {
+          if (
+            c.role === 'student' &&
+            c.ws.readyState === WebSocket.OPEN &&
+            ((prevTargetPeer && c.peerId === prevTargetPeer) || (prevTargetCode && c.studentCode === prevTargetCode))
+          ) {
+            safeSend(c.ws, {
+              event: 'whisper:incoming',
+              data: { active: false, trainerPeerId: meta.peerId },
+              ts: Date.now()
+            });
+          }
+        });
+        activeWhisperState = {
+          active: false,
+          trainerPeerId: '',
+          trainerName: '',
+          targetStudentCode: '',
+          targetPeerId: '',
+          startedAt: 0
+        };
+      } else if (msg.event === 'trainer:portfolio_snapshot_request') {
+        const requestId = String(msg.data?.requestId || `snap_${Date.now()}`);
+        broadcastLabEvent('lab:portfolio_snapshot_request', { requestId, requestedAt: Date.now() }, 'student');
+      } else if (msg.event === 'revision:spin_pick' && msg.data?.student) {
+        clearRevisionCountdownTimer();
+        revisionRoom = {
+          isActive: true,
+          roomId: revisionRoom.roomId || `rev_${Date.now()}`,
+          unitTitle: String(msg.data.unitTitle || '').slice(0, 120),
+          lessonTitle: String(msg.data.lessonTitle || '').slice(0, 120),
+          stage: 'spotlight_celebrate',
+          spotlightStudent: {
+            code: String(msg.data.student.code || '').trim().toUpperCase(),
+            name: String(msg.data.student.name || '').trim().slice(0, 80)
+          },
+          question: msg.data.question || null,
+          spotlightPoints: Math.max(1, Math.min(100, Number(msg.data.spotlightPoints) || 10)),
+          rescuePoints: Math.max(1, Math.min(50, Number(msg.data.rescuePoints) || 5)),
+          rescueCountdownSec: 0,
+          rescueEndsAt: 0,
+          spotlightAnswer: null,
+          cheers: [],
+          rescueAnswers: {},
+          helpersAwarded: false,
+          updatedAt: Date.now()
+        };
+        broadcastRevisionState();
+      } else if (msg.event === 'revision:show_question' && msg.data?.question) {
+        clearRevisionCountdownTimer();
+        revisionRoom.isActive = true;
+        revisionRoom.question = msg.data.question;
+        revisionRoom.stage = 'spotlight_question';
+        revisionRoom.spotlightAnswer = null;
+        revisionRoom.rescueAnswers = {};
+        revisionRoom.helpersAwarded = false;
+        broadcastRevisionState();
+      } else if (msg.event === 'revision:force_rescue') {
+        if (revisionRoom.isActive && revisionRoom.question) {
+          startRevisionRescueCountdown(Number(msg.data?.thinkingSeconds) || revisionRoom.question.thinkingSeconds || 6);
+        }
+      } else if (msg.event === 'revision:finish_round') {
+        clearRevisionCountdownTimer();
+        if (revisionRoom.isActive) {
+          revisionRoom.stage = 'round_summary';
+          revisionRoom.helpersAwarded = Boolean(msg.data?.helpersAwarded ?? revisionRoom.helpersAwarded);
+          broadcastRevisionState();
+        }
+      } else if (msg.event === 'revision:close') {
+        clearRevisionCountdownTimer();
+        revisionRoom = {
+          isActive: false,
+          roomId: '',
+          unitTitle: '',
+          lessonTitle: '',
+          stage: 'idle',
+          spotlightStudent: null,
+          question: null,
+          spotlightPoints: 10,
+          rescuePoints: 5,
+          rescueCountdownSec: 0,
+          rescueEndsAt: 0,
+          spotlightAnswer: null,
+          cheers: [],
+          rescueAnswers: {},
+          helpersAwarded: false,
+          updatedAt: Date.now()
+        };
+        broadcastRevisionState();
       } else if (msg.event === 'trainer:screen_stop') {
         setLabScreenState({
           isSharing: false,
@@ -4192,6 +5077,10 @@ export function initLabWebSocket(server: HttpServer) {
           gradeKey: undefined
         });
         broadcastLabEvent('lab:screen_laser', { pos: null }, 'student');
+        if (activeWebrtcTrainerPeerId === meta.peerId) {
+          activeWebrtcTrainerPeerId = null;
+        }
+        broadcastLabEvent('webrtc:screen_available', { trainerPeerId: meta.peerId, active: false }, 'student');
       } else if (msg.event === 'trainer:file_clear') {
         setLabPushedFile(null);
       } else if (msg.event === 'trainer:url_clear') {
@@ -4221,12 +5110,38 @@ export function initLabWebSocket(server: HttpServer) {
 
     ws.on('close', () => {
       clients.delete(meta);
+      if (activeWebrtcTrainerPeerId && meta.peerId === activeWebrtcTrainerPeerId) {
+        activeWebrtcTrainerPeerId = null;
+        broadcastLabEvent('webrtc:screen_available', { trainerPeerId: meta.peerId, active: false }, 'student');
+      }
+      if (activeWhisperState.active && (meta.peerId === activeWhisperState.trainerPeerId || meta.peerId === activeWhisperState.targetPeerId)) {
+        const notifyPeer = meta.peerId === activeWhisperState.trainerPeerId ? activeWhisperState.targetPeerId : activeWhisperState.trainerPeerId;
+        clients.forEach((c) => {
+          if (c.peerId === notifyPeer && c.ws.readyState === WebSocket.OPEN) {
+            safeSend(c.ws, { event: 'whisper:incoming', data: { active: false }, ts: Date.now() });
+          }
+        });
+        activeWhisperState = { active: false, trainerPeerId: '', trainerName: '', targetStudentCode: '', targetPeerId: '', startedAt: 0 };
+      }
+      if (meta.agentDeviceId) {
+        const key = meta.agentDeviceId.toUpperCase();
+        const cur = labAgentSockets.get(key);
+        if (cur && cur.ws === ws) {
+          labAgentSockets.delete(key);
+          broadcastLabEvent('lab:agent_ws_status', { deviceId: meta.agentDeviceId, online: false }, 'trainer');
+        }
+      }
       // Keep raised hands & screenshots alive across brief WS reconnects/tab updates
       broadcastLabStatsByBranch();
     });
 
     ws.on('error', () => {
       clients.delete(meta);
+      if (meta.agentDeviceId) {
+        const key = meta.agentDeviceId.toUpperCase();
+        const cur = labAgentSockets.get(key);
+        if (cur && cur.ws === ws) labAgentSockets.delete(key);
+      }
     });
   });
 

@@ -59,7 +59,7 @@ export const LabOnlineDevicesPanel: React.FC<LabOnlineDevicesPanelProps> = ({
 
   const loadRegisteredPcs = useCallback(async () => {
     try {
-      const qs = branchId && branchId !== 'all' ? `?branchId=${encodeURIComponent(branchId)}` : '';
+      const qs = branchId && branchId !== 'all' ? `?branchId=${encodeURIComponent(branchId)}&refresh=1` : '?refresh=1';
       const headers = authHeaders && Object.keys(authHeaders).length > 0 ? authHeaders : buildFallbackAuthHeaders();
       const res = await fetch(`/api/lab-agents/overview${qs}`, { headers });
       if (!res.ok) return;

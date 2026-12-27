@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>منصة النجاح — الزر العائم</title>
+  <title>منصة النجاح — الزر العائم الدائري</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; user-select: none; }
     html, body {
@@ -11,207 +11,79 @@
       display: flex; align-items: center; justify-content: center;
     }
 
-    .bubble-container {
+    .orb-stage {
       position: relative; width: 100%; height: 100%;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+
+    /* Golden Infographic Star Number Badge above the orb (Student only) */
+    .stars-pill {
+      margin-bottom: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f59e0b, #fde047, #f59e0b);
+      color: #0f172a;
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.72), 0 3px 10px rgba(0, 0, 0, 0.45);
+      font-size: 11px;
+      font-weight: 900;
+      line-height: 1.15;
+      display: flex; align-items: center; gap: 3px;
+      pointer-events: none;
+      z-index: 32;
+    }
+    body.is-tr .stars-pill,
+    body.is-tr .code-pill { display: none !important; }
+
+    /* Sleek Student Code Pill underneath the orb */
+    .code-pill {
+      margin-top: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(2, 6, 23, 0.94);
+      color: #fde68a;
+      border: 1.5px solid rgba(251, 191, 36, 0.68);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+      line-height: 1.2;
+      direction: ltr;
+      pointer-events: none;
+      z-index: 32;
+    }
+
+    /* Central Orb Wrapper */
+    .orb-anchor {
+      position: relative;
+      width: 56px; height: 56px;
       display: flex; align-items: center; justify-content: center;
+      z-index: 25;
     }
 
-    /* 58px Glowing Circular Orb (Exact twin of platform's StudentFloatingButton) */
-    .orb-ring {
-      position: relative; z-index: 20;
-      width: 58px; height: 58px; border-radius: 999px;
-      padding: 3px;
-      background: linear-gradient(135deg, #10b981, #0284c7, #f59e0b);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 16px rgba(16, 185, 129, 0.4);
-      display: flex; align-items: center; justify-content: center;
-      transition: transform 0.16s ease, box-shadow 0.16s ease;
-      cursor: grab;
+    /* Rotating Golden Infographic Arc */
+    .gold-orbit-svg {
+      position: absolute;
+      inset: -9px;
+      width: 74px; height: 74px;
+      pointer-events: none;
+      animation: nagahOrbitSpin 9s linear infinite;
+      z-index: 22;
     }
-    .orb-ring:hover { transform: scale(1.06); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 22px rgba(245, 158, 11, 0.6); }
-    .orb-ring:active { cursor: grabbing; }
-
-    .orb-btn {
-      width: 100%; height: 100%; border-radius: 999px;
-      background: radial-gradient(circle at 35% 35%, #1e293b, #090d16);
-      border: 2px solid rgba(245, 158, 11, 0.7);
-      display: flex; align-items: center; justify-content: center;
-      overflow: hidden; position: relative;
-    }
-    .orb-btn img {
-      width: 100%; height: 100%; object-fit: cover; border-radius: 999px; pointer-events: none;
-    }
-    .orb-fallback {
-      font-size: 22px; font-weight: 900; color: #fef3c7; pointer-events: none;
+    @keyframes nagahOrbitSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
     }
 
-    .unread-badge {
-      position: absolute; -top: 2px; -right: 2px;
-      min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
-      background: #e11d48; color: #fff; font-size: 10px; font-weight: 900;
-      display: none; align-items: center; justify-content: center;
-      border: 2px solid #0f172a; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
-      z-index: 25; pointer-events: none;
-    }
-    .unread-badge.visible { display: flex; }
-
-    /* Rich Student Companion Drawer (Matches StudentFloatingButton.tsx) */
-    .companion-drawer {
-      position: absolute; top: 8px; left: 8px; right: 8px; bottom: 8px;
-      background: rgba(15, 23, 42, 0.96);
-      border: 1.5px solid rgba(245, 158, 11, 0.5);
-      border-radius: 22px; padding: 12px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 20px rgba(2, 132, 199, 0.25);
-      backdrop-filter: blur(16px);
-      display: none; flex-direction: column; gap: 8px; z-index: 30;
-      color: #f8fafc; text-align: right;
-    }
-    .bubble-container.expanded .companion-drawer { display: flex; }
-    .bubble-container.expanded .orb-ring { display: none; }
-
-    /* Header: Student Info + Close */
-    .drawer-header {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    .student-badge-wrap {
-      display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
-    }
-    .student-avatar {
-      width: 40px; height: 40px; border-radius: 12px;
-      border: 1.5px solid #f59e0b; background: #0284c7;
-      overflow: hidden; flex-shrink: 0;
-      display: flex; align-items: center; justify-content: center;
-      font-weight: 900; font-size: 16px; color: #fff;
-    }
-    .student-avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .student-meta-col { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-    .student-name {
-      font-size: 13px; font-weight: 900; color: #fff;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .student-code-row {
-      font-size: 10.5px; font-weight: 700; color: #fde68a;
-      display: flex; align-items: center; gap: 6px;
-    }
-    .close-drawer-btn {
-      width: 26px; height: 26px; border-radius: 8px; border: 0;
-      background: rgba(255, 255, 255, 0.1); color: #cbd5e1;
-      font-size: 14px; font-weight: 900; cursor: pointer;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .close-drawer-btn:hover { background: rgba(239, 68, 68, 0.8); color: #fff; }
-
-    /* Stars & Rank Strip */
-    .stats-strip {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11px;
-    }
-    .stat-pill {
-      padding: 6px 8px; border-radius: 10px;
-      display: flex; align-items: center; justify-content: space-between;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-    }
-    .stat-pill.stars { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); }
-    .stat-pill.rank { background: rgba(99, 102, 241, 0.14); border-color: rgba(99, 102, 241, 0.35); }
-    .stat-label { font-weight: 700; color: #cbd5e1; }
-    .stat-val { font-weight: 900; color: #fff; }
-
-    /* Primary Submit CTA */
-    .submit-cta-btn {
-      width: 100%; padding: 8px; border-radius: 12px; border: 0;
-      background: linear-gradient(135deg, #059669, #0d9488);
-      color: #fff; font-size: 12px; font-weight: 900; cursor: pointer;
-      display: flex; align-items: center; justify-content: center; gap: 6px;
-      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.35);
-      transition: transform 0.14s ease, filter 0.14s ease;
-    }
-    .submit-cta-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
-    .submit-cta-btn:active { transform: translateY(1px); }
-
-    /* Interactive 2-Column Grid */
-    .actions-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: 1;
-    }
-    .action-btn {
-      padding: 7px 8px; border-radius: 10px;
-      background: rgba(30, 41, 59, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #f1f5f9; font-size: 11px; font-weight: 700;
-      cursor: pointer; display: flex; align-items: center; gap: 6px;
-      transition: background 0.14s ease, border-color 0.14s ease;
-    }
-    .action-btn:hover { background: rgba(51, 65, 85, 0.95); border-color: rgba(245, 158, 11, 0.5); }
-    .action-btn.active { background: #f59e0b; color: #0f172a; border-color: #fff; }
-    .action-btn.danger { color: #fca5a5; }
-    .action-btn.danger:hover { background: #dc2626; color: #fff; border-color: #fecaca; }
-
-    /* Full width Open Lab Window Button */
-    .restore-lab-btn {
-      width: 100%; padding: 7px; border-radius: 10px; border: 0;
-      background: #4f46e5; color: #fff; font-size: 11.5px; font-weight: 900;
-      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
-    }
-    .restore-lab-btn:hover { background: #4338ca; }
-
-    /* Message / Help Popover */
-    .help-popover {
-      display: none; position: absolute; left: 8px; right: 8px; bottom: 8px;
-      background: rgba(15, 23, 42, 0.98); border: 1.5px solid #38bdf8;
-      border-radius: 14px; padding: 8px; gap: 6px; z-index: 40;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.7);
-    }
-    .help-popover.visible { display: flex; align-items: center; }
-    .help-popover input {
-      flex: 1; min-width: 0; background: #020617; border: 1px solid #334155;
-      border-radius: 8px; color: #fff; padding: 6px 8px; font-size: 11px; outline: none;
-    }
-    .help-icon-btn {
-      width: 28px; height: 28px; border-radius: 8px; border: 0;
-      background: rgba(255,255,255,0.12); color: #fff; font-size: 13px;
-      display: flex; align-items: center; justify-content: center; cursor: pointer;
-    }
-    .help-icon-btn.attached { background: #059669; }
-    .help-icon-btn.send { background: #0284c7; }
-
-    /* Hidden File Input for Submissions */
-    #inpSubmissionFile { display: none; }
-
-    /* Trainer Toolbar Role */
-    .tr-toolbar {
-      display: none; align-items: center; gap: 5px;
-      padding: 5px 8px; border-radius: 999px;
-      background: rgba(15, 23, 42, 0.95);
-      border: 1.5px solid #f59e0b; color: #fff;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
-      cursor: grab;
-    }
-    body.is-tr .bubble-container { display: none; }
-    body.is-tr .tr-toolbar { display: flex; }
-    .tr-btn {
-      width: 32px; height: 32px; border-radius: 999px;
-      background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #fff; font-size: 15px; cursor: pointer;
-      display: flex; align-items: center; justify-content: center;
-      transition: background 0.14s ease, transform 0.14s ease;
-    }
-    .tr-btn:hover { background: #f59e0b; color: #0f172a; transform: scale(1.08); }
-    .tr-btn.active { background: #dc2626; color: #fff; }
-    .tr-badge-wrap {
-      position: relative; width: 40px; height: 40px;
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    .tr-badge {
-      width: 32px; height: 32px; border-radius: 999px;
-      background: linear-gradient(135deg, #f59e0b, #10b981);
-      color: #0f172a; font-size: 14px; font-weight: 900;
-      border: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
-      position: relative; z-index: 2; overflow: hidden;
-    }
+    /* Update progress ring SVG */
     .upd-ring-svg {
-      position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px);
-      transform: rotate(-90deg); pointer-events: none; z-index: 26;
-    }
-    .tr-badge-wrap .upd-ring-svg {
-      inset: 0; width: 40px; height: 40px;
+      position: absolute;
+      inset: -4px;
+      width: 64px; height: 64px;
+      transform: rotate(-90deg);
+      pointer-events: none;
+      z-index: 26;
     }
     .upd-ring-spin {
       animation: nagahBubbleSpin 1.35s linear infinite;
@@ -222,139 +94,221 @@
       to { transform: rotate(270deg); }
     }
     .upd-pct-pill {
-      position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%);
+      position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
       padding: 0 5px; border-radius: 999px; background: #f59e0b; color: #0f172a;
       font-size: 9px; font-weight: 900; line-height: 14px; display: none;
-      direction: ltr; z-index: 28; pointer-events: none;
+      direction: ltr; z-index: 35; pointer-events: none;
       border: 1.5px solid #ffffff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
     }
+
+    /* Iconic Glowing Purple/Gold Circular Orb (Exact twin of platform's FloatingTeachingToolsOverlay) */
+    .orb-btn {
+      position: relative; z-index: 28;
+      width: 52px; height: 52px; border-radius: 999px;
+      background: radial-gradient(circle at 35% 30%, #4c1d95, #0f172a 72%, #1e1b4b);
+      border: 2.5px solid rgba(251, 191, 36, 0.92);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.6), 0 0 18px rgba(251, 191, 36, 0.38);
+      display: flex; align-items: center; justify-content: center;
+      color: #fde047;
+      cursor: grab;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.18s ease;
+    }
+    .orb-btn:hover {
+      transform: scale(1.07);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), 0 0 24px rgba(168, 85, 247, 0.55);
+    }
+    .orb-btn:active { cursor: grabbing; transform: scale(0.95); }
+    .orb-stage.expanded .orb-btn {
+      background: radial-gradient(circle at 35% 30%, #581c87, #1e1b4b 75%, #0f172a);
+      box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.42), 0 0 24px rgba(251, 191, 36, 0.45);
+    }
+    .orb-stage.hand-up .orb-btn {
+      box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.55), 0 0 24px rgba(245, 158, 11, 0.8);
+    }
+
+    .orb-sparkle {
+      width: 26px; height: 26px; pointer-events: none;
+      filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.9));
+      animation: nagahPulse 2.1s ease-in-out infinite;
+    }
+    @keyframes nagahPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.09); opacity: 0.86; }
+    }
+
+    .unread-badge {
+      position: absolute; top: -2px; right: -2px;
+      min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+      background: #e11d48; color: #fff; font-size: 10px; font-weight: 900;
+      display: none; align-items: center; justify-content: center;
+      border: 2px solid #0f172a; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      z-index: 34; pointer-events: none;
+    }
+    .unread-badge.visible { display: flex; }
+
+    /* Radial Circular Icon Buttons Ring (Zero square drawer!) */
+    .radial-layer {
+      position: absolute; inset: 0;
+      pointer-events: none;
+      display: none;
+      z-index: 20;
+    }
+    .orb-stage.expanded .radial-layer { display: block; }
+
+    .radial-item {
+      position: absolute;
+      left: 50%; top: 50%;
+      width: 40px; height: 40px;
+      margin-left: -20px; margin-top: -20px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1.5px solid rgba(100, 116, 139, 0.8);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+      color: #f8fafc;
+      font-size: 17px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      pointer-events: auto;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease, border-color 0.14s ease;
+    }
+    .radial-item:hover {
+      background: #1e293b;
+      border-color: #fbbf24;
+      transform: translate(var(--tx), var(--ty)) scale(1.18) !important;
+      z-index: 40;
+    }
+    .radial-item.active {
+      background: rgba(6, 78, 59, 0.96);
+      border-color: #34d399;
+      box-shadow: 0 0 16px rgba(16, 185, 129, 0.75);
+    }
+    .radial-item.danger {
+      border-color: rgba(248, 113, 113, 0.6);
+      color: #fca5a5;
+    }
+    .radial-item.danger:hover {
+      background: #dc2626;
+      border-color: #fecaca;
+      color: #fff;
+    }
+
+    /* Tooltip on hover */
+    .radial-item::after {
+      content: attr(data-label);
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 2px 7px;
+      border-radius: 7px;
+      background: rgba(2, 6, 23, 0.95);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+      font-size: 10px;
+      font-weight: 800;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+    .radial-item:hover::after { opacity: 1; }
+
+    /* Subtle Inline Help Bar (only appears when student explicitly taps Help icon) */
+    .help-popover {
+      display: none;
+      position: fixed;
+      left: 10px; right: 10px; bottom: 8px;
+      background: rgba(15, 23, 42, 0.98);
+      border: 1.5px solid #38bdf8;
+      border-radius: 999px;
+      padding: 5px 8px;
+      gap: 5px;
+      z-index: 60;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+      align-items: center;
+    }
+    .help-popover.visible { display: flex; }
+    .help-popover input {
+      flex: 1; min-width: 0;
+      background: transparent;
+      border: 0;
+      color: #fff;
+      padding: 4px 6px;
+      font-size: 11px;
+      outline: none;
+    }
+    .help-icon-btn {
+      width: 28px; height: 28px; border-radius: 999px; border: 0;
+      background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .help-icon-btn.attached { background: #059669; }
+    .help-icon-btn.send { background: #0284c7; }
+
+    #inpSubmissionFile { display: none; }
   </style>
 </head>
 <body>
   <input type="file" id="inpSubmissionFile" />
 
-  <!-- Student Floating Bubble -->
-  <div id="bubbleContainer" class="bubble-container">
-    <!-- Unexpanded 58px Orb -->
-    <div id="studentOrbRing" class="orb-ring" title="ضغطة: فتح أدوات الطالب · سحب: نقل المكان · ضغطتان: تكبير المعمل">
-      <svg class="upd-ring-svg" id="stuRingSvg" viewBox="0 0 66 66">
-        <circle cx="33" cy="33" r="30.5" fill="none" stroke="rgba(148,163,184,0.3)" stroke-width="3.2" id="stuRingTrack" style="opacity:0;" />
-        <circle cx="33" cy="33" r="30.5" fill="none" stroke="#f59e0b" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="191.64" stroke-dashoffset="191.64" id="stuRingArc" style="opacity:0;transition:stroke-dashoffset 0.35s ease,stroke 0.35s ease;" />
+  <div id="orbStage" class="orb-stage">
+    <!-- Golden Infographic Stars Badge above orb (Student only) -->
+    <div id="starsPill" class="stars-pill" title="رصيد نجومك">
+      <span>★</span>
+      <span id="starsVal">0</span>
+    </div>
+
+    <div class="orb-anchor">
+      <!-- Orbiting Golden Infographic Ring -->
+      <svg class="gold-orbit-svg" viewBox="0 0 80 80">
+        <defs>
+          <linearGradient id="deskGoldOrbit" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fde047" stop-opacity="0.95" />
+            <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.45" />
+            <stop offset="100%" stop-color="#a855f7" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <circle cx="40" cy="40" r="35" fill="none" stroke="url(#deskGoldOrbit)" stroke-width="2.2" stroke-dasharray="60 160" stroke-linecap="round" />
+        <circle cx="40" cy="5" r="3" fill="#fde047" />
+        <circle cx="71" cy="55" r="1.8" fill="#fbbf24" opacity="0.8" />
       </svg>
-      <svg class="upd-ring-svg" id="stuSpinSvg" viewBox="0 0 66 66" style="opacity:0;">
+
+      <!-- Update Progress Ring -->
+      <svg class="upd-ring-svg" id="orbRingSvg" viewBox="0 0 66 66">
+        <circle cx="33" cy="33" r="30.5" fill="none" stroke="rgba(148,163,184,0.3)" stroke-width="3.2" id="orbRingTrack" style="opacity:0;" />
+        <circle cx="33" cy="33" r="30.5" fill="none" stroke="#f59e0b" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="191.64" stroke-dashoffset="191.64" id="orbRingArc" style="opacity:0;transition:stroke-dashoffset 0.35s ease,stroke 0.35s ease;" />
+      </svg>
+      <svg class="upd-ring-svg" id="orbSpinSvg" viewBox="0 0 66 66" style="opacity:0;">
         <circle cx="33" cy="33" r="30.5" fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="38 191.64" />
       </svg>
-      <div class="orb-btn">
-        <img id="orbPhoto" alt="طالب النجاح" style="display:none;" />
-        <span id="orbFallback" class="orb-fallback">ن</span>
-      </div>
+
+      <!-- Central Sparkle Orb Button -->
+      <button id="orbBtn" class="orb-btn" type="button" title="ضغطة: فتح الدائرة · سحب: نقل المكان · ضغطتان: فتح المعمل">
+        <svg id="orbSparkleIcon" class="orb-sparkle" viewBox="0 0 24 24" fill="#fbbf24" stroke="#fde047" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
+          <path d="M19 3v4M21 5h-4" stroke="#fef08a" stroke-width="1.6" />
+        </svg>
+        <span id="orbCloseIcon" style="display:none;font-size:20px;font-weight:900;color:#fde68a;">✕</span>
+      </button>
+
       <span id="unreadBadge" class="unread-badge">0</span>
-      <span id="stuUpdatePct" class="upd-pct-pill">0%</span>
+      <span id="orbUpdatePct" class="upd-pct-pill">0%</span>
+
+      <!-- Radial Circular Ring Items Container -->
+      <div id="radialLayer" class="radial-layer"></div>
     </div>
 
-    <!-- Expanded Rich Companion Drawer (Twin of StudentFloatingButton) -->
-    <div id="companionDrawer" class="companion-drawer">
-      <!-- Header: Student Card -->
-      <div class="drawer-header">
-        <div class="student-badge-wrap">
-          <div id="drawerAvatar" class="student-avatar">ن</div>
-          <div class="student-meta-col">
-            <div id="drawerName" class="student-name">طالب معمل النجاح</div>
-            <div class="student-code-row">
-              <span id="drawerCode">STD-000</span>
-              <span>·</span>
-              <span id="drawerTimer">00:00</span>
-            </div>
-          </div>
-        </div>
-        <button id="btnCloseDrawer" class="close-drawer-btn" type="button" title="تصغير للزر العائم">✕</button>
-      </div>
+    <!-- Student Code Pill underneath orb (Student only) -->
+    <div id="codePill" class="code-pill">LAB-PC</div>
 
-      <!-- Stats Strip: Stars & Rank -->
-      <div class="stats-strip">
-        <div class="stat-pill stars">
-          <span class="stat-label">⭐ النجوم:</span>
-          <span id="drawerStars" class="stat-val">0 ⭐</span>
-        </div>
-        <div class="stat-pill rank">
-          <span class="stat-label">🏆 الترتيب:</span>
-          <span id="drawerRank" class="stat-val">#1</span>
-        </div>
-      </div>
-
-      <!-- Primary Save & Submit CTA («حفظ وتسليم إلى النجاح») -->
-      <button id="btnSubmitToNagah" class="submit-cta-btn" type="button">
-        <span>☁️</span>
-        <span id="submitLabel">حفظ وتسليم إلى النجاح</span>
-      </button>
-
-      <!-- 2-Column Action Grid -->
-      <div class="actions-grid">
-        <button id="btnToggleHand" class="action-btn" type="button">
-          <span>✋</span>
-          <span id="handLabel">رفع اليد</span>
-        </button>
-
-        <button id="btnOpenHelpMsg" class="action-btn" type="button">
-          <span>💬</span>
-          <span>طلب مساعدة</span>
-        </button>
-
-        <button id="btnToggleShare" class="action-btn" type="button">
-          <span>📡</span>
-          <span id="shareLabel">مشاركة الشاشة</span>
-        </button>
-
-        <button id="btnToggleLaser" class="action-btn" type="button">
-          <span>🔴</span>
-          <span id="laserLabel">مؤشر الليزر</span>
-        </button>
-
-        <button id="btnLogoutLock" class="action-btn danger" type="button">
-          <span>🚪</span>
-          <span>خروج وقفل</span>
-        </button>
-
-        <button id="btnHideBubble" class="action-btn" type="button">
-          <span>✖</span>
-          <span>إخفاء الزر</span>
-        </button>
-      </div>
-
-      <!-- Full-Width Open Lab Window -->
-      <button id="btnRestoreLabWindow" class="restore-lab-btn" type="button">
-        <span>🖥️</span>
-        <span>فتح واجهة المعمل</span>
-      </button>
-
-      <!-- Inline Message / Help Input -->
-      <div id="helpPopover" class="help-popover">
-        <input id="inpHelpMsg" type="text" placeholder="اكتب رسالتك للمدرب..." maxlength="200" />
-        <button id="btnAttachSnap" class="help-icon-btn" type="button" title="إرفاق لقطة شاشة">📸</button>
-        <button id="btnSendHelp" class="help-icon-btn send" type="button" title="إرسال">➤</button>
-      </div>
+    <!-- Optional Compact Help Input (only opens when student taps Help button) -->
+    <div id="helpPopover" class="help-popover">
+      <input id="inpHelpMsg" type="text" placeholder="اكتب سؤالك للمدرب..." maxlength="200" />
+      <button id="btnAttachSnap" class="help-icon-btn" type="button" title="إرفاق لقطة شاشة">📸</button>
+      <button id="btnSendHelp" class="help-icon-btn send" type="button" title="إرسال">➤</button>
+      <button id="btnCloseHelp" class="help-icon-btn" type="button" title="إغلاق">×</button>
     </div>
-  </div>
-
-  <!-- Trainer Mode Toolbar -->
-  <div id="trToolbar" class="tr-toolbar" title="اسحب لنقل الشريط">
-    <div class="tr-badge-wrap" id="trLogoWrap" title="منصة النجاح">
-      <svg class="upd-ring-svg" id="trRingSvg" viewBox="0 0 40 40">
-        <circle cx="20" cy="20" r="18" fill="none" stroke="rgba(148,163,184,0.3)" stroke-width="2.6" id="trRingTrack" style="opacity:0;" />
-        <circle cx="20" cy="20" r="18" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" stroke-dasharray="113.1" stroke-dashoffset="113.1" id="trRingArc" style="opacity:0;transition:stroke-dashoffset 0.35s ease,stroke 0.35s ease;" />
-      </svg>
-      <svg class="upd-ring-svg" id="trSpinSvg" viewBox="0 0 40 40" style="opacity:0;">
-        <circle cx="20" cy="20" r="18" fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="2" stroke-linecap="round" stroke-dasharray="22 113.1" />
-      </svg>
-      <button id="btnTrBadge" class="tr-badge" type="button" title="منصة النجاح">ن</button>
-      <span id="trUpdatePct" class="upd-pct-pill">0%</span>
-    </div>
-    <button id="btnTrMagnifier" class="tr-btn" type="button" title="عدسة التكبير">🔍</button>
-    <button id="btnTrShare" class="tr-btn" type="button" title="مشاركة شاشتي">📡</button>
-    <button id="btnTrLockAll" class="tr-btn" type="button" title="قفل أجهزة الطلاب">🔒</button>
-    <button id="btnTrLab" class="tr-btn" type="button" title="عرض المعمل">🖥️</button>
-    <button id="btnTrRestore" class="tr-btn" type="button" title="عودة للمنصة">↩</button>
-    <button id="btnTrHide" class="tr-btn" type="button" title="إخفاء">×</button>
   </div>
 
   <script>
@@ -368,59 +322,107 @@
     let isSharing = false;
     let laserActive = false;
     let attachedScreenshot = '';
-    let sessionSeconds = 0;
     let clickTimer = null;
 
-    const bubbleContainer = document.getElementById('bubbleContainer');
-    const studentOrbRing = document.getElementById('studentOrbRing');
-    const orbPhoto = document.getElementById('orbPhoto');
-    const orbFallback = document.getElementById('orbFallback');
+    const orbStage = document.getElementById('orbStage');
+    const orbBtn = document.getElementById('orbBtn');
+    const orbSparkleIcon = document.getElementById('orbSparkleIcon');
+    const orbCloseIcon = document.getElementById('orbCloseIcon');
+    const radialLayer = document.getElementById('radialLayer');
+    const starsVal = document.getElementById('starsVal');
+    const codePill = document.getElementById('codePill');
     const unreadBadge = document.getElementById('unreadBadge');
-    const companionDrawer = document.getElementById('companionDrawer');
-    const drawerAvatar = document.getElementById('drawerAvatar');
-    const drawerName = document.getElementById('drawerName');
-    const drawerCode = document.getElementById('drawerCode');
-    const drawerTimer = document.getElementById('drawerTimer');
-    const drawerStars = document.getElementById('drawerStars');
-    const drawerRank = document.getElementById('drawerRank');
-    const btnCloseDrawer = document.getElementById('btnCloseDrawer');
-    const btnSubmitToNagah = document.getElementById('btnSubmitToNagah');
     const inpSubmissionFile = document.getElementById('inpSubmissionFile');
-    const submitLabel = document.getElementById('submitLabel');
-    const btnToggleHand = document.getElementById('btnToggleHand');
-    const handLabel = document.getElementById('handLabel');
-    const btnOpenHelpMsg = document.getElementById('btnOpenHelpMsg');
     const helpPopover = document.getElementById('helpPopover');
     const inpHelpMsg = document.getElementById('inpHelpMsg');
     const btnAttachSnap = document.getElementById('btnAttachSnap');
     const btnSendHelp = document.getElementById('btnSendHelp');
-    const btnToggleShare = document.getElementById('btnToggleShare');
-    const shareLabel = document.getElementById('shareLabel');
-    const btnToggleLaser = document.getElementById('btnToggleLaser');
-    const laserLabel = document.getElementById('laserLabel');
-    const btnLogoutLock = document.getElementById('btnLogoutLock');
-    const btnHideBubble = document.getElementById('btnHideBubble');
-    const btnRestoreLabWindow = document.getElementById('btnRestoreLabWindow');
+    const btnCloseHelp = document.getElementById('btnCloseHelp');
 
-    // Timer updater
-    setInterval(() => {
-      sessionSeconds++;
-      const m = String(Math.floor(sessionSeconds / 60)).padStart(2, '0');
-      const s = String(sessionSeconds % 60).padStart(2, '0');
-      if (drawerTimer) drawerTimer.textContent = `${m}:${s}`;
-    }, 1000);
+    const orbRingTrack = document.getElementById('orbRingTrack');
+    const orbRingArc = document.getElementById('orbRingArc');
+    const orbSpinSvg = document.getElementById('orbSpinSvg');
+    const orbUpdatePct = document.getElementById('orbUpdatePct');
+    const CIRC = 2 * Math.PI * 30.5;
 
-    const stuRingTrack = document.getElementById('stuRingTrack');
-    const stuRingArc = document.getElementById('stuRingArc');
-    const stuSpinSvg = document.getElementById('stuSpinSvg');
-    const stuUpdatePct = document.getElementById('stuUpdatePct');
-    const trRingTrack = document.getElementById('trRingTrack');
-    const trRingArc = document.getElementById('trRingArc');
-    const trSpinSvg = document.getElementById('trSpinSvg');
-    const trUpdatePct = document.getElementById('trUpdatePct');
-    const trLogoWrap = document.getElementById('trLogoWrap');
-    const STU_CIRC = 2 * Math.PI * 30.5;
-    const TR_CIRC = 2 * Math.PI * 18;
+    function buildRadialItems() {
+      const items = isTr
+        ? [
+            { id: 'lab', icon: '🖥️', label: 'غرفة المعمل', onClick: () => { setExpanded(false); window.nagahLabAgent?.bubbleOpenView ? window.nagahLabAgent.bubbleOpenView('lab') : window.nagahLabAgent?.restoreFromBubble?.(); } },
+            { id: 'lock', icon: '🔒', label: 'قفل التركيز', onClick: () => { setExpanded(false); window.nagahLabAgent?.restoreFromBubble?.(); } },
+            { id: 'share', icon: '📡', label: 'مشاركة شاشتي', onClick: () => { setExpanded(false); window.nagahLabAgent?.bubbleOpenView ? window.nagahLabAgent.bubbleOpenView('lab') : window.nagahLabAgent?.restoreFromBubble?.(); } },
+            { id: 'zoom', icon: '🔍', label: 'عدسة التكبير', onClick: () => { setExpanded(false); window.nagahLabAgent?.openMagnifier?.(); } },
+            { id: 'restore', icon: '↩', label: 'عودة للمنصة', onClick: () => { setExpanded(false); window.nagahLabAgent?.restoreFromBubble?.(); } },
+            { id: 'hide', icon: '✖', label: 'إخفاء الزر', cls: 'danger', onClick: () => { setExpanded(false); window.nagahLabAgent?.hideBubble?.(); } }
+          ]
+        : [
+            { id: 'hand', icon: '✋', label: handRaised ? 'إنزال اليد' : 'رفع اليد', active: handRaised, onClick: async () => {
+              handRaised = !handRaised;
+              buildRadialItems();
+              await window.nagahLabAgent?.studentBubbleAction?.({ action: 'raise_hand', raised: handRaised });
+              setExpanded(false);
+            }},
+            { id: 'help', icon: '💬', label: 'طلب مساعدة', onClick: () => {
+              helpPopover.classList.add('visible');
+              inpHelpMsg.focus();
+            }},
+            { id: 'share', icon: '📡', label: isSharing ? 'إيقاف البث' : 'مشاركة شاشتي', active: isSharing, onClick: async () => {
+              isSharing = !isSharing;
+              buildRadialItems();
+              await window.nagahLabAgent?.studentBubbleAction?.({ action: 'screen_share_toggle', active: isSharing });
+              setExpanded(false);
+            }},
+            { id: 'submit', icon: '☁️', label: 'تسليم ملف', onClick: () => { inpSubmissionFile.click(); } },
+            { id: 'laser', icon: '🔴', label: laserActive ? 'إيقاف الليزر' : 'مؤشر الليزر', active: laserActive, onClick: async () => {
+              laserActive = !laserActive;
+              buildRadialItems();
+              await window.nagahLabAgent?.studentBubbleAction?.({ action: 'laser_toggle', active: laserActive });
+              setExpanded(false);
+              if (laserActive) window.nagahLabAgent?.restoreFromBubble?.();
+            }},
+            { id: 'lab', icon: '🖥️', label: 'فتح المعمل', onClick: () => { setExpanded(false); window.nagahLabAgent?.restoreFromBubble?.(); } },
+            { id: 'logout', icon: '🚪', label: 'خروج وقفل', cls: 'danger', onClick: async () => { setExpanded(false); await window.nagahLabAgent?.logoutAndLock?.(); } },
+            { id: 'hide', icon: '✖', label: 'إخفاء الزر', cls: 'danger', onClick: () => { setExpanded(false); window.nagahLabAgent?.hideBubble?.(); } }
+          ];
+
+      radialLayer.innerHTML = '';
+      const radius = 92;
+      const step = 360 / items.length;
+      items.forEach((item, idx) => {
+        const angleRad = ((-90 + idx * step) * Math.PI) / 180;
+        const tx = Math.round(Math.cos(angleRad) * radius);
+        const ty = Math.round(Math.sin(angleRad) * radius);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `radial-item${item.active ? ' active' : ''}${item.cls ? ' ' + item.cls : ''}`;
+        btn.dataset.label = item.label;
+        btn.title = item.label;
+        btn.textContent = item.icon;
+        btn.style.setProperty('--tx', `${tx}px`);
+        btn.style.setProperty('--ty', `${ty}px`);
+        btn.style.transform = `translate(${tx}px, ${ty}px)`;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          item.onClick();
+        });
+        radialLayer.appendChild(btn);
+      });
+    }
+
+    function setExpanded(next) {
+      isExpanded = Boolean(next);
+      orbStage.classList.toggle('expanded', isExpanded);
+      orbSparkleIcon.style.display = isExpanded ? 'none' : 'block';
+      orbCloseIcon.style.display = isExpanded ? 'inline' : 'none';
+      if (isExpanded) {
+        buildRadialItems();
+      } else {
+        helpPopover.classList.remove('visible');
+        attachedScreenshot = '';
+        btnAttachSnap.classList.remove('attached');
+      }
+      window.nagahLabAgent?.setBubbleExpanded?.(isExpanded);
+    }
 
     function renderBubbleUpdateRing(info) {
       const phase = info?.updatePhase || 'idle';
@@ -437,36 +439,27 @@
           ? '#f87171'
           : '#f59e0b';
       const badgeTxt = phase === 'installed' ? '✓' : phase === 'verifying' || phase === 'installing' ? 'تثبيت' : `${pct}%`;
-      const tip = info?.tooltipText || `تحديث تفاضلي سريع ${pct}%`;
 
-      const applyRing = (track, arc, spin, badge, wrap, circ, defaultTip) => {
-        if (!track || !arc || !spin || !badge) return;
-        track.style.opacity = active ? '1' : '0';
-        arc.style.opacity = active ? '1' : '0';
-        if (!active) {
-          spin.style.opacity = '0';
-          spin.classList.remove('upd-ring-spin');
-          badge.style.display = 'none';
-          if (wrap) wrap.title = defaultTip;
-          return;
-        }
-        arc.style.strokeDashoffset = String(circ - (circ * displayPct) / 100);
-        arc.style.stroke = color;
-        if (updatingNow) {
-          spin.style.opacity = '1';
-          spin.classList.add('upd-ring-spin');
-        } else {
-          spin.style.opacity = '0';
-          spin.classList.remove('upd-ring-spin');
-        }
-        badge.style.display = 'inline-block';
-        badge.textContent = badgeTxt;
-        badge.style.background = phase === 'installed' ? '#10b981' : '#f59e0b';
-        if (wrap) wrap.title = tip;
-      };
-
-      applyRing(stuRingTrack, stuRingArc, stuSpinSvg, stuUpdatePct, studentOrbRing, STU_CIRC, 'ضغطة: فتح أدوات الطالب · سحب: نقل المكان · ضغطتان: تكبير المعمل');
-      applyRing(trRingTrack, trRingArc, trSpinSvg, trUpdatePct, trLogoWrap, TR_CIRC, 'منصة النجاح');
+      orbRingTrack.style.opacity = active ? '1' : '0';
+      orbRingArc.style.opacity = active ? '1' : '0';
+      if (!active) {
+        orbSpinSvg.style.opacity = '0';
+        orbSpinSvg.classList.remove('upd-ring-spin');
+        orbUpdatePct.style.display = 'none';
+        return;
+      }
+      orbRingArc.style.strokeDashoffset = String(CIRC - (CIRC * displayPct) / 100);
+      orbRingArc.style.stroke = color;
+      if (updatingNow) {
+        orbSpinSvg.style.opacity = '1';
+        orbSpinSvg.classList.add('upd-ring-spin');
+      } else {
+        orbSpinSvg.style.opacity = '0';
+        orbSpinSvg.classList.remove('upd-ring-spin');
+      }
+      orbUpdatePct.style.display = 'inline-block';
+      orbUpdatePct.textContent = badgeTxt;
+      orbUpdatePct.style.background = phase === 'installed' ? '#10b981' : '#f59e0b';
     }
 
     window.nagahLabAgent?.onUpdateProgress?.(renderBubbleUpdateRing);
@@ -474,38 +467,18 @@
       if (p?.updatePhase) renderBubbleUpdateRing(p);
     }).catch(() => {});
 
-    async function syncStudentStatus() {
+    async function syncStatus() {
       try {
         const s = await window.nagahLabAgent?.getStatus?.();
-        if (s?.updateProgress?.updatePhase) {
-          renderBubbleUpdateRing(s.updateProgress);
-        }
+        if (s?.updateProgress?.updatePhase) renderBubbleUpdateRing(s.updateProgress);
         if (isTr) return;
         const session = s?.sessionState || {};
-        const name = session.currentStudentName || 'طالب معمل النجاح';
-        const code = session.currentStudentCode || s?.deviceId || '—';
+        const code = String(session.currentStudentCode || s?.deviceId || 'LAB-PC').trim();
         const stars = Number(session.stars) || 0;
-        const rank = session.rank ? Number(session.rank) : 1;
-        const photo = session.currentStudentPhoto;
         const unread = Number(session.unreadMessagesCount || 0);
 
-        if (drawerName) drawerName.textContent = name;
-        if (drawerCode) drawerCode.textContent = code;
-        if (drawerStars) drawerStars.textContent = `${stars} ⭐`;
-        if (drawerRank) drawerRank.textContent = `#${rank}`;
-
-        if (photo && typeof photo === 'string') {
-          orbPhoto.src = photo;
-          orbPhoto.style.display = 'block';
-          orbFallback.style.display = 'none';
-          drawerAvatar.innerHTML = `<img src="${photo}" alt="${name}" />`;
-        } else {
-          orbPhoto.style.display = 'none';
-          orbFallback.style.display = 'inline';
-          const init = name.charAt(0) || 'ن';
-          orbFallback.textContent = init;
-          drawerAvatar.textContent = init;
-        }
+        if (codePill) codePill.textContent = code.length > 12 ? code.slice(0, 12) : code;
+        if (starsVal) starsVal.textContent = String(stars);
 
         if (unread > 0) {
           unreadBadge.textContent = unread > 9 ? '9+' : String(unread);
@@ -514,138 +487,79 @@
           unreadBadge.classList.remove('visible');
         }
 
-        const liveShare = Boolean(session.screenShareActive);
-        if (liveShare !== isSharing) {
-          isSharing = liveShare;
-          btnToggleShare.classList.toggle('active', isSharing);
-          shareLabel.textContent = isSharing ? 'إيقاف المشاركة' : 'مشاركة الشاشة';
-        }
+        isSharing = Boolean(session.screenShareActive);
+        handRaised = Boolean(session.handRaised);
+        orbStage.classList.toggle('hand-up', handRaised);
+        if (isExpanded) buildRadialItems();
       } catch {}
     }
-    syncStudentStatus();
-    setInterval(syncStudentStatus, 3500);
+    syncStatus();
+    setInterval(syncStatus, 3000);
 
-    function setExpanded(next) {
-      isExpanded = Boolean(next);
-      bubbleContainer.classList.toggle('expanded', isExpanded);
-      if (!isExpanded) {
-        helpPopover.classList.remove('visible');
-        attachedScreenshot = '';
-        btnAttachSnap.classList.remove('attached');
+    // Drag + click / double-click
+    let down = false, moved = false, startX = 0, startY = 0;
+    orbBtn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      down = true; moved = false;
+      startX = e.screenX; startY = e.screenY;
+      orbBtn.setPointerCapture?.(e.pointerId);
+    });
+    orbBtn.addEventListener('pointermove', (e) => {
+      if (!down) return;
+      const dx = e.screenX - startX;
+      const dy = e.screenY - startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+      if (moved && (dx !== 0 || dy !== 0)) {
+        startX = e.screenX; startY = e.screenY;
+        window.nagahLabAgent?.moveBubbleBy?.({ dx, dy });
       }
-      window.nagahLabAgent?.setBubbleExpanded?.(isExpanded);
-    }
-
-    // Draggable Orb logic
-    function makeDraggable(el, onSingleClick, onDoubleClick) {
-      let down = false;
-      let moved = false;
-      let startX = 0;
-      let startY = 0;
-
-      el.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
-        down = true;
-        moved = false;
-        startX = e.screenX;
-        startY = e.screenY;
-        el.setPointerCapture?.(e.pointerId);
-      });
-
-      el.addEventListener('pointermove', (e) => {
-        if (!down) return;
-        const dx = e.screenX - startX;
-        const dy = e.screenY - startY;
-        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
-        if (moved && (dx !== 0 || dy !== 0)) {
-          startX = e.screenX;
-          startY = e.screenY;
-          window.nagahLabAgent?.moveBubbleBy?.({ dx, dy });
-        }
-      });
-
-      el.addEventListener('pointerup', () => {
-        if (!down) return;
-        down = false;
-        if (moved) return;
-        if (onDoubleClick) {
-          if (clickTimer) {
-            clearTimeout(clickTimer);
-            clickTimer = null;
-            onDoubleClick();
-          } else {
-            clickTimer = setTimeout(() => {
-              clickTimer = null;
-              onSingleClick?.();
-            }, 240);
-          }
-        } else {
-          onSingleClick?.();
-        }
-      });
-    }
-
-    makeDraggable(
-      studentOrbRing,
-      () => setExpanded(!isExpanded),
-      () => {
+    });
+    orbBtn.addEventListener('pointerup', () => {
+      if (!down) return;
+      down = false;
+      if (moved) return;
+      if (clickTimer) {
+        clearTimeout(clickTimer);
+        clickTimer = null;
         setExpanded(false);
         window.nagahLabAgent?.restoreFromBubble?.();
+      } else {
+        clickTimer = setTimeout(() => {
+          clickTimer = null;
+          setExpanded(!isExpanded);
+        }, 220);
       }
-    );
-
-    btnCloseDrawer.addEventListener('click', () => setExpanded(false));
-
-    // Submit File to Nagah
-    btnSubmitToNagah.addEventListener('click', () => {
-      inpSubmissionFile.click();
     });
 
+    // Submit File
     inpSubmissionFile.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
-      submitLabel.textContent = 'جارٍ الحفظ والتسليم...';
       try {
         const reader = new FileReader();
         reader.onload = async () => {
-          const base64 = reader.result;
           await window.nagahLabAgent?.studentBubbleAction?.({
             action: 'submit_file',
             fileName: file.name,
             fileType: file.type,
             fileSize: file.size,
-            fileData: base64
+            fileData: reader.result
           });
-          submitLabel.textContent = '✓ تم التسليم بنجاح!';
-          setTimeout(() => { submitLabel.textContent = 'حفظ وتسليم إلى النجاح'; }, 3000);
+          setExpanded(false);
         };
         reader.readAsDataURL(file);
-      } catch {
-        submitLabel.textContent = 'تعذر التسليم';
-        setTimeout(() => { submitLabel.textContent = 'حفظ وتسليم إلى النجاح'; }, 3000);
-      }
+      } catch {}
     });
 
-    // Hand Toggle
-    btnToggleHand.addEventListener('click', async () => {
-      handRaised = !handRaised;
-      btnToggleHand.classList.toggle('active', handRaised);
-      handLabel.textContent = handRaised ? 'إنزال اليد' : 'رفع اليد';
-      await window.nagahLabAgent?.studentBubbleAction?.({ action: 'raise_hand', raised: handRaised });
+    // Help Popover actions
+    btnCloseHelp.addEventListener('click', () => {
+      helpPopover.classList.remove('visible');
     });
-
-    // Help Popover
-    btnOpenHelpMsg.addEventListener('click', () => {
-      helpPopover.classList.toggle('visible');
-      if (helpPopover.classList.contains('visible')) inpHelpMsg.focus();
-    });
-
     btnAttachSnap.addEventListener('click', async () => {
       if (attachedScreenshot) {
         attachedScreenshot = '';
         btnAttachSnap.classList.remove('attached');
-        btnAttachSnap.title = 'إرفاق لقطة شاشة';
         return;
       }
       try {
@@ -653,11 +567,9 @@
         if (cap && cap.ok && cap.frame) {
           attachedScreenshot = cap.frame;
           btnAttachSnap.classList.add('attached');
-          btnAttachSnap.title = 'تم إرفاق لقطة شاشة';
         }
       } catch {}
     });
-
     const sendHelpMessage = async () => {
       const text = String(inpHelpMsg.value || '').trim();
       if (!text && !attachedScreenshot) return;
@@ -676,57 +588,7 @@
     btnSendHelp.addEventListener('click', sendHelpMessage);
     inpHelpMsg.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendHelpMessage(); });
 
-    // Screen Share Toggle
-    btnToggleShare.addEventListener('click', async () => {
-      isSharing = !isSharing;
-      btnToggleShare.classList.toggle('active', isSharing);
-      shareLabel.textContent = isSharing ? 'إيقاف المشاركة' : 'مشاركة الشاشة';
-      await window.nagahLabAgent?.studentBubbleAction?.({ action: 'screen_share_toggle', active: isSharing });
-    });
-
-    // Laser Toggle
-    btnToggleLaser.addEventListener('click', async () => {
-      laserActive = !laserActive;
-      btnToggleLaser.classList.toggle('active', laserActive);
-      laserLabel.textContent = laserActive ? 'إيقاف الليزر' : 'مؤشر الليزر';
-      await window.nagahLabAgent?.studentBubbleAction?.({ action: 'laser_toggle', active: laserActive });
-      if (laserActive) {
-        setExpanded(false);
-        window.nagahLabAgent?.restoreFromBubble?.();
-      }
-    });
-
-    // Logout & Lock
-    btnLogoutLock.addEventListener('click', async () => {
-      setExpanded(false);
-      await window.nagahLabAgent?.logoutAndLock?.();
-    });
-
-    // Hide Bubble
-    btnHideBubble.addEventListener('click', () => {
-      setExpanded(false);
-      window.nagahLabAgent?.hideBubble?.();
-    });
-
-    // Restore Lab Window
-    btnRestoreLabWindow.addEventListener('click', () => {
-      setExpanded(false);
-      window.nagahLabAgent?.restoreFromBubble?.();
-    });
-
-    // Trainer Toolbar wiring
-    if (isTr) {
-      makeDraggable(document.getElementById('trToolbar'), null, null);
-      const restore = () => window.nagahLabAgent?.restoreFromBubble?.();
-      document.getElementById('btnTrBadge').addEventListener('click', restore);
-      document.getElementById('btnTrRestore').addEventListener('click', restore);
-      document.getElementById('btnTrHide').addEventListener('click', () => window.nagahLabAgent?.hideBubble?.());
-      document.getElementById('btnTrMagnifier').addEventListener('click', () => window.nagahLabAgent?.openMagnifier?.());
-      document.getElementById('btnTrLab').addEventListener('click', () => {
-        if (window.nagahLabAgent?.bubbleOpenView) window.nagahLabAgent.bubbleOpenView('lab');
-        else restore();
-      });
-    }
+    buildRadialItems();
   </script>
 </body>
 </html>

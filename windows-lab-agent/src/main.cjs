@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, shell, Tray, Menu, nativeImage, desktopCapturer, dialog, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, shell, Tray, Menu, nativeImage, desktopCapturer, dialog, screen, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -556,8 +556,8 @@ function createFloatingBubbleWindow(showImmediately = false) {
   const display = screen.getPrimaryDisplay();
   const area = display?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
   const isTr = APP_ROLE === 'tr';
-  const w = isTr ? 326 : 80;
-  const h = isTr ? 64 : 82;
+  const w = isTr ? 92 : 112;
+  const h = isTr ? 92 : 126;
   bubbleWindow = new BrowserWindow({
     width: w,
     height: h,
@@ -714,15 +714,16 @@ ipcMain.handle('nagah-agent:hide-bubble', () => {
 });
 
 ipcMain.handle('nagah-agent:set-bubble-expanded', (_evt, expanded) => {
-  if (APP_ROLE !== 'lab' || !bubbleWindow || bubbleWindow.isDestroyed()) {
+  if (!bubbleWindow || bubbleWindow.isDestroyed()) {
     return { ok: false };
   }
+  const isTr = APP_ROLE === 'tr';
   const [curX, curY] = bubbleWindow.getPosition();
   const [curW, curH] = bubbleWindow.getSize();
   const centerX = curX + Math.round(curW / 2);
   const centerY = curY + Math.round(curH / 2);
-  const nextW = expanded ? 320 : 80;
-  const nextH = expanded ? 415 : 82;
+  const nextW = expanded ? 310 : (isTr ? 92 : 112);
+  const nextH = expanded ? 310 : (isTr ? 92 : 126);
   const display = screen.getDisplayNearestPoint({ x: centerX, y: centerY });
   const area = display?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
   let nextX = centerX - Math.round(nextW / 2);
@@ -824,17 +825,24 @@ ipcMain.handle('nagah-agent:capture-screen', async () => {
   try {
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
-      thumbnailSize: { width: 960, height: 540 }
+      thumbnailSize: { width: 800, height: 450 }
     });
     if (!sources || sources.length === 0) {
       return { ok: false, error: 'No screen source available' };
     }
-    const jpegBuf = sources[0].thumbnail.toJPEG(62);
+    const thumb = sources[0].thumbnail;
+    let frame = '';
+    for (const q of [54, 40, 28]) {
+      const buf = thumb.toJPEG(q);
+      const candidate = `data:image/jpeg;base64,${buf.toString('base64')}`;
+      frame = candidate;
+      if (candidate.length <= 145000) break;
+    }
     return {
       ok: true,
-      frame: `data:image/jpeg;base64,${jpegBuf.toString('base64')}`,
-      width: 960,
-      height: 540
+      frame,
+      width: 800,
+      height: 450
     };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
@@ -857,6 +865,14 @@ ipcMain.handle('nagah-agent:open-os-app', async (_evt, payload) => {
 });
 
 app.whenReady().then(() => {
+  try {
+    session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+      desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
+        if (sources && sources[0]) callback({ video: sources[0] });
+        else callback({});
+      }).catch(() => callback({}));
+    });
+  } catch {}
   // Guarantee auto-start on Windows boot/logon for Nagah Lab devices
   if (APP_ROLE === 'lab' && process.platform === 'win32' && app.isPackaged) {
     try {

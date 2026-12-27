@@ -192,7 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'groups', label: 'المجموعات التدريبية', icon: Users2, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist', 'trainer'] },
     { id: 'interactive', label: 'الجلسات التفاعلية', icon: CalendarCheck2, roles: ['super_admin', 'branch_manager', 'admin_staff', 'trainer', 'general_manager'] },
     { id: 'finance', label: 'الخزنة والحسابات', icon: Wallet, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant'] },
-    { id: 'exams', label: 'الاختبارات والواجبات', icon: FileSpreadsheet, roles: ['super_admin', 'branch_manager', 'admin_staff', 'trainer'] },
+    { id: 'exams', label: 'الملخصات والاختبارات', icon: FileSpreadsheet, roles: ['super_admin', 'branch_manager', 'admin_staff', 'trainer'] },
     { id: 'messages', label: 'الرسائل والتواصل', icon: MessageSquare, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
     { id: 'certificates', label: 'الشهادات', icon: Award, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
     { id: 'branches', label: 'الفروع', icon: Building, roles: ['super_admin'] },

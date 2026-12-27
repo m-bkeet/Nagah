@@ -86,6 +86,11 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       videoRef.current = null;
     }
     setIsSharingScreen(false);
+    try {
+      if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+        window.parent.postMessage({ source: 'nagah-kiosk', action: 'screen_share_toggle', active: false, studentCode }, '*');
+      }
+    } catch {}
     sendWs('student:screen_stop', { studentCode });
     fetch('/api/lab/screen-stop', {
       method: 'POST',
@@ -93,6 +98,19 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       body: JSON.stringify({ studentCode })
     }).catch(() => {});
   };
+
+  useEffect(() => {
+    const handleDesktopMsg = (ev: MessageEvent) => {
+      const msg = ev?.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.source === 'nagah-desktop-agent' && msg.action === 'screen_share_state') {
+        setIsSharingScreen(Boolean(msg.active));
+        if (msg.active) onDismissScreenRequest();
+      }
+    };
+    window.addEventListener('message', handleDesktopMsg);
+    return () => window.removeEventListener('message', handleDesktopMsg);
+  }, [onDismissScreenRequest]);
 
   useEffect(() => {
     return () => {
@@ -180,6 +198,18 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       stopScreenShare();
       flashToast('تم إيقاف مشاركة شاشتك');
       return;
+    }
+    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage(
+          { source: 'nagah-kiosk', action: 'screen_share_toggle', active: true, studentCode, studentName },
+          '*'
+        );
+        setIsSharingScreen(true);
+        onDismissScreenRequest();
+        flashToast('🖥️ جاري مشاركة شاشتك للمدرب عبر تطبيق المعمل الآن');
+        return;
+      } catch {}
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
       setIsHelpOpen(true);

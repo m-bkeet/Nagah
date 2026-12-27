@@ -31,7 +31,8 @@ import {
   isTemporaryCodePattern,
   getTempAccessAccountByCode,
   findActiveTempAccessByPhone,
-  recordSandboxActivity
+  recordSandboxActivity,
+  verifyQuickUnlockCode
 } from './branchGatewayAndTestStore';
 const aiExplainRateLimiter = createRateLimiter(180, 5 * 60 * 1000);
 const traineeWriteIdempotency = createIdempotencyGuard({ scope: 'trainees_write' });
@@ -71,7 +72,9 @@ import {
   isStudentHandRaised,
   setStudentHandRaisedHttp,
   setStudentScreenFrameHttp,
+  setStudentScreenFrameHttpAsync,
   stopStudentScreenHttp,
+  stopStudentScreenHttpAsync,
   requestStudentScreenHttp,
   getPendingScreenRequest,
   clearPendingScreenRequest,
@@ -81,6 +84,7 @@ import {
   clearLabInboxHttp,
   syncLabInboxFromCloud,
   syncStudentScreensFromCloud,
+  syncPendingScreenRequestsFromCloud,
   setLabPushedFileSilent,
   setLabActiveUrlSilent,
   getLabPushedFilesHistory,
@@ -98,6 +102,13 @@ import {
   resetAllLabBroadcastsWs,
   closeNagahHootRoom
 } from './labWs.ts';
+import {
+  syncLabAgentsHubFromCloud,
+  findLabAgentByStudentOrId,
+  enqueueSignedLabCommand,
+  persistLabAgentsHubToCloud,
+  listLabAgentsSummary
+} from './labAgentHub.ts';
 import { buildNagahLabStudentBat } from '../src/utils/labBatGenerator.ts';
 import { computeCenterGroupCupStandings, getNagahHootHistory } from './nagahHootCupStore.ts';
 import {
@@ -14605,8 +14616,9 @@ apiRouter.post('/interactive-sessions/broadcast-external', requireRole(LAB_OPERA
   activeLabExternalActivity = sessionObj;
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = new Date().toISOString();
+  let cloudSynced = !shouldSyncLabToCloud();
   if (shouldSyncLabToCloud()) {
-    await patchLabCloudState((state) => { state.externalActivity = sessionObj; }, { forceWrite: true }).catch(() => {});
+    cloudSynced = await patchLabCloudState((state) => { state.externalActivity = sessionObj; }, { forceWrite: true }).catch(() => false);
   }
   broadcastLabEvent('lab:external_activity', sessionObj);
 
@@ -14638,7 +14650,7 @@ apiRouter.post('/interactive-sessions/broadcast-external', requireRole(LAB_OPERA
   });
 
   db.save();
-  res.json({ success: true, count });
+  res.json({ success: true, count, cloudSynced, cloudQuota: getCloudQuotaStatus() });
 });
 
 // Submit live student answer from kiosk
@@ -15265,6 +15277,9 @@ async function hydrateLocalLabFromCloud(force = false): Promise<boolean> {
     if (cloud.studentScreens && typeof cloud.studentScreens === 'object') {
       syncStudentScreensFromCloud(cloud.studentScreens as any);
     }
+    if (cloud.pendingScreenRequests && typeof cloud.pendingScreenRequests === 'object') {
+      syncPendingScreenRequestsFromCloud(cloud.pendingScreenRequests as any);
+    }
     if (cloud.pushedFile !== undefined) {
       const localFile = getLabCurrentPushedFile();
       const localFileTs = Number(localFile?.timestamp || 0);
@@ -15409,15 +15424,15 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
         // 3-minute presence window accommodates 45s cloud heartbeat + transient internet drops without blinking out
         if (hbAgeMs <= LAB_ONLINE_FRESH_MS) {
           d.isOnline = true;
-          d.status = 'online';
+          d.status = d.sessionLocked ? 'locked' : 'online';
           d.connectionStatus = 'online';
         } else if (hbAgeMs <= LAB_RECONNECTING_WINDOW_MS) {
           d.isOnline = true;
-          d.status = 'reconnecting';
+          d.status = d.sessionLocked ? 'locked' : 'reconnecting';
           d.connectionStatus = 'reconnecting';
         } else {
           d.isOnline = false;
-          d.status = 'offline';
+          d.status = d.sessionLocked ? 'locked' : 'offline';
           d.connectionStatus = 'offline';
         }
       } else {
@@ -15429,6 +15444,68 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
       d.lastScreenshotUrl = defaultDesktopSvg;
     }
   });
+
+  // Merge live Windows Lab Agents so Nagah TR / InteractiveSessionsView discovers online Windows PCs immediately
+  await syncLabAgentsHubFromCloud(false).catch(() => {});
+  const { devices: liveAgents = [] } = listLabAgentsSummary('all');
+  const devById = new Map<string, any>();
+  const devByCode = new Map<string, any>();
+  devices.forEach((d: any) => {
+    const idKey = String(d?.deviceId || d?.id || '').trim();
+    if (idKey) devById.set(idKey, d);
+    const codeKey = String(d?.currentTraineeCode || '').trim().toUpperCase();
+    if (codeKey) devByCode.set(codeKey, d);
+  });
+
+  for (const ag of liveAgents) {
+    if (!ag || ag.status !== 'online') continue;
+    const roleNorm = String(ag.appRole || '').toLowerCase();
+    if (roleNorm === 'nagah_tr' || roleNorm === 'tr' || roleNorm === 'teacher' || roleNorm === 'trainer') continue;
+    const stCodeUpper = ag.currentStudentCode ? String(ag.currentStudentCode).trim().toUpperCase() : '';
+    const agHbMs = Date.parse(String(ag.lastHeartbeatAt || '0')) || now;
+    if (stCodeUpper && isStudentLeftOrResetLocal(stCodeUpper, agHbMs)) continue;
+
+    const existing = devById.get(ag.deviceId) || (stCodeUpper ? devByCode.get(stCodeUpper) : undefined);
+    if (existing) {
+      existing.isOnline = true;
+      existing.status = ag.sessionLocked ? 'locked' : 'online';
+      existing.connectionStatus = 'online';
+      existing.sessionLocked = Boolean(ag.sessionLocked);
+      existing.focusLocked = Boolean(ag.focusLocked);
+      existing.lastHeartbeat = ag.lastHeartbeatAt || existing.lastHeartbeat;
+      existing.ipAddress = ag.ipAddress || existing.ipAddress;
+      existing.machineName = ag.machineName || existing.machineName;
+      continue;
+    }
+
+    const matchedTrainee = stCodeUpper
+      ? traineesList.find((t: any) => String(t?.code || '').trim().toUpperCase() === stCodeUpper)
+      : undefined;
+
+    devices.push({
+      id: ag.deviceId,
+      deviceId: ag.deviceId,
+      name: ag.labSeatLabel || ag.machineName || ag.deviceId,
+      machineName: ag.machineName,
+      branchId: matchedTrainee?.branchId || ag.branchId || 'branch-1',
+      groupId: matchedTrainee?.groupId || ag.currentGroupId || '',
+      ipAddress: ag.ipAddress || '',
+      isOnline: true,
+      status: ag.sessionLocked ? 'locked' : 'online',
+      connectionStatus: 'online',
+      sessionLocked: Boolean(ag.sessionLocked),
+      focusLocked: Boolean(ag.focusLocked),
+      currentTraineeId: matchedTrainee?.id || (stCodeUpper ? `agent-${stCodeUpper}` : undefined),
+      currentTraineeCode: matchedTrainee?.code || stCodeUpper || undefined,
+      currentTraineeName: matchedTrainee?.fullName || ag.currentStudentName || (stCodeUpper || `${ag.labSeatLabel || ag.machineName || ag.deviceId} (جاهز)`),
+      currentTraineePhoto: matchedTrainee?.photoUrl || (matchedTrainee as any)?.photo || ag.currentStudentPhoto || '',
+      assignedUser: matchedTrainee?.fullName || ag.currentStudentName || (ag.labSeatLabel || ag.machineName || 'جهاز معمل متصل'),
+      lastHeartbeat: ag.lastHeartbeatAt || new Date(now).toISOString(),
+      loggedInAt: ag.lastHeartbeatAt || new Date(now).toISOString(),
+      lastScreenshotUrl: defaultDesktopSvg,
+      isWindowsAgent: true
+    });
+  }
 
   db.getData().devices = devices;
   if (rolledOverAny) {
@@ -15696,38 +15773,135 @@ apiRouter.post('/devices', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, re
   res.json({ success: true, device: newDevice });
 });
 
-apiRouter.post('/devices/:id/command', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/devices/:id/command', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+  await hydrateLocalLabFromCloud();
+  await syncLabAgentsHubFromCloud(false);
   const { id } = req.params;
-  const { commandType, payload, issuedByUserId } = req.body;
+  const { commandType, payload, issuedByUserId } = req.body || {};
   const device = db.getData().devices.find(d => d.id === id || d.deviceId === id);
-  if (!device) return res.status(404).json({ error: 'الجهاز غير موجود' });
+
+  const actor = {
+    id: req.user?.id || issuedByUserId || 'admin',
+    name: req.user?.fullName || req.user?.username || 'مدرب المعمل',
+    role: req.user?.role || 'trainer'
+  };
+
+  // Check if there is a linked Windows Desktop Agent (WIN-*) even if web device wasn't in RAM
+  const winAgent =
+    findLabAgentByStudentOrId(String(id || '')) ||
+    (device?.currentTraineeCode ? findLabAgentByStudentOrId(String(device.currentTraineeCode)) : null);
+
+  if (!device && !winAgent) {
+    return res.status(404).json({ error: 'الجهاز غير موجود' });
+  }
 
   const command: DeviceCommand = {
     id: 'cmd-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-    deviceId: device.deviceId,
+    deviceId: device?.deviceId || winAgent!.deviceId,
     commandType,
     payload: payload || '',
     status: 'pending',
-    issuedByUserId: issuedByUserId || 'admin',
+    issuedByUserId: actor.id,
     createdAt: new Date().toISOString()
   };
 
-  db.getData().deviceCommands.push(command);
+  if (device) {
+    db.getData().deviceCommands.push(command);
+    device.isOnline = true;
+    device.connectionStatus = 'online';
+    device.lastHeartbeat = new Date().toISOString();
+    if (commandType === 'lock') {
+      device.status = 'locked';
+      (device as any).sessionLocked = true;
+    } else if (commandType === 'unlock') {
+      device.status = 'online';
+      (device as any).sessionLocked = false;
+    }
+    db.saveLocalOnly().catch(() => {});
+  }
 
-  // If command is lock/unlock update status immediately
-  if (commandType === 'lock') device.status = 'locked';
-  if (commandType === 'unlock') device.status = 'active';
+  // Forward lock / unlock / message / request_screen to any paired Windows Agent
+  if (winAgent) {
+    const mappedType =
+      commandType === 'lock'
+        ? 'lock_session'
+        : commandType === 'unlock'
+        ? 'unlock_session'
+        : commandType === 'message'
+        ? 'notify_student'
+        : commandType === 'request_screen'
+        ? 'request_screen_share'
+        : null;
+    if (mappedType) {
+      enqueueSignedLabCommand({
+        deviceId: winAgent.deviceId,
+        type: mappedType,
+        payload:
+          mappedType === 'notify_student'
+            ? { title: `تنبيه من ${actor.name}`, message: String(payload || '') }
+            : { message: String(payload || 'انتظر وتابع الشرح') },
+        actor
+      });
+      await persistLabAgentsHubToCloud(true);
+    }
+  }
 
-  db.save();
+  // Mirror message/screen requests to Web Kiosk Inbox & persist device status in Cloud so device NEVER vanishes
+  const sCode = String(device?.currentTraineeCode || winAgent?.currentStudentCode || '').trim().toUpperCase();
+  const sName = String(device?.currentTraineeName || winAgent?.currentStudentName || sCode || 'طالب').trim();
+  const replyEntry =
+    commandType === 'message' && sCode && String(payload || '').trim()
+      ? replyToStudentHttp(sCode, sName, String(payload).trim().slice(0, 400), device?.branchId || winAgent?.branchId || 'global')
+      : null;
+  if (commandType === 'request_screen' && sCode) {
+    requestStudentScreenHttp(sCode, actor.name);
+  }
+
+  if (shouldSyncLabToCloud()) {
+    await patchLabCloudState((state) => {
+      if (device) {
+        if (!Array.isArray(state.devices)) state.devices = [];
+        const idx = state.devices.findIndex((d: any) => d.deviceId === device.deviceId || d.id === device.id);
+        const updatedSnapshot = {
+          ...device,
+          isOnline: true,
+          status: device.status,
+          sessionLocked: Boolean((device as any).sessionLocked),
+          lastHeartbeat: device.lastHeartbeat
+        };
+        if (idx >= 0) state.devices[idx] = { ...state.devices[idx], ...updatedSnapshot };
+        else state.devices.push(updatedSnapshot);
+      }
+      if (replyEntry) {
+        const list = Array.isArray(state.labMessages) ? [...state.labMessages] : [];
+        list.push({
+          id: replyEntry.id,
+          fromRole: 'trainer',
+          studentCode: replyEntry.studentCode,
+          studentName: replyEntry.studentName,
+          text: replyEntry.text,
+          createdAt: replyEntry.createdAt,
+          branchId: replyEntry.branchId,
+          acked: true
+        });
+        state.labMessages = list.slice(-40);
+        state.labMessagesUpdatedAt = Date.now();
+      }
+      if (commandType === 'request_screen' && sCode) {
+        if (!state.pendingScreenRequests) state.pendingScreenRequests = {};
+        state.pendingScreenRequests[sCode] = { trainerName: actor.name, requestedAt: Date.now() };
+      }
+    }, { forceWrite: true }).catch(() => {});
+  }
 
   db.logAudit({
-    userId: issuedByUserId || 'admin',
-    userName: 'مسؤول النظام',
+    userId: actor.id,
+    userName: actor.name,
     action: `إرسال أمر (${commandType}) لجهاز`,
     entity: 'الأجهزة',
-    entityId: device.id,
-    branchId: device.branchId,
-    details: `إرسال أمر ${commandType} للجهاز ${device.name} (${device.deviceId})`
+    entityId: device?.id || winAgent?.deviceId || String(id),
+    branchId: device?.branchId || winAgent?.branchId,
+    details: `إرسال أمر ${commandType} للجهاز ${device?.name || winAgent?.machineName || id}`
   });
 
   res.json({ success: true, command });
@@ -15761,8 +15935,28 @@ let projectorState = {
 // ----------------------------------------------------
 // Master Screen Broadcast & Relay
 // ----------------------------------------------------
-apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { trainerName, initialFrame, activeUrl, message, sourceType, title, groupId, groupName, courseId, courseName, gradeKey, gradeLabel } = req.body;
+let cloudRemoteControlOptIn = false;
+let lastBroadcastCloudFrameSyncAt = 0;
+
+apiRouter.get('/lab/cloud-remote-control', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    enabled: cloudRemoteControlOptIn,
+    isCloudRuntime: shouldSyncLabToCloud()
+  });
+});
+
+apiRouter.post('/lab/cloud-remote-control', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  cloudRemoteControlOptIn = Boolean(req.body?.enabled);
+  res.json({
+    success: true,
+    enabled: cloudRemoteControlOptIn,
+    isCloudRuntime: shouldSyncLabToCloud()
+  });
+});
+
+apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const { trainerName, initialFrame, activeUrl, message, sourceType, title, groupId, groupName, courseId, courseName, gradeKey, gradeLabel, broadcastToAllLab } = req.body;
   const resolvedGradeKey = normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName);
   masterBroadcast.isBroadcasting = true;
   masterBroadcast.trainerName = trainerName || 'المدرب';
@@ -15771,19 +15965,32 @@ apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), (re
   if (message) masterBroadcast.activeMessage = message;
   masterBroadcast.updatedAt = new Date().toISOString();
 
-  setLabScreenState({
+  const nextScreenState = {
     isSharing: true,
-    sourceType: sourceType || 'screen',
+    sourceType: (sourceType || 'screen') as 'screen' | 'powerpoint' | 'pdf' | 'browser' | 'whiteboard',
     title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'بث المدرب المباشر',
     trainerName: String(masterBroadcast.trainerName).slice(0, 80),
-    groupId: typeof groupId === 'string' && groupId ? groupId : undefined,
-    groupName: typeof groupName === 'string' && groupName ? groupName.slice(0, 100) : undefined,
-    courseId: typeof courseId === 'string' && courseId ? courseId : undefined,
-    courseName: typeof courseName === 'string' && courseName ? courseName.slice(0, 100) : undefined,
-    gradeKey: resolvedGradeKey || undefined
-  });
+    groupId: broadcastToAllLab ? undefined : (typeof groupId === 'string' && groupId ? groupId : undefined),
+    groupName: broadcastToAllLab ? undefined : (typeof groupName === 'string' && groupName ? groupName.slice(0, 100) : undefined),
+    courseId: broadcastToAllLab ? undefined : (typeof courseId === 'string' && courseId ? courseId : undefined),
+    courseName: broadcastToAllLab ? undefined : (typeof courseName === 'string' && courseName ? courseName.slice(0, 100) : undefined),
+    gradeKey: broadcastToAllLab ? undefined : (resolvedGradeKey || undefined),
+    allowUnassignedLab: true,
+    broadcastToAllLab: Boolean(broadcastToAllLab)
+  };
+  setLabScreenState(nextScreenState);
   if (typeof initialFrame === 'string' && /^data:image\/(jpeg|webp|png);base64,/i.test(initialFrame)) {
     relayLabScreenFrame(initialFrame);
+  }
+
+  if (shouldSyncLabToCloud()) {
+    lastBroadcastCloudFrameSyncAt = Date.now();
+    await patchLabCloudState((state) => {
+      state.screenState = { ...nextScreenState, updatedAt: Date.now() };
+      if (typeof initialFrame === 'string' && initialFrame.length < 450_000) {
+        state.latestScreenFrame = initialFrame;
+      }
+    }, { forceWrite: true }).catch(() => {});
   }
 
   // Send broadcast command to all online devices
@@ -15803,15 +16010,23 @@ apiRouter.post('/agent/broadcast/start', requireRole(LAB_OPERATIONAL_ROLES), (re
   res.json({ success: true, broadcast: masterBroadcast });
 });
 
-apiRouter.post('/agent/broadcast/frame', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+apiRouter.post('/agent/broadcast/frame', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { frame, audioChunk, activeUrl } = req.body;
   if (frame) {
     masterBroadcast.streamFrame = frame;
     if (typeof frame === 'string' && /^data:image\/(jpeg|webp|png);base64,/i.test(frame)) {
       if (!getLabScreenState().isSharing) {
-        setLabScreenState({ isSharing: true });
+        setLabScreenState({ isSharing: true, allowUnassignedLab: true });
       }
       relayLabScreenFrame(frame);
+      // Throttled cloud frame sync (every 2.2s) only when cloud mode is active, preventing quota spikes
+      if (shouldSyncLabToCloud() && frame.length < 450_000 && Date.now() - lastBroadcastCloudFrameSyncAt >= 2200) {
+        lastBroadcastCloudFrameSyncAt = Date.now();
+        patchLabCloudState((state) => {
+          state.screenState = { ...getLabScreenState(), isSharing: true, updatedAt: Date.now() };
+          state.latestScreenFrame = frame;
+        }).catch(() => {});
+      }
     }
   }
   if (audioChunk !== undefined) masterBroadcast.streamAudioChunk = audioChunk;
@@ -17898,6 +18113,86 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
 
     let promotedStudentIdOverride: string | undefined;
 
+    // 0. Quick Lab Unlock Codes (e.g. X800 Test / X900 Quick Visitor) when auto-entering /lab from Windows Lock Screen
+    const quickUnlockMatch = verifyQuickUnlockCode(codeOrPhone);
+    if (quickUnlockMatch.matched && (quickUnlockMatch.kind === 'quick' || quickUnlockMatch.kind === 'test')) {
+      const qCode = quickUnlockMatch.kind === 'test' ? quickUnlockMatch.config.testCode : quickUnlockMatch.config.code;
+      const qName = quickUnlockMatch.kind === 'test' ? 'اختبار المعمل' : 'زائر المعمل';
+      const qId = `quick-${String(qCode).toUpperCase()}`;
+      const qToken = signSessionToken({
+        id: qId,
+        username: qCode,
+        role: 'student',
+        branchId: 'branch-1',
+        traineeId: qId,
+        allowedTraineeIds: [qId],
+        fullName: qName
+      });
+      const resolvedDevId = String(deviceId || `WIN-${qCode}`).trim();
+      const nowIsoQuick = new Date().toISOString();
+      if (!Array.isArray(db.getData().devices)) db.getData().devices = [];
+      let qDev = db.getData().devices.find((d: any) => d && (d.deviceId === resolvedDevId || d.id === resolvedDevId));
+      if (qDev) {
+        qDev.isOnline = true;
+        qDev.status = 'online';
+        qDev.connectionStatus = 'online';
+        qDev.currentTraineeId = qId;
+        qDev.currentTraineeCode = qCode;
+        qDev.currentTraineeName = qName;
+        qDev.assignedUser = qName;
+        qDev.lastHeartbeat = nowIsoQuick;
+        qDev.loggedInAt = nowIsoQuick;
+      } else {
+        qDev = {
+          id: resolvedDevId,
+          deviceId: resolvedDevId,
+          name: String(deviceName || resolvedDevId),
+          branchId: 'branch-1',
+          groupId: '',
+          isOnline: true,
+          status: 'online',
+          connectionStatus: 'online',
+          currentTraineeId: qId,
+          currentTraineeCode: qCode,
+          currentTraineeName: qName,
+          assignedUser: qName,
+          lastHeartbeat: nowIsoQuick,
+          loggedInAt: nowIsoQuick
+        };
+        db.getData().devices.push(qDev);
+      }
+      await db.saveLocalOnly().catch(() => {});
+      return res.status(200).json({
+        success: true,
+        isSandboxTest: quickUnlockMatch.kind === 'test',
+        isTempLabUser: true,
+        token: qToken,
+        serverLoggedInAt: Date.now(),
+        message: `أهلاً بك في بوابة المعمل (${qName})!`,
+        attendanceResult: { status: 'present', alreadyRecorded: true, pointsAwarded: 0, message: `دخول سريع (${qName})` },
+        trainee: {
+          id: qId,
+          code: qCode,
+          studentCode: qCode,
+          traineeCode: qCode,
+          fullName: qName,
+          phone: '',
+          photoUrl: '',
+          points: 0,
+          totalPoints: 0,
+          courseName: 'جلسة معمل سريعة',
+          groupName: 'معمل الحاسب',
+          groupId: 'sandbox-group',
+          branchId: 'branch-1',
+          remainingAmount: 0,
+          isSandboxTest: quickUnlockMatch.kind === 'test',
+          isTemporaryAccess: true,
+          stats: { rank: 1, totalPeers: 1, stars: 0 }
+        },
+        device: qDev
+      });
+    }
+
     // 1. Check Admin-issued expiring Temporary Access (4-char codes & legacy prefixes)
     if (isTemporaryCodePattern(codeOrPhone)) {
       const tempOutcome = handleTempStudentEntry(codeOrPhone);
@@ -19305,7 +19600,11 @@ let activeLabStatus: Record<string, LabStatusState> = {
 // Unified Zero-Quota Kiosk Pulse Endpoint (In-Memory locally; 2.5s-cached compact Firestore sync on Vercel)
 apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) => {
   const cloudHydrated = await hydrateLocalLabFromCloud();
-  const hydrationPending = !cloudHydrated && shouldSyncLabToCloud();
+  const hasActiveLocalBroadcast =
+    Boolean(getNagahHootStateForRole('student')?.isActive) ||
+    Boolean(activeLabQuickQuestion) ||
+    Boolean(getActiveExternalActivityIfFresh());
+  const hydrationPending = !cloudHydrated && shouldSyncLabToCloud() && !hasActiveLocalBroadcast;
   const branchId = (req.query.branchId as string) || 'global';
   const qDeviceId = String(req.query.deviceId || '').trim();
   const qStudentCode = String(req.query.studentCode || '').trim().toUpperCase();
@@ -19930,6 +20229,27 @@ apiRouter.post('/lab/trainer-inbox/action', requireRole(LAB_OPERATIONAL_ROLES), 
     if (action === 'request_screen' && studentCode) {
       const trainerName = String(body.trainerName || req.user?.fullName || 'المدرب').trim().slice(0, 60);
       requestStudentScreenHttp(studentCode, trainerName);
+      if (shouldSyncLabToCloud()) {
+        await patchLabCloudState((state) => {
+          if (!state.pendingScreenRequests) state.pendingScreenRequests = {};
+          state.pendingScreenRequests[studentCode] = { trainerName, requestedAt: Date.now() };
+        }, { forceWrite: true }).catch(() => {});
+      }
+      await syncLabAgentsHubFromCloud(false);
+      const winAgent = findLabAgentByStudentOrId(studentCode);
+      if (winAgent) {
+        enqueueSignedLabCommand({
+          deviceId: winAgent.deviceId,
+          type: 'request_screen_share',
+          payload: { trainerName, studentCode },
+          actor: {
+            id: req.user?.id || 'trainer',
+            name: trainerName,
+            role: req.user?.role || 'trainer'
+          }
+        });
+        await persistLabAgentsHubToCloud(true);
+      }
       return res.json({ success: true });
     }
 
@@ -19952,9 +20272,49 @@ apiRouter.post('/lab/trainer-inbox/action', requireRole(LAB_OPERATIONAL_ROLES), 
   }
 });
 
-// HTTP REST Student Screen Share Frame & Stop (works on BOTH LAN and HTTP fallback!)
-apiRouter.post('/lab/screen-frame', (req: Request, res: Response) => {
+apiRouter.post('/lab/ack-hand', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    await hydrateLocalLabFromCloud(true);
+    const body = req.body || {};
+    const studentCode = String(body.studentCode || '').trim().toUpperCase();
+    const studentName = String(body.studentName || studentCode || 'طالب').trim().slice(0, 60);
+    const branchId = String(body.branchId || req.user?.branchId || 'global');
+    const reply = String(body.reply || '').trim().slice(0, 300);
+    if (!studentCode) return res.status(400).json({ success: false, error: 'كود الطالب مطلوب' });
+    const result = ackStudentHandHttp(studentCode, studentName, reply, branchId);
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state) => {
+        state.raisedHands = (state.raisedHands || []).filter(
+          (h: any) => String(h?.studentCode || '').toUpperCase() !== studentCode
+        );
+        state.raisedHandsUpdatedAt = Date.now();
+        if (result.replyEntry) {
+          const list = Array.isArray(state.labMessages) ? [...state.labMessages] : [];
+          list.push({
+            id: result.replyEntry.id,
+            fromRole: 'trainer',
+            studentCode: result.replyEntry.studentCode,
+            studentName: result.replyEntry.studentName,
+            text: result.replyEntry.text,
+            createdAt: result.replyEntry.createdAt,
+            branchId: result.replyEntry.branchId,
+            acked: true
+          });
+          state.labMessages = list.slice(-40);
+          state.labMessagesUpdatedAt = Date.now();
+        }
+      }, { forceWrite: true }).catch(() => {});
+    }
+    return res.json({ success: true, raisedHands: result.raisedHands, replyEntry: result.replyEntry || null });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'تعذر تأكيد استلام الطلب' });
+  }
+});
+
+// HTTP REST Student Screen Share Frame & Stop (works on BOTH LAN and Cloud/Vercel!)
+apiRouter.post('/lab/screen-frame', async (req: Request, res: Response) => {
+  try {
+    await hydrateLocalLabFromCloud();
     const body = req.body || {};
     const studentCode = String(body.studentCode || '').trim().toUpperCase();
     const studentName = String(body.studentName || studentCode || 'طالب').trim().slice(0, 60);
@@ -19965,7 +20325,7 @@ apiRouter.post('/lab/screen-frame', (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'كود الطالب وصورة الشاشة مطلوبان' });
     }
     markStudentRecentlySeen(studentCode, studentName);
-    const preview = setStudentScreenFrameHttp(studentCode, studentName, frame, isLive, branchId);
+    const preview = await setStudentScreenFrameHttpAsync(studentCode, studentName, frame, isLive, branchId);
     if (!preview) {
       return res.status(400).json({ success: false, error: 'حجم أو صيغة الشاشة غير صالحة' });
     }
@@ -19975,11 +20335,11 @@ apiRouter.post('/lab/screen-frame', (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/lab/screen-stop', (req: Request, res: Response) => {
+apiRouter.post('/lab/screen-stop', async (req: Request, res: Response) => {
   try {
     const studentCode = String(req.body?.studentCode || '').trim().toUpperCase();
     if (studentCode) {
-      stopStudentScreenHttp(studentCode);
+      await stopStudentScreenHttpAsync(studentCode);
     }
     res.json({ success: true });
   } catch {
@@ -19987,9 +20347,16 @@ apiRouter.post('/lab/screen-stop', (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/lab/screen-request/dismiss', (req: Request, res: Response) => {
+apiRouter.post('/lab/screen-request/dismiss', async (req: Request, res: Response) => {
   const studentCode = String(req.body?.studentCode || '').trim().toUpperCase();
-  if (studentCode) clearPendingScreenRequest(studentCode);
+  if (studentCode) {
+    clearPendingScreenRequest(studentCode);
+    if (shouldSyncLabToCloud()) {
+      await patchLabCloudState((state) => {
+        if (state.pendingScreenRequests) delete state.pendingScreenRequests[studentCode];
+      }, { forceWrite: true }).catch(() => {});
+    }
+  }
   res.json({ success: true });
 });
 
@@ -20355,7 +20722,7 @@ apiRouter.post('/lab/quick-question/broadcast', requireRole(LAB_OPERATIONAL_ROLE
     createdAt: qNow,
     updatedAt: qNow
   } as any;
-  let cloudSynced = false;
+  let cloudSynced = !shouldSyncLabToCloud();
   if (shouldSyncLabToCloud()) {
     const qSnap = activeLabQuickQuestion;
     cloudSynced = await patchLabCloudState((state) => {
@@ -20364,7 +20731,7 @@ apiRouter.post('/lab/quick-question/broadcast', requireRole(LAB_OPERATIONAL_ROLE
     }, { forceWrite: true }).catch(() => false);
   }
   broadcastLabQuestion(activeLabQuickQuestion);
-  res.json({ success: true, question: activeLabQuickQuestion, cloudSynced });
+  res.json({ success: true, question: activeLabQuickQuestion, cloudSynced, cloudQuota: getCloudQuotaStatus() });
 });
 
 // Trainer closes voting on active question (Protected: Staff & Trainers)
@@ -21450,10 +21817,17 @@ apiRouter.put('/devices/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: Request,
 });
 
 // Bulk Device Command Dispatcher
-apiRouter.post('/devices/bulk-command', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
-  const { deviceIds, branchId, commandType, payload, issuedByUserId } = req.body;
+apiRouter.post('/devices/bulk-command', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+  await hydrateLocalLabFromCloud();
+  await syncLabAgentsHubFromCloud(false);
+  const { deviceIds, branchId, commandType, payload, issuedByUserId } = req.body || {};
   const devices = db.getData().devices || [];
-  
+  const actor = {
+    id: req.user?.id || issuedByUserId || 'admin',
+    name: req.user?.fullName || req.user?.username || 'مشرف المعامل',
+    role: req.user?.role || 'trainer'
+  };
+
   let targetDevices = devices;
   if (deviceIds && Array.isArray(deviceIds) && deviceIds.length > 0) {
     targetDevices = devices.filter(d => deviceIds.includes(d.id) || deviceIds.includes(d.deviceId));
@@ -21462,6 +21836,7 @@ apiRouter.post('/devices/bulk-command', requireRole(LAB_OPERATIONAL_ROLES), (req
   }
 
   let count = 0;
+  let queuedHub = false;
   targetDevices.forEach(device => {
     const command: DeviceCommand = {
       id: 'cmd-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
@@ -21469,21 +21844,67 @@ apiRouter.post('/devices/bulk-command', requireRole(LAB_OPERATIONAL_ROLES), (req
       commandType: commandType as any,
       payload: payload || '',
       status: 'pending',
-      issuedByUserId: issuedByUserId || 'admin',
+      issuedByUserId: actor.id,
       createdAt: new Date().toISOString()
     };
     if (!db.getData().deviceCommands) db.getData().deviceCommands = [];
     db.getData().deviceCommands.push(command);
 
-    if (commandType === 'lock') device.status = 'locked';
-    if (commandType === 'unlock') device.status = 'active';
+    device.isOnline = true;
+    device.connectionStatus = 'online';
+    device.lastHeartbeat = new Date().toISOString();
+    if (commandType === 'lock') {
+      device.status = 'locked';
+      (device as any).sessionLocked = true;
+    } else if (commandType === 'unlock') {
+      device.status = 'online';
+      (device as any).sessionLocked = false;
+    }
+
+    const winAgent =
+      findLabAgentByStudentOrId(String(device.deviceId || '')) ||
+      (device.currentTraineeCode ? findLabAgentByStudentOrId(String(device.currentTraineeCode)) : null);
+    if (winAgent) {
+      const mappedType =
+        commandType === 'lock'
+          ? 'lock_session'
+          : commandType === 'unlock'
+          ? 'unlock_session'
+          : commandType === 'message'
+          ? 'notify_student'
+          : null;
+      if (mappedType) {
+        enqueueSignedLabCommand({
+          deviceId: winAgent.deviceId,
+          type: mappedType,
+          payload:
+            mappedType === 'notify_student'
+              ? { title: `تنبيه من ${actor.name}`, message: String(payload || '') }
+              : { message: String(payload || 'انتظر وتابع الشرح') },
+          actor
+        });
+        queuedHub = true;
+      }
+    }
     count++;
   });
 
-  db.save();
+  db.saveLocalOnly().catch(() => {});
+  if (queuedHub) await persistLabAgentsHubToCloud(true);
+  if (shouldSyncLabToCloud() && targetDevices.length > 0) {
+    await patchLabCloudState((state) => {
+      if (!Array.isArray(state.devices)) state.devices = [];
+      for (const td of targetDevices) {
+        const idx = state.devices.findIndex((d: any) => d.deviceId === td.deviceId || d.id === td.id);
+        const snap = { ...td, isOnline: true, status: td.status, sessionLocked: Boolean((td as any).sessionLocked), lastHeartbeat: td.lastHeartbeat };
+        if (idx >= 0) state.devices[idx] = { ...state.devices[idx], ...snap };
+        else state.devices.push(snap);
+      }
+    }, { forceWrite: true }).catch(() => {});
+  }
   db.logAudit({
-    userId: issuedByUserId || 'admin',
-    userName: 'مشرف المعامل',
+    userId: actor.id,
+    userName: actor.name,
     action: `إرسال أمر جماعي (${commandType})`,
     entity: 'الأجهزة',
     details: `تم تطبيق أمر ${commandType} على ${count} جهاز في المعمل`
@@ -24028,19 +24449,25 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
         updatedAt: closeTs
       });
     }
+    let cloudSynced = !shouldSyncLabToCloud();
     if (shouldSyncLabToCloud()) {
       const curState = getNagahHootStateForRole('trainer');
       const nhSnap =
         event === 'nagahhoot:close'
           ? { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: Math.max(Date.now(), Number(curState?.updatedAt || 0) + 1) }
           : exportNagahHootSnapshot();
-      await patchLabCloudState((state) => {
+      cloudSynced = await patchLabCloudState((state) => {
         const syncTs = Math.max(Date.now(), Number(state.nagahHoot?.updatedAt || state.nagahHootUpdatedAt || 0) + 1, Number(nhSnap?.updatedAt || 0));
         state.nagahHoot = event === 'nagahhoot:close' ? { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: syncTs } : nhSnap;
         state.nagahHootUpdatedAt = syncTs;
-      }, { forceWrite: true }).catch(() => {});
+      }, { forceWrite: true }).catch(() => false);
     }
-    res.json({ success: true, state: getNagahHootStateForRole('trainer') });
+    res.json({
+      success: true,
+      cloudSynced,
+      cloudQuota: getCloudQuotaStatus(),
+      state: getNagahHootStateForRole('trainer')
+    });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'خطأ في تشغيل غرفة نجاح هوت' });
   }

@@ -18,6 +18,8 @@ export interface BroadcastTargetScope {
   targetStudentIds?: string[];
   mode?: string;
   title?: string;
+  broadcastToAllLab?: boolean;
+  allowUnassignedLab?: boolean;
 }
 
 export interface StudentBroadcastScope {
@@ -67,7 +69,7 @@ function cleanStringArray(arr: unknown): string[] {
  * (specific students, groups, course, or grade).
  */
 export function hasBroadcastTargetScope(target: BroadcastTargetScope | null | undefined): boolean {
-  if (!target) return false;
+  if (!target || target.broadcastToAllLab) return false;
   const tStudentIds = cleanStringArray(target.targetStudentIds);
   if (tStudentIds.length > 0) return true;
   const tGroupIds = cleanStringArray(target.targetGroupIds);
@@ -84,17 +86,18 @@ export function hasBroadcastTargetScope(target: BroadcastTargetScope | null | un
 }
 
 /**
- * Strict fail-closed target matching.
+ * Strict target matching with explicit classroom all-lab override.
+ * - If `broadcastToAllLab` is true, delivers to all connected lab screens immediately.
  * - If a broadcast targets specific students (`targetStudentIds`), ONLY those students match.
- * - If a broadcast targets specific group(s) (`targetGroupIds` / `groupId` / `groupName`), ONLY students in that group match.
- * - Else if it targets a `courseId` or `gradeKey`, ONLY students in that course / grade match.
- * - Returns `true` for an unscoped student ONLY when the broadcast itself has NO target restrictions.
+ * - If a broadcast targets specific group(s), matches students in that group (or unassigned lab PCs if `allowUnassignedLab` is true).
+ * - Returns `true` for an unscoped student when the broadcast itself has NO target restrictions.
  */
 export function doesBroadcastTargetMatchStudent(
   target: BroadcastTargetScope | null | undefined,
   student: StudentBroadcastScope | null | undefined
 ): boolean {
   if (!target) return false;
+  if (target.broadcastToAllLab) return true;
 
   const tStudentIds = cleanStringArray(target.targetStudentIds).map((v) => v.toUpperCase());
   const tGroupIds = cleanStringArray(target.targetGroupIds);
@@ -116,6 +119,17 @@ export function doesBroadcastTargetMatchStudent(
     !tCourseId &&
     !tGradeKey
   ) {
+    return true;
+  }
+
+  // If a classroom broadcast allows unassigned lab PCs (e.g. guest/unlinked student sitting in the room)
+  const studentHasNoScope =
+    !student ||
+    (!String(student.groupId || '').trim() &&
+      !normalizeBroadcastText(student.groupName) &&
+      !String(student.courseId || '').trim() &&
+      !normalizeBroadcastGradeKey(student.gradeKey));
+  if (target.allowUnassignedLab && tStudentIds.length === 0 && studentHasNoScope) {
     return true;
   }
 

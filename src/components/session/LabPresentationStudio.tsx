@@ -268,7 +268,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         courseId: courseId || undefined,
         courseName: courseName || undefined,
         gradeKey: resolvedGradeKey !== 'general' ? resolvedGradeKey : undefined,
-        gradeLabel: resolvedGradeLabel || undefined
+        gradeLabel: resolvedGradeLabel || undefined,
+        allowUnassignedLab: true
       };
 
       if (action === 'start') {
