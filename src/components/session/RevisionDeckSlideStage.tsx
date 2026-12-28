@@ -53,10 +53,21 @@ export interface RevisionSlideBroadcastMeta {
   branchId?: string;
 }
 
+export interface RevisionLessonNavItem {
+  id: string;
+  label: string;
+  unitNumber?: number;
+  lessonNumber?: number;
+  slidesCount?: number;
+}
+
 interface RevisionDeckSlideStageProps {
   slides: RevisionSlide[];
   activeSlideIndex: number;
   onChangeSlideIndex: (index: number) => void;
+  lessonItems?: RevisionLessonNavItem[];
+  activeLessonIndex?: number;
+  onSelectLessonIndex?: (index: number, targetSlide?: 'first' | 'last') => void;
   deckTitle?: string;
   pptxFileName?: string;
   sourcePdfUrl?: string;
@@ -89,6 +100,9 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   slides,
   activeSlideIndex,
   onChangeSlideIndex,
+  lessonItems,
+  activeLessonIndex = 0,
+  onSelectLessonIndex,
   deckTitle = 'ملخص المراجعة النهائية',
   pptxFileName = 'ICT_Final_Revision.pptx',
   sourcePdfUrl,
@@ -102,6 +116,25 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
 }) => {
   const safeIndex = Math.max(0, Math.min(slides.length - 1, activeSlideIndex));
   const slide = slides[safeIndex];
+  const hasLessonNav = Boolean(onSelectLessonIndex && Array.isArray(lessonItems) && lessonItems.length > 1);
+  const hasPrevLesson = hasLessonNav && activeLessonIndex > 0;
+  const hasNextLesson = hasLessonNav && activeLessonIndex < (lessonItems?.length || 0) - 1;
+  const canGoPrev = safeIndex > 0 || hasPrevLesson;
+  const canGoNext = safeIndex < slides.length - 1 || hasNextLesson;
+  const goPrevSlideOrLesson = useCallback(() => {
+    if (safeIndex > 0) {
+      onChangeSlideIndex(safeIndex - 1);
+    } else if (hasPrevLesson && onSelectLessonIndex) {
+      onSelectLessonIndex(activeLessonIndex - 1, 'last');
+    }
+  }, [safeIndex, onChangeSlideIndex, hasPrevLesson, onSelectLessonIndex, activeLessonIndex]);
+  const goNextSlideOrLesson = useCallback(() => {
+    if (safeIndex < slides.length - 1) {
+      onChangeSlideIndex(safeIndex + 1);
+    } else if (hasNextLesson && onSelectLessonIndex) {
+      onSelectLessonIndex(activeLessonIndex + 1, 'first');
+    }
+  }, [safeIndex, slides.length, onChangeSlideIndex, hasNextLesson, onSelectLessonIndex, activeLessonIndex]);
   const [drawTool, setDrawTool] = useState<'none' | 'pen' | 'highlighter' | 'eraser' | 'laser'>('none');
   const [penColor, setPenColor] = useState<string>('#ef4444');
   const [highlighterOpacity, setHighlighterOpacity] = useState<number>(0.25);
@@ -311,24 +344,26 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     };
   }, [isPresenting]);
 
-  // Keyboard navigation in Presentation Mode
+  // Keyboard navigation in Presentation Mode (seamlessly advances across lessons!)
   useEffect(() => {
     if (!isPresenting) return;
     const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'Escape') {
         handleExitPresentation();
-      } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageDown') {
         e.preventDefault();
-        onChangeSlideIndex(Math.min(slides.length - 1, safeIndex + 1));
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        goNextSlideOrLesson();
+      } else if (e.key === 'ArrowRight' || e.key === 'PageUp') {
         e.preventDefault();
-        onChangeSlideIndex(Math.max(0, safeIndex - 1));
+        goPrevSlideOrLesson();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPresenting, safeIndex, slides.length, onChangeSlideIndex]);
+  }, [isPresenting, goNextSlideOrLesson, goPrevSlideOrLesson]);
 
   const latestFrameSyncRef = useRef<() => void>(() => {});
   latestFrameSyncRef.current = () => {
@@ -824,29 +859,44 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
 
       {/* Sleek Light Bottom Presentation & Teaching Control Dock */}
       <div className="bg-white/98 dark:bg-slate-900/98 border-t border-slate-200 dark:border-slate-700 px-3 py-1.5 shadow-lg flex flex-wrap items-center justify-between gap-2 shrink-0">
-        {/* Slide Navigation */}
-        <div className="flex items-center gap-1.5">
+        {/* Continuous Slide & Lesson Navigation (Zero Exit Needed!) */}
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
-            disabled={safeIndex <= 0}
-            onClick={() => onChangeSlideIndex(Math.max(0, safeIndex - 1))}
+            disabled={!canGoPrev}
+            onClick={goPrevSlideOrLesson}
             className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-200 text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
-            <span>السابقة</span>
+            <span>{safeIndex <= 0 && hasPrevLesson ? 'الدرس السابق' : 'السابقة'}</span>
           </button>
           <span className="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-black tabular-nums border border-indigo-200">
             {safeIndex + 1} / {slides.length}
           </span>
           <button
             type="button"
-            disabled={safeIndex >= slides.length - 1}
-            onClick={() => onChangeSlideIndex(Math.min(slides.length - 1, safeIndex + 1))}
+            disabled={!canGoNext}
+            onClick={goNextSlideOrLesson}
             className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer"
           >
-            <span>التالية</span>
+            <span>{safeIndex >= slides.length - 1 && hasNextLesson ? 'الدرس التالي' : 'التالية'}</span>
             <ChevronLeft className="w-4 h-4" />
           </button>
+
+          {hasLessonNav && lessonItems && onSelectLessonIndex && (
+            <select
+              value={activeLessonIndex}
+              onChange={(e) => onSelectLessonIndex(Number(e.target.value), 'first')}
+              className="max-w-[210px] px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 text-xs font-black focus:outline-none focus:border-indigo-500 cursor-pointer"
+              title="الانتقال المباشر لأي درس دون الخروج من ملء الشاشة"
+            >
+              {lessonItems.map((item, idx) => (
+                <option key={item.id} value={idx}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* Trainer Drawing + Student Tools Lock */}
@@ -869,10 +919,10 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
             type="button"
             onClick={() => dispatchQuickTeachingTool('stars')}
             className="px-3 py-1.5 rounded-xl bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 border border-amber-500 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
-            title="منح نجوم للحاضرين أو لطلاب محددين فوق العرض مباشرة"
+            title="منح نجوم لطالب واحد أو لعدة طلاب أو لكل الحاضرين فوق العرض مباشرة"
           >
             <Star className="w-3.5 h-3.5 fill-slate-950 text-slate-950" />
-            <span>نجوم للحاضرين</span>
+            <span>منح نجوم ⭐</span>
           </button>
           <button
             type="button"
@@ -1041,17 +1091,17 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
       {/* Exact 16:9 Infographic Preview Slide Stage */}
       {renderSlideCanvas(false)}
 
-      {/* Compact Slide Frame Strip */}
-      {slides.length > 1 && (
+      {/* Compact Slide & Continuous Lesson Frame Strip */}
+      {(slides.length > 1 || hasLessonNav) && (
         <div className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
           <button
             type="button"
-            disabled={safeIndex <= 0}
-            onClick={() => onChangeSlideIndex(Math.max(0, safeIndex - 1))}
+            disabled={!canGoPrev}
+            onClick={goPrevSlideOrLesson}
             className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer shrink-0"
           >
             <ChevronRight className="w-3.5 h-3.5" />
-            <span>السابقة</span>
+            <span>{safeIndex <= 0 && hasPrevLesson ? 'الدرس السابق' : 'السابقة'}</span>
           </button>
 
           <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
@@ -1076,11 +1126,11 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
 
           <button
             type="button"
-            disabled={safeIndex >= slides.length - 1}
-            onClick={() => onChangeSlideIndex(Math.min(slides.length - 1, safeIndex + 1))}
-            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer shrink-0"
+            disabled={!canGoNext}
+            onClick={goNextSlideOrLesson}
+            className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black disabled:opacity-40 flex items-center gap-1 cursor-pointer shrink-0"
           >
-            <span>التالية</span>
+            <span>{safeIndex >= slides.length - 1 && hasNextLesson ? 'الدرس التالي' : 'التالية'}</span>
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
         </div>

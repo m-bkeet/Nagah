@@ -66,7 +66,7 @@ function buildRole(roleKey, { dryRun, versionOverride }) {
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
   const originalPkgStr = JSON.stringify(pkg, null, 2);
 
-  const version = versionOverride || pkg.version || '1.3.0';
+  const version = versionOverride || pkg.version || '1.6.0';
   const roleConfigPath = path.join(AGENT_ROOT, 'role-config.json');
   const originalRoleCfg = fs.existsSync(roleConfigPath) ? fs.readFileSync(roleConfigPath, 'utf8') : null;
 

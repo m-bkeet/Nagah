@@ -158,7 +158,7 @@ function setupDifferentialAutoUpdater() {
         if (res.response === 0) {
           isQuitting = true;
           if (embeddedService) embeddedService.stop();
-          autoUpdater.quitAndInstall();
+          autoUpdater.quitAndInstall(true, true);
         }
       } catch {}
     } else if (!sessionActive) {
@@ -632,7 +632,7 @@ ipcMain.handle('nagah-agent:install-downloaded-update', () => {
   if (autoUpdater && app.isPackaged && lastAgentUpdateProgress?.updatePhase === 'installed') {
     isQuitting = true;
     if (embeddedService) embeddedService.stop();
-    autoUpdater.quitAndInstall();
+    autoUpdater.quitAndInstall(true, true);
     return { ok: true };
   }
   return { ok: false };
@@ -889,7 +889,7 @@ ipcMain.handle('nagah-agent:open-os-app', async (_evt, payload) => {
 
 ipcMain.handle('nagah-agent:get-build-info', () => {
   const pkgPath = path.join(__dirname, '..', 'package.json');
-  let version = '1.5.1';
+  let version = '1.6.0';
   let buildDate = new Date();
   try {
     const pkgData = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));

@@ -2736,6 +2736,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setPushedUrl(null);
           setActiveQuestion(null);
           setSubmittedAnswer(null);
+          setActiveWheel(null);
+          setActiveCeremony(null);
+          setRevisionArenaState(null);
           setNagahHootState(null);
           setNagahHootTimer(null);
           setIsNagahHootOpen(false);
@@ -2748,7 +2751,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             questionEpoch: 0,
             questionIndex: 0
           };
-          if (!data?.preserveActiveExam && !activeLabExamIdRef.current) {
+          if (data?.preserveActiveExam === false) {
+            closeLabExam();
+            setActiveExternalActivity(null);
+            lastHandledActivityKeyRef.current = '';
+            ackedActivityRef.current = { id: '', version: 0 };
+            lastAutoOpenedExamKeyRef.current = '';
+          } else if (!data?.preserveActiveExam && !activeLabExamIdRef.current) {
             setActiveExternalActivity(null);
             lastHandledActivityKeyRef.current = '';
           }
@@ -2885,20 +2894,21 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       isNagahHootOpen ||
         nagahHootState?.isActive ||
         liveScreenState?.isSharing ||
+        activeWheel ||
+        activeCeremony ||
         (revisionArenaState && revisionArenaState.phase && revisionArenaState.phase !== 'idle')
     );
     const intervalMs = !wsConnected
       ? isVercelHost
-        ? (isLiveBroadcastRunning ? 1200 : activeStudentCode ? 3000 : 10000)
-        : (isLiveBroadcastRunning ? 1200 : 3000)
+        ? (isLiveBroadcastRunning ? 1200 : activeStudentCode ? 2500 : 8000)
+        : (isLiveBroadcastRunning ? 1200 : 2500)
       : isVercelHost
-        ? (isLiveBroadcastRunning ? 2500 : 0)
-        : (isLiveBroadcastRunning ? 3500 : 25000);
+        ? (isLiveBroadcastRunning ? 2000 : 6000)
+        : (isLiveBroadcastRunning ? 2500 : 6000);
     const timer =
       intervalMs > 0
         ? setInterval(() => {
             if (typeof document !== 'undefined' && document.hidden) return;
-            if (wsConnected && !isLiveBroadcastRunning) return;
             fetchKioskPulse();
           }, intervalMs)
         : null;
@@ -2930,7 +2940,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       window.removeEventListener('offline', handleOfflineNotice);
       window.removeEventListener('nagah_lab_session_changed', handleLabEvent);
     };
-  }, [fetchKioskPulse, isLabLocked, wsConnected, activeStudentCode, liveScreenState?.isSharing, nagahHootState?.isActive, isNagahHootOpen, revisionArenaState?.phase]);
+  }, [fetchKioskPulse, isLabLocked, wsConnected, activeStudentCode, liveScreenState?.isSharing, nagahHootState?.isActive, isNagahHootOpen, revisionArenaState?.phase, activeWheel, activeCeremony]);
 
   // Immediately inform the server when student opens or closes an interactive exam
   useEffect(() => {

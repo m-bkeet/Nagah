@@ -77,7 +77,8 @@ jobs:
             $tagVer = "${{ github.ref_name }}".TrimStart('v')
             $pkg.version = $tagVer
           } elseif ("${{ github.ref_name }}" -eq "main" -or "${{ github.event_name }}" -eq "workflow_dispatch") {
-            $baseVer = "1.1." + "${{ github.run_number }}"
+            $parts = $pkg.version.Split('.')
+            $baseVer = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
             $pkg.version = $baseVer
           }
           Write-Host "Nagah installer target version: $($pkg.version)"

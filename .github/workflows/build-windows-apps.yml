@@ -122,10 +122,16 @@ jobs:
           Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
           npm install --no-audit --no-fund
           $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
-          if ("${{ github.ref }}" -like "refs/tags/v*") {
-            $pkg.version = "${{ github.ref_name }}".TrimStart('v')
+          $parts = $pkg.version.Split('.')
+          $desktopVer = if ("${{ github.ref }}" -like "refs/tags/v*") {
+            "${{ github.ref_name }}".TrimStart('v')
+          } else {
+            "$($parts[0]).$($parts[1]).${{ github.run_number }}"
           }
+          $pkg.version = $desktopVer
+          Write-Host "Building Nagah Admin Desktop version: $desktopVer"
           $pkg | ConvertTo-Json -Depth 10 | Set-Content "package.json" -Encoding UTF8
+          "DESKTOP_BUILT_VERSION=$desktopVer" | Out-File -FilePath $env:GITHUB_ENV -Append
           npx electron-builder --win nsis --x64 --publish never
           Pop-Location
 
@@ -146,10 +152,14 @@ jobs:
           Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
           npm install --no-audit --no-fund
           $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
-          $ver = $pkg.version
-          if ("${{ github.ref }}" -like "refs/tags/nagah-apps-v*") {
-            $ver = "${{ github.ref_name }}".Replace("nagah-apps-v", "")
+          $parts = $pkg.version.Split('.')
+          $ver = if ("${{ github.ref }}" -like "refs/tags/nagah-apps-v*") {
+            "${{ github.ref_name }}".Replace("nagah-apps-v", "")
+          } else {
+            "$($parts[0]).$($parts[1]).${{ github.run_number }}"
           }
+          Write-Host "Building Nagah Companion Apps version: $ver"
+          "AGENT_BUILT_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
           $targetInput = "${{ github.event.inputs.target_app }}"
           $roleArg = if ($targetInput -eq "lab" -or $targetInput -eq "tr") { $targetInput } else { "all" }
           node scripts/build-role-apps.mjs --role=$roleArg --version=$ver
@@ -163,6 +173,8 @@ jobs:
           $rootPkg = Get-Content "package.json" -Raw | ConvertFrom-Json
           $desktopPkg = Get-Content "desktop/package.json" -Raw | ConvertFrom-Json
           $agentPkg = Get-Content "windows-lab-agent/package.json" -Raw | ConvertFrom-Json
+          $desktopVer = if ($env:DESKTOP_BUILT_VERSION) { $env:DESKTOP_BUILT_VERSION } else { $desktopPkg.version }
+          $agentVer = if ($env:AGENT_BUILT_VERSION) { $env:AGENT_BUILT_VERSION } else { $agentPkg.version }
 
           $channel = if ("${{ github.event.inputs.channel }}" -eq "testing") { "testing" } else { "stable" }
           $tag = if ("${{ github.ref }}" -like "refs/tags/*") {
@@ -180,13 +192,34 @@ jobs:
           Get-ChildItem -Path "windows-lab-agent/release" -Filter "lab*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
           Get-ChildItem -Path "windows-lab-agent/release" -Filter "tr*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
 
+          # Smart-App-Control-free instant desktop launcher (uses Microsoft-signed Edge or Google-signed Chrome in standalone app window — zero unsigned .exe, always live on every push)
+          $instantBat = @(
+            '@echo off'
+            'title Nagah Center - Instant Desktop App'
+            'set "NAGAH_URL=https://ngah.vercel.app"'
+            'if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" ('
+            '  start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --app=%NAGAH_URL% --start-maximized'
+            '  exit /b 0'
+            ')'
+            'if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" ('
+            '  start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --app=%NAGAH_URL% --start-maximized'
+            '  exit /b 0'
+            ')'
+            'if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" ('
+            '  start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --app=%NAGAH_URL% --start-maximized'
+            '  exit /b 0'
+            ')'
+            'start "" "%NAGAH_URL%"'
+          ) -join "`r`n"
+          Set-Content -Path "release-out/Nagah-Instant-App.bat" -Value $instantBat -Encoding ASCII
+
           $apps = [ordered]@{}
           $shaLines = @()
 
           $appDefs = @(
-            @{ key = "nagah"; prefix = "Nagah-Setup"; product = "Nagah"; productAr = "نجاح"; version = $desktopPkg.version },
-            @{ key = "nagah_lab"; prefix = "Nagah-Lab-Setup"; product = "Nagah Lab"; productAr = "نجاح لاب"; version = $agentPkg.version },
-            @{ key = "nagah_tr"; prefix = "Nagah-TR-Setup"; product = "Nagah TR"; productAr = "نجاح TR"; version = $agentPkg.version }
+            @{ key = "nagah"; prefix = "Nagah-Setup"; product = "Nagah"; productAr = "نجاح"; version = $desktopVer },
+            @{ key = "nagah_lab"; prefix = "Nagah-Lab-Setup"; product = "Nagah Lab"; productAr = "نجاح لاب"; version = $agentVer },
+            @{ key = "nagah_tr"; prefix = "Nagah-TR-Setup"; product = "Nagah TR"; productAr = "نجاح TR"; version = $agentVer }
           )
 
           foreach ($d in $appDefs) {
@@ -224,9 +257,9 @@ jobs:
             releasedAt = (Get-Date).ToUniversalTime().ToString("o")
             signatureStatus = $sigStatus
             versions = [ordered]@{
-              nagah = $desktopPkg.version
-              nagah_lab = $agentPkg.version
-              nagah_tr = $agentPkg.version
+              nagah = $desktopVer
+              nagah_lab = $agentVer
+              nagah_tr = $agentVer
             }
             apps = $apps
           }
@@ -240,10 +273,12 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Nagah Desktop Suite (${{ env.RELEASE_TAG }})
           prerelease: ${{ github.event.inputs.channel == 'testing' }}
+          make_latest: ${{ github.event.inputs.channel != 'testing' }}
           files: |
             release-out/*.exe
             release-out/*.blockmap
             release-out/*.yml
+            release-out/*.bat
             release-out/nagah-apps-manifest.json
             release-out/SHA256SUMS.txt
         env:

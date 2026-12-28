@@ -3687,7 +3687,10 @@ export interface LabCloudState {
     points: number;
     reason: string;
     timestamp: number;
+    traineeTotals?: Record<string, number>;
+    codeTotals?: Record<string, number>;
   } | null;
+  activeCeremonyUpdatedAt?: number;
   activeWheel?: {
     id: string;
     phase: 'open' | 'spinning' | 'winner' | 'closed';
@@ -3705,6 +3708,7 @@ export interface LabCloudState {
     startedAt?: number;
     updatedAt: number;
   } | null;
+  activeWheelUpdatedAt?: number;
   labExamProgress: Record<string, Record<string, any>>;
   recentPulseStudents: Array<{
     studentCode: string;
@@ -3749,6 +3753,7 @@ export interface LabCloudState {
     title?: string;
     timestamp: number;
   } | null;
+  activeUrlUpdatedAt?: number;
   screenState?: {
     isSharing: boolean;
     sourceType: 'screen' | 'powerpoint' | 'pdf' | null;
@@ -3781,6 +3786,7 @@ export interface LabCloudState {
     requestedAt: number;
   }>;
   revisionState?: any;
+  revisionStateUpdatedAt?: number;
   portalControl?: any;
   masterLease?: any;
   dailyStudentUsage?: Record<string, { date: string; firstSeenAt: number; lastSeenAt: number; minutesUsed: number; writesUsed: number }>;
@@ -3829,7 +3835,10 @@ function createEmptyLabCloudState(): LabCloudState {
     assignmentsUpdatedAt: 0,
     labStatus: {},
     activeCeremony: null,
+    activeCeremonyUpdatedAt: 0,
+    lastPointsAwarded: null,
     activeWheel: null,
+    activeWheelUpdatedAt: 0,
     labExamProgress: {},
     recentPulseStudents: [],
     raisedHands: [],
@@ -3837,9 +3846,13 @@ function createEmptyLabCloudState(): LabCloudState {
     labMessages: [],
     labMessagesUpdatedAt: 0,
     pushedFile: null,
+    pushedFileUpdatedAt: 0,
     activeUrl: null,
+    activeUrlUpdatedAt: 0,
     studentScreens: {},
     pendingScreenRequests: {},
+    revisionState: undefined,
+    revisionStateUpdatedAt: 0,
     portalControl: undefined,
     masterLease: undefined,
     dailyStudentUsage: {},
@@ -4108,10 +4121,18 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
       assignmentsUpdatedAt: Number(raw.assignmentsUpdatedAt || 0),
       labStatus: raw.labStatus && typeof raw.labStatus === 'object' ? raw.labStatus : {},
       activeCeremony: raw.activeCeremony || null,
+      activeCeremonyUpdatedAt: Number(raw.activeCeremonyUpdatedAt || raw.activeCeremony?.timestamp || 0),
+      lastPointsAwarded:
+        raw.lastPointsAwarded &&
+        typeof raw.lastPointsAwarded === 'object' &&
+        now - Number(raw.lastPointsAwarded.timestamp || 0) <= 5 * 60 * 1000
+          ? raw.lastPointsAwarded
+          : null,
       activeWheel:
         raw.activeWheel && typeof raw.activeWheel === 'object' && raw.activeWheel.id && now - Number(raw.activeWheel.updatedAt || 0) <= 10 * 60 * 1000
           ? raw.activeWheel
           : null,
+      activeWheelUpdatedAt: Number(raw.activeWheelUpdatedAt || raw.activeWheel?.updatedAt || 0),
       labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === 'object' ? raw.labExamProgress : {},
       recentPulseStudents: pulses,
       raisedHands,
@@ -4121,12 +4142,14 @@ function normalizeLabCloudPayload(raw: any): LabCloudState {
       pushedFile,
       pushedFileUpdatedAt: Number(raw.pushedFileUpdatedAt || pushedFile?.timestamp || 0),
       activeUrl,
+      activeUrlUpdatedAt: Number(raw.activeUrlUpdatedAt || activeUrl?.timestamp || 0),
       screenState,
       latestScreenFrame,
       latestScreenFrameUpdatedAt,
       browseControl,
       studentScreens,
       revisionState: raw.revisionState && typeof raw.revisionState === 'object' ? raw.revisionState : undefined,
+      revisionStateUpdatedAt: Number(raw.revisionStateUpdatedAt || raw.revisionState?.updatedAt || 0),
       portalControl: raw.portalControl && typeof raw.portalControl === 'object' ? raw.portalControl : undefined,
       masterLease: raw.masterLease && typeof raw.masterLease === 'object' ? raw.masterLease : undefined,
       dailyStudentUsage: raw.dailyStudentUsage && typeof raw.dailyStudentUsage === 'object' ? raw.dailyStudentUsage : {},
@@ -4254,7 +4277,10 @@ export async function patchLabCloudState(
     assignmentsUpdatedAt: Number(current.assignmentsUpdatedAt || 0),
     labStatus: current.labStatus && typeof current.labStatus === 'object' ? { ...current.labStatus } : {},
     activeCeremony: current.activeCeremony ? { ...current.activeCeremony } : null,
+    activeCeremonyUpdatedAt: Number(current.activeCeremonyUpdatedAt || current.activeCeremony?.timestamp || 0),
+    lastPointsAwarded: current.lastPointsAwarded ? JSON.parse(JSON.stringify(current.lastPointsAwarded)) : null,
     activeWheel: current.activeWheel ? JSON.parse(JSON.stringify(current.activeWheel)) : null,
+    activeWheelUpdatedAt: Number(current.activeWheelUpdatedAt || current.activeWheel?.updatedAt || 0),
     labExamProgress:
       current.labExamProgress && typeof current.labExamProgress === 'object'
         ? JSON.parse(JSON.stringify(current.labExamProgress))
@@ -4273,6 +4299,7 @@ export async function patchLabCloudState(
     pushedFile: current.pushedFile ? { ...current.pushedFile } : null,
     pushedFileUpdatedAt: Number(current.pushedFileUpdatedAt || current.pushedFile?.timestamp || 0),
     activeUrl: current.activeUrl ? { ...current.activeUrl } : null,
+    activeUrlUpdatedAt: Number(current.activeUrlUpdatedAt || current.activeUrl?.timestamp || 0),
     screenState: current.screenState ? { ...current.screenState } : null,
     latestScreenFrame: current.latestScreenFrame,
     latestScreenFrameUpdatedAt: current.latestScreenFrameUpdatedAt,
@@ -4286,6 +4313,7 @@ export async function patchLabCloudState(
         ? { ...current.pendingScreenRequests }
         : {},
     revisionState: current.revisionState && typeof current.revisionState === 'object' ? JSON.parse(JSON.stringify(current.revisionState)) : undefined,
+    revisionStateUpdatedAt: Number(current.revisionStateUpdatedAt || current.revisionState?.updatedAt || 0),
     portalControl: current.portalControl && typeof current.portalControl === 'object' ? JSON.parse(JSON.stringify(current.portalControl)) : undefined,
     masterLease: current.masterLease && typeof current.masterLease === 'object' ? { ...current.masterLease } : undefined,
     dailyStudentUsage: current.dailyStudentUsage && typeof current.dailyStudentUsage === 'object' ? { ...current.dailyStudentUsage } : {},

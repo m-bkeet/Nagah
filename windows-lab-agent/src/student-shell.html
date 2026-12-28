@@ -357,7 +357,7 @@
         <div class="version-grid">
           <div class="version-pill">
             <div class="vk">رقم الإصدار المثبّت</div>
-            <div class="vv" id="adminVersionVal">v1.5.1</div>
+            <div class="vv" id="adminVersionVal">v1.6.0</div>
           </div>
           <div class="version-pill">
             <div class="vk">تاريخ ووقت البناء (بالثانية)</div>
@@ -576,7 +576,7 @@
     let iframeWatchdogTimer = null;
     let lastKnownCloudUrl = 'https://ngah.vercel.app';
     let lastKnownConnectionMode = 'dual';
-    let lastKnownAgentVersion = '1.5.1';
+    let lastKnownAgentVersion = '1.6.0';
     let lastKnownBuildTime = '—';
     let lastKnownChannel = 'offline';
     let didFailoverThisAttempt = false;
@@ -790,7 +790,7 @@
         }
       };
       pushOnce();
-      liveScreenTimer = setInterval(pushOnce, isAutoPreview ? 2500 : 350);
+      liveScreenTimer = setInterval(pushOnce, isAutoPreview ? 12000 : 700);
       if (!isAutoPreview) {
         try {
           frame.contentWindow?.postMessage({ source: 'nagah-desktop-agent', action: 'screen_share_state', active: true }, '*');
@@ -1249,13 +1249,14 @@
           if (statusEl) statusEl.textContent = `يتوفر تحديث جديد: v${res.latestVersion || res.version || ''}`;
         } else {
           const cloudBase = String(lastKnownCloudUrl || 'https://ngah.vercel.app').replace(/\/+$/, '');
-          const r = await fetch(`${cloudBase}/api/lab-agents/release/nagah`).then((x) => x.ok ? x.json() : null).catch(() => null);
+          const releaseRole = isTrRole(appRole) ? 'nagah_tr' : 'nagah_lab';
+          const r = await fetch(`${cloudBase}/api/lab-agents/release/${releaseRole}`).then((x) => x.ok ? x.json() : null).catch(() => null);
           const remoteVer = String(r?.latestVersion || r?.version || '').replace(/^v/i, '');
           const curVer = String(lastKnownAgentVersion || '').replace(/^v/i, '');
           if (remoteVer && remoteVer !== curVer) {
             if (statusEl) statusEl.textContent = `أحدث إصدار متاح: v${remoteVer} (المثبّت v${curVer})`;
           } else {
-            if (statusEl) statusEl.textContent = `أنت على أحدث إصدار (v${curVer || '1.5.1'}) ✓`;
+            if (statusEl) statusEl.textContent = `أنت على أحدث إصدار (v${curVer || '1.6.0'}) ✓`;
           }
         }
       } catch {

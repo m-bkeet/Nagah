@@ -670,14 +670,14 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [gamePin, setGamePin] = useState<string>('849 201');
   const [hostStage, setHostStage] = useState<'lobby' | 'get_ready' | 'read_question' | 'read_options' | 'question' | 'reveal_answer' | 'leaderboard' | 'podium'>('lobby');
   const [assistLevel, setAssistLevel] = useState<NagahHootAssistLevel>('exam_open');
-  const [gameMode, setGameMode] = useState<NagahHootGameMode>('balanced');
+  const [gameMode, setGameMode] = useState<NagahHootGameMode>('trainer_paced');
   const [phasedModeEnabled, setPhasedModeEnabled] = useState<boolean>(true);
   const [phaseDurations, setPhaseDurations] = useState<NagahHootPhaseDurations>({
-    readQuestion: 5,
+    readQuestion: 4,
     readOptions: 0,
-    answer: 20,
+    answer: 30,
     reveal: 4,
-    allAnsweredGraceSec: 0
+    allAnsweredGraceSec: 3
   });
   const [maxStarsPerMatch, setMaxStarsPerMatch] = useState<number>(10);
   const studioRootRef = useRef<HTMLDivElement | null>(null);
@@ -694,16 +694,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [laserMode, setLaserMode] = useState<boolean>(false);
   const [hostLaserPos, setHostLaserPos] = useState<{ x: number; y: number } | null>(null);
   const lastLaserSendRef = useRef<number>(0);
-  const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(false);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(0);
-  const [timerSeconds, setTimerSeconds] = useState<number>(20);
+  const [timerSeconds, setTimerSeconds] = useState<number>(30);
   const [joinedPlayers, setJoinedPlayers] = useState<LivePlayer[]>([]);
   const [responsesCount, setResponsesCount] = useState<number>(0);
   const [answeredPlayerIds, setAnsweredPlayerIds] = useState<string[]>([]);
   const [answerBreakdown, setAnswerBreakdown] = useState<number[]>([0, 0, 0, 0]);
   const [endedEarly, setEndedEarly] = useState<boolean>(false);
   const [questionsPlayed, setQuestionsPlayed] = useState<number>(0);
-  const [currentMaxDurationSec, setCurrentMaxDurationSec] = useState<number>(20);
+  const [currentMaxDurationSec, setCurrentMaxDurationSec] = useState<number>(30);
   const [easiestQuestion, setEasiestQuestion] = useState<NagahHootQuestionStatItem | null>(null);
   const [lessonAnalytics, setLessonAnalytics] = useState<any[]>([]);
   const [unlinkedQuestionCount, setUnlinkedQuestionCount] = useState<number>(0);
@@ -733,7 +733,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [showHostTranslation, setShowHostTranslation] = useState<boolean>(true);
   const [showReviewAnswers, setShowReviewAnswers] = useState<boolean>(false);
-  const [showLiveScoresDuringQuestion, setShowLiveScoresDuringQuestion] = useState<boolean>(false);
+  const [showLiveScoresDuringQuestion, setShowLiveScoresDuringQuestion] = useState<boolean>(true);
   const [awardedRoundKey, setAwardedRoundKey] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState<boolean>(false);
 
@@ -1437,7 +1437,41 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
   const handleChangeGameMode = (mode: NagahHootGameMode) => {
     setGameMode(mode);
-    sendHostCommand('nagahhoot:set_game_mode', { gameMode: mode, phasedModeEnabled });
+    const nextAuto = mode === 'trainer_paced' ? false : autoAdvance;
+    if (mode === 'trainer_paced') setAutoAdvance(false);
+    sendHostCommand('nagahhoot:set_game_mode', { gameMode: mode, phasedModeEnabled, autoAdvance: nextAuto });
+  };
+
+  const handleSelectControlMode = (mode: 'manual' | 'auto') => {
+    if (mode === 'manual') {
+      setGameMode('trainer_paced');
+      setAutoAdvance(false);
+      sendHostCommand('nagahhoot:set_game_mode', {
+        gameMode: 'trainer_paced',
+        phasedModeEnabled,
+        autoAdvance: false
+      });
+      onShowToast('تم تفعيل الوضع اليدوي: أنت من يكشف الإجابة وينقل للسؤال التالي بدون إغلاق تلقائي', 'info');
+    } else {
+      const nextMode: NagahHootGameMode = gameMode === 'trainer_paced' ? 'balanced' : gameMode;
+      const safeAnswer = Math.max(20, phaseDurations.answer || 30);
+      const safeGrace = Math.max(2, phaseDurations.allAnsweredGraceSec || 3);
+      const nextDurations: NagahHootPhaseDurations = {
+        ...phaseDurations,
+        answer: safeAnswer,
+        allAnsweredGraceSec: safeGrace
+      };
+      setGameMode(nextMode);
+      setAutoAdvance(true);
+      setPhaseDurations(nextDurations);
+      sendHostCommand('nagahhoot:set_phase_durations', { phaseDurations: nextDurations });
+      sendHostCommand('nagahhoot:set_game_mode', {
+        gameMode: nextMode,
+        phasedModeEnabled,
+        autoAdvance: true
+      });
+      onShowToast(`تم تفعيل الوضع التلقائي (${safeAnswer}ث لكل سؤال مع انتقال تلقائي) ⚡`, 'success');
+    }
   };
 
   const handleTogglePhasedMode = () => {
@@ -1449,14 +1483,14 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const handleUpdatePhaseDuration = (key: keyof NagahHootPhaseDurations, rawVal: number) => {
     const val =
       key === 'answer'
-        ? Math.max(5, Math.min(180, rawVal || 20))
+        ? Math.max(5, Math.min(180, rawVal || 30))
         : key === 'readOptions'
         ? Math.max(0, Math.min(60, Number.isFinite(rawVal) ? rawVal : 0))
         : key === 'allAnsweredGraceSec'
-        ? Math.max(0, Math.min(10, Number.isFinite(rawVal) ? rawVal : 0))
+        ? Math.max(0, Math.min(10, Number.isFinite(rawVal) ? rawVal : 3))
         : key === 'reveal'
         ? Math.max(2, Math.min(60, rawVal || 4))
-        : Math.max(1, Math.min(60, rawVal || 5));
+        : Math.max(1, Math.min(60, rawVal || 4));
     const next = { ...phaseDurations, [key]: val };
     setPhaseDurations(next);
     if (key === 'answer') {
@@ -1467,26 +1501,27 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   };
 
   const handleApplySmartKahootFlow = (totalSeconds: number) => {
-    const clampedTotal = Math.max(10, Math.min(120, Math.round(totalSeconds || 20)));
-    const readQ = clampedTotal <= 10 ? 3 : 5;
-    const answerSec = Math.max(5, clampedTotal - readQ);
+    const clampedTotal = Math.max(15, Math.min(120, Math.round(totalSeconds || 30)));
+    const readQ = clampedTotal <= 15 ? 3 : 4;
+    const answerSec = Math.max(10, clampedTotal - readQ);
     const nextDurations: NagahHootPhaseDurations = {
       readQuestion: readQ,
       readOptions: 0,
       answer: answerSec,
       reveal: 4,
-      allAnsweredGraceSec: 0
+      allAnsweredGraceSec: 3
     };
+    const nextMode: NagahHootGameMode = gameMode === 'trainer_paced' ? 'balanced' : gameMode;
+    setGameMode(nextMode);
     setAutoAdvance(true);
     setPhasedModeEnabled(true);
     setPhaseDurations(nextDurations);
     setCustomTimeSeconds(answerSec);
     setUseAutoTime(false);
-    sendHostCommand('nagahhoot:set_auto_advance', { autoAdvance: true });
-    sendHostCommand('nagahhoot:set_game_mode', { gameMode, phasedModeEnabled: true });
     sendHostCommand('nagahhoot:set_phase_durations', { phaseDurations: nextDurations });
+    sendHostCommand('nagahhoot:set_game_mode', { gameMode: nextMode, phasedModeEnabled: true, autoAdvance: true });
     onShowToast(
-      `تم تفعيل الوضع التلقائي الذكي (${clampedTotal}ث): ${readQ}ث قراءة مع الخيارات + ${answerSec}ث إجابة وكشف فوري عند اكتمال الجميع ⚡`,
+      `تم تفعيل الوضع التلقائي (${clampedTotal}ث): ${readQ}ث قراءة + ${answerSec}ث إجابة كاملة وانتقال تلقائي ⚡`,
       'success'
     );
   };
@@ -1773,8 +1808,40 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
             </nav>
           )}
 
-          {/* Zone 3: Settings Dropdown + Essential Controls */}
+          {/* Zone 3: Direct Manual / Auto Toggle + Settings Dropdown + Essential Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {/* Always-Visible 1-Click Mode Toggle: Manual (Trainer-Controlled) vs Auto (Timed) */}
+            <div
+              className="inline-flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5 rounded-xl shrink-0"
+              role="group"
+              aria-label="وضع تشغيل الأسئلة"
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectControlMode('manual')}
+                title="الوضع اليدوي: السؤال يبقى مفتوحاً حتى تضغط أنت على كشف الإجابة أو التالي"
+                className={`px-2.5 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer whitespace-nowrap ${
+                  gameMode === 'trainer_paced'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                يدوي (تحكمي)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectControlMode('auto')}
+                title="الوضع التلقائي: مؤقت تلقائي لكل سؤال وانتقال تلقائي بعد الإجابة"
+                className={`px-2.5 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer whitespace-nowrap ${
+                  gameMode !== 'trainer_paced' && autoAdvance
+                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                تلقائي ({phaseDurations.answer}ث)
+              </button>
+            </div>
+
             {!isImmersiveLiveFullscreen && (
               <div className="relative" ref={settingsMenuRef}>
                 <button
@@ -2100,7 +2167,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               {isAudioMuted ? <VolumeX className="w-4 h-4 text-rose-500 dark:text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
             </button>
 
-            {isImmersiveLiveFullscreen && roomActiveOnServer && hostStage !== 'podium' && (
+            {roomActiveOnServer && hostStage !== 'lobby' && hostStage !== 'podium' && (
               <button
                 type="button"
                 onClick={async () => {
@@ -2110,10 +2177,10 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   }
                 }}
                 className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow whitespace-nowrap shrink-0"
-                title="إنهاء المسابقة الآن وإعلان النتيجة"
+                title="إنهاء المسابقة الآن وإعلان الدرجات والفائز على شاشات جميع الطلاب"
               >
                 <Trophy className="w-4 h-4" />
-                <span>إنهاء وإعلان النتيجة</span>
+                <span>إنهاء وإعلان الفائز</span>
               </button>
             )}
 
@@ -2863,26 +2930,38 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => sendHostCommand('nagahhoot:adjust_timer', { deltaSeconds: -5 })}
-                        title="إنقاص 5 ثوانٍ من الوقت الحالي"
-                        className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-rose-100 dark:hover:bg-rose-600/30 border border-slate-300 dark:border-slate-700 text-sm sm:text-base font-black text-rose-600 dark:text-rose-300 cursor-pointer tabular-nums"
-                      >
-                        -5ث
-                      </button>
-                      <div className="flex items-center gap-1.5 bg-white dark:bg-slate-950 px-3 py-1 rounded-xl border border-amber-400/70">
-                        <Clock className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                        <span className={`${isWideMode ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} font-black text-amber-700 dark:text-amber-300 font-mono tabular-nums`}>{timerSeconds}s</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => sendHostCommand('nagahhoot:adjust_timer', { deltaSeconds: 10 })}
-                        title="إضافة 10 ثوانٍ للوقت الحالي"
-                        className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-slate-300 dark:border-slate-700 text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 cursor-pointer tabular-nums"
-                      >
-                        +10ث
-                      </button>
+                      {gameMode === 'trainer_paced' ? (
+                        <div
+                          className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/90 px-3 py-1.5 rounded-xl border border-indigo-400/70 text-indigo-800 dark:text-indigo-200 font-black text-xs sm:text-sm whitespace-nowrap"
+                          title="الوضع اليدوي: لن ينغلق السؤال تلقائياً حتى تضغط كشف الإجابة أو التالي"
+                        >
+                          <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                          <span>مفتوح بتحكمك (يدوي)</span>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => sendHostCommand('nagahhoot:adjust_timer', { deltaSeconds: -5 })}
+                            title="إنقاص 5 ثوانٍ من الوقت الحالي"
+                            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-rose-100 dark:hover:bg-rose-600/30 border border-slate-300 dark:border-slate-700 text-sm sm:text-base font-black text-rose-600 dark:text-rose-300 cursor-pointer tabular-nums"
+                          >
+                            -5ث
+                          </button>
+                          <div className="flex items-center gap-1.5 bg-white dark:bg-slate-950 px-3 py-1 rounded-xl border border-amber-400/70">
+                            <Clock className="w-5 h-5 text-amber-500 dark:text-amber-400" />
+                            <span className={`${isWideMode ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} font-black text-amber-700 dark:text-amber-300 font-mono tabular-nums`}>{timerSeconds}s</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => sendHostCommand('nagahhoot:adjust_timer', { deltaSeconds: 10 })}
+                            title="إضافة 10 ثوانٍ للوقت الحالي"
+                            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-slate-300 dark:border-slate-700 text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 cursor-pointer tabular-nums"
+                          >
+                            +10ث
+                          </button>
+                        </>
+                      )}
                       <div
                         className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border-2 font-black tabular-nums ${
                           joinedPlayers.length > 0 && responsesCount >= joinedPlayers.length
@@ -3828,9 +3907,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                               يفكر...
                             </span>
                           )}
-                          {showLiveScoresDuringQuestion && player.score > 0 && (
-                            <span className="text-[11px] font-mono font-black text-amber-700 dark:text-amber-300 tabular-nums">
-                              {player.score}
+                          {showLiveScoresDuringQuestion && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-300/60 dark:border-amber-400/30 text-[11px] font-mono font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                              {player.score || 0} ن
                             </span>
                           )}
                         </>
@@ -3866,9 +3945,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             }
                             return null;
                           })()}
-                          {player.score > 0 && (
-                            <span className="text-[11px] font-mono font-black text-amber-700 dark:text-amber-300 tabular-nums">
-                              {player.score}
+                          {hostStage !== 'lobby' && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-300/60 dark:border-amber-400/30 text-[11px] font-mono font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                              {player.score || 0} ن
                             </span>
                           )}
                         </>

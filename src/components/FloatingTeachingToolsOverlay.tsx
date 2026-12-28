@@ -331,10 +331,12 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   // Points Award State
   const [selectedTraineeForPoints, setSelectedTraineeForPoints] = useState<string>('');
   const [pointsAmount, setPointsAmount] = useState<number>(10);
-  const [pointsReason, setPointsReason] = useState<string>('إجابة ممتازة وتسريع الكود');
+  const [pointsReason, setPointsReason] = useState<string>('إجابة ممتازة ومشاركة متميزة');
   const [selectedPointStudentIds, setSelectedPointStudentIds] = useState<string[]>([]);
   const [pointSearchQuery, setPointSearchQuery] = useState<string>('');
   const [pointFilterMode, setPointFilterMode] = useState<'all' | 'present_online'>('all');
+  const [pointTargetMode, setPointTargetMode] = useState<'single' | 'multi' | 'all_present'>('single');
+  const [awardingStudentId, setAwardingStudentId] = useState<string | null>(null);
   const [celebrationOverlay, setCelebrationOverlay] = useState<{ active: boolean; title?: string; pointsBadge?: string; subtitle?: string }>({ active: false });
 
   // Live Session Insights Alerts State (computed from real attendance & lab devices)
@@ -1049,27 +1051,72 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     }
   };
 
-  // Quick Points Award (ClassPoint style)
-  const handleAwardPoints = async (toAllPresent: boolean = false) => {
+  // Instant 1-click Single Student Star Award (zero multi-select friction!)
+  const handleAwardSingleStudent = async (trainee: any) => {
+    if (!trainee) return;
+    const tid = String(trainee.id || trainee.code || '');
+    if (!tid) return;
+    setAwardingStudentId(tid);
     try {
-      let targetTrainees = toAllPresent
-        ? rawTrainees.filter(t => t.attendanceStatus === 'present' || t.attendanceStatus === 'late' || t.isDeviceOnline)
-        : rawTrainees.filter(t => selectedPointStudentIds.includes(t.id));
-
-      if (targetTrainees.length === 0 && rawTrainees.length > 0) {
-        targetTrainees = rawTrainees;
-      }
-
-      if (targetTrainees.length === 0) {
-        showToast('الرجاء اختيار طالب واحد على الأقل لمنح النقاط', 'warning');
-        return;
-      }
-
       await api.addPoints({
-        traineeIds: targetTrainees.map(t => t.id || t.code),
+        traineeIds: [tid],
         points: pointsAmount,
         reason: pointsReason || 'مشاركة متميزة وتفاعل بالمعمل'
       });
+
+      setRawTrainees((prev) =>
+        prev.map((t) => {
+          if (String(t.id || t.code) !== tid) return t;
+          const nextTotal = Math.max(0, Number(t.totalPoints ?? t.points ?? 0) + pointsAmount);
+          return { ...t, totalPoints: nextTotal, points: nextTotal };
+        })
+      );
+
+      if (pointsAmount > 0) {
+        audioService.playCoinSound();
+      } else {
+        audioService.playBuzzerSound();
+      }
+
+      const signText = pointsAmount >= 0 ? `+${pointsAmount}` : `${pointsAmount}`;
+      showToast(`تم منح ${signText} ⭐ للطالب ${trainee.fullName || trainee.code} فوراً!`, 'success');
+    } catch {
+      showToast('خطأ أثناء إسناد النقاط للطالب', 'error');
+    } finally {
+      setAwardingStudentId(null);
+    }
+  };
+
+  // Quick Points Award (ClassPoint style)
+  const handleAwardPoints = async (toAllPresent: boolean = false) => {
+    try {
+      const targetTrainees = toAllPresent
+        ? rawTrainees.filter(t => t.attendanceStatus === 'present' || t.attendanceStatus === 'late' || t.isDeviceOnline)
+        : rawTrainees.filter(t => selectedPointStudentIds.includes(t.id));
+
+      if (targetTrainees.length === 0) {
+        showToast(
+          toAllPresent ? 'لا يوجد طلاب حاضرون أو متصلون حالياً' : 'الرجاء اختيار طالب واحد على الأقل لمنح النقاط',
+          'warning'
+        );
+        return;
+      }
+
+      const awardedIds = targetTrainees.map(t => t.id || t.code);
+      await api.addPoints({
+        traineeIds: awardedIds,
+        points: pointsAmount,
+        reason: pointsReason || 'مشاركة متميزة وتفاعل بالمعمل'
+      });
+
+      const awardedSet = new Set(awardedIds.map(String));
+      setRawTrainees((prev) =>
+        prev.map((t) => {
+          if (!awardedSet.has(String(t.id || t.code))) return t;
+          const nextTotal = Math.max(0, Number(t.totalPoints ?? t.points ?? 0) + pointsAmount);
+          return { ...t, totalPoints: nextTotal, points: nextTotal };
+        })
+      );
 
       if (pointsAmount > 0) {
         audioService.playCoinSound();
@@ -1078,14 +1125,22 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
           active: true,
           title: `🎉 إسناد +${pointsAmount} ⭐ بنجاح!`,
           pointsBadge: `+${pointsAmount} نقطة تميز`,
-          subtitle: `${targetTrainees.length} طالب بالمجموعة (${pointsReason || 'تفاعل متميز'})`
+          subtitle:
+            targetTrainees.length === 1
+              ? `${targetTrainees[0].fullName} (${pointsReason || 'تفاعل متميز'})`
+              : `${targetTrainees.length} طالب بالمجموعة (${pointsReason || 'تفاعل متميز'})`
         });
       } else {
         audioService.playBuzzerSound();
       }
 
       const signText = pointsAmount >= 0 ? `+${pointsAmount}` : `${pointsAmount}`;
-      showToast(`تم إسناد ${signText} نقطة تميز بنجاح لـ ${targetTrainees.length} طالب بالمجموعة ⭐🎉`, 'success');
+      showToast(
+        targetTrainees.length === 1
+          ? `تم إسناد ${signText} ⭐ للطالب ${targetTrainees[0].fullName} بنجاح!`
+          : `تم إسناد ${signText} نقطة تميز بنجاح لـ ${targetTrainees.length} طالب بالمجموعة ⭐🎉`,
+        'success'
+      );
       setActiveTool('none');
     } catch (e) {
       showToast('خطأ أثناء إسناد النقاط', 'error');
@@ -2352,7 +2407,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <span>منح النجوم للحاضرين فوراً</span>
+                    <span>منح النجوم والنقاط فوراً</span>
                     <span className="text-[10px] bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded-full font-bold">
                       فوق أي شاشة ⚡
                     </span>
@@ -2361,6 +2416,43 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                     {activeDetectedGroupName || 'جميع الطلاب بالمعمل'}
                   </p>
                 </div>
+              </div>
+
+              {/* 3-Way Mode Switcher: Single Student (1-Click) | Selected Group | All Present */}
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-2xl border border-slate-200 dark:border-slate-700 text-[11px] font-black">
+                <button
+                  type="button"
+                  onClick={() => setPointTargetMode('single')}
+                  className={`py-2 px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                    pointTargetMode === 'single'
+                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <span>👤 طالب واحد</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPointTargetMode('multi')}
+                  className={`py-2 px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                    pointTargetMode === 'multi'
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <span>👥 طلاب محددون</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPointTargetMode('all_present')}
+                  className={`py-2 px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                    pointTargetMode === 'all_present'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <span>🌟 كل الحاضرين</span>
+                </button>
               </div>
 
               <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/80 p-2 rounded-2xl border border-slate-200 dark:border-slate-700/70 text-xs gap-2">
@@ -2430,173 +2522,200 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
                   type="text"
                   value={pointsReason}
                   onChange={(e) => setPointsReason(e.target.value)}
-                  placeholder="سبب المكافأة (مثلاً: إجابة ممتازة في الشرح)..."
+                  placeholder="سبب المكافأة (مثلاً: إجابة ممتازة في المراجعة)..."
                   className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
                 />
               </div>
 
-              {/* Search & Present Filter */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[160px]">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={pointSearchQuery}
-                    onChange={(e) => setPointSearchQuery(e.target.value)}
-                    placeholder="ابحث باسم الطالب لاختياره..."
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl py-1.5 pr-8 pl-3 text-xs focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl text-[11px] font-black">
-                  <button
-                    type="button"
-                    onClick={() => setPointFilterMode('all')}
-                    className={`px-2 py-1 rounded-lg cursor-pointer ${pointFilterMode === 'all' ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-amber-300 shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
-                  >
-                    الكل ({sortedTrainees.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPointFilterMode('present_online')}
-                    className={`px-2 py-1 rounded-lg cursor-pointer ${pointFilterMode === 'present_online' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
-                  >
-                    الحاضرون ({presentOnlineOnly.length})
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/50 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700/50">
-                <div className="flex items-center gap-2">
-                  <span>المحددون:</span>
-                  <span className="text-amber-600 dark:text-amber-400 font-mono font-black text-sm">
-                    {selectedPointStudentIds.length} من {rawTrainees.length}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPointStudentIds(visibleTrainees.map((t) => t.id))}
-                    className="text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                  >
-                    تحديد الظاهرين ({visibleTrainees.length})
-                  </button>
-                  <span>•</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPointStudentIds(presentOnlineOnly.map((t) => t.id))}
-                    className="text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                  >
-                    الحاضرون فقط
-                  </button>
-                  <span>•</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPointStudentIds([])}
-                    className="text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex-1 bg-slate-50 dark:bg-slate-950/70 rounded-2xl border border-slate-200 dark:border-slate-800 p-2 overflow-y-auto max-h-[210px] space-y-1.5">
-                {visibleTrainees.length === 0 ? (
-                  <div className="text-center py-8 px-4 text-slate-500 text-xs font-bold leading-relaxed">
-                    {rawTrainees.length === 0
-                      ? 'لا توجد مجموعة مجدولة في هذا التوقيت حالياً ولا طلاب متصلون بالمعمل — اختر مجموعة من القائمة بالأعلى لعرض طلابها.'
-                      : 'لا يوجد طلاب مطابقون للبحث أو التصفية الحالية.'}
+              {pointTargetMode === 'all_present' ? (
+                <div className="bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-4 text-center space-y-3">
+                  <div className="text-xs font-black text-emerald-800 dark:text-emerald-300">
+                    سيتم إرسال {pointsAmount > 0 ? `+${pointsAmount}` : pointsAmount} ⭐ فوراً إلى جميع الحاضرين والمتصلين ({presentOnlineOnly.length} طالب)
                   </div>
-                ) : (
-                  visibleTrainees.map((t) => {
-                    const isSelected = selectedPointStudentIds.includes(t.id);
-                    const photo = getResolvedTraineePhoto(t);
-                    return (
-                      <div
-                        key={t.id}
-                        onClick={() => {
-                          setSelectedPointStudentIds((prev) =>
-                            prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
-                          );
-                        }}
-                        className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
-                          isSelected
-                            ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/50 text-slate-900 dark:text-white'
-                            : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900'
-                        }`}
+                  <button
+                    type="button"
+                    onClick={() => handleAwardPoints(true)}
+                    disabled={presentOnlineOnly.length === 0}
+                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-2xl shadow-lg transition-all text-xs disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Award className="w-4 h-4 fill-current" />
+                    <span>منح للكل الحاضرين الآن ({presentOnlineOnly.length}) 🏆</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Search & Present Filter */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[160px]">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={pointSearchQuery}
+                        onChange={(e) => setPointSearchQuery(e.target.value)}
+                        placeholder={pointTargetMode === 'single' ? 'ابحث باسم الطالب واضغط منح فوراً...' : 'ابحث باسم الطالب لاختياره...'}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl py-1.5 pr-8 pl-3 text-xs focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl text-[11px] font-black">
+                      <button
+                        type="button"
+                        onClick={() => setPointFilterMode('all')}
+                        className={`px-2 py-1 rounded-lg cursor-pointer ${pointFilterMode === 'all' ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-amber-300 shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => {}}
-                            className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 cursor-pointer"
-                          />
-                          <div className="relative w-8 h-8 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700">
-                            <span>{t.fullName?.charAt(0) || 'ط'}</span>
-                            {photo && (
-                              <img src={photo} alt={t.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
-                            )}
-                          </div>
-                          <div className="min-w-0 truncate">
-                            <div className="font-bold text-xs text-slate-900 dark:text-slate-200 flex items-center gap-1.5 truncate">
-                              <span className="truncate">{t.fullName}</span>
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono shrink-0">({t.code})</span>
-                            </div>
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                              <span>النقاط الحالية: {t.totalPoints || t.points || 0} ⭐</span>
-                            </div>
-                          </div>
-                        </div>
+                        الكل ({sortedTrainees.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPointFilterMode('present_online')}
+                        className={`px-2 py-1 rounded-lg cursor-pointer ${pointFilterMode === 'present_online' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+                      >
+                        الحاضرون ({presentOnlineOnly.length})
+                      </button>
+                    </div>
+                  </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          {t.isDeviceOnline && (
-                            <span className="text-[9px] bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30 px-1.5 py-0.5 rounded-md font-bold">
-                              متصل 🟢
-                            </span>
-                          )}
-                          <span
-                            className={`text-[9px] px-2 py-0.5 rounded-md font-bold ${
-                              t.attendanceStatus === 'present'
-                                ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                                : t.attendanceStatus === 'late'
-                                ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
-                                : 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                  {pointTargetMode === 'multi' && (
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/50 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700/50">
+                      <div className="flex items-center gap-2">
+                        <span>المحددون:</span>
+                        <span className="text-amber-600 dark:text-amber-400 font-mono font-black text-sm">
+                          {selectedPointStudentIds.length} من {rawTrainees.length}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPointStudentIds(visibleTrainees.map((t) => t.id))}
+                          className="text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                        >
+                          تحديد الظاهرين ({visibleTrainees.length})
+                        </button>
+                        <span>•</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPointStudentIds(presentOnlineOnly.map((t) => t.id))}
+                          className="text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          الحاضرون فقط
+                        </button>
+                        <span>•</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPointStudentIds([])}
+                          className="text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex-1 bg-slate-50 dark:bg-slate-950/70 rounded-2xl border border-slate-200 dark:border-slate-800 p-2 overflow-y-auto max-h-[240px] space-y-1.5">
+                    {visibleTrainees.length === 0 ? (
+                      <div className="text-center py-8 px-4 text-slate-500 text-xs font-bold leading-relaxed">
+                        {rawTrainees.length === 0
+                          ? 'لا توجد مجموعة مجدولة في هذا التوقيت حالياً ولا طلاب متصلون بالمعمل — اختر مجموعة من القائمة بالأعلى لعرض طلابها.'
+                          : 'لا يوجد طلاب مطابقون للبحث أو التصفية الحالية.'}
+                      </div>
+                    ) : (
+                      visibleTrainees.map((t) => {
+                        const tid = String(t.id || t.code || '');
+                        const isSelected = selectedPointStudentIds.includes(t.id);
+                        const isAwardingThis = awardingStudentId === tid;
+                        const photo = getResolvedTraineePhoto(t);
+                        return (
+                          <div
+                            key={tid}
+                            onClick={() => {
+                              if (pointTargetMode === 'multi') {
+                                setSelectedPointStudentIds((prev) =>
+                                  prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]
+                                );
+                              }
+                            }}
+                            className={`flex items-center justify-between gap-2 p-2.5 rounded-xl transition-all border ${
+                              pointTargetMode === 'multi' ? 'cursor-pointer' : ''
+                            } ${
+                              pointTargetMode === 'multi' && isSelected
+                                ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/50 text-slate-900 dark:text-white'
+                                : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-amber-300'
                             }`}
                           >
-                            {t.attendanceStatus === 'present'
-                              ? 'حاضر'
-                              : t.attendanceStatus === 'late'
-                              ? 'متأخر'
-                              : 'غائب'}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {pointTargetMode === 'multi' && (
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => {}}
+                                  className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 cursor-pointer shrink-0"
+                                />
+                              )}
+                              <div className="relative w-8 h-8 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700">
+                                <span>{t.fullName?.charAt(0) || 'ط'}</span>
+                                {photo && (
+                                  <img src={photo} alt={t.fullName} onError={handleTraineePhotoError} className="absolute inset-0 w-full h-full object-cover" />
+                                )}
+                              </div>
+                              <div className="min-w-0 truncate">
+                                <div className="font-bold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                                  <span className="truncate">{t.fullName}</span>
+                                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono shrink-0">({t.code})</span>
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                                  <span>{t.totalPoints || t.points || 0} ⭐</span>
+                                  {t.isDeviceOnline && (
+                                    <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-black">• متصل 🟢</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => handleAwardPoints(false)}
-                  disabled={selectedPointStudentIds.length === 0}
-                  className="py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-2xl shadow-lg transition-all text-xs disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Zap className="w-4 h-4 fill-current" />
-                  <span>منح للمحددين ({selectedPointStudentIds.length}) ⭐</span>
-                </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isAwardingThis}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleAwardSingleStudent(t);
+                                }}
+                                className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                title={`منح ${pointsAmount > 0 ? `+${pointsAmount}` : pointsAmount} نقطة للطالب ${t.fullName} فقط`}
+                              >
+                                <Star className="w-3 h-3 fill-slate-950" />
+                                <span>{isAwardingThis ? '...' : `${pointsAmount > 0 ? `+${pointsAmount}` : pointsAmount} منح`}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleAwardPoints(true)}
-                  disabled={presentOnlineOnly.length === 0}
-                  className="py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-2xl shadow-lg transition-all text-xs disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Award className="w-4 h-4 fill-current" />
-                  <span>منح للحاضرين ({presentOnlineOnly.length}) 🏆</span>
-                </button>
-              </div>
+                  {pointTargetMode === 'multi' && (
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleAwardPoints(false)}
+                        disabled={selectedPointStudentIds.length === 0}
+                        className="py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-2xl shadow-lg transition-all text-xs disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Zap className="w-4 h-4 fill-current" />
+                        <span>منح للمحددين ({selectedPointStudentIds.length}) ⭐</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleAwardPoints(true)}
+                        disabled={presentOnlineOnly.length === 0}
+                        className="py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-2xl shadow-lg transition-all text-xs disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Award className="w-4 h-4 fill-current" />
+                        <span>منح للحاضرين ({presentOnlineOnly.length}) 🏆</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
         );

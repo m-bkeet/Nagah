@@ -937,7 +937,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const sortedPlayers: any[] = Array.isArray(roomState?.players) ? roomState.players : [];
   const activeAvatar = myPlayerRecord?.avatar || avatar;
   const activeHat = myPlayerRecord?.hat !== undefined ? myPlayerRecord.hat : hat;
-  const isPodium = stage === 'podium' && roomState?.isActive && hasConfirmedJoin;
+  const isPodium = stage === 'podium' && Boolean(roomState?.isActive);
 
   const getTextDirection = (text?: string): 'ltr' | 'auto' => {
     const s = String(text || '');
@@ -1278,7 +1278,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         )}
 
         {/* Quick Name Setup (Standalone guests without kiosk login) */}
-        {roomState?.isActive && !hasConfirmedJoin && (
+        {roomState?.isActive && !hasConfirmedJoin && stage !== 'podium' && (
           <form
             onSubmit={handleJoinSubmit}
             className="w-full max-w-3xl bg-slate-950/90 border-2 border-amber-300/45 rounded-3xl p-5 sm:p-7 shadow-2xl space-y-5 text-center my-auto"

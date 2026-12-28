@@ -1,6 +1,6 @@
 {
   "name": "nagah-training-center",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "description": "Nagah Training Center Management Platform",
   "main": "server.ts",
   "type": "module",

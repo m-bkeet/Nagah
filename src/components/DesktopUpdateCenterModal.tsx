@@ -66,7 +66,7 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
         if (s?.currentVersion) return String(s.currentVersion).replace(/^v/i, '').trim();
       }
     } catch {}
-    return '1.3.0';
+    return '1.4.0';
   };
 
   const handleCheckForUpdates = async () => {

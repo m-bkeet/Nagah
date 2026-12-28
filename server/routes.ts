@@ -68,6 +68,7 @@ import {
   handleNagahHootPlayerAnswer,
   exportNagahHootSnapshot,
   importNagahHootSnapshot,
+  mergeRemoteNagahHootPlayers,
   syncNagahHootClockIfNeeded,
   isNagahHootTimerRunningLocally,
   getLabRaisedHands,
@@ -8693,22 +8694,7 @@ apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
 
     const awardedStudentCodes = affectedTrainees.map((t: any) => String(t.code || '').toUpperCase()).filter(Boolean);
     const awardedIds = affectedTrainees.map((t: any) => t.id).filter(Boolean);
-
-    // Update master broadcast state for instant sync (both traineeIds and studentCodes)
-    masterBroadcast.lastPointsAwarded = {
-      traineeIds: Array.from(new Set([...traineeIds, ...awardedIds])),
-      studentCodes: awardedStudentCodes,
-      points: pVal,
-      reason: reason || 'نشاط تدريبي وتفاعل متميز',
-      timestamp: Date.now()
-    };
-    masterBroadcast.updatedAt = new Date().toISOString();
-
-    db.recalculateTraineeRankings();
-    await db.saveLocalOnly();
-    TraineeRepo.invalidateCache();
-
-    // Instant real-time WebSocket push to connected lab students so stars arrive immediately
+    const awardTs = Date.now();
     const traineeTotals = Object.fromEntries(
       affectedTrainees.map((t: any) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])
     );
@@ -8717,14 +8703,32 @@ apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
         .filter((t: any) => t.code)
         .map((t: any) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])
     );
-    broadcastLabEvent('lab:points_awarded', {
+
+    // Update master broadcast state for instant sync (both traineeIds, studentCodes, and authoritative totals)
+    masterBroadcast.lastPointsAwarded = {
+      traineeIds: Array.from(new Set([...traineeIds, ...awardedIds])),
       studentCodes: awardedStudentCodes,
-      traineeIds: awardedIds,
       traineeTotals,
       codeTotals,
       points: pVal,
       reason: reason || 'نشاط تدريبي وتفاعل متميز',
-      timestamp: masterBroadcast.lastPointsAwarded.timestamp
+      timestamp: awardTs
+    };
+    masterBroadcast.updatedAt = new Date(awardTs).toISOString();
+
+    db.recalculateTraineeRankings();
+    await db.saveLocalOnly();
+    TraineeRepo.invalidateCache();
+
+    // Instant real-time WebSocket push to connected lab students so stars arrive immediately
+    broadcastLabEvent('lab:points_awarded', {
+      studentCodes: awardedStudentCodes,
+      traineeIds: Array.from(new Set([...traineeIds, ...awardedIds])),
+      traineeTotals,
+      codeTotals,
+      points: pVal,
+      reason: reason || 'نشاط تدريبي وتفاعل متميز',
+      timestamp: awardTs
     });
 
     // Compact Cloud Delta sync (~1–3 KB) + push live star award to lab_cloud_state so Vercel/Cloud kiosks celebrate immediately
@@ -13484,28 +13488,40 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
   const shouldClear = !updateWallOnly && (Boolean(isCleared) || !Array.isArray(top3) || top3.length === 0 || Number(step) === 0);
 
   if (shouldClear) {
+    const clearTs = Date.now();
+    labCloudLocalCeremonyClearedAt = clearTs;
     masterBroadcast.activeCeremony = null;
-    masterBroadcast.updatedAt = new Date().toISOString();
+    masterBroadcast.updatedAt = new Date(clearTs).toISOString();
     broadcastLabEvent('lab:ceremony', null, 'student');
+    if (shouldSyncLabToCloud()) {
+      void patchLabCloudState((state) => {
+        state.activeCeremony = null;
+        state.activeCeremonyUpdatedAt = clearTs;
+      }, { forceWrite: true }).catch(() => {});
+    }
     return res.json({ success: true, cleared: true, count: 0 });
   }
 
   let count = 0;
   if (!updateWallOnly) {
     // Update master broadcast for instant delivery to all students via WebSocket + heartbeat fallback
+    const cerTs = Date.now();
     masterBroadcast.activeCeremony = {
       step,
       top3,
       sessionName,
       isStarting,
       isFinished,
-      timestamp: Date.now()
+      timestamp: cerTs
     };
-    masterBroadcast.updatedAt = new Date().toISOString();
+    masterBroadcast.updatedAt = new Date(cerTs).toISOString();
     broadcastLabEvent('lab:ceremony', masterBroadcast.activeCeremony, 'student');
     if (shouldSyncLabToCloud()) {
       const cSnap = masterBroadcast.activeCeremony;
-      void patchLabCloudState((state) => { state.activeCeremony = cSnap; }, { forceWrite: true }).catch(() => {});
+      void patchLabCloudState((state) => {
+        state.activeCeremony = cSnap;
+        state.activeCeremonyUpdatedAt = cerTs;
+      }, { forceWrite: true }).catch(() => {});
     }
 
     const devices = db.getData().devices || [];
@@ -14878,10 +14894,13 @@ apiRouter.post('/devices/force-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (r
   const { active } = req.body;
   const isAct = active !== false;
 
+  const forceTs = Date.now();
   if (!isAct) {
+    labCloudLocalCeremonyClearedAt = forceTs;
     masterBroadcast.activeCeremony = null;
+    broadcastLabEvent('lab:ceremony', null);
   }
-  masterBroadcast.updatedAt = new Date().toISOString();
+  masterBroadcast.updatedAt = new Date(forceTs).toISOString();
 
   const devices = db.getData().devices || [];
   let count = 0;
@@ -14895,11 +14914,11 @@ apiRouter.post('/devices/force-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (r
       payload: JSON.stringify({
         action: 'force_ceremony',
         active: isAct,
-        timestamp: Date.now()
+        timestamp: forceTs
       }),
       issuedByUserId: 'trainer-live',
-      createdAt: new Date().toISOString(),
-      issuedAt: new Date().toISOString(),
+      createdAt: new Date(forceTs).toISOString(),
+      issuedAt: new Date(forceTs).toISOString(),
       status: 'pending'
     };
     if (!db.getData().deviceCommands) db.getData().deviceCommands = [];
@@ -14909,7 +14928,10 @@ apiRouter.post('/devices/force-ceremony', requireRole(LAB_OPERATIONAL_ROLES), (r
 
   db.save();
   if (shouldSyncLabToCloud() && !isAct) {
-    patchLabCloudState((state) => { state.activeCeremony = null; }, { forceWrite: true }).catch(() => {});
+    patchLabCloudState((state) => {
+      state.activeCeremony = null;
+      state.activeCeremonyUpdatedAt = forceTs;
+    }, { forceWrite: true }).catch(() => {});
   }
   res.json({ success: true, count, active: isAct });
 });
@@ -15192,6 +15214,9 @@ const LAB_HEARTBEAT_WRITE_INTERVAL_MS = 90 * 1000;
 let labCloudLastResetAt = 0;
 let labCloudLocalExternalClearedAt = 0;
 let labCloudLocalQuestionClearedAt = 0;
+let labCloudLocalWheelClearedAt = 0;
+let labCloudLocalCeremonyClearedAt = 0;
+let labCloudLocalUrlClearedAt = 0;
 const labLeftStudentsCache = new Map<string, number>();
 const labRecentLoginAtCache = new Map<string, number>();
 
@@ -15498,20 +15523,40 @@ async function hydrateLocalLabFromCloud(force = false, maxAgeMs?: number): Promi
           updatedAt: Number(cloud.nagahHootUpdatedAt)
         });
       }
+    } else if (cloud.nagahHoot?.isActive) {
+      // Even while our local timer ticks, continuously merge remote student joins & answers/scores from Firestore!
+      mergeRemoteNagahHootPlayers(cloud.nagahHoot, true);
     }
 
     if (cloud.labStatus && typeof cloud.labStatus === 'object') {
       Object.assign(activeLabStatus, cloud.labStatus);
     }
-    if (cloud.activeCeremony !== undefined) {
-      masterBroadcast.activeCeremony = cloud.activeCeremony || null;
+    if (cloud.activeCeremony !== undefined || Number(cloud.activeCeremonyUpdatedAt || 0) > 0) {
+      const rCerTs = Number(cloud.activeCeremony?.timestamp || cloud.activeCeremonyUpdatedAt || 0);
+      const lCerTs = Math.max(Number(masterBroadcast.activeCeremony?.timestamp || 0), labCloudLocalCeremonyClearedAt);
+      if (cloud.activeCeremony && rCerTs > lCerTs) {
+        masterBroadcast.activeCeremony = cloud.activeCeremony;
+        broadcastLabEvent('lab:ceremony', masterBroadcast.activeCeremony);
+      } else if (!cloud.activeCeremony && rCerTs > lCerTs) {
+        labCloudLocalCeremonyClearedAt = rCerTs;
+        if (masterBroadcast.activeCeremony) {
+          masterBroadcast.activeCeremony = null;
+          broadcastLabEvent('lab:ceremony', null);
+        }
+      }
     }
-    if (cloud.activeWheel !== undefined) {
-      const rWTs = Number(cloud.activeWheel?.updatedAt || 0);
-      const lWTs = Number(activeLabWheel?.updatedAt || 0);
-      if (rWTs > lWTs || (!cloud.activeWheel && activeLabWheel && Date.now() - lWTs > 10 * 60 * 1000)) {
-        activeLabWheel = cloud.activeWheel || null;
+    if (cloud.activeWheel !== undefined || Number(cloud.activeWheelUpdatedAt || 0) > 0) {
+      const rWTs = Number(cloud.activeWheel?.updatedAt || cloud.activeWheelUpdatedAt || 0);
+      const lWTs = Math.max(Number(activeLabWheel?.updatedAt || 0), labCloudLocalWheelClearedAt);
+      if (cloud.activeWheel && rWTs > lWTs) {
+        activeLabWheel = cloud.activeWheel;
         broadcastLabEvent('lab:wheel', activeLabWheel);
+      } else if (!cloud.activeWheel && (rWTs > lWTs || (activeLabWheel && Date.now() - lWTs > 10 * 60 * 1000))) {
+        if (rWTs > labCloudLocalWheelClearedAt) labCloudLocalWheelClearedAt = rWTs;
+        if (activeLabWheel) {
+          activeLabWheel = null;
+          broadcastLabEvent('lab:wheel', null);
+        }
       }
     }
     if (cloud.labExamProgress && typeof cloud.labExamProgress === 'object') {
@@ -15567,15 +15612,19 @@ async function hydrateLocalLabFromCloud(force = false, maxAgeMs?: number): Promi
         }
       }
     }
-    if (cloud.activeUrl !== undefined) {
+    if (cloud.activeUrl !== undefined || Number(cloud.activeUrlUpdatedAt || 0) > 0) {
       const localUrlObj = getLabCurrentActiveUrl();
-      const localUrlTs = Number(localUrlObj?.timestamp || 0);
-      const remoteUrlTs = Number(cloud.activeUrl?.timestamp || 0);
+      const localUrlTs = Math.max(Number(localUrlObj?.timestamp || 0), labCloudLocalUrlClearedAt);
+      const remoteUrlTs = Number(cloud.activeUrl?.timestamp || cloud.activeUrlUpdatedAt || 0);
       if (cloud.activeUrl && (remoteUrlTs > localUrlTs || (remoteUrlTs === localUrlTs && cloud.activeUrl?.url !== localUrlObj?.url))) {
         setLabActiveUrlSilent(cloud.activeUrl);
         broadcastLabEvent('lab:url_open', cloud.activeUrl);
-      } else if (!cloud.activeUrl && localUrlTs > 0 && Number(cloud.updatedAt || 0) > localUrlTs) {
+      } else if (!cloud.activeUrl && remoteUrlTs > localUrlTs) {
+        labCloudLocalUrlClearedAt = remoteUrlTs;
         setLabActiveUrlSilent(null);
+        if (localUrlObj) {
+          broadcastLabEvent('lab:url_open', null);
+        }
       }
     }
     if (cloud.screenState !== undefined) {
@@ -15619,14 +15668,16 @@ async function hydrateLocalLabFromCloud(force = false, maxAgeMs?: number): Promi
         setLabBrowseControlSilent(cloud.browseControl);
       }
     }
-    if (cloud.revisionState && typeof cloud.revisionState === 'object') {
-      setRevisionStateFromCloud(cloud.revisionState);
+    if (cloud.revisionState !== undefined || Number(cloud.revisionStateUpdatedAt || 0) > 0) {
+      setRevisionStateFromCloud(cloud.revisionState || null, Number(cloud.revisionStateUpdatedAt || 0));
     }
     if (cloud.lastPointsAwarded && typeof cloud.lastPointsAwarded === 'object') {
       const remoteAwardTs = Number(cloud.lastPointsAwarded.timestamp || 0);
       const localAwardTs = Number(masterBroadcast.lastPointsAwarded?.timestamp || 0);
-      if (remoteAwardTs > localAwardTs && Date.now() - remoteAwardTs < 120_000) {
+      if (remoteAwardTs > localAwardTs && Date.now() - remoteAwardTs < 180_000) {
         masterBroadcast.lastPointsAwarded = cloud.lastPointsAwarded;
+        // Immediately push remote star awards over local WebSockets so LAN/Cloud kiosks celebrate in real time!
+        broadcastLabEvent('lab:points_awarded', cloud.lastPointsAwarded);
       }
     }
   } catch {}
@@ -16158,7 +16209,7 @@ apiRouter.post('/devices/reset-lab', requireRole(LAB_OPERATIONAL_ROLES), async (
     }
   });
 
-  await stopAllActiveBroadcasts({ clearPushedFileHistory: false, clearExamBroadcast: true }).catch(() => {});
+  await stopAllActiveBroadcasts({ clearPushedFileHistory: true, clearExamBroadcast: true }).catch(() => {});
 
   db.saveLocalOnly().catch(() => {});
   if (shouldSyncLabToCloud()) {
@@ -19418,27 +19469,42 @@ apiRouter.post('/agent/send-reinforcement', requireRole(LAB_OPERATIONAL_ROLES), 
     });
   });
 
-  masterBroadcast.lastPointsAwarded = {
-    traineeIds: affectedTrainees.map((t: any) => t.id),
+  const reinfTs = Date.now();
+  const reinfStudentCodes = affectedTrainees.map((t: any) => String(t.code || '').toUpperCase()).filter(Boolean);
+  const reinfTraineeIds = affectedTrainees.map((t: any) => t.id).filter(Boolean);
+  const reinfTraineeTotals = Object.fromEntries(
+    affectedTrainees.map((t: any) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])
+  );
+  const reinfCodeTotals = Object.fromEntries(
+    affectedTrainees
+      .filter((t: any) => t.code)
+      .map((t: any) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])
+  );
+  const reinfAwardPayload = {
+    traineeIds: reinfTraineeIds,
+    studentCodes: reinfStudentCodes,
+    traineeTotals: reinfTraineeTotals,
+    codeTotals: reinfCodeTotals,
     points: pts,
     reason: `${tTitle}${tMsg ? ` - ${tMsg}` : ''}`,
-    timestamp: Date.now()
+    timestamp: reinfTs
   };
-  masterBroadcast.updatedAt = new Date().toISOString();
+  masterBroadcast.lastPointsAwarded = reinfAwardPayload;
+  masterBroadcast.updatedAt = new Date(reinfTs).toISOString();
 
   await db.saveLocalOnly();
-  broadcastLabEvent('lab:points_awarded', {
-    studentCodes: affectedTrainees.map((t: any) => String(t.code || '').toUpperCase()).filter(Boolean),
-    traineeIds: affectedTrainees.map((t: any) => t.id).filter(Boolean),
-    traineeTotals: Object.fromEntries(affectedTrainees.map((t: any) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])),
-    codeTotals: Object.fromEntries(affectedTrainees.filter((t: any) => t.code).map((t: any) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])),
-    points: pts,
-    reason: tTitle || 'تعزيز وتحفيز بالمعمل',
-    timestamp: Date.now()
-  });
+  broadcastLabEvent('lab:points_awarded', reinfAwardPayload);
 
   const createdReinfTxs = db.getData().pointTransactions.slice(0, affectedTrainees.length);
   await syncPointsDeltaToFirestore(affectedTrainees, createdReinfTxs).catch(() => {});
+  if (shouldSyncLabToCloud()) {
+    void patchLabCloudState(
+      (state) => {
+        state.lastPointsAwarded = reinfAwardPayload;
+      },
+      { forceWrite: true }
+    ).catch(() => {});
+  }
 
   db.logAudit({
     userId: 'trainer',
@@ -19655,6 +19721,94 @@ registerStudentPresenceHook(({ studentCode, studentName }) => {
   syncStudentPresenceToCloudThrottled(studentCode, studentName);
 });
 
+// Merge cloud players & current-question answers into outgoing host snapshot so cross-origin student scores NEVER get overwritten with 0!
+function mergeNagahHootForCloudWrite(cloudNh: any, payloadSnap: any, preserveRemoteScores: boolean) {
+  if (!payloadSnap || !payloadSnap.isActive) return payloadSnap;
+  if (
+    !preserveRemoteScores ||
+    !cloudNh ||
+    !cloudNh.isActive ||
+    !cloudNh.roomId ||
+    cloudNh.roomId !== payloadSnap.roomId
+  ) {
+    return payloadSnap;
+  }
+  const kickedSet = new Set(
+    [
+      ...(Array.isArray(payloadSnap.kickedPlayerIds) ? payloadSnap.kickedPlayerIds : []),
+      ...(Array.isArray(cloudNh.kickedPlayerIds) ? cloudNh.kickedPlayerIds : [])
+    ]
+      .map((s: any) => String(s).trim().toUpperCase())
+      .filter(Boolean)
+  );
+  const mergedPlayers: Record<string, any> = { ...(payloadSnap.players || {}) };
+  for (const [ck, rawCp] of Object.entries(cloudNh.players || {})) {
+    const cp: any = rawCp;
+    if (!cp || typeof cp !== 'object') continue;
+    const cpCode = String(cp.traineeCode || '').trim().toUpperCase();
+    if (kickedSet.has(ck.toUpperCase()) || (cpCode && kickedSet.has(cpCode))) continue;
+    let targetKey = mergedPlayers[ck] ? ck : '';
+    if (!targetKey) {
+      for (const [pk, pp] of Object.entries(mergedPlayers)) {
+        const pCode = String((pp as any)?.traineeCode || '').trim().toUpperCase();
+        if (
+          pk.toUpperCase() === ck.toUpperCase() ||
+          (cpCode && (pk.toUpperCase() === cpCode || pCode === cpCode)) ||
+          (cp.traineeId && (pk === cp.traineeId || (pp as any)?.traineeId === cp.traineeId))
+        ) {
+          targetKey = pk;
+          break;
+        }
+      }
+    }
+    if (!targetKey) {
+      mergedPlayers[ck] = cp;
+    } else {
+      const lp = mergedPlayers[targetKey];
+      const cAns = Number(cp.answeredCount || 0);
+      const lAns = Number(lp.answeredCount || 0);
+      const cScore = Number(cp.score || 0);
+      const lScore = Number(lp.score || 0);
+      if (cAns > lAns || (cAns === lAns && cScore > lScore)) {
+        mergedPlayers[targetKey] = {
+          ...lp,
+          ...cp,
+          id: targetKey,
+          score: Math.max(lScore, cScore),
+          answeredCount: Math.max(lAns, cAns),
+          correctCount: Math.max(Number(lp.correctCount || 0), Number(cp.correctCount || 0)),
+          maxStreak: Math.max(Number(lp.maxStreak || 0), Number(cp.maxStreak || 0))
+        };
+      }
+    }
+  }
+
+  let mergedAnswered = payloadSnap.answeredThisQuestion || {};
+  let mergedBreakdown = Array.isArray(payloadSnap.answerBreakdown) ? payloadSnap.answerBreakdown : [0, 0, 0, 0];
+  const sameQuestion =
+    Number(cloudNh.currentQuestionIndex || 0) === Number(payloadSnap.currentQuestionIndex || 0) &&
+    Number(cloudNh.masteryRoundCount || 0) === Number(payloadSnap.masteryRoundCount || 0);
+  if (sameQuestion && cloudNh.answeredThisQuestion && typeof cloudNh.answeredThisQuestion === 'object') {
+    mergedAnswered = { ...cloudNh.answeredThisQuestion, ...mergedAnswered };
+    const b = [0, 0, 0, 0];
+    for (const v of Object.values(mergedAnswered)) {
+      const idx = Number(v);
+      if (Number.isInteger(idx) && idx >= 0) b[idx % 4] = (b[idx % 4] || 0) + 1;
+    }
+    mergedBreakdown = b;
+  }
+
+  const merged = {
+    ...payloadSnap,
+    players: mergedPlayers,
+    answeredThisQuestion: mergedAnswered,
+    answerBreakdown: mergedBreakdown
+  };
+  // Reflect merged remote student scores back into local host RAM immediately
+  mergeRemoteNagahHootPlayers(merged, true);
+  return merged;
+}
+
 // Automatically sync EVERY NagahHoot stage/phase transition (host_open, get_ready, read_question, question, reveal, leaderboard, podium, close)
 // to Firestore so cross-origin students (Vercel / AI Studio / Desktop) never remain stuck in 'lobby'!
 let nagahHootCloudSyncChain: Promise<any> = Promise.resolve();
@@ -19668,9 +19822,10 @@ registerNagahHootStateChangeHook((snapshot) => {
     closedByHost: true,
     updatedAt: Date.now()
   };
-  const dedupKey = `${payloadSnap.roomId || ''}:${payloadSnap.stage || 'lobby'}:${payloadSnap.currentQuestionIndex ?? 0}:${payloadSnap.questionEpoch ?? 0}:${Boolean(payloadSnap.isActive)}:${Object.keys(payloadSnap.players || {}).length}:${Object.keys(payloadSnap.answeredThisQuestion || {}).length}:${Boolean(payloadSnap.closedByHost)}`;
+  const dedupKey = `${payloadSnap.roomId || ''}:${payloadSnap.stage || 'lobby'}:${payloadSnap.currentQuestionIndex ?? 0}:${payloadSnap.questionEpoch ?? 0}:${Boolean(payloadSnap.isActive)}:${Object.keys(payloadSnap.players || {}).length}:${Object.keys(payloadSnap.answeredThisQuestion || {}).length}:${Boolean(payloadSnap.closedByHost)}:${payloadSnap.gameMode || ''}:${Boolean(payloadSnap.autoAdvance)}`;
   if (dedupKey === lastNagahHootCloudSyncKey) return;
   lastNagahHootCloudSyncKey = dedupKey;
+  const preserveRemoteScores = payloadSnap.stage !== 'get_ready';
   nagahHootCloudSyncChain = nagahHootCloudSyncChain
     .then(() =>
       patchLabCloudState(
@@ -19680,9 +19835,12 @@ registerNagahHootStateChangeHook((snapshot) => {
             Number(state.nagahHoot?.updatedAt || state.nagahHootUpdatedAt || 0) + 1,
             Number(payloadSnap?.updatedAt || 0)
           );
-          state.nagahHoot = payloadSnap.isActive
-            ? { ...payloadSnap, updatedAt: syncTs }
-            : { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: syncTs };
+          if (payloadSnap.isActive) {
+            const merged = mergeNagahHootForCloudWrite(state.nagahHoot, payloadSnap, preserveRemoteScores);
+            state.nagahHoot = { ...merged, updatedAt: syncTs };
+          } else {
+            state.nagahHoot = { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: syncTs };
+          }
           state.nagahHootUpdatedAt = syncTs;
         },
         { forceWrite: true }
@@ -19707,13 +19865,17 @@ if (!IS_SERVERLESS_BRIDGE_DISABLED) {
       getNagahHootStateForRole('student')?.isActive ||
         activeLabQuickQuestion ||
         getActiveExternalActivityIfFresh() ||
-        getLabScreenState()?.isSharing
+        getLabScreenState()?.isSharing ||
+        activeLabWheel ||
+        masterBroadcast.activeCeremony ||
+        getRevisionStateForRole('student')?.isActive ||
+        getLabCurrentPushedFile()
     );
     const nowBridge = Date.now();
-    if (!hasLiveSession && nowBridge - lastCloudBridgeIdleAt < 9000) return;
+    if (!hasLiveSession && nowBridge - lastCloudBridgeIdleAt < 6000) return;
     if (!hasLiveSession) lastCloudBridgeIdleAt = nowBridge;
     cloudBridgeBusy = true;
-    hydrateLocalLabFromCloud(false, hasLiveSession ? 1500 : 8000)
+    hydrateLocalLabFromCloud(false, hasLiveSession ? 1800 : 5500)
       .then(() => {
         if (!isNagahHootTimerRunningLocally()) {
           const mutated = syncNagahHootClockIfNeeded();
@@ -19729,7 +19891,7 @@ if (!IS_SERVERLESS_BRIDGE_DISABLED) {
       .finally(() => {
         cloudBridgeBusy = false;
       });
-  }, 1800);
+  }, 2000);
 }
 
 function LAB_RECENT_PULSE_TTL_WINDOW_MS() {
@@ -20048,7 +20210,16 @@ async function stopAllActiveBroadcasts(opts?: { clearPushedFileHistory?: boolean
   masterBroadcast.pushedFile = null;
   masterBroadcast.activeQuestion = null;
   masterBroadcast.activeNagahQuiz = null;
+  masterBroadcast.activeCeremony = null;
   masterBroadcast.updatedAt = new Date(closedAtTs).toISOString();
+
+  activeLabWheel = null;
+  labCloudLocalWheelClearedAt = closedAtTs;
+  labCloudLocalCeremonyClearedAt = closedAtTs;
+  labCloudLocalUrlClearedAt = closedAtTs;
+
+  // Close Final Revision arena (wheel/spotlight/questions) immediately
+  applyRevisionTrainerAction('revision:close', {});
 
   clearLiveSessionArtifactsOnLabClose(closedAtTs, { preserveActiveExam });
   resetAllLabBroadcastsWs({
@@ -20064,14 +20235,30 @@ async function stopAllActiveBroadcasts(opts?: { clearPushedFileHistory?: boolean
       state.pushedFile = null;
       state.pushedFileUpdatedAt = closedAtTs;
       state.activeUrl = null;
+      state.activeUrlUpdatedAt = closedAtTs;
       state.quickQuestion = null;
       state.quickQuestionUpdatedAt = closedAtTs;
+      state.activeWheel = null;
+      state.activeWheelUpdatedAt = closedAtTs;
+      state.activeCeremony = null;
+      state.activeCeremonyUpdatedAt = closedAtTs;
+      state.revisionState = {
+        isActive: false,
+        roomId: '',
+        stage: 'idle',
+        phase: 'idle',
+        wheelStudents: [],
+        spotlightStudent: null,
+        question: null,
+        updatedAt: closedAtTs
+      };
+      state.revisionStateUpdatedAt = closedAtTs;
       if (!preserveActiveExam && state.externalActivity && String(state.externalActivity.mode || 'live') !== 'assignment') {
         state.externalActivity = null;
         state.externalActivityUpdatedAt = closedAtTs;
       }
       if (state.nagahHoot?.isActive) {
-        state.nagahHoot = { isActive: false, roomId: '', stage: 'lobby', updatedAt: closedAtTs };
+        state.nagahHoot = { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: closedAtTs };
         state.nagahHootUpdatedAt = closedAtTs;
       }
     }, { forceWrite: true }).catch(() => {});
@@ -21557,7 +21744,9 @@ apiRouter.post('/lab/revision/host', requireRole(LAB_OPERATIONAL_ROLES), async (
     if (shouldSyncLabToCloud()) {
       await patchLabCloudState(
         (cloudState) => {
-          cloudState.revisionState = getRawRevisionRoomState();
+          const rawRev = getRawRevisionRoomState();
+          cloudState.revisionState = rawRev;
+          cloudState.revisionStateUpdatedAt = Number(rawRev?.updatedAt || Date.now());
         },
         { forceWrite: true }
       ).catch(() => {});
@@ -22032,11 +22221,13 @@ apiRouter.post('/lab/wheel/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async
   const now = Date.now();
   if (phase === 'closed' || phase === 'clear') {
     activeLabWheel = null;
+    labCloudLocalWheelClearedAt = now;
     // Emit immediately to all connected WebSocket screens so Firestore latency/quota never stalls closing
     broadcastLabEvent('lab:wheel', null);
     if (shouldSyncLabToCloud()) {
       void patchLabCloudState((state) => {
         state.activeWheel = null;
+        state.activeWheelUpdatedAt = now;
       }, { forceWrite: true }).catch(() => false);
     }
     return res.json({ success: true, activeWheel: null });
@@ -22074,6 +22265,7 @@ apiRouter.post('/lab/wheel/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async
     const snap = activeLabWheel;
     void patchLabCloudState((state) => {
       state.activeWheel = snap;
+      state.activeWheelUpdatedAt = now;
     }, { forceWrite: true }).catch(() => false);
   }
   res.json({ success: true, activeWheel: activeLabWheel });
@@ -25680,7 +25872,8 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
     const rawEvent = String(req.body?.event || '').trim();
     const event = rawEvent.startsWith('nagahhoot:') ? rawEvent : `nagahhoot:${rawEvent}`;
     const branchId = String(req.body?.branchId || req.body?.data?.branchId || req.user?.branchId || 'global');
-    if (event !== 'nagahhoot:close' && !isNagahHootTimerRunningLocally()) {
+    if (event !== 'nagahhoot:close' && event !== 'nagahhoot:host_open') {
+      // Always pull remote student answers/scores from Firestore BEFORE reveal/next/finish_early so Podium & Leaderboard have 100% of scores!
       await hydrateLocalLabFromCloud(true);
       syncNagahHootClockIfNeeded();
     }
@@ -25731,9 +25924,15 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
         event === 'nagahhoot:close'
           ? { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: Math.max(Date.now(), Number(curState?.updatedAt || 0) + 1) }
           : exportNagahHootSnapshot();
+      const preserveRemoteScores = event !== 'nagahhoot:start' && event !== 'nagahhoot:host_open' && event !== 'nagahhoot:close';
       cloudSynced = await patchLabCloudState((state) => {
         const syncTs = Math.max(Date.now(), Number(state.nagahHoot?.updatedAt || state.nagahHootUpdatedAt || 0) + 1, Number(nhSnap?.updatedAt || 0));
-        state.nagahHoot = event === 'nagahhoot:close' ? { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: syncTs } : nhSnap;
+        if (event === 'nagahhoot:close') {
+          state.nagahHoot = { isActive: false, roomId: '', stage: 'lobby', closedByHost: true, updatedAt: syncTs };
+        } else {
+          const merged = mergeNagahHootForCloudWrite(state.nagahHoot, nhSnap, preserveRemoteScores);
+          state.nagahHoot = merged ? { ...merged, updatedAt: syncTs } : nhSnap;
+        }
         state.nagahHootUpdatedAt = syncTs;
       }, { forceWrite: true }).catch(() => false);
     }

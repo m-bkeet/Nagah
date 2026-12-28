@@ -813,7 +813,7 @@ function setupAutoUpdater() {
     });
     if (res.response === 0) {
       stopLocalServer();
-      autoUpdater.quitAndInstall();
+      autoUpdater.quitAndInstall(true, true);
     }
   });
 
@@ -830,11 +830,14 @@ function setupAutoUpdater() {
 }
 
 async function triggerUpdateCheck(manual = false) {
+  const currentVersion = app.getVersion();
   // Zero-cloud-quota policy: silent startup checks talk ONLY to GitHub Releases via electron-updater (0% Vercel/Firestore quota).
-  if (!manual && (!autoUpdater || !app.isPackaged)) return;
+  if (!manual && (!autoUpdater || !app.isPackaged)) {
+    return { ok: true, currentVersion, latestVersion: currentVersion, updateAvailable: false };
+  }
   if (!autoUpdater || !app.isPackaged) {
     const manifest = await fetchFallbackManifestStatus();
-    if (manifest && compareSemverStr(manifest.version, app.getVersion()) > 0) {
+    if (manifest && compareSemverStr(manifest.version, currentVersion) > 0) {
       emitUpdateProgress({
         updatePhase: 'verifying',
         downloadProgressPct: 100,
@@ -846,50 +849,79 @@ async function triggerUpdateCheck(manual = false) {
         dialog.showMessageBox(mainWindow, {
           type: 'info',
           title: 'تحديث جديد متاح',
-          message: `يتوفر إصدار جديد (${manifest.version}) مقارنة بإصدارك الحالي (${app.getVersion()}).`,
+          message: `يتوفر إصدار جديد (${manifest.version}) مقارنة بإصدارك الحالي (${currentVersion}).`,
           detail: 'التثبيت التلقائي يعمل بعد تشغيل نسخة الـ .exe المثبتة.'
         });
       }
-      return;
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion: manifest.version,
+        updateAvailable: true,
+        releaseNotes: manifest.notes || undefined,
+        downloadUrl: manifest.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+      };
     }
     if (manual && mainWindow) {
       emitUpdateProgress({
         updatePhase: 'idle',
         downloadProgressPct: 100,
-        tooltipText: `الإصدار ${app.getVersion()} محدّث`,
+        tooltipText: `الإصدار ${currentVersion} محدّث`,
         bannerVisible: false
       });
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'التحديث التلقائي',
-        message: `أنت على أحدث إصدار متاح (${app.getVersion()}). يعمل التحديث التلقائي الصامت عبر GitHub Releases في نسخة الـ .exe المثبتة.`
+        message: `أنت على أحدث إصدار متاح (${currentVersion}). يعمل التحديث التلقائي الصامت عبر GitHub Releases في نسخة الـ .exe المثبتة.`
       });
     }
-    return;
+    return { ok: true, currentVersion, latestVersion: currentVersion, updateAvailable: false };
   }
   try {
     const result = await autoUpdater.checkForUpdates();
-    if (manual && mainWindow && (!result || result.updateInfo?.version === app.getVersion())) {
+    const remoteVer = String(result?.updateInfo?.version || '').trim();
+    const hasUpdate = Boolean(remoteVer && compareSemverStr(remoteVer, currentVersion) > 0);
+    if (hasUpdate) {
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion: remoteVer,
+        updateAvailable: true,
+        releaseNotes: typeof result?.updateInfo?.releaseNotes === 'string' ? result.updateInfo.releaseNotes : undefined,
+        downloadUrl: 'https://github.com/m-bkeet/Nagah/releases/latest'
+      };
+    }
+    if (manual && mainWindow) {
       const manifest = await fetchFallbackManifestStatus();
-      if (manifest && compareSemverStr(manifest.version, app.getVersion()) > 0) {
+      if (manifest && compareSemverStr(manifest.version, currentVersion) > 0) {
         dialog.showMessageBox(mainWindow, {
           type: 'info',
           title: 'إصدار جديد قيد النشر',
           message: `المنصة تعلن عن الإصدار (${manifest.version}) لكن ملف التحديث (latest.yml) لم يكتمل رفعه على GitHub Releases بعد.`
         });
+        return {
+          ok: true,
+          currentVersion,
+          latestVersion: manifest.version,
+          updateAvailable: true,
+          releaseNotes: manifest.notes || undefined,
+          downloadUrl: manifest.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+        };
       } else {
         dialog.showMessageBox(mainWindow, {
           type: 'info',
           title: 'أنت على أحدث إصدار',
-          message: `لا توجد تحديثات جديدة حالياً (الإصدار ${app.getVersion()}).`
+          message: `لا توجد تحديثات جديدة حالياً (الإصدار ${currentVersion}).`
         });
       }
     }
+    return { ok: true, currentVersion, latestVersion: remoteVer || currentVersion, updateAvailable: false };
   } catch (err) {
     const errMsg = String(err?.message || err);
     const is404 = errMsg.includes('404') || errMsg.includes('latest.yml');
     const manifest = is404 ? await fetchFallbackManifestStatus() : null;
-    if (manifest && compareSemverStr(manifest.version, app.getVersion()) > 0) {
+    const manifestHasUpdate = Boolean(manifest && compareSemverStr(manifest.version, currentVersion) > 0);
+    if (manifestHasUpdate) {
       emitUpdateProgress({
         updatePhase: 'failed',
         downloadProgressPct: 0,
@@ -910,12 +942,20 @@ async function triggerUpdateCheck(manual = false) {
         type: 'info',
         title: 'التحقق من التحديثات',
         message: is404
-          ? manifest && compareSemverStr(manifest.version, app.getVersion()) > 0
+          ? manifestHasUpdate
             ? `يتوفر الإصدار (${manifest.version}) على المنصة السحابية، لكن ملف التحديث (latest.yml) لم يُنشر في GitHub Releases بعد.`
             : 'لم يتم العثور على ملف التحديث (latest.yml) في إصدارات GitHub Releases بعد.\n\nبمجرد نشر إصدار (Release) جديد على GitHub، سيتمكن التطبيق من تحديث نفسه تلقائياً.'
           : `تعذر التحقق من التحديثات: ${errMsg}`
       });
     }
+    return {
+      ok: false,
+      currentVersion,
+      latestVersion: manifestHasUpdate ? manifest.version : currentVersion,
+      updateAvailable: manifestHasUpdate,
+      downloadUrl: manifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
+      error: errMsg
+    };
   }
 }
 
@@ -995,6 +1035,7 @@ function registerIpc() {
       appId: 'com.nagah.app',
       productAr: 'نجاح',
       version: app.getVersion(),
+      currentVersion: app.getVersion(),
       lastKnownGoodVersion: cfg.lastKnownGoodVersion || app.getVersion(),
       lastSnapshotAt: cfg.lastSnapshotAt || null,
       mode: cfg.mode || 'hybrid',

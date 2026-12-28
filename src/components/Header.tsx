@@ -1327,7 +1327,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                     <span>التحقق من التحديثات (تحديث المنصة)</span>
                   </div>
                   <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    v1.3.0
+                    v1.4.0
                   </span>
                 </button>
 

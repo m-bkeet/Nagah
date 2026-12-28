@@ -374,9 +374,29 @@ export function getRawRevisionRoomState() {
   return revisionRoom;
 }
 
-export function setRevisionStateFromCloud(remote: any) {
-  if (!remote || typeof remote !== 'object') return;
-  const remoteTs = Number(remote.updatedAt || 0);
+export function setRevisionStateFromCloud(remote: any, fallbackUpdatedAt = 0) {
+  if (!remote || typeof remote !== 'object') {
+    const closeTs = Number(fallbackUpdatedAt || 0);
+    if (closeTs > Number(revisionRoom.updatedAt || 0) && (revisionRoom.isActive || revisionRoom.stage !== 'idle')) {
+      clearRevisionCountdownTimer();
+      revisionRoom = {
+        ...revisionRoom,
+        isActive: false,
+        roomId: '',
+        stage: 'idle',
+        wheelStudents: [],
+        spotlightStudent: null,
+        question: null,
+        spotlightAnswer: null,
+        rescueAnswers: {},
+        cheers: [],
+        updatedAt: closeTs
+      };
+      broadcastRevisionState(closeTs);
+    }
+    return;
+  }
+  const remoteTs = Number(remote.updatedAt || fallbackUpdatedAt || 0);
   if (remoteTs <= Number(revisionRoom.updatedAt || 0)) return;
   clearRevisionCountdownTimer();
   const rawSpot = remote.spotlightStudent;
@@ -419,11 +439,11 @@ export function setRevisionStateFromCloud(remote: any) {
     readPulseAt: Number(remote.readPulseAt || 0),
     updatedAt: remoteTs
   };
-  broadcastRevisionState();
+  broadcastRevisionState(remoteTs);
 }
 
-function broadcastRevisionState() {
-  revisionRoom.updatedAt = Date.now();
+function broadcastRevisionState(preserveTs?: number) {
+  revisionRoom.updatedAt = preserveTs && preserveTs > 0 ? preserveTs : Date.now();
   const trainerMsg = JSON.stringify({ event: 'revision:state', data: sanitizeRevisionStateForRole('trainer'), ts: revisionRoom.updatedAt });
   const studentMsg = JSON.stringify({ event: 'revision:state', data: sanitizeRevisionStateForRole('student'), ts: revisionRoom.updatedAt });
   clients.forEach((c) => {
@@ -2427,8 +2447,8 @@ function startQuestionServer(qIndex: number) {
     p.lastResponseMs = undefined;
   });
 
-  const rawReadQ = Number(r.phaseDurations?.readQuestion ?? 5);
-  if (!r.phasedModeEnabled || !Number.isFinite(rawReadQ) || rawReadQ <= 0) {
+  const rawReadQ = Number(r.phaseDurations?.readQuestion ?? 4);
+  if (r.gameMode === 'trainer_paced' || !r.phasedModeEnabled || !Number.isFinite(rawReadQ) || rawReadQ <= 0) {
     openAnswerPhaseServer(qIndex);
     return;
   }
@@ -2807,22 +2827,12 @@ function applyPlayerAnswerServer(
     receivedAt: Date.now()
   });
 
-  // Early-close check: count ONLY currently connected active players (open WS sockets or bots),
-  // falling back to all players if no WS students are connected (pure HTTP serverless mode).
-  const connectedStudentCodes = getConnectedStudentCodes();
-  const hasAnyWsStudents = connectedStudentCodes.size > 0;
-  const activeConnectedPlayerKeys = Object.entries(r.players)
-    .filter(([, p]) => {
-      if (p.isBot) return true;
-      if (!hasAnyWsStudents) return true;
-      const code = String(p.traineeCode || p.id || '').trim().toUpperCase();
-      return Boolean(code && connectedStudentCodes.has(code));
-    })
-    .map(([k]) => k);
-
-  const allConnectedAnswered =
-    activeConnectedPlayerKeys.length > 0 &&
-    activeConnectedPlayerKeys.every((k) => r.answeredThisQuestion[k] !== undefined);
+  // Early-close check: count ALL non-bot players registered in the room (both local WS and remote HTTP/Cloud students)
+  // so remote students on Vercel / Desktop / AI Studio are NEVER cut off early when 1 local student answers!
+  const allActivePlayerKeys = Object.keys(r.players);
+  const allPlayersAnswered =
+    allActivePlayerKeys.length > 0 &&
+    allActivePlayerKeys.every((k) => r.answeredThisQuestion[k] !== undefined);
 
   if (inGraceRevealWindow) {
     snapshotCurrentQuestionStats(r);
@@ -2832,13 +2842,15 @@ function applyPlayerAnswerServer(
   }
 
   broadcastNagahHootState();
-  if (allConnectedAnswered && r.gameMode !== 'trainer_paced') {
+  // Never auto-close in Manual (trainer_paced) mode; in Auto mode require ALL players in room + safe grace delay (>= 2s)
+  if (allPlayersAnswered && r.gameMode !== 'trainer_paced' && r.autoAdvance) {
     if (nhAllAnsweredTimeout) clearTimeout(nhAllAnsweredTimeout);
     const activeQIdx = r.currentQuestionIndex;
     const activeRoomId = r.roomId;
     const activeEpoch = r.questionEpoch || 0;
-    const graceSec = Math.max(0, Math.min(10, Number(r.phaseDurations?.allAnsweredGraceSec ?? 1)));
-    const graceMs = graceSec <= 0 ? 250 : graceSec * 1000;
+    const rawGrace = Number(r.phaseDurations?.allAnsweredGraceSec ?? 3);
+    const graceSec = Math.max(2, Math.min(10, Number.isFinite(rawGrace) && rawGrace > 0 ? rawGrace : 3));
+    const graceMs = graceSec * 1000;
     nhAllAnsweredTimeout = setTimeout(() => {
       if (
         nagahHootRoom.isActive &&
@@ -3097,14 +3109,133 @@ export function exportNagahHootSnapshot() {
   };
 }
 
+function isRemotePlayerFresher(remote: NagahHootPlayer, local?: NagahHootPlayer): boolean {
+  if (!local) return true;
+  const rAns = Number(remote.answeredCount || 0);
+  const lAns = Number(local.answeredCount || 0);
+  if (rAns !== lAns) return rAns > lAns;
+  const rScore = Number(remote.score || 0);
+  const lScore = Number(local.score || 0);
+  if (rScore !== lScore) return rScore > lScore;
+  const rCorr = Number(remote.correctCount || 0);
+  const lCorr = Number(local.correctCount || 0);
+  if (rCorr !== lCorr) return rCorr > lCorr;
+  if (remote.lastAnswerIndex !== undefined && local.lastAnswerIndex === undefined) return true;
+  return false;
+}
+
+export function mergeRemoteNagahHootPlayers(snap: any, emitLocal = true): boolean {
+  if (!snap || typeof snap !== 'object' || !snap.isActive || !nagahHootRoom.isActive) return false;
+  if (!snap.roomId || snap.roomId !== nagahHootRoom.roomId) return false;
+
+  const kickedSet = new Set(
+    [
+      ...(Array.isArray(nagahHootRoom.kickedPlayerIds) ? nagahHootRoom.kickedPlayerIds : []),
+      ...(Array.isArray(snap.kickedPlayerIds) ? snap.kickedPlayerIds : [])
+    ]
+      .map((s) => String(s).trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  let changed = false;
+  const remotePlayers = snap.players && typeof snap.players === 'object' ? snap.players : {};
+  for (const [rk, rawRp] of Object.entries(remotePlayers)) {
+    const rp = rawRp as NagahHootPlayer;
+    if (!rp || typeof rp !== 'object') continue;
+    const rpCode = String(rp.traineeCode || '').trim().toUpperCase();
+    if (kickedSet.has(rk.toUpperCase()) || (rpCode && kickedSet.has(rpCode))) continue;
+
+    // Match existing local player key by exact key, uppercase key, traineeCode, or traineeId
+    let localKey = '';
+    if (nagahHootRoom.players[rk]) {
+      localKey = rk;
+    } else {
+      for (const [lk, lp] of Object.entries(nagahHootRoom.players)) {
+        const lCode = String(lp.traineeCode || '').trim().toUpperCase();
+        if (
+          lk.toUpperCase() === rk.toUpperCase() ||
+          (rpCode && (lk.toUpperCase() === rpCode || lCode === rpCode)) ||
+          (rp.traineeId && (lk === rp.traineeId || lp.traineeId === rp.traineeId))
+        ) {
+          localKey = lk;
+          break;
+        }
+      }
+    }
+
+    const targetKey = localKey || rk;
+    const existing = localKey ? nagahHootRoom.players[localKey] : undefined;
+    if (!existing) {
+      nagahHootRoom.players[targetKey] = { ...rp, id: targetKey };
+      changed = true;
+    } else if (isRemotePlayerFresher(rp, existing)) {
+      nagahHootRoom.players[targetKey] = {
+        ...existing,
+        ...rp,
+        id: targetKey,
+        score: Math.max(Number(existing.score || 0), Number(rp.score || 0)),
+        answeredCount: Math.max(Number(existing.answeredCount || 0), Number(rp.answeredCount || 0)),
+        correctCount: Math.max(Number(existing.correctCount || 0), Number(rp.correctCount || 0)),
+        maxStreak: Math.max(Number(existing.maxStreak || 0), Number(rp.maxStreak || 0))
+      };
+      changed = true;
+    }
+  }
+
+  const sameQuestion =
+    Number(snap.currentQuestionIndex || 0) === Number(nagahHootRoom.currentQuestionIndex || 0) &&
+    Number(snap.masteryRoundCount || 0) === Number(nagahHootRoom.masteryRoundCount || 0);
+  if (sameQuestion && snap.answeredThisQuestion && typeof snap.answeredThisQuestion === 'object') {
+    let ansChanged = false;
+    for (const [ak, av] of Object.entries(snap.answeredThisQuestion)) {
+      if (av === undefined || av === null) continue;
+      if (kickedSet.has(ak.toUpperCase())) continue;
+      // Normalize key to match local player key if present
+      let targetAnsKey = ak;
+      if (!nagahHootRoom.players[targetAnsKey]) {
+        const matchedLocal = Object.keys(nagahHootRoom.players).find(
+          (lk) =>
+            lk.toUpperCase() === ak.toUpperCase() ||
+            String(nagahHootRoom.players[lk]?.traineeCode || '').trim().toUpperCase() === ak.toUpperCase()
+        );
+        if (matchedLocal) targetAnsKey = matchedLocal;
+      }
+      if (nagahHootRoom.answeredThisQuestion[targetAnsKey] === undefined) {
+        nagahHootRoom.answeredThisQuestion[targetAnsKey] = Number(av);
+        ansChanged = true;
+        changed = true;
+      }
+    }
+    if (ansChanged) {
+      recomputeAnswerBreakdown(nagahHootRoom);
+    }
+  }
+
+  if (changed) {
+    updateRankDeltas(nagahHootRoom);
+    if (emitLocal) {
+      broadcastNagahHootState('cloud_player_merge', false);
+    }
+  }
+  return changed;
+}
+
 export function importNagahHootSnapshot(snap: any): boolean {
   if (!snap || typeof snap !== 'object') return false;
-  // Never overwrite an actively ticking local LAN room from cloud polling
-  if (isNagahHootTimerRunningLocally() && snap.isActive) return false;
+  // When local timer is ticking, NEVER roll back stage/timer, BUT ALWAYS merge remote student joins & answers/scores!
+  if (isNagahHootTimerRunningLocally() && snap.isActive) {
+    return mergeRemoteNagahHootPlayers(snap, true);
+  }
 
   const remoteUpdated = Number(snap.updatedAt || 0);
   const localUpdated = Number(nagahHootRoom.updatedAt || 0);
-  if (remoteUpdated < localUpdated) return false;
+  if (remoteUpdated < localUpdated) {
+    // Even if remote timestamp is slightly older than our local tick, still merge any remote student answers/scores!
+    if (snap.isActive && nagahHootRoom.isActive && snap.roomId === nagahHootRoom.roomId) {
+      return mergeRemoteNagahHootPlayers(snap, true);
+    }
+    return false;
+  }
   if (
     remoteUpdated === localUpdated &&
     snap.roomId === nagahHootRoom.roomId &&
@@ -3178,8 +3309,14 @@ export function importNagahHootSnapshot(snap: any): boolean {
       }
       if (!mergedPlayers[k]) {
         mergedPlayers[k] = lp;
-      } else if ((lp.answeredCount || 0) > (mergedPlayers[k].answeredCount || 0)) {
-        mergedPlayers[k] = lp;
+      } else if (isRemotePlayerFresher(lp, mergedPlayers[k])) {
+        mergedPlayers[k] = {
+          ...mergedPlayers[k],
+          ...lp,
+          score: Math.max(Number(mergedPlayers[k].score || 0), Number(lp.score || 0)),
+          answeredCount: Math.max(Number(mergedPlayers[k].answeredCount || 0), Number(lp.answeredCount || 0)),
+          correctCount: Math.max(Number(mergedPlayers[k].correctCount || 0), Number(lp.correctCount || 0))
+        };
       }
     }
   }
@@ -3549,24 +3686,24 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
         : 'exam_open',
       gameMode: ['accuracy', 'balanced', 'speed', 'teams', 'mastery', 'trainer_paced'].includes(d.gameMode)
         ? d.gameMode
-        : nagahHootRoom.gameMode || 'balanced',
+        : nagahHootRoom.gameMode || 'trainer_paced',
       phasedModeEnabled: typeof d.phasedModeEnabled === 'boolean'
         ? d.phasedModeEnabled
         : nagahHootRoom.phasedModeEnabled ?? true,
       phaseDurations: d.phaseDurations
         ? {
-            readQuestion: Math.max(1, Math.min(60, Number(d.phaseDurations.readQuestion) || 5)),
+            readQuestion: Math.max(1, Math.min(60, Number(d.phaseDurations.readQuestion) || 4)),
             readOptions: Math.max(0, Math.min(60, Number(d.phaseDurations.readOptions ?? 0))),
-            answer: Math.max(5, Math.min(180, Number(d.phaseDurations.answer) || 20)),
+            answer: Math.max(5, Math.min(180, Number(d.phaseDurations.answer) || 30)),
             reveal: Math.max(2, Math.min(60, Number(d.phaseDurations.reveal) || 4)),
-            allAnsweredGraceSec: Math.max(0, Math.min(10, Number(d.phaseDurations.allAnsweredGraceSec ?? 0)))
+            allAnsweredGraceSec: Math.max(0, Math.min(10, Number(d.phaseDurations.allAnsweredGraceSec ?? 3)))
           }
-        : nagahHootRoom.phaseDurations || { readQuestion: 5, readOptions: 0, answer: 20, reveal: 4, allAnsweredGraceSec: 0 },
+        : nagahHootRoom.phaseDurations || { readQuestion: 4, readOptions: 0, answer: 30, reveal: 4, allAnsweredGraceSec: 3 },
       maxStarsPerMatch: nagahHootRoom.maxStarsPerMatch || DEFAULT_MAX_STARS_PER_MATCH,
       autoAdvance: Boolean(d.autoAdvance),
-      defaultTimeLimit: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 20,
+      defaultTimeLimit: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 30,
       currentQuestionIndex: 0,
-      timerSeconds: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 20,
+      timerSeconds: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 30,
       questionStartedAt: 0,
       questions: incomingQuestions,
       originalQuestions: incomingQuestions.map((q) => ({ ...q })),
@@ -3585,7 +3722,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       showLiveScoresDuringQuestion:
         typeof d.showLiveScoresDuringQuestion === 'boolean'
           ? d.showLiveScoresDuringQuestion
-          : Boolean(nagahHootRoom.showLiveScoresDuringQuestion),
+          : (nagahHootRoom.showLiveScoresDuringQuestion ?? true),
       kickedPlayerIds: [],
       closedByHost: false,
       matchRecorded: false,
@@ -3978,10 +4115,60 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
 
   if (event === 'nagahhoot:set_game_mode' && data?.gameMode) {
     if (['accuracy', 'balanced', 'speed', 'teams', 'mastery', 'trainer_paced'].includes(data.gameMode)) {
+      const prevMode = nagahHootRoom.gameMode;
       nagahHootRoom.gameMode = data.gameMode;
       if (typeof data?.phasedModeEnabled === 'boolean') {
         nagahHootRoom.phasedModeEnabled = data.phasedModeEnabled;
       }
+      if (typeof data?.autoAdvance === 'boolean') {
+        nagahHootRoom.autoAdvance = data.autoAdvance;
+      } else if (data.gameMode === 'trainer_paced') {
+        nagahHootRoom.autoAdvance = false;
+      }
+
+      if (data.gameMode === 'trainer_paced') {
+        // Switching to Manual Mode mid-question MUST immediately stop any running auto-countdown!
+        clearNagahHootTimers();
+        if (nagahHootRoom.isActive && (nagahHootRoom.stage === 'read_question' || nagahHootRoom.stage === 'read_options')) {
+          openAnswerPhaseServer(nagahHootRoom.currentQuestionIndex);
+          return true;
+        }
+      } else if (prevMode === 'trainer_paced' && nagahHootRoom.isActive && nagahHootRoom.stage === 'question' && !nhTimerInterval) {
+        // Switching FROM Manual Mode to Auto/Timed Mode mid-question -> start clean countdown now!
+        const q = nagahHootRoom.questions[nagahHootRoom.currentQuestionIndex];
+        const limit = Math.max(
+          5,
+          Number(nagahHootRoom.timerSeconds) || resolveEffectiveAnswerSeconds(q, nagahHootRoom.phaseDurations?.answer, nagahHootRoom.defaultTimeLimit)
+        );
+        const nowTs = Date.now();
+        const epoch = nagahHootRoom.questionEpoch || 0;
+        const roundId = buildNagahHootRoundId(nagahHootRoom.roomId, nagahHootRoom.currentQuestionIndex, epoch);
+        nagahHootRoom.timerSeconds = limit;
+        nagahHootRoom.activeStageDurationSec = limit;
+        nagahHootRoom.stageStartedAt = nowTs;
+        nhTimerInterval = setInterval(() => {
+          if (!nagahHootRoom.isActive || (nagahHootRoom.questionEpoch || 0) !== epoch || nagahHootRoom.stage !== 'question') {
+            clearNagahHootTimers();
+            return;
+          }
+          const durMs = Math.max(1000, limit * 1000);
+          const elapsedMs = Math.max(0, Date.now() - nowTs);
+          nagahHootRoom.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1000));
+          touchNagahHootUpdatedAt();
+          if (nagahHootRoom.timerSeconds <= 0) {
+            triggerRevealAnswerServer();
+          } else {
+            broadcastLabEvent('nagahhoot:tick', {
+              timerSeconds: nagahHootRoom.timerSeconds,
+              stage: nagahHootRoom.stage,
+              questionIndex: nagahHootRoom.currentQuestionIndex,
+              questionEpoch: epoch,
+              roundId
+            });
+          }
+        }, 1000);
+      }
+
       touchNagahHootUpdatedAt();
       broadcastNagahHootState();
     }
@@ -4358,10 +4545,16 @@ export function resetAllLabBroadcastsWs(opts?: { clearPushedFileHistory?: boolea
   if (nagahHootRoom.isActive) {
     closeNagahHootRoom();
   }
+  if (revisionRoom.isActive || revisionRoom.stage !== 'idle') {
+    applyRevisionTrainerAction('revision:close', {});
+  }
   broadcastLabEvent('lab:screen_state', currentScreenState);
   broadcastLabEvent('lab:screen_laser', { pos: null }, 'student');
   broadcastLabEvent('lab:file_push', null);
   broadcastLabEvent('lab:url_open', null);
+  broadcastLabEvent('lab:wheel', null);
+  broadcastLabEvent('lab:ceremony', null);
+  broadcastLabEvent('lab:quick_question', null);
   broadcastLabEvent('lab:broadcast_reset', {
     ts,
     clearPushedFileHistory: Boolean(opts?.clearPushedFileHistory),

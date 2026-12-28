@@ -377,6 +377,49 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     setTimerRunning(false);
   }, [pack.id, activeUnit.id, planDuration, activeUnit.lessons]);
 
+  const flatLessons = useMemo(() => {
+    const items: Array<{
+      id: string;
+      unitIdx: number;
+      lessonIdx: number;
+      unitNumber: number;
+      lessonNumber: number;
+      slidesCount: number;
+      label: string;
+    }> = [];
+    pack.units.forEach((u, uIdx) => {
+      u.lessons.forEach((l, lIdx) => {
+        items.push({
+          id: `${u.id}__${l.id}`,
+          unitIdx: uIdx,
+          lessonIdx: lIdx,
+          unitNumber: u.unitNumber,
+          lessonNumber: l.lessonNumber,
+          slidesCount: l.slides.length,
+          label: `ج${u.unitNumber} · د${l.lessonNumber}: ${l.titleAr}`
+        });
+      });
+    });
+    return items;
+  }, [pack.units]);
+
+  const activeFlatLessonIndex = useMemo(() => {
+    const found = flatLessons.findIndex((item) => item.unitIdx === unitIdx && item.lessonIdx === lessonIdx);
+    return found >= 0 ? found : 0;
+  }, [flatLessons, unitIdx, lessonIdx]);
+
+  const handleSelectFlatLessonIndex = useCallback(
+    (nextFlatIdx: number, targetSlide: 'first' | 'last' = 'first') => {
+      const target = flatLessons[nextFlatIdx];
+      if (!target) return;
+      setUnitIdx(target.unitIdx);
+      setLessonIdx(target.lessonIdx);
+      setSlideIdx(targetSlide === 'last' ? Math.max(0, target.slidesCount - 1) : 0);
+      setSelectedQuestionIdx(0);
+    },
+    [flatLessons]
+  );
+
   const jumpToStage = useCallback(
     (idx: number) => {
       const clamped = Math.max(0, Math.min(stages.length - 1, idx));
@@ -1173,6 +1216,9 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               slides={activeLesson.slides}
               activeSlideIndex={slideIdx}
               onChangeSlideIndex={setSlideIdx}
+              lessonItems={flatLessons}
+              activeLessonIndex={activeFlatLessonIndex}
+              onSelectLessonIndex={handleSelectFlatLessonIndex}
               deckTitle={`${pack.gradeLabel} - Lesson ${activeLesson.lessonNumber}`}
               pptxFileName={`ICT_${pack.gradeKey}_Part${activeUnit.unitNumber}_L${activeLesson.lessonNumber}.pptx`}
               sourcePdfUrl={pack.sourcePdfUrl}

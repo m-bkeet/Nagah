@@ -715,7 +715,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } catch {}
   }, [activeBranchId, getStaffAuthHeaders]);
 
-  const terminateAllLabBroadcasts = useCallback(async (opts?: { closeNagahHoot?: boolean; clearExamBroadcast?: boolean; toastMessage?: string }) => {
+  const terminateAllLabBroadcasts = useCallback(async (opts?: { closeNagahHoot?: boolean; clearExamBroadcast?: boolean; clearPushedFileHistory?: boolean; toastMessage?: string }) => {
     try {
       if (opts?.clearExamBroadcast) {
         setActiveBroadcast(null);
@@ -739,7 +739,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         method: 'POST',
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
-          clearHistory: false,
+          clearHistory: Boolean(opts?.clearPushedFileHistory),
           clearExamBroadcast: Boolean(opts?.clearExamBroadcast),
           branchId: activeBranchId || 'global'
         })
@@ -1732,7 +1732,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     // and terminate every active broadcast (screen/PDF/URL/quick question/activity/NagahHoot) on trainer & student screens!
     await Promise.all([
       flushSessionChangesSilently({ forceFlushServer: true }),
-      terminateAllLabBroadcasts({ closeNagahHoot: true, clearExamBroadcast: true })
+      terminateAllLabBroadcasts({ closeNagahHoot: true, clearExamBroadcast: true, clearPushedFileHistory: true })
     ]);
     audioService.playClapping(3);
     showToast('🏆 تم إنهاء جميع البثوث وحفظ ومزامنة بيانات الجلسة وافتتاح حفل تتويج النجوم!', 'success');
