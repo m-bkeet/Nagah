@@ -37,6 +37,13 @@ crash-log.txt
 !api/
 !api/**/*
 
+# Local editor & AI assistant folders
+.agents/
+.aistudio/
+.antigravity/
+.vscode/
+
+
 
 
 
