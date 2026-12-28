@@ -79,6 +79,7 @@ export interface ExpiringTestAccessAccount {
   visitorName?: string;
   visitorPhone?: string;
   linkedStudentId?: string;
+  trainerSharePercentage?: number; // Custom guest trainer share % (defaults to 40% for trainer role)
   promotedStudentCode?: string;
   promotedAt?: string;
   isSandbox: boolean;
@@ -890,6 +891,7 @@ export function createExpiringTestAccessAccount(params: {
   visitorName?: string;
   visitorPhone?: string;
   linkedStudentId?: string;
+  trainerSharePercentage?: number;
   forbiddenCodes?: Set<string>;
   expiresInMinutes?: number;
   notes?: string;
@@ -946,6 +948,12 @@ export function createExpiringTestAccessAccount(params: {
     visitorName: params.visitorName ? String(params.visitorName).trim() : undefined,
     visitorPhone: params.visitorPhone ? String(params.visitorPhone).trim() : undefined,
     linkedStudentId: params.linkedStudentId,
+    trainerSharePercentage:
+      roleType === 'trainer'
+        ? (params.trainerSharePercentage !== undefined && Number.isFinite(Number(params.trainerSharePercentage))
+            ? Math.min(100, Math.max(0, Number(params.trainerSharePercentage)))
+            : 40)
+        : undefined,
     isSandbox: passMode !== 'one_lecture' || !params.linkedStudentId,
     createdById: params.actor.id,
     createdByName: params.actor.name,

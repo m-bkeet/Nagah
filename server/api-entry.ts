@@ -4,6 +4,8 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { versionRouter } from './versionRouter';
+import { domainRouter } from '../src/server/domainRoutes';
+import { usbRouter } from './routes/usbRoutes';
 import { secureDb } from './secureDbConnection';
 import { migrationManager } from './migrationManager';
 import { db } from './db';
@@ -226,8 +228,19 @@ app.use(async (req, res, next) => {
   next();
 });
 
+app.use(['/api/domain', '/domain'], domainRouter);
+app.use(['/api/usb', '/usb'], usbRouter);
 app.use('/api', versionRouter);
 app.use('/', versionRouter);
+
+// JSON 404 Handler for all unhandled API requests so clients never receive unexpected HTML
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    error: `API endpoint not found: ${req.method} ${req.originalUrl || req.url}`,
+    code: 404
+  });
+});
 
 // Global Express error handler for serverless resilience
 app.use((err: any, req: any, res: any, next: any) => {

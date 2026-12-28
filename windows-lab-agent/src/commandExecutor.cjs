@@ -53,8 +53,12 @@ class SignedCommandExecutor {
       return { valid: false, reason: 'الأمر مخصص لجهاز آخر' };
     }
     // Verify HMAC signature if signing secret is configured locally
+    // Fail-CLOSED: a command is only accepted when a signing secret is configured and the HMAC matches.
     const signingSecret = cmd._serverSecret || cfg.commandSigningSecret;
-    if (signingSecret) {
+    if (!signingSecret || String(signingSecret).length < 16) {
+      return { valid: false, reason: 'لا يوجد مفتاح توقيع مُعدّ على هذا الجهاز — تم رفض الأمر (Fail-Closed)' };
+    }
+    {
       const canonicalizeValue = (val) => {
         if (Array.isArray(val)) return val.map(canonicalizeValue);
         if (val && typeof val === 'object') {

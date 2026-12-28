@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
@@ -254,14 +254,15 @@ const initialData: DatabaseSchema = {
         ],
         "programIds": [],
         "commissionType": "percentage",
-        "commissionRate": 40,
+        "trainerSharePercentage": 50,
+        "commissionRate": 50,
         "status": "active",
         "contractDate": "2026-08-21",
         "notes": "",
         "totalEarned": 0,
         "totalPaid": 0,
         "balanceDue": 0,
-        "commissionValue": 40
+        "commissionValue": 50
     },
     {
         "id": "trainer-1787349870400",
@@ -276,14 +277,15 @@ const initialData: DatabaseSchema = {
         ],
         "programIds": [],
         "commissionType": "percentage",
-        "commissionRate": 40,
+        "trainerSharePercentage": 50,
+        "commissionRate": 50,
         "status": "active",
         "contractDate": "2026-08-21",
         "notes": "",
         "totalEarned": 0,
         "totalPaid": 0,
         "balanceDue": 0,
-        "commissionValue": 40
+        "commissionValue": 50
     }
 ],
   trainees: [
@@ -420,8 +422,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 200,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -440,8 +440,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 200,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -460,8 +458,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 200,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -480,8 +476,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 200,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -500,8 +494,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 200,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -520,8 +512,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 200,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -540,8 +530,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 250,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -561,8 +549,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 250,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -582,8 +568,6 @@ const initialData: DatabaseSchema = {
         "hoursCount": 8,
         "lecturesCount": 64,
         "feeAmount": 250,
-        "trainerPercentage": 40,
-        "centerPercentage": 60,
         "startDate": "",
         "endDate": "",
         "maxTrainees": 20,
@@ -3613,8 +3597,8 @@ const initialData: DatabaseSchema = {
       'ICT-P2': 'E',
       'ICT-P3': 'F'
     },
-    defaultTrainerCommission: 40,
-    defaultCenterCommission: 60,
+    defaultTrainerCommission: 50,
+    defaultCenterCommission: 50,
     serverIp: '127.0.0.1',
     primaryPhone: '01001500686',
     phone: '01001500686',
@@ -5321,84 +5305,264 @@ class DatabaseManager {
     }
   }
 
-  private loadData(): DatabaseSchema {
+  private tryParseDatabaseCandidate(filePath: string, label: string): any | null {
     try {
-      let rawData: string | null = null;
+      if (!filePath || !fs.existsSync(filePath)) return null;
+      const raw = fs.readFileSync(filePath, 'utf-8');
+      if (!raw) return null;
+      const cleaned = raw.replace(/^\uFEFF/, '').trim();
+      if (cleaned.length <= 10) return null;
+      let obj = JSON.parse(cleaned);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
 
-      // 1. Try primary database file in runtime data dir
-      if (fs.existsSync(DB_FILE)) {
-        try {
-          const content = fs.readFileSync(DB_FILE, 'utf-8');
-          if (content && content.trim().length > 10) {
-            rawData = content;
-          }
-        } catch (e) {
-          console.warn('[DB] Error reading primary DB_FILE:', e);
-        }
+      // Unwrap laptop/disk-bridge/OPFS backup envelopes ({ savedAt, data }, { backupData }, { snapshotData })
+      if (obj.backupData && typeof obj.backupData === 'object' && !Array.isArray(obj.backupData)) {
+        obj = obj.backupData;
+      } else if (obj.snapshotData && typeof obj.snapshotData === 'object' && !Array.isArray(obj.snapshotData)) {
+        obj = obj.snapshotData;
+      } else if (
+        obj.data &&
+        typeof obj.data === 'object' &&
+        !Array.isArray(obj.data) &&
+        (Array.isArray(obj.data.trainees) ||
+          Array.isArray(obj.data.users) ||
+          Array.isArray(obj.data.courses) ||
+          Array.isArray(obj.data.branches) ||
+          (obj.data.settings && typeof obj.data.settings === 'object'))
+      ) {
+        obj = obj.data;
       }
 
-      // 2. Try bundled database file (for Vercel / serverless deployments)
-      if (!rawData) {
-        for (const p of BUNDLED_DB_PATHS) {
-          if (fs.existsSync(p)) {
+      const hasValidRoot =
+        Array.isArray(obj.users) ||
+        Array.isArray(obj.trainees) ||
+        Array.isArray(obj.courses) ||
+        Array.isArray(obj.branches) ||
+        Array.isArray(obj.groups) ||
+        Boolean(obj.settings && typeof obj.settings === 'object');
+      if (!hasValidRoot) {
+        console.warn(`[DB] Candidate (${label}) lacked valid root schema keys:`, filePath);
+        return null;
+      }
+      return obj;
+    } catch (e: any) {
+      console.warn(`[DB] Skipping unreadable/corrupt database candidate (${label}) at ${filePath}:`, e?.message || e);
+      return null;
+    }
+  }
+
+  private getLocalNagahBackupCandidates(): Array<{ filePath: string; label: string }> {
+    if (isServerless || process.env.K_SERVICE) return [];
+    const list: Array<{ filePath: string; label: string }> = [];
+    const seen = new Set<string>();
+    const addFile = (p: string, label: string) => {
+      if (!p) return;
+      const resolved = path.resolve(p);
+      const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ filePath: resolved, label });
+    };
+    const addDailyDir = (dirPath: string, label: string) => {
+      try {
+        if (!dirPath || !fs.existsSync(dirPath)) return;
+        const files = fs
+          .readdirSync(dirPath)
+          .filter((f) => f.toLowerCase().endsWith('.json'))
+          .sort()
+          .reverse();
+        for (const f of files.slice(0, 5)) {
+          addFile(path.join(dirPath, f), label);
+        }
+      } catch {}
+    };
+
+    const home = os.homedir();
+    const envBackupDir = (process.env.NAGAH_BACKUP_DIR || '').trim();
+    if (envBackupDir) {
+      addFile(path.join(envBackupDir, 'Nagah_MS_Fixed_Backup.json'), 'NAGAH_BACKUP_DIR');
+      addFile(path.join(envBackupDir, 'database.json'), 'NAGAH_BACKUP_DIR');
+      addDailyDir(path.join(envBackupDir, 'Daily'), 'NAGAH_BACKUP_DIR/Daily');
+    }
+
+    const roots = [
+      ...(process.platform === 'win32'
+        ? [
+            'H:\\منصة\\NAGAH',
+            'H:\\NAGAH',
+            'H:\\نجاح',
+            'C:\\Nagah_Local_Storage',
+            'D:\\NAGAH',
+            'D:\\نجاح',
+            'E:\\NAGAH',
+            'E:\\نجاح',
+            'F:\\NAGAH',
+            'F:\\نجاح'
+          ]
+        : []),
+      path.join(home, 'Nagah_Local_Storage'),
+      path.join(home, 'Documents', 'NAGAH'),
+      path.join(home, 'Documents', 'نجاح'),
+      path.join(home, 'NAGAH'),
+      path.join(home, 'نجاح')
+    ];
+
+    for (const root of roots) {
+      addFile(path.join(root, 'Nagah_MS_Fixed_Backup.json'), `LocalNAGAH(${root})`);
+      addDailyDir(path.join(root, 'Daily'), `LocalNAGAH(${root}/Daily)`);
+      addDailyDir(path.join(root, 'الإدارة', 'النسخ_الاحتياطية'), `LocalNAGAH(${root}/backups)`);
+    }
+    return list;
+  }
+
+  private resolvePrimaryLocalNagahMirrorFile(): string | null {
+    if (isServerless || process.env.K_SERVICE) return null;
+    const envDir = (process.env.NAGAH_BACKUP_DIR || '').trim();
+    if (envDir) {
+      try {
+        if (fs.existsSync(envDir)) {
+          return path.join(path.resolve(envDir), 'Nagah_MS_Fixed_Backup.json');
+        }
+      } catch {}
+    }
+    if (process.platform === 'win32') {
+      const preferredDir = 'H:\\منصة\\NAGAH';
+      try {
+        if (fs.existsSync(preferredDir)) {
+          return path.join(preferredDir, 'Nagah_MS_Fixed_Backup.json');
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  private loadData(): DatabaseSchema {
+    try {
+      let parsed: any = null;
+      let loadedSourceLabel = '';
+
+      // 1. Primary runtime database.json
+      parsed = this.tryParseDatabaseCandidate(DB_FILE, 'DB_FILE');
+      if (parsed) {
+        loadedSourceLabel = 'DB_FILE';
+      }
+
+      // 1b. Smart Local NAGAH Vault check: if DB_FILE is only a minimal seed (<= 5 trainees & 0 payments)
+      // or older than a richer H:\منصة\NAGAH\Nagah_MS_Fixed_Backup.json, load from the local NAGAH vault!
+      if (!isServerless && !process.env.K_SERVICE && parsed) {
+        const dbTraineesLen = Array.isArray(parsed.trainees) ? parsed.trainees.length : 0;
+        const dbPaymentsLen = Array.isArray(parsed.payments) ? parsed.payments.length : 0;
+        const isMinimalSeed = dbTraineesLen <= 5 && dbPaymentsLen === 0;
+        const mirrorFile = this.resolvePrimaryLocalNagahMirrorFile();
+        if (mirrorFile && fs.existsSync(mirrorFile)) {
+          let shouldInspectMirror = isMinimalSeed;
+          if (!shouldInspectMirror) {
             try {
-              const content = fs.readFileSync(p, 'utf-8');
-              if (content && content.trim().length > 10) {
-                console.log('[DB] Loading from bundled database file:', p);
-                rawData = content;
-                break;
+              const dbMtime = fs.existsSync(DB_FILE) ? fs.statSync(DB_FILE).mtimeMs : 0;
+              const mirrorMtime = fs.statSync(mirrorFile).mtimeMs;
+              if (mirrorMtime > dbMtime + 2000) shouldInspectMirror = true;
+            } catch {}
+          }
+          if (shouldInspectMirror) {
+            const mirrorParsed = this.tryParseDatabaseCandidate(mirrorFile, `PrimaryNAGAH(${mirrorFile})`);
+            if (mirrorParsed) {
+              const mirrorTraineesLen = Array.isArray(mirrorParsed.trainees) ? mirrorParsed.trainees.length : 0;
+              const mirrorPaymentsLen = Array.isArray(mirrorParsed.payments) ? mirrorParsed.payments.length : 0;
+              if (
+                (isMinimalSeed && (mirrorTraineesLen > dbTraineesLen || mirrorPaymentsLen > 0)) ||
+                (!isMinimalSeed && mirrorTraineesLen >= dbTraineesLen && mirrorPaymentsLen >= dbPaymentsLen)
+              ) {
+                console.log(
+                  `[DB] Loaded richer/fresher dataset from local NAGAH vault (${mirrorTraineesLen} trainees, ${mirrorPaymentsLen} payments):`,
+                  mirrorFile
+                );
+                parsed = mirrorParsed;
+                loadedSourceLabel = `PrimaryNAGAH(${mirrorFile})`;
               }
-            } catch (e) {
-              console.warn('[DB] Error reading BUNDLED_DB_PATH:', p, e);
             }
           }
         }
       }
 
-      // 3. Try backup file
-      if (!rawData && fs.existsSync(BACKUP_FILE)) {
-        try {
-          const content = fs.readFileSync(BACKUP_FILE, 'utf-8');
-          if (content && content.trim().length > 10) {
-            console.log('[DB] Restoring data from BACKUP_FILE');
-            rawData = content;
-          }
-        } catch (e) {
-          console.warn('[DB] Error reading BACKUP_FILE:', e);
+      // 2. Secondary atomic backup file in runtime data dir
+      if (!parsed) {
+        parsed = this.tryParseDatabaseCandidate(BACKUP_FILE, 'BACKUP_FILE');
+        if (parsed) {
+          loadedSourceLabel = 'BACKUP_FILE';
+          console.log('[DB] Restored database from BACKUP_FILE:', BACKUP_FILE);
         }
       }
 
-      // 4. Try latest timestamped backup in backups dir
-      if (!rawData && fs.existsSync(BACKUPS_DIR)) {
+      // 3. Timestamped rotating backups in data/backups (try newest -> oldest until one parses cleanly)
+      if (!parsed && fs.existsSync(BACKUPS_DIR)) {
         try {
-          const backupFiles = fs.readdirSync(BACKUPS_DIR)
-            .filter(f => f.endsWith('.json'))
+          const backupFiles = fs
+            .readdirSync(BACKUPS_DIR)
+            .filter((f) => f.endsWith('.json'))
             .sort()
             .reverse();
-          if (backupFiles.length > 0) {
-            const latestBackup = path.join(BACKUPS_DIR, backupFiles[0]);
-            console.log('[DB] Restoring data from latest backup file:', latestBackup);
-            rawData = fs.readFileSync(latestBackup, 'utf-8');
+          for (const bf of backupFiles) {
+            const candidatePath = path.join(BACKUPS_DIR, bf);
+            parsed = this.tryParseDatabaseCandidate(candidatePath, `BACKUPS_DIR/${bf}`);
+            if (parsed) {
+              loadedSourceLabel = `BACKUPS_DIR/${bf}`;
+              console.log('[DB] Restored database from rotating backup:', candidatePath);
+              break;
+            }
           }
         } catch (e) {
-          console.warn('[DB] Error reading rotating backups:', e);
+          console.warn('[DB] Error scanning rotating backups:', e);
         }
       }
 
-      if (rawData) {
+      // 4. Local NAGAH / Windows Hard-Drive Vault backups (Nagah_MS_Fixed_Backup.json / NAGAH folder)
+      if (!parsed) {
+        for (const cand of this.getLocalNagahBackupCandidates()) {
+          parsed = this.tryParseDatabaseCandidate(cand.filePath, cand.label);
+          if (parsed) {
+            loadedSourceLabel = cand.label;
+            console.log(`[DB] Restored database from local NAGAH vault (${cand.label}):`, cand.filePath);
+            break;
+          }
+        }
+      }
+
+      // 5. Bundled database file (for Vercel / serverless deployments)
+      if (!parsed) {
+        for (const p of BUNDLED_DB_PATHS) {
+          parsed = this.tryParseDatabaseCandidate(p, 'BUNDLED_DB_PATH');
+          if (parsed) {
+            loadedSourceLabel = `BUNDLED:${p}`;
+            console.log('[DB] Loaded database from bundled path:', p);
+            break;
+          }
+        }
+      }
+
+      if (parsed) {
         this.hasLocalDbFile = true;
-        const parsed = JSON.parse(rawData);
-        
-        // Merge users to ensure all default roles exist and have correct emails
-        const existingUsers = Array.isArray(parsed.users) ? parsed.users : [];
+
+        // Merge users safely without crashing on malformed entries or overwriting custom names/passwordHashes
+        const existingUsers: User[] = Array.isArray(parsed.users)
+          ? parsed.users.filter((u: any) => u && typeof u.username === 'string' && u.username.trim().length > 0)
+          : [];
         for (const defaultUser of initialData.users) {
-          const match = existingUsers.find((u: User) => u.username.toLowerCase() === defaultUser.username.toLowerCase());
+          const match = existingUsers.find(
+            (u: User) => typeof u.username === 'string' && u.username.toLowerCase() === defaultUser.username.toLowerCase()
+          );
           if (!match) {
-            existingUsers.push(defaultUser);
+            existingUsers.push({ ...defaultUser });
           } else {
-            // Force update system accounts with required credentials
-            match.email = defaultUser.email;
-            match.fullName = defaultUser.fullName;
+            if (!match.email) match.email = defaultUser.email;
+            if (!match.fullName) match.fullName = defaultUser.fullName;
+            if ((match as any).passwordHash && typeof (match as any).passwordHash === 'string') {
+              userPasswordMap[match.id] = (match as any).passwordHash;
+            }
+          }
+        }
+        for (const u of existingUsers) {
+          if (u && u.id && typeof (u as any).passwordHash === 'string' && (u as any).passwordHash) {
+            userPasswordMap[u.id] = (u as any).passwordHash;
           }
         }
 
@@ -5491,7 +5655,12 @@ class DatabaseManager {
         };
 
         const integrityReport = reconcileTraineeIntegrity(loadedDb);
-        if ((integrityReport.fixedTrainees + integrityReport.fixedExamResults + integrityReport.fixedOther) > 0 && !isServerless) {
+        const recoveredFromFallback = loadedSourceLabel !== '' && loadedSourceLabel !== 'DB_FILE';
+        if (
+          (recoveredFromFallback || (integrityReport.fixedTrainees + integrityReport.fixedExamResults + integrityReport.fixedOther) > 0) &&
+          !isServerless &&
+          !process.env.K_SERVICE
+        ) {
           try {
             this.ensureDataDir();
             const repairedJson = JSON.stringify(loadedDb);
@@ -5503,7 +5672,11 @@ class DatabaseManager {
               fs.writeFileSync(tmpVault, JSON.stringify(loadedDb.trainees), 'utf-8');
               fs.renameSync(tmpVault, VAULT_FILE);
             }
-            console.log('[DB] Auto-repaired trainee code integrity on load:', integrityReport);
+            if (recoveredFromFallback) {
+              console.log(`[DB] Self-healed primary database.json from ${loadedSourceLabel}`);
+            } else {
+              console.log('[DB] Auto-repaired trainee code integrity on load:', integrityReport);
+            }
           } catch {}
         }
         this.purgeObsoleteDemoRecords(loadedDb);
@@ -5643,6 +5816,27 @@ class DatabaseManager {
           }
         } catch (err) {
           console.warn('[DB] Non-critical rotating backup write notice:', err);
+        }
+
+        // Mirror compact pruned dataset atomically to primary local NAGAH vault (e.g. H:\منصة\NAGAH\Nagah_MS_Fixed_Backup.json)
+        // Guarded: never overwrite a populated NAGAH vault with a minimal seed dataset (<= 5 trainees & 0 payments)
+        try {
+          const mirrorFile = this.resolvePrimaryLocalNagahMirrorFile();
+          const tCount = Array.isArray(data.trainees) ? data.trainees.length : 0;
+          const pCount = Array.isArray(data.payments) ? data.payments.length : 0;
+          const isRealDataset = tCount > 5 || pCount > 0;
+          if (mirrorFile && isRealDataset) {
+            const nowMirrorMs = Date.now();
+            const lastMirrorMs = (this as any)._lastNagahVaultMirrorWriteMs || 0;
+            if (immediate || !fs.existsSync(mirrorFile) || nowMirrorMs - lastMirrorMs > 30000) {
+              const tempMirror = `${mirrorFile}.${uniqueSuffix}`;
+              fs.writeFileSync(tempMirror, jsonStr, 'utf-8');
+              fs.renameSync(tempMirror, mirrorFile);
+              (this as any)._lastNagahVaultMirrorWriteMs = nowMirrorMs;
+            }
+          }
+        } catch (err) {
+          console.warn('[DB] Non-critical local NAGAH vault mirror notice:', err);
         }
       }
     } catch (err) {
@@ -5879,8 +6073,23 @@ class DatabaseManager {
         }
 
         let totalEarned = 0;
-        if (trainer.commissionType === 'fixed') {
-          totalEarned = Number(trainer.commissionValue || 0);
+        if (
+          trainer.commissionType === 'fixed_per_session' ||
+          trainer.commissionType === 'fixed_per_hour' ||
+          trainer.commissionType === 'per_hour'
+        ) {
+          const trainerSessions = Object.values(sessionCountsByGroup).reduce(
+            (sum, gMap) => sum + Number(gMap?.[trainer.id] || 0),
+            0
+          );
+          const rateVal = Number(trainer.commissionRate ?? trainer.commissionValue ?? 0);
+          totalEarned = Math.round(trainerSessions * rateVal);
+        } else if (trainer.commissionType === 'per_trainee') {
+          const rateVal = Number(trainer.commissionRate ?? trainer.commissionValue ?? 0);
+          const activeStudentsCount = traineesList.filter(
+            (t) => t && t.status === 'active' && (t.trainerId === trainer.id || groupsList.some((g) => g.id === t.groupId && g.trainerId === trainer.id))
+          ).length;
+          totalEarned = Math.round(activeStudentsCount * rateVal);
         } else {
           totalEarned = Math.round(earnedByTrainerId[trainer.id] || 0);
         }
@@ -5902,11 +6111,25 @@ class DatabaseManager {
   }
 
   public getPasswordHash(userId: string): string | undefined {
+    const matchedUser = (this.data?.users || []).find(
+      (u: any) => u && (u.id === userId || (typeof u.username === 'string' && u.username.toLowerCase() === String(userId).toLowerCase()))
+    ) as any;
+    if (matchedUser && typeof matchedUser.passwordHash === 'string' && matchedUser.passwordHash) {
+      return matchedUser.passwordHash;
+    }
+    if ((userId === 'user-admin' || matchedUser?.username?.toLowerCase() === 'admin') && process.env.ADMIN_DEFAULT_PASSWORD) {
+      return hashPassword(process.env.ADMIN_DEFAULT_PASSWORD);
+    }
     return userPasswordMap[userId];
   }
 
   public setPassword(userId: string, plainText: string) {
-    userPasswordMap[userId] = hashPassword(plainText);
+    const hashed = hashPassword(plainText);
+    userPasswordMap[userId] = hashed;
+    const matchedUser = (this.data?.users || []).find((u: any) => u && u.id === userId) as any;
+    if (matchedUser) {
+      matchedUser.passwordHash = hashed;
+    }
   }
 
   public restore(snapshot: DatabaseSchema) {

@@ -80,7 +80,7 @@ function ensureInputWorker() {
     inputWorker = spawn(
       'powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-Command', PERSISTENT_INPUT_SCRIPT],
-      { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }
+      { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }
     );
     inputWorkerReady = true;
     inputWorker.on('exit', () => {

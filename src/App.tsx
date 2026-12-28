@@ -159,7 +159,7 @@ const AppContent: React.FC = () => {
     if (lockedPwaScope === 'student') return { tab: 'student_portal', taskId: searchParams.get('task') };
     if (lockedPwaScope === 'parent') return { tab: 'parent_portal', taskId: searchParams.get('task') };
 
-    if (searchParams.has('verifyReceipt') || searchParams.has('verify') || searchParams.has('id') || searchParams.has('serial') || searchParams.has('attestation')) {
+    if (searchParams.has('verifyReceipt') || searchParams.has('receipt') || searchParams.has('verify') || searchParams.has('id') || searchParams.has('serial') || searchParams.has('attestation')) {
       return { tab: 'verify_document', taskId: null };
     }
     if (searchParams.has('post')) {

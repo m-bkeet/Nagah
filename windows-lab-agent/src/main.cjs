@@ -1,9 +1,13 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, shell, Tray, Menu, nativeImage, desktopCapturer, dialog, screen, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { NagahLabService } = require('./serviceWorker.cjs');
 const { readJsonSafe, writeJsonAtomic } = require('./connectionManager.cjs');
+
+// Per-session 256-bit loopback IPC secret shared strictly between main.cjs, serviceWorker.cjs, and top-level file:// preloads
+const LOOPBACK_IPC_TOKEN = crypto.randomBytes(32).toString('hex');
 
 let autoUpdater = null;
 try {
@@ -872,13 +876,37 @@ ipcMain.handle('nagah-agent:capture-screen', async () => {
   }
 });
 
-ipcMain.handle('nagah-agent:open-os-app', async (_evt, payload) => {
+ipcMain.handle('nagah-agent:get-ipc-token', (event) => {
+  const senderUrl = String(event?.senderFrame?.url || event?.sender?.getURL?.() || '');
+  const isTrustedWindow =
+    (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) ||
+    (bubbleWindow && !bubbleWindow.isDestroyed() && event.sender === bubbleWindow.webContents);
+  if (!isTrustedWindow || !senderUrl.startsWith('file://')) {
+    return '';
+  }
+  return LOOPBACK_IPC_TOKEN;
+});
+
+ipcMain.handle('nagah-agent:open-os-app', async (event, payload) => {
   try {
+    const senderUrl = String(event?.senderFrame?.url || event?.sender?.getURL?.() || '');
+    if (!senderUrl.startsWith('file://')) {
+      return { ok: false, error: 'Unauthorized frame origin' };
+    }
     const target = String(payload?.pathOrUrl || '').trim();
     if (!target) return { ok: false, error: 'Missing path' };
     if (/^https?:\/\//i.test(target)) {
       await shell.openExternal(target);
       return { ok: true };
+    }
+    // Block UNC network shares and executable/script extensions to prevent arbitrary binary execution
+    if (target.startsWith('\\\\') || target.startsWith('//')) {
+      return { ok: false, error: 'فتح المسارات الشبكية (UNC) غير مسموح' };
+    }
+    const ext = path.extname(target).toLowerCase();
+    const ALLOWED_DOC_EXTS = new Set(['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.md', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.mp3', '.wav']);
+    if (!ALLOWED_DOC_EXTS.has(ext)) {
+      return { ok: false, error: `امتداد الملف (${ext || 'غير معروف'}) غير مسموح بفتحه تلقائياً لأسباب أمنية` };
     }
     const errMsg = await shell.openPath(target);
     return { ok: !errMsg, error: errMsg || undefined };
@@ -924,7 +952,7 @@ app.whenReady().then(() => {
     } catch {}
   }
   try {
-    embeddedService = new NagahLabService({ appRole: APP_ROLE });
+    embeddedService = new NagahLabService({ appRole: APP_ROLE, ipcToken: LOOPBACK_IPC_TOKEN });
     embeddedService.start();
   } catch {}
   if (!IS_BACKGROUND_ONLY) {

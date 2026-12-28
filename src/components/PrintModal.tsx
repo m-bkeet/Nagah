@@ -529,17 +529,21 @@ export const PrintModal: React.FC = () => {
                 <div className="w-32 border-b border-slate-400"></div>
               </div>
               
-              <div className="text-center relative flex justify-center items-center">
-                {settings?.sealImageUrl ? (
-                  <img src={settings.sealImageUrl} alt="ختم المركز المعتمد" className="w-24 h-24 object-contain opacity-90" style={{ mixBlendMode: (settings?.sealBlendMode as any) || 'multiply' }} />
-                ) : (
-                  <img src="/stamp.svg" alt="ختم المركز المعتمد" className="w-24 h-24 object-contain opacity-90" />
-                )}
-                {settings?.qrCodeVerificationUrl && (
-                  <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 opacity-30 pointer-events-none mix-blend-multiply">
-                     <QRCodeImage value={`${settings.qrCodeVerificationUrl}?receipt=${payment.receiptNumber}`} size={48} />
-                  </div>
-                )}
+              <div className="flex items-center gap-3">
+                <div className="text-center relative flex justify-center items-center">
+                  {settings?.sealImageUrl ? (
+                    <img src={settings.sealImageUrl} alt="ختم المركز المعتمد" className="w-24 h-24 object-contain opacity-90" style={{ mixBlendMode: (settings?.sealBlendMode as any) || 'multiply' }} />
+                  ) : (
+                    <img src="/stamp.svg" alt="ختم المركز المعتمد" className="w-24 h-24 object-contain opacity-90" />
+                  )}
+                </div>
+                <div className="text-center border border-slate-200 rounded-xl p-1.5 bg-white">
+                  <QRCodeImage
+                    value={`${(settings?.qrCodeVerificationUrl || getPublicBaseUrl()).replace(/\/+$/, '')}/?verifyReceipt=${encodeURIComponent(payment.receiptNumber || payment.id || '')}`}
+                    size={54}
+                  />
+                  <span className="block text-[9px] text-slate-500 font-bold mt-0.5">تحقق رقمي</span>
+                </div>
               </div>
 
               <div>

@@ -1,5 +1,66 @@
 import { AttendanceRecord, Course, Group, Payment, Trainee, Trainer } from '../types';
 
+export const DEFAULT_COURSE_TRAINER_SHARE_PCT = 50;
+export const DEFAULT_GUEST_TRAINER_SHARE_PCT = 40;
+
+function toValidPercentage(val: unknown): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0 || num > 100) return undefined;
+  return num;
+}
+
+/**
+ * Resolves the effective trainer share percentage using strict canonical precedence:
+ *   1. Session / one-day guest-code override (`sessionOrGuestOverridePct`, or 40% if flagged as guest session without custom %)
+ *   2. Per-trainer override (`trainer.trainerSharePercentage` / percentage `commissionRate` / `commissionValue`, or 40% if `trainer.isGuestTrainer`)
+ *   3. Group / Course default (`course.trainerSharePercentage` -> 50%)
+ */
+export function resolveEffectiveTrainerSharePercentage(opts: {
+  sessionOrGuestOverridePct?: number | null;
+  isGuestOrOneDaySession?: boolean;
+  trainer?: Partial<Trainer> | null;
+  course?: Partial<Course> | null;
+  groupCenterSharePct?: number | null;
+}): number {
+  // 1. Session / one-day guest-code override
+  const sessionPct = toValidPercentage(opts.sessionOrGuestOverridePct);
+  if (sessionPct !== undefined) {
+    return sessionPct;
+  }
+  const tr = opts.trainer;
+  const isGuest =
+    Boolean(opts.isGuestOrOneDaySession) ||
+    Boolean(tr?.isGuestTrainer) ||
+    Boolean(tr?.guestAccessCode) ||
+    (typeof tr?.id === 'string' && tr.id.startsWith('tst-'));
+
+  const trainerExplicitPct =
+    toValidPercentage(tr?.trainerSharePercentage) ??
+    toValidPercentage((tr as any)?.percentage) ??
+    ((!tr?.commissionType || tr.commissionType === 'percentage')
+      ? (toValidPercentage(tr?.commissionRate) ?? toValidPercentage(tr?.commissionValue))
+      : undefined);
+
+  if (isGuest) {
+    return trainerExplicitPct ?? DEFAULT_GUEST_TRAINER_SHARE_PCT;
+  }
+
+  // 2. Permanent trainer explicit override
+  if (trainerExplicitPct !== undefined) {
+    return trainerExplicitPct;
+  }
+
+  // 3. Group center-share override or Course default (50%)
+  const grpCenter = toValidPercentage(opts.groupCenterSharePct);
+  if (grpCenter !== undefined) {
+    return Math.max(0, 100 - grpCenter);
+  }
+
+  const coursePct = toValidPercentage(opts.course?.trainerSharePercentage);
+  return coursePct ?? DEFAULT_COURSE_TRAINER_SHARE_PCT;
+}
+
 export interface TrainerPaymentShareItem {
   trainerId: string;
   trainerName: string;
@@ -161,14 +222,27 @@ export function computePaymentTrainerAllocation(
     };
   }
 
-  // Case 2: Single teaching trainer (from payment -> group -> course)
+  // Case 2: Single teaching trainer (from payment -> group -> course, including one-day guest trainers)
   const singleTrainerId =
     explicitTrainerId ||
     groupTrainers[0]?.id ||
     pCourse?.trainerId ||
     '';
+  const isGuestPayment =
+    Boolean(payment.guestAccessCode) ||
+    (Boolean(explicitTrainerId) && explicitTrainerId.startsWith('tst-')) ||
+    payment.sessionTrainerSharePercentage !== undefined;
   const singleTrainer = singleTrainerId ? trainersMap.get(singleTrainerId) : undefined;
-  if (!singleTrainer || (singleTrainer as any).portalRole === 'collector') {
+
+  if (!singleTrainer && !isGuestPayment) {
+    return {
+      paymentAmount: amt,
+      centerShare: amt,
+      totalTrainerShare: 0,
+      shares: []
+    };
+  }
+  if (singleTrainer && (singleTrainer as any).portalRole === 'collector') {
     return {
       paymentAmount: amt,
       centerShare: amt,
@@ -177,25 +251,19 @@ export function computePaymentTrainerAllocation(
     };
   }
 
-  const defaultCenterPct =
-    pGroup?.centerSharePercentage !== undefined && pGroup?.centerSharePercentage !== null
-      ? Math.min(100, Math.max(0, Number(pGroup.centerSharePercentage)))
-      : undefined;
-
-  const pct =
-    defaultCenterPct !== undefined
-      ? Math.max(0, 100 - defaultCenterPct)
-      : Number(
-          singleTrainer.percentage ??
-            (singleTrainer as any).commissionRate ??
-            (singleTrainer as any).commissionValue ??
-            pCourse?.trainerPercentage ??
-            pCourse?.trainerSharePercentage ??
-            50
-        );
+  const pct = resolveEffectiveTrainerSharePercentage({
+    sessionOrGuestOverridePct: payment.sessionTrainerSharePercentage,
+    isGuestOrOneDaySession: isGuestPayment,
+    trainer: singleTrainer,
+    course: pCourse,
+    groupCenterSharePct: pGroup?.centerSharePercentage
+  });
 
   const trainerAmt = Math.round((amt * pct) / 100);
   const centerShare = Math.max(0, amt - trainerAmt);
+  const resolvedId = singleTrainer?.id || explicitTrainerId || `guest-${payment.guestAccessCode || 'session'}`;
+  const resolvedName = singleTrainer?.name || payment.trainerName || 'مدرب زائر (تصريح مؤقت)';
+  const resolvedCode = singleTrainer?.code || payment.guestAccessCode || payment.trainerCode || 'GUEST';
 
   return {
     paymentAmount: amt,
@@ -203,9 +271,9 @@ export function computePaymentTrainerAllocation(
     totalTrainerShare: trainerAmt,
     shares: [
       {
-        trainerId: singleTrainer.id,
-        trainerName: singleTrainer.name,
-        trainerCode: singleTrainer.code || '—',
+        trainerId: resolvedId,
+        trainerName: resolvedName,
+        trainerCode: resolvedCode,
         pct,
         amount: trainerAmt
       }

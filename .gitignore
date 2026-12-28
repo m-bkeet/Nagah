@@ -47,3 +47,14 @@ crash-log.txt
 
 
 
+
+# Live secrets & production data (never commit)
+data/.lab_signing_secret
+data/lab-agents-hub.json
+data/database.json
+data/trainees_vault.json
+data/branch-gateway-test-store.json
+data/quota_partitions.json
+data/quota-usage.json
+data/migrations_history.json
+data/portal_control.json

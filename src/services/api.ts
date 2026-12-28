@@ -36,15 +36,37 @@ import {
   LabScheduleSlot
 } from '../types';
 
+const isRetiredEphemeralHost = (val: string) => {
+  const lower = String(val || '').toLowerCase();
+  return (
+    lower.includes('ais-dev-') ||
+    lower.includes('ais-pre-') ||
+    lower.includes('7wkppak7c63am6ebvulppu') ||
+    lower.includes('nagah-ms.vercel.app')
+  );
+};
+
 const getApiBaseUrl = () => {
   if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1' || host.includes('.run.app') || host.includes('vercel.app') || host.includes('netlify.app')) {
-      return '/api';
+    const proto = window.location.protocol;
+    const host = (window.location.hostname || '').toLowerCase();
+    const isPrivateLan =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host);
+    // Any web/LAN origin serving the SPA directly uses same-origin /api
+    if (isPrivateLan || proto === 'http:' || proto === 'https:') {
+      const rawEnv = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL;
+      const cleanEnv = typeof rawEnv === 'string' ? rawEnv.trim() : '';
+      if (!cleanEnv || cleanEnv.startsWith('/') || isPrivateLan || host.includes('vercel.app') || host.includes('netlify.app') || isRetiredEphemeralHost(cleanEnv)) {
+        return '/api';
+      }
     }
   }
   const envUrl = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL;
-  if (envUrl && typeof envUrl === 'string' && envUrl.trim() && !envUrl.startsWith('/')) {
+  if (envUrl && typeof envUrl === 'string' && envUrl.trim() && !envUrl.startsWith('/') && !isRetiredEphemeralHost(envUrl)) {
     let clean = String(envUrl).trim().replace(/\/$/, '');
     if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
       clean = `https://${clean}`;
@@ -2054,7 +2076,7 @@ export const api = {
     }),
 
   getParentMessages: (traineeId?: string) =>
-    request<any[]>(`/parent/messages${traineeId ? `?traineeId=${traineeId}` : ''}`),
+    request<any[]>(traineeId ? `/parent/messages/${encodeURIComponent(traineeId)}` : '/parent/messages'),
 
   // Payment Proof & Verification APIs
   submitParentPaymentProof: (payload: {

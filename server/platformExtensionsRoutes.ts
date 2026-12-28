@@ -310,6 +310,40 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     });
   });
 
+  // Direct per-role release check endpoint used by DesktopUpdateCenterModal & Windows Lab Agent shell
+  apiRouter.get('/lab-agents/release/:role', async (req: Request, res: Response) => {
+    const rawRole = String(req.params.role || 'nagah').toLowerCase();
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const skipLive = req.query.live === '0' || req.query.live === 'false';
+    const canonical: CanonicalDesktopApp = normalizeDesktopAppRole(rawRole);
+
+    if (skipLive) {
+      const allApps = getAllDesktopReleaseManifests();
+      const target = allApps[canonical];
+      return res.json({
+        success: true,
+        role: canonical,
+        ...target,
+        latestVersion: target.version,
+        release: target,
+        githubSynced: false
+      });
+    }
+
+    const live = await getLiveDesktopReleaseManifests(forceRefresh);
+    const target = live.apps[canonical];
+    return res.json({
+      success: true,
+      role: canonical,
+      ...target,
+      latestVersion: target.version,
+      release: target,
+      githubSynced: live.githubSynced,
+      checkedAt: live.checkedAt,
+      latestReleaseTag: live.latestReleaseTag
+    });
+  });
+
   // Same-origin verified installer download proxy (avoids GitHub CORS errors & iframe popup blocks)
   const ALLOWED_RELEASE_HOSTS = new Set([
     'github.com',
@@ -550,10 +584,10 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
 
   // Zero-touch automatic enrollment for Windows Lab PCs (registers ONCE permanently by MAC/hostname)
   const autoEnrollLimiter = createRateLimiter(30, 60_000);
-  apiRouter.post('/lab-agents/agent/auto-enroll', autoEnrollLimiter, async (req: Request, res: Response) => {
+  apiRouter.post('/lab-agents/agent/auto-enroll', autoEnrollLimiter, async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     try {
-      const { deviceId, deviceToken, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
+      const { deviceId, deviceToken, branchApiKey, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
       const cleanName = String(machineName || '').trim();
       if (!cleanName) {
         return res.status(400).json({ success: false, error: 'اسم الجهاز مطلوب للتسجيل التلقائي.' });
@@ -563,9 +597,22 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       const resolvedBranchId = String(branchId || defaultBranch?.id || 'branch-1').trim();
       const matchedBranch = branchesList.find((b) => b && String(b.id) === resolvedBranchId) || defaultBranch;
 
+      const remoteIp = String(req.socket?.remoteAddress || req.ip || '').replace(/^::ffff:/, '');
+      const isPrivateLanRequest =
+        !process.env.VERCEL &&
+        (remoteIp === '127.0.0.1' ||
+          remoteIp === '::1' ||
+          /^192\.168\.\d{1,3}\.\d{1,3}$/.test(remoteIp) ||
+          /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(remoteIp) ||
+          /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(remoteIp));
+      const isAuthorizedStaff = Boolean(req.user && LAB_OPERATIONAL_ROLES.includes(req.user.role));
+
       const enrolled = await autoEnrollLabAgentDevice({
         deviceId: deviceId ? String(deviceId) : undefined,
         deviceToken: deviceToken ? String(deviceToken) : undefined,
+        branchApiKey: branchApiKey ? String(branchApiKey) : undefined,
+        isAuthorizedStaff,
+        isPrivateLanRequest,
         machineName: cleanName,
         macAddress: macAddress ? String(macAddress) : undefined,
         ipAddress: ipAddress ? String(ipAddress) : undefined,
@@ -578,7 +625,8 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       });
       return res.json({ success: true, ...enrolled });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'تعذر التسجيل التلقائي للجهاز.' });
+      const code = Number(err?.statusCode) || 500;
+      return res.status(code).json({ success: false, error: err?.message || 'تعذر التسجيل التلقائي للجهاز.' });
     }
   });
 
@@ -1165,6 +1213,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       visitorName: b.visitorName,
       visitorPhone: b.visitorPhone,
       linkedStudentId: b.linkedStudentId,
+      trainerSharePercentage: b.trainerSharePercentage !== undefined ? Number(b.trainerSharePercentage) : undefined,
       forbiddenCodes,
       expiresInMinutes: Number(b.expiresInMinutes) || 180,
       notes: b.notes,
@@ -1855,7 +1904,8 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     return res.json({ success: true, account: revoked });
   });
 
-  apiRouter.post('/temp-access/login', async (req: Request, res: Response) => {
+  const tempLoginLimiter = createRateLimiter(15, 5 * 60 * 1000);
+  apiRouter.post('/temp-access/login', tempLoginLimiter, async (req: Request, res: Response) => {
     const b = req.body || {};
     const rawInput = String(b.code || b.codeOrPhone || '').trim();
     if (!rawInput) {

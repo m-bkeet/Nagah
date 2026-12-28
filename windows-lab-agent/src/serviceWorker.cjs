@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const pkg = require('../package.json');
 const {
   ensureDataDir,
@@ -51,6 +52,9 @@ function acquireSingleInstanceLock() {
 
 class NagahLabService {
   constructor(options = {}) {
+    this.ipcToken = typeof options.ipcToken === 'string' && options.ipcToken.length >= 32
+      ? options.ipcToken
+      : (process.env.NAGAH_IPC_TOKEN || '');
     this.connectionManager = new LabConnectionManager();
     const roleCfg = readJsonSafe('role-config.json', {});
     const rawRole = String(options.appRole || process.env.NAGAH_APP_ROLE || roleCfg.appRole || 'lab').toLowerCase();
@@ -231,12 +235,43 @@ class NagahLabService {
   startLoopbackIpc() {
     this.ipcServer = http.createServer((req, res) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      const url = req.url || '/';
+      const rawUrl = req.url || '/';
+      const [pathname, queryStr = ''] = rawUrl.split('?');
+      const url = pathname || '/';
+      const isPeek = /(?:^|&)peek=1(?:&|$)/.test(queryStr);
+
+      // SECURITY: block browser cross-origin CSRF & DNS-rebinding attacks against 127.0.0.1:47821
+      const hostHdr = String(req.headers.host || '').toLowerCase();
+      if (hostHdr && hostHdr !== `127.0.0.1:${IPC_PORT}` && hostHdr !== `localhost:${IPC_PORT}`) {
+        res.statusCode = 403;
+        return res.end(JSON.stringify({ ok: false, error: 'Forbidden Host header' }));
+      }
+      const originHdr = req.headers.origin ? String(req.headers.origin) : '';
+      if (originHdr && !originHdr.startsWith('file://') && originHdr !== 'null') {
+        res.statusCode = 403;
+        return res.end(JSON.stringify({ ok: false, error: 'Cross-origin loopback access denied' }));
+      }
+      if (this.ipcToken) {
+        const providedTok = String(req.headers['x-nagah-ipc-token'] || '');
+        const a = Buffer.from(providedTok, 'utf8');
+        const b = Buffer.from(this.ipcToken, 'utf8');
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+          res.statusCode = 401;
+          return res.end(JSON.stringify({ ok: false, error: 'Unauthorized loopback IPC request' }));
+        }
+      } else if (req.method === 'POST') {
+        // Standalone service fallback: require application/json Content-Type so browser simple no-cors POSTs cannot execute
+        const ct = String(req.headers['content-type'] || '').toLowerCase();
+        if (!ct.includes('application/json')) {
+          res.statusCode = 415;
+          return res.end(JSON.stringify({ ok: false, error: 'JSON Content-Type required' }));
+        }
+      }
 
       if (req.method === 'GET' && url === '/status') {
         const cfg = this.connectionManager.getConfig();
-        const events = [...this.uiEventsQueue];
-        this.uiEventsQueue = [];
+        const events = isPeek ? [] : [...this.uiEventsQueue];
+        if (!isPeek) this.uiEventsQueue = [];
         let buildTimeFormatted = '';
         try {
           const stat = fs.statSync(path.join(__dirname, '..', 'package.json'));
@@ -275,9 +310,23 @@ class NagahLabService {
         req.method === 'POST' &&
         ['/session', '/register', '/workspace/provision', '/workspace/write', '/screen-frame', '/bubble-lab-action', '/student-action', '/unlock-verify', '/check-update', '/retry-connection'].includes(url)
       ) {
+        const maxBodyBytes = url === '/screen-frame' ? 5 * 1024 * 1024 : (url === '/workspace/write' ? 15 * 1024 * 1024 : 512 * 1024);
         let raw = '';
-        req.on('data', (chunk) => { raw += chunk; });
+        let receivedBytes = 0;
+        let abortedForSize = false;
+        req.on('data', (chunk) => {
+          receivedBytes += chunk.length;
+          if (receivedBytes > maxBodyBytes) {
+            abortedForSize = true;
+            res.statusCode = 413;
+            res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+            req.destroy();
+            return;
+          }
+          raw += chunk;
+        });
         req.on('end', async () => {
+          if (abortedForSize) return;
           try {
             const body = JSON.parse(raw || '{}');
             if (url === '/retry-connection') {
@@ -551,7 +600,11 @@ class NagahLabService {
           return;
         }
         if ((msg?.event === 'agent:remote_input' || msg?.event === 'agent:command') && msg.data) {
-          const cmd = msg.data;
+          // SECURITY: strip any client-controlled internal fields (_serverSecret/_serverDeviceId/_serverUrl)
+          const cmd = {};
+          for (const [k, v] of Object.entries(msg.data || {})) {
+            if (!k.startsWith('_')) cmd[k] = v;
+          }
           const execRes = await this.executor.execute(cmd, this.sessionState);
           if (msg.event === 'agent:command') {
             try {

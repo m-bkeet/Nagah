@@ -578,12 +578,10 @@ export const TraineesView: React.FC = () => {
           const recRes = await api.recoverBrowserStudentPhotos(browserCandidates).catch(() => null);
           if (recRes && recRes.recovered > 0) changed = true;
         }
-        const syncRes = await api.syncAllStudentPhotos().catch(() => null);
-        if (syncRes && (syncRes.recoveredCount > 0 || syncRes.restoredFromCloud > 0 || syncRes.extractedBase64 > 0)) {
-          changed = true;
-        }
+        // Quota protection: do NOT automatically push local disk media into Firestore on every session mount.
+        // Local Nagah media folder acts as a fast LAN/offline cache; manual sync remains available in admin tools.
         if (changed && !cancelled) {
-          await refreshCoreData(true).catch(() => {});
+          await refreshCoreData(false).catch(() => {});
         }
       } catch {}
     };

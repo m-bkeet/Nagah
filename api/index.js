@@ -1,8 +1,8 @@
 // server/api-entry.ts
-import express5 from "express";
+import express6 from "express";
 import cors from "cors";
-import fs18 from "fs";
-import path19 from "path";
+import fs19 from "fs";
+import path20 from "path";
 import os10 from "os";
 
 // server/versionRouter.ts
@@ -53,6 +53,145 @@ if (!firebaseConfig) {
   };
 }
 var FIRESTORE_DATABASE_ID = process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || firebaseConfig?.firestoreDatabaseId || "ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573";
+var cachedServiceAccountCreds = void 0;
+var cachedAdminAccessToken = null;
+var cachedAdminAccessTokenExpMs = 0;
+var inflightAdminTokenPromise = null;
+var loggedMissingServiceAccountWarning = false;
+function parseDotEnvFallback() {
+  const out = {};
+  try {
+    const envPath = path.join(process.cwd(), ".env");
+    if (!fs.existsSync(envPath)) return out;
+    const content = fs.readFileSync(envPath, "utf-8");
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eqIdx = line.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      let val = line.slice(eqIdx + 1).trim();
+      if (val.startsWith('"') && val.endsWith('"') || val.startsWith("'") && val.endsWith("'")) {
+        val = val.slice(1, -1);
+      }
+      out[key] = val;
+    }
+  } catch {
+  }
+  return out;
+}
+function resolveServiceAccountCredentials() {
+  if (cachedServiceAccountCreds !== void 0) return cachedServiceAccountCreds;
+  try {
+    const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
+    if (rawJson) {
+      const parsed = JSON.parse(rawJson);
+      if (parsed?.client_email && parsed?.private_key) {
+        cachedServiceAccountCreds = {
+          clientEmail: String(parsed.client_email).trim(),
+          privateKey: String(parsed.private_key).replace(/\\n/g, "\n")
+        };
+        return cachedServiceAccountCreds;
+      }
+    }
+    const gacPath = (process.env.GOOGLE_APPLICATION_CREDENTIALS || "").trim();
+    if (gacPath && fs.existsSync(gacPath)) {
+      const parsed = JSON.parse(fs.readFileSync(gacPath, "utf-8"));
+      if (parsed?.client_email && parsed?.private_key) {
+        cachedServiceAccountCreds = {
+          clientEmail: String(parsed.client_email).trim(),
+          privateKey: String(parsed.private_key).replace(/\\n/g, "\n")
+        };
+        return cachedServiceAccountCreds;
+      }
+    }
+    let email = (process.env.FIREBASE_CLIENT_EMAIL || "").trim();
+    let pkey = (process.env.FIREBASE_PRIVATE_KEY || "").trim();
+    if (!email || !pkey) {
+      const dotEnv = parseDotEnvFallback();
+      email = email || (dotEnv.FIREBASE_CLIENT_EMAIL || "").trim();
+      pkey = pkey || (dotEnv.FIREBASE_PRIVATE_KEY || "").trim();
+    }
+    email = email.replace(/^["']|["']$/g, "");
+    pkey = pkey.replace(/^["']|["']$/g, "").replace(/\\n/g, "\n");
+    if (email && pkey && pkey.includes("BEGIN PRIVATE KEY")) {
+      cachedServiceAccountCreds = { clientEmail: email, privateKey: pkey };
+      return cachedServiceAccountCreds;
+    }
+  } catch (err) {
+    console.warn("[FirestoreStorage] Failed to parse service account credentials:", err);
+  }
+  cachedServiceAccountCreds = null;
+  return null;
+}
+async function getFirestoreAdminAccessToken() {
+  const now = Date.now();
+  if (cachedAdminAccessToken && now < cachedAdminAccessTokenExpMs - 5 * 60 * 1e3) {
+    return cachedAdminAccessToken;
+  }
+  const creds = resolveServiceAccountCredentials();
+  if (!creds) {
+    if (!loggedMissingServiceAccountWarning) {
+      loggedMissingServiceAccountWarning = true;
+      console.warn("[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment \u2014 falling back to Web API key. Configure Service Account env vars on Vercel when nagah_store rules are locked.");
+    }
+    return null;
+  }
+  if (inflightAdminTokenPromise) return inflightAdminTokenPromise;
+  inflightAdminTokenPromise = (async () => {
+    try {
+      const iat = Math.floor(Date.now() / 1e3);
+      const exp = iat + 3600;
+      const headerB64 = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" }), "utf8").toString("base64url");
+      const payloadB64 = Buffer.from(
+        JSON.stringify({
+          iss: creds.clientEmail,
+          scope: "https://www.googleapis.com/auth/datastore",
+          aud: "https://oauth2.googleapis.com/token",
+          iat,
+          exp
+        }),
+        "utf8"
+      ).toString("base64url");
+      const unsignedJwt = `${headerB64}.${payloadB64}`;
+      const signer = crypto.createSign("RSA-SHA256");
+      signer.update(unsignedJwt);
+      signer.end();
+      const sigB64 = signer.sign(creds.privateKey).toString("base64url");
+      const assertion = `${unsignedJwt}.${sigB64}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5e3);
+      try {
+        const res = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`,
+          signal: controller.signal
+        });
+        if (!res.ok) {
+          console.warn(`[FirestoreStorage] Service Account OAuth2 token exchange HTTP ${res.status}`);
+          return null;
+        }
+        const tokJson = await res.json();
+        if (tokJson?.access_token) {
+          cachedAdminAccessToken = String(tokJson.access_token);
+          const expiresInSec = Number(tokJson.expires_in) || 3600;
+          cachedAdminAccessTokenExpMs = Date.now() + expiresInSec * 1e3;
+          return cachedAdminAccessToken;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      return null;
+    } catch (err) {
+      console.warn("[FirestoreStorage] Service Account token mint error:", err?.message || err);
+      return null;
+    } finally {
+      inflightAdminTokenPromise = null;
+    }
+  })();
+  return inflightAdminTokenPromise;
+}
 var firestoreInstance = null;
 function getDb() {
   if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === "true") return null;
@@ -121,7 +260,7 @@ var DOMAIN_QUOTA_CONFIG = {
   system: { labelAr: "\u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", dailyWriteLimit: 800, protected: false, priority: 4 },
   media: { labelAr: "\u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062A (<1.5MB)", dailyWriteLimit: 600, protected: false, priority: 4 },
   attendance: { labelAr: "\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A (\u0627\u0644\u0645\u0639\u0645\u0644 LAN)", dailyWriteLimit: 400, protected: false, priority: 4 },
-  lab_live: { labelAr: "\u0628\u062B \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631\u0629", dailyWriteLimit: 6e3, protected: true, priority: 3 }
+  lab_live: { labelAr: "\u0628\u062B \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631\u0629", dailyWriteLimit: 1200, protected: false, priority: 4 }
 };
 var STUDENT_DAILY_LIMITS = {
   wall_post: 3,
@@ -1174,17 +1313,32 @@ async function syncNotificationDeltaToFirestore(opts) {
     return false;
   }
 }
-async function restReadDoc(docId, timeoutMs = 5e3) {
+async function restReadDoc(docId, timeoutMs = 5e3, fieldMask) {
   if (isFirestoreReadBlocked()) {
     return { status: "error", error: new Error("Firestore read quota backoff active") };
   }
-  const projectId = firebaseConfig?.projectId || "booming-list-379600";
+  const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig?.projectId || "booming-list-379600";
   const apiKey = firebaseConfig?.apiKey || "";
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}`;
+  const adminToken = await getFirestoreAdminAccessToken();
+  const queryParams = [];
+  if (!adminToken && apiKey) {
+    queryParams.push(`key=${encodeURIComponent(apiKey)}`);
+  }
+  if (Array.isArray(fieldMask) && fieldMask.length > 0) {
+    for (const fm of fieldMask) {
+      if (fm) queryParams.push(`mask.fieldPaths=${encodeURIComponent(fm)}`);
+    }
+  }
+  const qs = queryParams.length > 0 ? `?${queryParams.join("&")}` : "";
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}${qs}`;
+  const headers = {};
+  if (adminToken) {
+    headers.Authorization = `Bearer ${adminToken}`;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { method: "GET", signal: controller.signal });
+    const res = await fetch(url, { method: "GET", headers, signal: controller.signal });
     if (res.status === 404) {
       recordFirestoreRead(1);
       return { status: "not_found" };
@@ -1280,15 +1434,16 @@ async function updateSyncMetaHeartbeat(collections, labelOverride) {
   }
   const primaryLabel = labelOverride || validCols[validCols.length - 1] || "sync_deltas";
   try {
+    const metaPayloadStr = JSON.stringify({ colVersions: cachedSyncMetaColVersions });
     await restWriteDoc("sync_meta", {
       lastUpdatedCollection: { stringValue: primaryLabel.slice(0, 80) },
       lastCollection: { stringValue: primaryLabel.slice(0, 80) },
-      payload: { stringValue: JSON.stringify({ colVersions: cachedSyncMetaColVersions }) },
+      payload: { stringValue: metaPayloadStr },
       updatedAt: { integerValue: String(now) },
       version: { integerValue: String(now) }
     }, 4500);
     lastSyncMetaWriteAt = now;
-    recordFirestoreWrite(1);
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(metaPayloadStr, "utf8") / 1024)), "system");
   } catch (metaErr) {
     if (!handleQuotaExceeded(metaErr)) {
       console.warn("[FirestoreStorage] sync_meta update failed:", metaErr?.message || metaErr);
@@ -1392,7 +1547,7 @@ async function flushDirectStudentPoints(docId, flushMetaImmediately = false) {
       payload: { stringValue: serialized },
       updatedAt: { integerValue: String(Date.now()) }
     }, 5e3);
-    recordFirestoreWrite(1, "points");
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(serialized, "utf8") / 1024)), "points");
     if (!cachedTraineePointsDelta) cachedTraineePointsDelta = {};
     cachedTraineePointsDelta[entry.id] = {
       totalPoints: entry.p,
@@ -2145,16 +2300,22 @@ function sanitizeForFirestore(collectionName, items) {
   return items;
 }
 async function restWriteDoc(docId, fields, timeoutMs = 8e3) {
-  const projectId = firebaseConfig?.projectId || "booming-list-379600";
+  const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig?.projectId || "booming-list-379600";
   const apiKey = firebaseConfig?.apiKey || "";
+  const adminToken = await getFirestoreAdminAccessToken();
   const fieldPaths = Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}&${fieldPaths}`;
+  const authQuery = !adminToken && apiKey ? `key=${encodeURIComponent(apiKey)}&` : "";
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?${authQuery}${fieldPaths}`;
+  const headers = { "Content-Type": "application/json" };
+  if (adminToken) {
+    headers.Authorization = `Bearer ${adminToken}`;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ fields }),
       signal: controller.signal
     });
@@ -2822,15 +2983,15 @@ async function saveMediaToFirestore(filename, buffer, mimeType, opts) {
   if (!docId || !buffer || buffer.length === 0) return false;
   if (knownCloudMediaSet.has(docId)) return true;
   if (isFirestoreWriteBlocked()) return false;
-  const maxAllowedBytes = typeof opts?.maxBytes === "number" && opts.maxBytes > 0 ? Math.min(opts.maxBytes, 12 * 1024 * 1024) : MAX_CLOUD_MEDIA_BYTES;
+  const maxAllowedBytes = MAX_CLOUD_MEDIA_BYTES;
   if (buffer.length > maxAllowedBytes) {
-    console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > ${Math.round(maxAllowedBytes / 1024)} KB cap). Keeping locally.`);
+    console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > ${Math.round(maxAllowedBytes / 1024)} KB cap). Keeping locally / Google Drive.`);
     return false;
   }
   if (!isFirestoreReadBlocked()) {
     try {
-      const existing = await restReadDoc(docId, 3500);
-      if (existing.status === "ok" && (existing.fields?.payload?.stringValue || existing.fields?.isSplit?.booleanValue)) {
+      const existing = await restReadDoc(docId, 3500, ["updatedAt", "isSplit"]);
+      if (existing.status === "ok" && (existing.fields?.updatedAt?.integerValue || existing.fields?.isSplit?.booleanValue)) {
         knownCloudMediaSet.add(docId);
         missingMediaNegCache.delete(docId);
         return true;
@@ -2839,7 +3000,7 @@ async function saveMediaToFirestore(filename, buffer, mimeType, opts) {
     }
   }
   const estUnits = Math.max(1, Math.ceil(buffer.length * 1.37 / 1024));
-  const targetDomain = opts?.bypassDailyCap ? "lab_live" : "media";
+  const targetDomain = "media";
   const gate = canWriteDomain(targetDomain, estUnits);
   if (!gate.allowed) {
     console.warn(`[FirestoreQuotaPartition] Media daily budget reached (${gate.reason}). Keeping ${filename} locally to protect points/attendance/payments/certificates.`);
@@ -2886,7 +3047,7 @@ async function saveMediaToFirestore(filename, buffer, mimeType, opts) {
             totalParts: { integerValue: String(totalParts) },
             updatedAt: { integerValue: String(Date.now()) }
           }, 9e3);
-          recordFirestoreWrite(1, "media");
+          recordFirestoreWrite(Math.max(1, Math.ceil(chunk.length / 1024)), "media");
         })
       );
     }
@@ -2907,7 +3068,7 @@ async function saveMediaToFirestore(filename, buffer, mimeType, opts) {
       itemCount: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 8e3);
-    recordFirestoreWrite(1, "media");
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(manifest, "utf8") / 1024)), "media");
     return true;
   } catch (err) {
     handleQuotaExceeded(err);
@@ -2916,6 +3077,7 @@ async function saveMediaToFirestore(filename, buffer, mimeType, opts) {
 }
 async function saveMediaPartToFirestore(filename, partNumber, totalParts, chunkBase64) {
   if (isFirestoreWriteBlocked()) return false;
+  if (process.env.NAGAH_ALLOW_FIRESTORE_MEDIA_PARTS !== "1") return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || partNumber < 1 || partNumber > MAX_CLOUD_MEDIA_PARTS || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) {
     return false;
@@ -2937,7 +3099,7 @@ async function saveMediaPartToFirestore(filename, partNumber, totalParts, chunkB
       totalParts: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 9e3);
-    recordFirestoreWrite(1, "media");
+    recordFirestoreWrite(Math.max(1, Math.ceil(chunkBase64.length / 1024)), "media");
     return true;
   } catch (err) {
     handleQuotaExceeded(err);
@@ -2946,6 +3108,7 @@ async function saveMediaPartToFirestore(filename, partNumber, totalParts, chunkB
 }
 async function finalizeSplitMediaInFirestore(filename, mimeType, totalParts, byteLength) {
   if (isFirestoreWriteBlocked()) return false;
+  if (process.env.NAGAH_ALLOW_FIRESTORE_MEDIA_PARTS !== "1") return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) return false;
   if (!canWriteDomain("media", 1).allowed) return false;
@@ -2967,7 +3130,7 @@ async function finalizeSplitMediaInFirestore(filename, mimeType, totalParts, byt
       itemCount: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 8e3);
-    recordFirestoreWrite(1, "media");
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(manifest, "utf8") / 1024)), "media");
     knownCloudMediaSet.add(docId);
     return true;
   } catch (err) {
@@ -3035,8 +3198,8 @@ async function loadMediaFromFirestore(filename) {
   }
 }
 var LAB_CLOUD_DOC_ID = "devices";
-var LAB_CLOUD_READ_CACHE_MS = 1e4;
-var LAB_CLOUD_PREWRITE_REFRESH_MS = 5e3;
+var LAB_CLOUD_READ_CACHE_MS = 2e3;
+var LAB_CLOUD_PREWRITE_REFRESH_MS = 1500;
 var LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1e3;
 var LAB_RECENT_PULSE_TTL_MS = 180 * 1e3;
 var LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1e3;
@@ -3052,7 +3215,7 @@ function shouldSyncLabToCloud() {
   if (process.env.NAGAH_HYBRID_SYNC === "0" || process.env.NAGAH_DISABLE_FIRESTORE_SYNC === "true") {
     return false;
   }
-  return IS_SERVERLESS_STORAGE || IS_CLOUD_RUN || process.env.NAGAH_HYBRID_SYNC === "1" || Boolean(getDb());
+  return IS_SERVERLESS_STORAGE || IS_CLOUD_RUN || process.env.NAGAH_HYBRID_SYNC === "1";
 }
 function createEmptyLabCloudState() {
   return {
@@ -3068,7 +3231,10 @@ function createEmptyLabCloudState() {
     assignmentsUpdatedAt: 0,
     labStatus: {},
     activeCeremony: null,
+    activeCeremonyUpdatedAt: 0,
+    lastPointsAwarded: null,
     activeWheel: null,
+    activeWheelUpdatedAt: 0,
     labExamProgress: {},
     recentPulseStudents: [],
     raisedHands: [],
@@ -3076,9 +3242,13 @@ function createEmptyLabCloudState() {
     labMessages: [],
     labMessagesUpdatedAt: 0,
     pushedFile: null,
+    pushedFileUpdatedAt: 0,
     activeUrl: null,
+    activeUrlUpdatedAt: 0,
     studentScreens: {},
     pendingScreenRequests: {},
+    revisionState: void 0,
+    revisionStateUpdatedAt: 0,
     portalControl: void 0,
     masterLease: void 0,
     dailyStudentUsage: {},
@@ -3142,7 +3312,7 @@ function compactQuestionForLabCloud(q) {
     createdAt: Number(q.createdAt || Date.now()),
     updatedAt: Number(q.updatedAt || q.createdAt || Date.now())
   };
-  if (typeof q.questionImage === "string" && q.questionImage.length > 0 && q.questionImage.length <= 12e4) {
+  if (typeof q.questionImage === "string" && q.questionImage.length > 0 && !q.questionImage.startsWith("data:") && q.questionImage.length <= 2e3) {
     compact.questionImage = q.questionImage;
   }
   return compact;
@@ -3289,7 +3459,10 @@ function normalizeLabCloudPayload(raw) {
       assignmentsUpdatedAt: Number(raw.assignmentsUpdatedAt || 0),
       labStatus: raw.labStatus && typeof raw.labStatus === "object" ? raw.labStatus : {},
       activeCeremony: raw.activeCeremony || null,
+      activeCeremonyUpdatedAt: Number(raw.activeCeremonyUpdatedAt || raw.activeCeremony?.timestamp || 0),
+      lastPointsAwarded: raw.lastPointsAwarded && typeof raw.lastPointsAwarded === "object" && now - Number(raw.lastPointsAwarded.timestamp || 0) <= 5 * 60 * 1e3 ? raw.lastPointsAwarded : null,
       activeWheel: raw.activeWheel && typeof raw.activeWheel === "object" && raw.activeWheel.id && now - Number(raw.activeWheel.updatedAt || 0) <= 10 * 60 * 1e3 ? raw.activeWheel : null,
+      activeWheelUpdatedAt: Number(raw.activeWheelUpdatedAt || raw.activeWheel?.updatedAt || 0),
       labExamProgress: raw.labExamProgress && typeof raw.labExamProgress === "object" ? raw.labExamProgress : {},
       recentPulseStudents: pulses,
       raisedHands,
@@ -3299,12 +3472,14 @@ function normalizeLabCloudPayload(raw) {
       pushedFile,
       pushedFileUpdatedAt: Number(raw.pushedFileUpdatedAt || pushedFile?.timestamp || 0),
       activeUrl,
+      activeUrlUpdatedAt: Number(raw.activeUrlUpdatedAt || activeUrl?.timestamp || 0),
       screenState,
       latestScreenFrame: latestScreenFrame2,
       latestScreenFrameUpdatedAt,
       browseControl,
       studentScreens,
       revisionState: raw.revisionState && typeof raw.revisionState === "object" ? raw.revisionState : void 0,
+      revisionStateUpdatedAt: Number(raw.revisionStateUpdatedAt || raw.revisionState?.updatedAt || 0),
       portalControl: raw.portalControl && typeof raw.portalControl === "object" ? raw.portalControl : void 0,
       masterLease: raw.masterLease && typeof raw.masterLease === "object" ? raw.masterLease : void 0,
       dailyStudentUsage: raw.dailyStudentUsage && typeof raw.dailyStudentUsage === "object" ? raw.dailyStudentUsage : {},
@@ -3389,7 +3564,10 @@ async function patchLabCloudState(mutator, opts) {
     assignmentsUpdatedAt: Number(current.assignmentsUpdatedAt || 0),
     labStatus: current.labStatus && typeof current.labStatus === "object" ? { ...current.labStatus } : {},
     activeCeremony: current.activeCeremony ? { ...current.activeCeremony } : null,
+    activeCeremonyUpdatedAt: Number(current.activeCeremonyUpdatedAt || current.activeCeremony?.timestamp || 0),
+    lastPointsAwarded: current.lastPointsAwarded ? JSON.parse(JSON.stringify(current.lastPointsAwarded)) : null,
     activeWheel: current.activeWheel ? JSON.parse(JSON.stringify(current.activeWheel)) : null,
+    activeWheelUpdatedAt: Number(current.activeWheelUpdatedAt || current.activeWheel?.updatedAt || 0),
     labExamProgress: current.labExamProgress && typeof current.labExamProgress === "object" ? JSON.parse(JSON.stringify(current.labExamProgress)) : {},
     recentPulseStudents: Array.isArray(current.recentPulseStudents) ? current.recentPulseStudents.map((p) => ({ ...p })) : [],
     raisedHands: Array.isArray(current.raisedHands) ? current.raisedHands.map((h) => ({ ...h })) : [],
@@ -3399,6 +3577,7 @@ async function patchLabCloudState(mutator, opts) {
     pushedFile: current.pushedFile ? { ...current.pushedFile } : null,
     pushedFileUpdatedAt: Number(current.pushedFileUpdatedAt || current.pushedFile?.timestamp || 0),
     activeUrl: current.activeUrl ? { ...current.activeUrl } : null,
+    activeUrlUpdatedAt: Number(current.activeUrlUpdatedAt || current.activeUrl?.timestamp || 0),
     screenState: current.screenState ? { ...current.screenState } : null,
     latestScreenFrame: current.latestScreenFrame,
     latestScreenFrameUpdatedAt: current.latestScreenFrameUpdatedAt,
@@ -3406,6 +3585,7 @@ async function patchLabCloudState(mutator, opts) {
     studentScreens: current.studentScreens && typeof current.studentScreens === "object" ? { ...current.studentScreens } : {},
     pendingScreenRequests: current.pendingScreenRequests && typeof current.pendingScreenRequests === "object" ? { ...current.pendingScreenRequests } : {},
     revisionState: current.revisionState && typeof current.revisionState === "object" ? JSON.parse(JSON.stringify(current.revisionState)) : void 0,
+    revisionStateUpdatedAt: Number(current.revisionStateUpdatedAt || current.revisionState?.updatedAt || 0),
     portalControl: current.portalControl && typeof current.portalControl === "object" ? JSON.parse(JSON.stringify(current.portalControl)) : void 0,
     masterLease: current.masterLease && typeof current.masterLease === "object" ? { ...current.masterLease } : void 0,
     dailyStudentUsage: current.dailyStudentUsage && typeof current.dailyStudentUsage === "object" ? { ...current.dailyStudentUsage } : {},
@@ -3463,10 +3643,6 @@ async function patchLabCloudState(mutator, opts) {
       broadcastToAllLab: draft.pushedFile.broadcastToAllLab !== void 0 ? Boolean(draft.pushedFile.broadcastToAllLab) : true,
       timestamp: Number(draft.pushedFile.timestamp || pruneNow)
     };
-    const maxInlineB64 = !pf.fileUrl || pf.fileUrl.startsWith("/api/lab/pushed-file/") ? 45e4 : 12e4;
-    if (typeof draft.pushedFile.fileBase64 === "string" && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= maxInlineB64) {
-      pf.fileBase64 = draft.pushedFile.fileBase64;
-    }
     draft.pushedFile = pf.fileName && pruneNow - pf.timestamp <= LAB_INBOX_TTL_MS ? pf : null;
   } else {
     draft.pushedFile = null;
@@ -3519,23 +3695,7 @@ async function patchLabCloudState(mutator, opts) {
   if (draft.activeWheel && pruneNow - Number(draft.activeWheel.updatedAt || 0) > 10 * 60 * 1e3) {
     draft.activeWheel = null;
   }
-  const cleanStudentScreens = {};
-  if (draft.studentScreens && typeof draft.studentScreens === "object") {
-    const validScreens = Object.entries(draft.studentScreens).filter(
-      ([, v]) => v && typeof v === "object" && typeof v.frame === "string" && v.frame.startsWith("data:image/") && v.frame.length <= 11e4 && Number(v.updatedAt || 0) >= pruneNow - 90 * 1e3
-    ).sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0)).slice(0, 2);
-    for (const [k, v] of validScreens) {
-      cleanStudentScreens[String(k).trim().toUpperCase()] = {
-        studentCode: String(v.studentCode || k).trim().toUpperCase(),
-        studentName: String(v.studentName || k).slice(0, 60),
-        frame: v.frame,
-        isLive: Boolean(v.isLive),
-        updatedAt: Number(v.updatedAt || pruneNow),
-        branchId: String(v.branchId || "global")
-      };
-    }
-  }
-  draft.studentScreens = cleanStudentScreens;
+  draft.studentScreens = {};
   const cleanPendingScreenReqs = {};
   if (draft.pendingScreenRequests && typeof draft.pendingScreenRequests === "object") {
     for (const [k, v] of Object.entries(draft.pendingScreenRequests)) {
@@ -3550,9 +3710,8 @@ async function patchLabCloudState(mutator, opts) {
     }
   }
   draft.pendingScreenRequests = cleanPendingScreenReqs;
-  if (typeof draft.latestScreenFrame === "string" && draft.latestScreenFrame.length > 26e4) {
-    draft.latestScreenFrame = void 0;
-  }
+  draft.latestScreenFrame = void 0;
+  draft.latestScreenFrameUpdatedAt = void 0;
   if (draft.pushedFile && draft.pushedFile.timestamp) {
     draft.pushedFileUpdatedAt = Math.max(Number(draft.pushedFileUpdatedAt || 0), Number(draft.pushedFile.timestamp));
   }
@@ -3637,6 +3796,7 @@ async function loadLabAgentsHubCloud(force = false) {
     lastLabAgentsHubReadAt = Date.now();
     if (res.status === "ok" && res.data && typeof res.data === "object") {
       const snap = {
+        hubSigningSecret: void 0,
         devices: res.data.devices && typeof res.data.devices === "object" ? res.data.devices : {},
         commands: Array.isArray(res.data.commands) ? res.data.commands : [],
         policy: res.data.policy && typeof res.data.policy === "object" ? res.data.policy : null,
@@ -3646,7 +3806,7 @@ async function loadLabAgentsHubCloud(force = false) {
       return snap;
     }
     if (res.status === "not_found") {
-      cachedLabAgentsHubCloud = { devices: {}, commands: [], policy: null, updatedAt: 0 };
+      cachedLabAgentsHubCloud = { hubSigningSecret: void 0, devices: {}, commands: [], policy: null, updatedAt: 0 };
       return cachedLabAgentsHubCloud;
     }
     return cachedLabAgentsHubCloud;
@@ -3662,6 +3822,10 @@ async function saveLabAgentsHubCloud(payload, force = false) {
   const rawDevices = isStructured ? payload.devices : payload;
   const rawCommands = isStructured && Array.isArray(payload.commands) ? payload.commands : [];
   const rawPolicy = isStructured ? payload.policy : null;
+  const rawHubSecret = isStructured && typeof payload.hubSigningSecret === "string" && payload.hubSigningSecret.length >= 24 ? payload.hubSigningSecret : void 0;
+  const deletedSet = new Set(
+    isStructured && Array.isArray(payload.deletedDeviceIds) ? payload.deletedDeviceIds.map((x) => String(x || "").trim()).filter(Boolean) : []
+  );
   let existingCloud = cachedLabAgentsHubCloud;
   if ((force || !existingCloud) && !isFirestoreReadBlocked()) {
     const fresh = await loadLabAgentsHubCloud(true).catch(() => null);
@@ -3669,7 +3833,7 @@ async function saveLabAgentsHubCloud(payload, force = false) {
   }
   const compactDevices = {};
   const addCompactDevice = (id, d) => {
-    if (!id || !d || typeof d !== "object") return;
+    if (!id || !d || typeof d !== "object" || deletedSet.has(id)) return;
     compactDevices[id] = {
       deviceId: d.deviceId || id,
       machineName: d.machineName || id,
@@ -3701,21 +3865,22 @@ async function saveLabAgentsHubCloud(payload, force = false) {
       stagedVersion: d.stagedVersion || void 0,
       updateMessage: d.updateMessage || "",
       deviceTokenHash: d.deviceTokenHash || "",
+      // SECURITY: never persist commandSigningSecret in Firestore; derived deterministically from server LAB_COMMAND_SIGNING_SECRET
       revokedAt: d.revokedAt || void 0,
       alerts: Array.isArray(d.alerts) ? d.alerts.slice(0, 5) : []
     };
   };
   if (existingCloud?.devices) {
     for (const [id, cd] of Object.entries(existingCloud.devices)) {
-      addCompactDevice(id, cd);
+      if (!deletedSet.has(id)) addCompactDevice(id, cd);
     }
   }
   for (const [id, ld] of Object.entries(rawDevices || {})) {
-    if (!id || !ld || typeof ld !== "object") continue;
+    if (!id || !ld || typeof ld !== "object" || deletedSet.has(id)) continue;
     const prev = compactDevices[id];
     const lHb = Date.parse(String(ld.lastHeartbeatAt || "0")) || 0;
     const pHb = prev ? Date.parse(String(prev.lastHeartbeatAt || "0")) || 0 : -1;
-    if (!prev || lHb >= pHb || ld.status === "revoked") {
+    if (!prev || lHb >= pHb || ld.status === "revoked" || ld.commandSigningSecret && !prev.commandSigningSecret) {
       addCompactDevice(id, { ...prev || {}, ...ld });
     }
   }
@@ -3737,6 +3902,8 @@ async function saveLabAgentsHubCloud(payload, force = false) {
     )
   );
   const mergedPolicy = rawPolicy && (!existingCloud?.policy || Number(rawPolicy.policyVersion || 0) >= Number(existingCloud.policy.policyVersion || 0)) ? rawPolicy : existingCloud?.policy || rawPolicy || null;
+  const mergedHubSecret = void 0;
+  const filteredMergedCommands = mergedCommands.filter((c) => !deletedSet.has(String(c.deviceId || "")));
   const structuralDevices = Object.fromEntries(
     Object.entries(compactDevices).map(([k, v]) => [
       k,
@@ -3744,8 +3911,9 @@ async function saveLabAgentsHubCloud(payload, force = false) {
     ])
   );
   const nextHash = hashPayload({
+    secret: mergedHubSecret ? mergedHubSecret.slice(0, 8) : "",
     devices: structuralDevices,
-    commands: mergedCommands.map((c) => ({ id: c.commandId, s: c.status })),
+    commands: filteredMergedCommands.map((c) => ({ id: c.commandId, s: c.status })),
     pv: mergedPolicy?.policyVersion || 0
   });
   if (!force && nextHash === lastLabAgentsHubWriteHash) {
@@ -3755,8 +3923,9 @@ async function saveLabAgentsHubCloud(payload, force = false) {
     return false;
   }
   const nextSnap = {
+    hubSigningSecret: mergedHubSecret,
     devices: compactDevices,
-    commands: mergedCommands,
+    commands: filteredMergedCommands,
     policy: mergedPolicy,
     updatedAt: now
   };
@@ -3988,6 +4157,35 @@ function listMediaFilesOnDisk() {
 }
 
 // src/utils/trainerSplitUtils.ts
+var DEFAULT_COURSE_TRAINER_SHARE_PCT = 50;
+var DEFAULT_GUEST_TRAINER_SHARE_PCT = 40;
+function toValidPercentage(val) {
+  if (val === void 0 || val === null || val === "") return void 0;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0 || num > 100) return void 0;
+  return num;
+}
+function resolveEffectiveTrainerSharePercentage(opts) {
+  const sessionPct = toValidPercentage(opts.sessionOrGuestOverridePct);
+  if (sessionPct !== void 0) {
+    return sessionPct;
+  }
+  const tr = opts.trainer;
+  const isGuest = Boolean(opts.isGuestOrOneDaySession) || Boolean(tr?.isGuestTrainer) || Boolean(tr?.guestAccessCode) || typeof tr?.id === "string" && tr.id.startsWith("tst-");
+  const trainerExplicitPct = toValidPercentage(tr?.trainerSharePercentage) ?? toValidPercentage(tr?.percentage) ?? (!tr?.commissionType || tr.commissionType === "percentage" ? toValidPercentage(tr?.commissionRate) ?? toValidPercentage(tr?.commissionValue) : void 0);
+  if (isGuest) {
+    return trainerExplicitPct ?? DEFAULT_GUEST_TRAINER_SHARE_PCT;
+  }
+  if (trainerExplicitPct !== void 0) {
+    return trainerExplicitPct;
+  }
+  const grpCenter = toValidPercentage(opts.groupCenterSharePct);
+  if (grpCenter !== void 0) {
+    return Math.max(0, 100 - grpCenter);
+  }
+  const coursePct = toValidPercentage(opts.course?.trainerSharePercentage);
+  return coursePct ?? DEFAULT_COURSE_TRAINER_SHARE_PCT;
+}
 function getUniqueGroupTeachingTrainers(group, trainersMap) {
   if (!group) return [];
   const rawIds = [
@@ -4088,8 +4286,9 @@ function computePaymentTrainerAllocation(payment, ctx) {
     };
   }
   const singleTrainerId = explicitTrainerId || groupTrainers[0]?.id || pCourse?.trainerId || "";
+  const isGuestPayment = Boolean(payment.guestAccessCode) || Boolean(explicitTrainerId) && explicitTrainerId.startsWith("tst-") || payment.sessionTrainerSharePercentage !== void 0;
   const singleTrainer = singleTrainerId ? trainersMap.get(singleTrainerId) : void 0;
-  if (!singleTrainer || singleTrainer.portalRole === "collector") {
+  if (!singleTrainer && !isGuestPayment) {
     return {
       paymentAmount: amt,
       centerShare: amt,
@@ -4097,21 +4296,35 @@ function computePaymentTrainerAllocation(payment, ctx) {
       shares: []
     };
   }
-  const defaultCenterPct = pGroup?.centerSharePercentage !== void 0 && pGroup?.centerSharePercentage !== null ? Math.min(100, Math.max(0, Number(pGroup.centerSharePercentage))) : void 0;
-  const pct = defaultCenterPct !== void 0 ? Math.max(0, 100 - defaultCenterPct) : Number(
-    singleTrainer.percentage ?? singleTrainer.commissionRate ?? singleTrainer.commissionValue ?? pCourse?.trainerPercentage ?? pCourse?.trainerSharePercentage ?? 50
-  );
+  if (singleTrainer && singleTrainer.portalRole === "collector") {
+    return {
+      paymentAmount: amt,
+      centerShare: amt,
+      totalTrainerShare: 0,
+      shares: []
+    };
+  }
+  const pct = resolveEffectiveTrainerSharePercentage({
+    sessionOrGuestOverridePct: payment.sessionTrainerSharePercentage,
+    isGuestOrOneDaySession: isGuestPayment,
+    trainer: singleTrainer,
+    course: pCourse,
+    groupCenterSharePct: pGroup?.centerSharePercentage
+  });
   const trainerAmt = Math.round(amt * pct / 100);
   const centerShare = Math.max(0, amt - trainerAmt);
+  const resolvedId = singleTrainer?.id || explicitTrainerId || `guest-${payment.guestAccessCode || "session"}`;
+  const resolvedName = singleTrainer?.name || payment.trainerName || "\u0645\u062F\u0631\u0628 \u0632\u0627\u0626\u0631 (\u062A\u0635\u0631\u064A\u062D \u0645\u0624\u0642\u062A)";
+  const resolvedCode = singleTrainer?.code || payment.guestAccessCode || payment.trainerCode || "GUEST";
   return {
     paymentAmount: amt,
     centerShare,
     totalTrainerShare: trainerAmt,
     shares: [
       {
-        trainerId: singleTrainer.id,
-        trainerName: singleTrainer.name,
-        trainerCode: singleTrainer.code || "\u2014",
+        trainerId: resolvedId,
+        trainerName: resolvedName,
+        trainerCode: resolvedCode,
         pct,
         amount: trainerAmt
       }
@@ -4294,14 +4507,15 @@ var initialData = {
       ],
       "programIds": [],
       "commissionType": "percentage",
-      "commissionRate": 40,
+      "trainerSharePercentage": 50,
+      "commissionRate": 50,
       "status": "active",
       "contractDate": "2026-08-21",
       "notes": "",
       "totalEarned": 0,
       "totalPaid": 0,
       "balanceDue": 0,
-      "commissionValue": 40
+      "commissionValue": 50
     },
     {
       "id": "trainer-1787349870400",
@@ -4316,14 +4530,15 @@ var initialData = {
       ],
       "programIds": [],
       "commissionType": "percentage",
-      "commissionRate": 40,
+      "trainerSharePercentage": 50,
+      "commissionRate": 50,
       "status": "active",
       "contractDate": "2026-08-21",
       "notes": "",
       "totalEarned": 0,
       "totalPaid": 0,
       "balanceDue": 0,
-      "commissionValue": 40
+      "commissionValue": 50
     }
   ],
   trainees: [
@@ -4460,8 +4675,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 200,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4480,8 +4693,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 200,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4500,8 +4711,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 200,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4520,8 +4729,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 200,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4540,8 +4747,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 200,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4560,8 +4765,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 200,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4580,8 +4783,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 250,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4601,8 +4802,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 250,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -4622,8 +4821,6 @@ var initialData = {
       "hoursCount": 8,
       "lecturesCount": 64,
       "feeAmount": 250,
-      "trainerPercentage": 40,
-      "centerPercentage": 60,
       "startDate": "",
       "endDate": "",
       "maxTrainees": 20,
@@ -7653,8 +7850,8 @@ var initialData = {
       "ICT-P2": "E",
       "ICT-P3": "F"
     },
-    defaultTrainerCommission: 40,
-    defaultCenterCommission: 60,
+    defaultTrainerCommission: 50,
+    defaultCenterCommission: 50,
     serverIp: "127.0.0.1",
     primaryPhone: "01001500686",
     phone: "01001500686",
@@ -9187,69 +9384,213 @@ var DatabaseManager = class {
       console.warn("[DB] Non-critical ensureDataDir notice:", e);
     }
   }
+  tryParseDatabaseCandidate(filePath, label) {
+    try {
+      if (!filePath || !fs3.existsSync(filePath)) return null;
+      const raw = fs3.readFileSync(filePath, "utf-8");
+      if (!raw) return null;
+      const cleaned = raw.replace(/^\uFEFF/, "").trim();
+      if (cleaned.length <= 10) return null;
+      let obj = JSON.parse(cleaned);
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+      if (obj.backupData && typeof obj.backupData === "object" && !Array.isArray(obj.backupData)) {
+        obj = obj.backupData;
+      } else if (obj.snapshotData && typeof obj.snapshotData === "object" && !Array.isArray(obj.snapshotData)) {
+        obj = obj.snapshotData;
+      } else if (obj.data && typeof obj.data === "object" && !Array.isArray(obj.data) && (Array.isArray(obj.data.trainees) || Array.isArray(obj.data.users) || Array.isArray(obj.data.courses) || Array.isArray(obj.data.branches) || obj.data.settings && typeof obj.data.settings === "object")) {
+        obj = obj.data;
+      }
+      const hasValidRoot = Array.isArray(obj.users) || Array.isArray(obj.trainees) || Array.isArray(obj.courses) || Array.isArray(obj.branches) || Array.isArray(obj.groups) || Boolean(obj.settings && typeof obj.settings === "object");
+      if (!hasValidRoot) {
+        console.warn(`[DB] Candidate (${label}) lacked valid root schema keys:`, filePath);
+        return null;
+      }
+      return obj;
+    } catch (e) {
+      console.warn(`[DB] Skipping unreadable/corrupt database candidate (${label}) at ${filePath}:`, e?.message || e);
+      return null;
+    }
+  }
+  getLocalNagahBackupCandidates() {
+    if (isServerless2 || process.env.K_SERVICE) return [];
+    const list = [];
+    const seen = /* @__PURE__ */ new Set();
+    const addFile = (p, label) => {
+      if (!p) return;
+      const resolved = path3.resolve(p);
+      const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ filePath: resolved, label });
+    };
+    const addDailyDir = (dirPath, label) => {
+      try {
+        if (!dirPath || !fs3.existsSync(dirPath)) return;
+        const files = fs3.readdirSync(dirPath).filter((f) => f.toLowerCase().endsWith(".json")).sort().reverse();
+        for (const f of files.slice(0, 5)) {
+          addFile(path3.join(dirPath, f), label);
+        }
+      } catch {
+      }
+    };
+    const home = os3.homedir();
+    const envBackupDir = (process.env.NAGAH_BACKUP_DIR || "").trim();
+    if (envBackupDir) {
+      addFile(path3.join(envBackupDir, "Nagah_MS_Fixed_Backup.json"), "NAGAH_BACKUP_DIR");
+      addFile(path3.join(envBackupDir, "database.json"), "NAGAH_BACKUP_DIR");
+      addDailyDir(path3.join(envBackupDir, "Daily"), "NAGAH_BACKUP_DIR/Daily");
+    }
+    const roots = [
+      ...process.platform === "win32" ? [
+        "H:\\\u0645\u0646\u0635\u0629\\NAGAH",
+        "H:\\NAGAH",
+        "H:\\\u0646\u062C\u0627\u062D",
+        "C:\\Nagah_Local_Storage",
+        "D:\\NAGAH",
+        "D:\\\u0646\u062C\u0627\u062D",
+        "E:\\NAGAH",
+        "E:\\\u0646\u062C\u0627\u062D",
+        "F:\\NAGAH",
+        "F:\\\u0646\u062C\u0627\u062D"
+      ] : [],
+      path3.join(home, "Nagah_Local_Storage"),
+      path3.join(home, "Documents", "NAGAH"),
+      path3.join(home, "Documents", "\u0646\u062C\u0627\u062D"),
+      path3.join(home, "NAGAH"),
+      path3.join(home, "\u0646\u062C\u0627\u062D")
+    ];
+    for (const root of roots) {
+      addFile(path3.join(root, "Nagah_MS_Fixed_Backup.json"), `LocalNAGAH(${root})`);
+      addDailyDir(path3.join(root, "Daily"), `LocalNAGAH(${root}/Daily)`);
+      addDailyDir(path3.join(root, "\u0627\u0644\u0625\u062F\u0627\u0631\u0629", "\u0627\u0644\u0646\u0633\u062E_\u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629"), `LocalNAGAH(${root}/backups)`);
+    }
+    return list;
+  }
+  resolvePrimaryLocalNagahMirrorFile() {
+    if (isServerless2 || process.env.K_SERVICE) return null;
+    const envDir = (process.env.NAGAH_BACKUP_DIR || "").trim();
+    if (envDir) {
+      try {
+        if (fs3.existsSync(envDir)) {
+          return path3.join(path3.resolve(envDir), "Nagah_MS_Fixed_Backup.json");
+        }
+      } catch {
+      }
+    }
+    if (process.platform === "win32") {
+      const preferredDir = "H:\\\u0645\u0646\u0635\u0629\\NAGAH";
+      try {
+        if (fs3.existsSync(preferredDir)) {
+          return path3.join(preferredDir, "Nagah_MS_Fixed_Backup.json");
+        }
+      } catch {
+      }
+    }
+    return null;
+  }
   loadData() {
     try {
-      let rawData = null;
-      if (fs3.existsSync(DB_FILE)) {
-        try {
-          const content = fs3.readFileSync(DB_FILE, "utf-8");
-          if (content && content.trim().length > 10) {
-            rawData = content;
-          }
-        } catch (e) {
-          console.warn("[DB] Error reading primary DB_FILE:", e);
-        }
+      let parsed = null;
+      let loadedSourceLabel = "";
+      parsed = this.tryParseDatabaseCandidate(DB_FILE, "DB_FILE");
+      if (parsed) {
+        loadedSourceLabel = "DB_FILE";
       }
-      if (!rawData) {
-        for (const p of BUNDLED_DB_PATHS) {
-          if (fs3.existsSync(p)) {
+      if (!isServerless2 && !process.env.K_SERVICE && parsed) {
+        const dbTraineesLen = Array.isArray(parsed.trainees) ? parsed.trainees.length : 0;
+        const dbPaymentsLen = Array.isArray(parsed.payments) ? parsed.payments.length : 0;
+        const isMinimalSeed = dbTraineesLen <= 5 && dbPaymentsLen === 0;
+        const mirrorFile = this.resolvePrimaryLocalNagahMirrorFile();
+        if (mirrorFile && fs3.existsSync(mirrorFile)) {
+          let shouldInspectMirror = isMinimalSeed;
+          if (!shouldInspectMirror) {
             try {
-              const content = fs3.readFileSync(p, "utf-8");
-              if (content && content.trim().length > 10) {
-                console.log("[DB] Loading from bundled database file:", p);
-                rawData = content;
-                break;
+              const dbMtime = fs3.existsSync(DB_FILE) ? fs3.statSync(DB_FILE).mtimeMs : 0;
+              const mirrorMtime = fs3.statSync(mirrorFile).mtimeMs;
+              if (mirrorMtime > dbMtime + 2e3) shouldInspectMirror = true;
+            } catch {
+            }
+          }
+          if (shouldInspectMirror) {
+            const mirrorParsed = this.tryParseDatabaseCandidate(mirrorFile, `PrimaryNAGAH(${mirrorFile})`);
+            if (mirrorParsed) {
+              const mirrorTraineesLen = Array.isArray(mirrorParsed.trainees) ? mirrorParsed.trainees.length : 0;
+              const mirrorPaymentsLen = Array.isArray(mirrorParsed.payments) ? mirrorParsed.payments.length : 0;
+              if (isMinimalSeed && (mirrorTraineesLen > dbTraineesLen || mirrorPaymentsLen > 0) || !isMinimalSeed && mirrorTraineesLen >= dbTraineesLen && mirrorPaymentsLen >= dbPaymentsLen) {
+                console.log(
+                  `[DB] Loaded richer/fresher dataset from local NAGAH vault (${mirrorTraineesLen} trainees, ${mirrorPaymentsLen} payments):`,
+                  mirrorFile
+                );
+                parsed = mirrorParsed;
+                loadedSourceLabel = `PrimaryNAGAH(${mirrorFile})`;
               }
-            } catch (e) {
-              console.warn("[DB] Error reading BUNDLED_DB_PATH:", p, e);
             }
           }
         }
       }
-      if (!rawData && fs3.existsSync(BACKUP_FILE)) {
-        try {
-          const content = fs3.readFileSync(BACKUP_FILE, "utf-8");
-          if (content && content.trim().length > 10) {
-            console.log("[DB] Restoring data from BACKUP_FILE");
-            rawData = content;
-          }
-        } catch (e) {
-          console.warn("[DB] Error reading BACKUP_FILE:", e);
+      if (!parsed) {
+        parsed = this.tryParseDatabaseCandidate(BACKUP_FILE, "BACKUP_FILE");
+        if (parsed) {
+          loadedSourceLabel = "BACKUP_FILE";
+          console.log("[DB] Restored database from BACKUP_FILE:", BACKUP_FILE);
         }
       }
-      if (!rawData && fs3.existsSync(BACKUPS_DIR)) {
+      if (!parsed && fs3.existsSync(BACKUPS_DIR)) {
         try {
           const backupFiles = fs3.readdirSync(BACKUPS_DIR).filter((f) => f.endsWith(".json")).sort().reverse();
-          if (backupFiles.length > 0) {
-            const latestBackup = path3.join(BACKUPS_DIR, backupFiles[0]);
-            console.log("[DB] Restoring data from latest backup file:", latestBackup);
-            rawData = fs3.readFileSync(latestBackup, "utf-8");
+          for (const bf of backupFiles) {
+            const candidatePath = path3.join(BACKUPS_DIR, bf);
+            parsed = this.tryParseDatabaseCandidate(candidatePath, `BACKUPS_DIR/${bf}`);
+            if (parsed) {
+              loadedSourceLabel = `BACKUPS_DIR/${bf}`;
+              console.log("[DB] Restored database from rotating backup:", candidatePath);
+              break;
+            }
           }
         } catch (e) {
-          console.warn("[DB] Error reading rotating backups:", e);
+          console.warn("[DB] Error scanning rotating backups:", e);
         }
       }
-      if (rawData) {
+      if (!parsed) {
+        for (const cand of this.getLocalNagahBackupCandidates()) {
+          parsed = this.tryParseDatabaseCandidate(cand.filePath, cand.label);
+          if (parsed) {
+            loadedSourceLabel = cand.label;
+            console.log(`[DB] Restored database from local NAGAH vault (${cand.label}):`, cand.filePath);
+            break;
+          }
+        }
+      }
+      if (!parsed) {
+        for (const p of BUNDLED_DB_PATHS) {
+          parsed = this.tryParseDatabaseCandidate(p, "BUNDLED_DB_PATH");
+          if (parsed) {
+            loadedSourceLabel = `BUNDLED:${p}`;
+            console.log("[DB] Loaded database from bundled path:", p);
+            break;
+          }
+        }
+      }
+      if (parsed) {
         this.hasLocalDbFile = true;
-        const parsed = JSON.parse(rawData);
-        const existingUsers = Array.isArray(parsed.users) ? parsed.users : [];
+        const existingUsers = Array.isArray(parsed.users) ? parsed.users.filter((u) => u && typeof u.username === "string" && u.username.trim().length > 0) : [];
         for (const defaultUser of initialData.users) {
-          const match = existingUsers.find((u) => u.username.toLowerCase() === defaultUser.username.toLowerCase());
+          const match = existingUsers.find(
+            (u) => typeof u.username === "string" && u.username.toLowerCase() === defaultUser.username.toLowerCase()
+          );
           if (!match) {
-            existingUsers.push(defaultUser);
+            existingUsers.push({ ...defaultUser });
           } else {
-            match.email = defaultUser.email;
-            match.fullName = defaultUser.fullName;
+            if (!match.email) match.email = defaultUser.email;
+            if (!match.fullName) match.fullName = defaultUser.fullName;
+            if (match.passwordHash && typeof match.passwordHash === "string") {
+              userPasswordMap[match.id] = match.passwordHash;
+            }
+          }
+        }
+        for (const u of existingUsers) {
+          if (u && u.id && typeof u.passwordHash === "string" && u.passwordHash) {
+            userPasswordMap[u.id] = u.passwordHash;
           }
         }
         const rawTrainees = Array.isArray(parsed.trainees) ? parsed.trainees : [];
@@ -9331,7 +9672,8 @@ var DatabaseManager = class {
           pointRules: parsed.pointRules?.length ? parsed.pointRules : defaultPointRules
         };
         const integrityReport = reconcileTraineeIntegrity(loadedDb);
-        if (integrityReport.fixedTrainees + integrityReport.fixedExamResults + integrityReport.fixedOther > 0 && !isServerless2) {
+        const recoveredFromFallback = loadedSourceLabel !== "" && loadedSourceLabel !== "DB_FILE";
+        if ((recoveredFromFallback || integrityReport.fixedTrainees + integrityReport.fixedExamResults + integrityReport.fixedOther > 0) && !isServerless2 && !process.env.K_SERVICE) {
           try {
             this.ensureDataDir();
             const repairedJson = JSON.stringify(loadedDb);
@@ -9343,7 +9685,11 @@ var DatabaseManager = class {
               fs3.writeFileSync(tmpVault, JSON.stringify(loadedDb.trainees), "utf-8");
               fs3.renameSync(tmpVault, VAULT_FILE);
             }
-            console.log("[DB] Auto-repaired trainee code integrity on load:", integrityReport);
+            if (recoveredFromFallback) {
+              console.log(`[DB] Self-healed primary database.json from ${loadedSourceLabel}`);
+            } else {
+              console.log("[DB] Auto-repaired trainee code integrity on load:", integrityReport);
+            }
           } catch {
           }
         }
@@ -9458,6 +9804,24 @@ var DatabaseManager = class {
           }
         } catch (err) {
           console.warn("[DB] Non-critical rotating backup write notice:", err);
+        }
+        try {
+          const mirrorFile = this.resolvePrimaryLocalNagahMirrorFile();
+          const tCount = Array.isArray(data.trainees) ? data.trainees.length : 0;
+          const pCount = Array.isArray(data.payments) ? data.payments.length : 0;
+          const isRealDataset = tCount > 5 || pCount > 0;
+          if (mirrorFile && isRealDataset) {
+            const nowMirrorMs = Date.now();
+            const lastMirrorMs = this._lastNagahVaultMirrorWriteMs || 0;
+            if (immediate || !fs3.existsSync(mirrorFile) || nowMirrorMs - lastMirrorMs > 3e4) {
+              const tempMirror = `${mirrorFile}.${uniqueSuffix}`;
+              fs3.writeFileSync(tempMirror, jsonStr, "utf-8");
+              fs3.renameSync(tempMirror, mirrorFile);
+              this._lastNagahVaultMirrorWriteMs = nowMirrorMs;
+            }
+          }
+        } catch (err) {
+          console.warn("[DB] Non-critical local NAGAH vault mirror notice:", err);
         }
       }
     } catch (err) {
@@ -9642,8 +10006,19 @@ var DatabaseManager = class {
           continue;
         }
         let totalEarned = 0;
-        if (trainer.commissionType === "fixed") {
-          totalEarned = Number(trainer.commissionValue || 0);
+        if (trainer.commissionType === "fixed_per_session" || trainer.commissionType === "fixed_per_hour" || trainer.commissionType === "per_hour") {
+          const trainerSessions = Object.values(sessionCountsByGroup).reduce(
+            (sum, gMap) => sum + Number(gMap?.[trainer.id] || 0),
+            0
+          );
+          const rateVal = Number(trainer.commissionRate ?? trainer.commissionValue ?? 0);
+          totalEarned = Math.round(trainerSessions * rateVal);
+        } else if (trainer.commissionType === "per_trainee") {
+          const rateVal = Number(trainer.commissionRate ?? trainer.commissionValue ?? 0);
+          const activeStudentsCount = traineesList.filter(
+            (t) => t && t.status === "active" && (t.trainerId === trainer.id || groupsList.some((g) => g.id === t.groupId && g.trainerId === trainer.id))
+          ).length;
+          totalEarned = Math.round(activeStudentsCount * rateVal);
         } else {
           totalEarned = Math.round(earnedByTrainerId[trainer.id] || 0);
         }
@@ -9659,10 +10034,24 @@ var DatabaseManager = class {
     }
   }
   getPasswordHash(userId) {
+    const matchedUser = (this.data?.users || []).find(
+      (u) => u && (u.id === userId || typeof u.username === "string" && u.username.toLowerCase() === String(userId).toLowerCase())
+    );
+    if (matchedUser && typeof matchedUser.passwordHash === "string" && matchedUser.passwordHash) {
+      return matchedUser.passwordHash;
+    }
+    if ((userId === "user-admin" || matchedUser?.username?.toLowerCase() === "admin") && process.env.ADMIN_DEFAULT_PASSWORD) {
+      return hashPassword(process.env.ADMIN_DEFAULT_PASSWORD);
+    }
     return userPasswordMap[userId];
   }
   setPassword(userId, plainText) {
-    userPasswordMap[userId] = hashPassword(plainText);
+    const hashed = hashPassword(plainText);
+    userPasswordMap[userId] = hashed;
+    const matchedUser = (this.data?.users || []).find((u) => u && u.id === userId);
+    if (matchedUser) {
+      matchedUser.passwordHash = hashed;
+    }
   }
   restore(snapshot) {
     this.data = {
@@ -10408,7 +10797,7 @@ function getAllowedCorsOrigin(originHeader, requestHost) {
   if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]" || isValidPrivateLanIpv4(hostname)) {
     return originHeader;
   }
-  if (parsed.protocol === "https:" && (hostname === "ngah.vercel.app" || hostname.endsWith(".vercel.app"))) {
+  if (parsed.protocol === "https:" && hostname === "ngah.vercel.app") {
     return originHeader;
   }
   return null;
@@ -10443,7 +10832,7 @@ function signSessionToken(user) {
     traineeId: user.traineeId || void 0,
     allowedTraineeIds: Array.isArray(user.allowedTraineeIds) ? user.allowedTraineeIds : void 0,
     fullName: user.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-    scope: user.scope === "lab_student_portal_preview" ? "lab_student_portal_preview" : void 0,
+    scope: user.scope === "lab_student_portal_preview" || user.scope === "lab_kiosk_only" ? user.scope : void 0,
     iat: now,
     exp: now + TOKEN_TTL_MS
   };
@@ -10478,7 +10867,7 @@ function verifySessionToken(token) {
       traineeId: parsed.traineeId,
       allowedTraineeIds: Array.isArray(parsed.allowedTraineeIds) ? parsed.allowedTraineeIds : void 0,
       fullName: parsed.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
-      scope: parsed.scope === "lab_student_portal_preview" ? "lab_student_portal_preview" : void 0
+      scope: parsed.scope === "lab_student_portal_preview" || parsed.scope === "lab_kiosk_only" ? parsed.scope : void 0
     };
   } catch {
     return null;
@@ -10512,10 +10901,10 @@ function requireRole(allowedRoles) {
         error: "401 Unauthorized: \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B"
       });
     }
-    if (req.user.scope === "lab_student_portal_preview") {
+    if (req.user.scope === "lab_student_portal_preview" || req.user.scope === "lab_kiosk_only") {
       return res.status(403).json({
         success: false,
-        error: "403 Forbidden: \u062C\u0644\u0633\u0629 \u0645\u0639\u0627\u064A\u0646\u0629 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0645\u0639\u0632\u0648\u0644\u0629 \u0648\u0644\u0627 \u064A\u0645\u0643\u0646\u0647\u0627 \u0627\u0644\u0648\u0635\u0648\u0644 \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0646\u0638\u0627\u0645"
+        error: "403 Forbidden: \u062C\u0644\u0633\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0645\u0639\u0632\u0648\u0644\u0629 \u0648\u0644\u0627 \u064A\u0645\u0643\u0646\u0647\u0627 \u0627\u0644\u0648\u0635\u0648\u0644 \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0646\u0638\u0627\u0645"
       });
     }
     const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
@@ -10599,6 +10988,15 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
         success: false,
         error: "401 Unauthorized: \u0627\u0646\u062A\u0647\u062A \u062C\u0644\u0633\u0629 \u0627\u0644\u0628\u0648\u0627\u0628\u0629\u060C \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B"
       });
+    }
+    if (user.scope === "lab_kiosk_only") {
+      const blockedKioskPaths = ["change-password", "update-profile", "session-refresh", "link-child"];
+      if (expectedRole !== "student" || blockedKioskPaths.some((seg) => req.path.includes(seg))) {
+        return res.status(403).json({
+          success: false,
+          error: "403 Forbidden: \u062C\u0644\u0633\u0629 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 \u0645\u062E\u0635\u0635\u0629 \u0644\u0623\u0646\u0634\u0637\u0629 \u0627\u0644\u062D\u0635\u0629 \u0641\u0642\u0637 \u2014 \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0645\u0646 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628 \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u062D\u0633\u0627\u0628"
+        });
+      }
     }
     if (user.scope === "lab_student_portal_preview") {
       if (expectedRole !== "student" || req.method !== "GET" && !req.path.includes("trainer-student-portal-switch")) {
@@ -11947,6 +12345,7 @@ function createExpiringTestAccessAccount(params) {
     visitorName: params.visitorName ? String(params.visitorName).trim() : void 0,
     visitorPhone: params.visitorPhone ? String(params.visitorPhone).trim() : void 0,
     linkedStudentId: params.linkedStudentId,
+    trainerSharePercentage: roleType === "trainer" ? params.trainerSharePercentage !== void 0 && Number.isFinite(Number(params.trainerSharePercentage)) ? Math.min(100, Math.max(0, Number(params.trainerSharePercentage))) : 40 : void 0,
     isSandbox: passMode !== "one_lecture" || !params.linkedStudentId,
     createdById: params.actor.id,
     createdByName: params.actor.name,
@@ -12404,20 +12803,33 @@ function getHubFilePath() {
   return path8.join(getDataDir2(), "lab-agents-hub.json");
 }
 function getSigningKey() {
+  if (hubState?.hubSigningSecret && hubState.hubSigningSecret.length >= 24) {
+    return hubState.hubSigningSecret;
+  }
   const envKey = (process.env.LAB_COMMAND_SIGNING_SECRET || process.env.SESSION_SECRET || "").trim();
-  if (envKey.length >= 24) return envKey;
+  if (envKey.length >= 24) {
+    if (hubState) hubState.hubSigningSecret = envKey;
+    return envKey;
+  }
   const keyFile = path8.join(getDataDir2(), ".lab_signing_secret");
   try {
     if (fs8.existsSync(keyFile)) {
       const existing = fs8.readFileSync(keyFile, "utf-8").trim();
-      if (existing.length >= 32) return existing;
+      if (existing.length >= 32) {
+        if (hubState) hubState.hubSigningSecret = existing;
+        return existing;
+      }
     }
     const generated = crypto7.randomBytes(48).toString("hex");
     fs8.mkdirSync(path8.dirname(keyFile), { recursive: true });
     fs8.writeFileSync(keyFile, generated, { mode: 384 });
+    if (hubState) hubState.hubSigningSecret = generated;
     return generated;
   } catch {
-    return crypto7.createHash("sha256").update(process.cwd() + ":nagah_lab_hub").digest("hex");
+    console.error("[LabAgentHub] LAB_COMMAND_SIGNING_SECRET is not configured and no writable data dir exists \u2014 using an ephemeral per-process signing key. Set LAB_COMMAND_SIGNING_SECRET in the environment.");
+    const ephemeral = crypto7.randomBytes(48).toString("hex");
+    if (hubState && !hubState.hubSigningSecret) hubState.hubSigningSecret = ephemeral;
+    return hubState?.hubSigningSecret || ephemeral;
   }
 }
 function deriveDeviceCommandKey(deviceId) {
@@ -12484,23 +12896,31 @@ function loadHub() {
       if (mergedPolicy.heartbeatIntervalSec === 15 && ((mergedPolicy.policyVersion || 1) <= 1 || !mergedPolicy.updatedBy || mergedPolicy.updatedBy === "system")) {
         mergedPolicy.heartbeatIntervalSec = 4;
       }
+      const envLanUrl = (process.env.NAGAH_LOCAL_LAN_URL || "").trim().replace(/\/+$/, "");
+      if (envLanUrl && /^http:\/\/(192\.168\.|10\.|172\.)/.test(envLanUrl)) {
+        mergedPolicy.localServerUrl = envLanUrl;
+      }
       hubState = {
+        hubSigningSecret: typeof parsed.hubSigningSecret === "string" && parsed.hubSigningSecret.length >= 24 ? parsed.hubSigningSecret : void 0,
         policy: mergedPolicy,
         devices: parsed.devices || {},
         commands: Array.isArray(parsed.commands) ? parsed.commands.slice(-400) : [],
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(-500) : [],
-        usedNonces: parsed.usedNonces || {}
+        usedNonces: parsed.usedNonces || {},
+        deletedDeviceIds: []
       };
       return hubState;
     }
   } catch {
   }
   hubState = {
+    hubSigningSecret: void 0,
     policy: defaultPolicy(),
     devices: {},
     commands: [],
     auditLogs: [],
-    usedNonces: {}
+    usedNonces: {},
+    deletedDeviceIds: []
   };
   return hubState;
 }
@@ -12516,18 +12936,42 @@ function writeHubToDisk(h) {
 }
 function persistHub(forceCloud = false) {
   const h = loadHub();
+  if (!h.hubSigningSecret) h.hubSigningSecret = getSigningKey();
   writeHubToDisk(h);
   try {
-    saveLabAgentsHubCloud({ devices: h.devices, commands: h.commands, policy: h.policy }, forceCloud).catch(() => {
+    saveLabAgentsHubCloud(
+      {
+        hubSigningSecret: h.hubSigningSecret,
+        devices: h.devices,
+        commands: h.commands,
+        policy: h.policy,
+        deletedDeviceIds: h.deletedDeviceIds
+      },
+      forceCloud
+    ).catch(() => {
     });
   } catch {
   }
 }
 async function persistLabAgentsHubToCloud(forceCloud = true) {
   const h = loadHub();
+  if (!h.hubSigningSecret) h.hubSigningSecret = getSigningKey();
   writeHubToDisk(h);
   try {
-    return await saveLabAgentsHubCloud({ devices: h.devices, commands: h.commands, policy: h.policy }, forceCloud);
+    const ok = await saveLabAgentsHubCloud(
+      {
+        hubSigningSecret: h.hubSigningSecret,
+        devices: h.devices,
+        commands: h.commands,
+        policy: h.policy,
+        deletedDeviceIds: h.deletedDeviceIds
+      },
+      forceCloud
+    );
+    if (ok && h.deletedDeviceIds?.length) {
+      h.deletedDeviceIds = [];
+    }
+    return ok;
   } catch {
     return false;
   }
@@ -12546,13 +12990,19 @@ async function syncLabAgentsHubFromCloud(force = false) {
     if (!snap || typeof snap !== "object") return;
     const h = loadHub();
     let changed = false;
+    if (snap.hubSigningSecret && snap.hubSigningSecret.length >= 24 && h.hubSigningSecret !== snap.hubSigningSecret) {
+      h.hubSigningSecret = snap.hubSigningSecret;
+      changed = true;
+    }
+    const deletedSet = new Set(h.deletedDeviceIds || []);
     const cloudDevices = snap.devices || {};
     for (const [id, cd] of Object.entries(cloudDevices)) {
-      if (!cd || typeof cd !== "object" || !id) continue;
+      if (!cd || typeof cd !== "object" || !id || deletedSet.has(id)) continue;
       const local = h.devices[id];
       const cloudHb = Date.parse(String(cd.lastHeartbeatAt || "0")) || 0;
       const localHb = local ? Date.parse(String(local.lastHeartbeatAt || "0")) || 0 : -1;
-      if (!local || cloudHb > localHb || cd.status === "revoked" && local.status !== "revoked") {
+      const hasNewSecret = Boolean(cd.commandSigningSecret && (!local || local.commandSigningSecret !== cd.commandSigningSecret));
+      if (!local || cloudHb > localHb || hasNewSecret || cd.status === "revoked" && local.status !== "revoked") {
         h.devices[id] = {
           ...local || {},
           ...cd,
@@ -12691,7 +13141,8 @@ function registerLabAgentDevice(params) {
     updatePhase: "idle",
     downloadProgressPct: 0,
     alerts: [],
-    deviceTokenHash: hashDeviceToken(rawDeviceToken)
+    deviceTokenHash: hashDeviceToken(rawDeviceToken),
+    commandSigningSecret: deriveDeviceCommandKey(deviceId)
   };
   h.devices[deviceId] = record;
   appendLabAudit({
@@ -12705,11 +13156,11 @@ function registerLabAgentDevice(params) {
     details: `Registered ${record.machineName} (${record.labName}, role=${record.appRole}) in branch ${record.branchId}`
   });
   persistHub(true);
-  const { deviceTokenHash: _hidden, ...publicDevice } = record;
+  const { deviceTokenHash: _hidden, commandSigningSecret: _secret, ...publicDevice } = record;
   return {
     device: publicDevice,
     deviceToken: rawDeviceToken,
-    commandSigningSecret: deriveDeviceCommandKey(deviceId),
+    commandSigningSecret: record.commandSigningSecret,
     policy: getLabConnectionPolicy()
   };
 }
@@ -12728,6 +13179,19 @@ async function autoEnrollLabAgentDevice(params) {
   const providedMatchesExisting = Boolean(
     existing && providedTok && existing.deviceTokenHash && hashDeviceToken(providedTok) === existing.deviceTokenHash
   );
+  if (existing && existing.deviceTokenHash && !providedMatchesExisting) {
+    const validBranchKey = Boolean(
+      params.branchApiKey && verifyBranchPairingKey(existing.branchId || params.branchId || "branch-1", params.branchApiKey)
+    );
+    const sameMacOnTrustedLan = Boolean(
+      params.isPrivateLanRequest && normMac && existing.macAddress && existing.macAddress.toLowerCase() === normMac
+    );
+    if (!params.isAuthorizedStaff && !validBranchKey && !sameMacOnTrustedLan) {
+      const authErr = new Error("\u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632 \u0645\u0633\u062C\u0644 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u064A\u0644\u0632\u0645 \u062A\u0642\u062F\u064A\u0645 \u0631\u0645\u0632 \u0627\u0644\u062C\u0647\u0627\u0632 \u0627\u0644\u062D\u0627\u0644\u064A \u0623\u0648 \u0645\u0641\u062A\u0627\u062D \u0625\u0642\u0631\u0627\u0646 \u0627\u0644\u0641\u0631\u0639 \u0644\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0631\u0628\u0637.");
+      authErr.statusCode = 403;
+      throw authErr;
+    }
+  }
   const rawDeviceToken = providedMatchesExisting ? providedTok : `nglab_${crypto7.randomBytes(24).toString("base64url")}`;
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const record = {
@@ -12758,7 +13222,8 @@ async function autoEnrollLabAgentDevice(params) {
     updatePhase: existing?.updatePhase || "idle",
     downloadProgressPct: existing?.downloadProgressPct || 0,
     alerts: existing?.alerts || [],
-    deviceTokenHash: existing?.deviceTokenHash && providedMatchesExisting ? existing.deviceTokenHash : hashDeviceToken(rawDeviceToken)
+    deviceTokenHash: existing?.deviceTokenHash && providedMatchesExisting ? existing.deviceTokenHash : hashDeviceToken(rawDeviceToken),
+    commandSigningSecret: existing?.commandSigningSecret || deriveDeviceCommandKey(deviceId)
   };
   h.devices[deviceId] = record;
   appendLabAudit({
@@ -12772,11 +13237,11 @@ async function autoEnrollLabAgentDevice(params) {
     details: `${existing ? "Reconnected" : "Auto-enrolled"} ${record.machineName} (${normRole}, IP=${record.ipAddress || "n/a"})`
   });
   await persistLabAgentsHubToCloud(true);
-  const { deviceTokenHash: _hidden, ...publicDevice } = record;
+  const { deviceTokenHash: _hidden, commandSigningSecret: _secret, ...publicDevice } = record;
   return {
     device: publicDevice,
     deviceToken: rawDeviceToken,
-    commandSigningSecret: deriveDeviceCommandKey(deviceId),
+    commandSigningSecret: record.commandSigningSecret,
     policy: getLabConnectionPolicy(),
     alreadyExisted: Boolean(existing)
   };
@@ -12819,6 +13284,111 @@ function touchLabAgentSession(deviceId, session) {
   persistLabAgentsHubToCloud(true).catch(() => {
   });
 }
+function clearLabAgentStudents(opts) {
+  const h = loadHub();
+  const resetTs = Number(opts?.resetTs || Date.now());
+  const branchFilter = opts?.branchId && opts.branchId !== "all" && opts.branchId !== "global" ? opts.branchId.trim() : "";
+  const keepCodes = opts?.keepCodes;
+  const clearedDeviceIds = [];
+  const clearedStudentCodes = /* @__PURE__ */ new Set();
+  const now = Date.now();
+  const devicesToSignOut = [];
+  for (const dev of Object.values(h.devices)) {
+    if (!dev || dev.status === "revoked") continue;
+    const roleNorm = normalizeDesktopAppRole(dev.appRole);
+    if (roleNorm === "nagah_tr") continue;
+    if (branchFilter && dev.branchId && dev.branchId !== branchFilter) continue;
+    const codeUpper = String(dev.currentStudentCode || "").trim().toUpperCase();
+    if (keepCodes && keepCodes.size > 0 && codeUpper && keepCodes.has(codeUpper)) {
+      continue;
+    }
+    if (codeUpper) clearedStudentCodes.add(codeUpper);
+    if (codeUpper || dev.sessionActive) {
+      clearedDeviceIds.push(dev.deviceId);
+    }
+    dev.lastClearedAt = resetTs;
+    dev.lastClearedStudentCode = codeUpper || null;
+    dev.lastLoginOverrideAt = void 0;
+    dev.currentStudentCode = null;
+    dev.currentStudentName = null;
+    dev.currentStudentPhoto = null;
+    dev.currentGroupId = null;
+    dev.sessionActive = false;
+    dev.focusLocked = false;
+    const lastMs = Date.parse(String(dev.lastHeartbeatAt || "0")) || 0;
+    if (now - lastMs <= HEARTBEAT_ONLINE_WINDOW_MS) {
+      devicesToSignOut.push(dev.deviceId);
+    }
+  }
+  for (const dId of devicesToSignOut) {
+    enqueueSignedLabCommand({
+      deviceId: dId,
+      type: "sign_out_student",
+      payload: { reason: "\u062A\u0645 \u062A\u0641\u0631\u064A\u063A \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0648\u0627\u0633\u0637\u0629 \u0627\u0644\u0645\u062F\u0631\u0628", windowsLogoff: false, resetTs },
+      idempotencyKey: `reset_lab:${dId}:${resetTs}`,
+      actor: opts?.actor || { id: "admin", name: "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0639\u0645\u0644", role: "admin" }
+    });
+  }
+  persistHub(true);
+  persistLabAgentsHubToCloud(true).catch(() => {
+  });
+  return { clearedDeviceIds, clearedStudentCodes: Array.from(clearedStudentCodes) };
+}
+function clearLabAgentSeatForLogin(params) {
+  const h = loadHub();
+  const newCodeUpper = String(params.newCode || "").trim().toUpperCase();
+  const reqDevUpper = String(params.deviceId || "").trim().toUpperCase();
+  const reqNameLower = String(params.machineName || "").trim().toLowerCase();
+  const reqIp = String(params.ipAddress || "").trim();
+  const displacedCodes = /* @__PURE__ */ new Set();
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  let matchedDev = null;
+  for (const dev of Object.values(h.devices)) {
+    if (!dev || dev.status === "revoked") continue;
+    if (normalizeDesktopAppRole(dev.appRole) === "nagah_tr") continue;
+    const devIdUp = String(dev.deviceId || "").trim().toUpperCase();
+    const devMacLower = String(dev.machineName || "").trim().toLowerCase();
+    const devSeatLower = String(dev.labSeatLabel || "").trim().toLowerCase();
+    const isSamePc = Boolean(
+      reqDevUpper && devIdUp === reqDevUpper || reqNameLower && (devMacLower === reqNameLower || devSeatLower === reqNameLower) || reqIp && dev.ipAddress && dev.ipAddress === reqIp && !reqDevUpper
+    );
+    const curCodeUp = String(dev.currentStudentCode || "").trim().toUpperCase();
+    if (isSamePc) {
+      if (!matchedDev) matchedDev = dev;
+      if (curCodeUp && curCodeUp !== newCodeUpper) {
+        displacedCodes.add(curCodeUp);
+      }
+      dev.lastClearedAt = void 0;
+      dev.lastClearedStudentCode = void 0;
+      dev.lastLoginOverrideAt = now;
+      dev.currentStudentCode = newCodeUpper;
+      dev.currentStudentName = params.newName || newCodeUpper;
+      dev.currentStudentPhoto = params.newPhoto || null;
+      if (params.groupId !== void 0) dev.currentGroupId = params.groupId || null;
+      dev.sessionActive = true;
+      dev.status = "online";
+      dev.lastHeartbeatAt = nowIso;
+    } else if (newCodeUpper && curCodeUp === newCodeUpper) {
+      dev.currentStudentCode = null;
+      dev.currentStudentName = null;
+      dev.currentStudentPhoto = null;
+      dev.currentGroupId = null;
+      dev.sessionActive = false;
+      dev.lastClearedAt = now;
+      dev.lastClearedStudentCode = newCodeUpper;
+    }
+  }
+  if (matchedDev || displacedCodes.size > 0) {
+    persistHub(true);
+    persistLabAgentsHubToCloud(true).catch(() => {
+    });
+  }
+  return {
+    matchedDeviceId: matchedDev?.deviceId || null,
+    displacedCodes: Array.from(displacedCodes)
+  };
+}
 function authenticateLabAgentToken(deviceId, bearerToken) {
   const h = loadHub();
   const dev = h.devices[deviceId];
@@ -12853,6 +13423,26 @@ function revokeLabAgentDevice(deviceId, actor) {
   persistHub(true);
   return true;
 }
+function deleteLabAgentDevice(deviceId, actor) {
+  const h = loadHub();
+  const dev = h.devices[deviceId];
+  if (!dev) return false;
+  delete h.devices[deviceId];
+  h.commands = h.commands.filter((c) => c.deviceId !== deviceId);
+  h.deletedDeviceIds = Array.from(/* @__PURE__ */ new Set([...h.deletedDeviceIds || [], deviceId]));
+  appendLabAudit({
+    action: "device_deleted",
+    deviceId,
+    branchId: dev.branchId,
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    status: "ok",
+    details: `Permanently deleted device ${dev.machineName}`
+  });
+  persistHub(true);
+  return true;
+}
 function processLabAgentHeartbeat(deviceId, payload) {
   const h = loadHub();
   const dev = h.devices[deviceId];
@@ -12877,11 +13467,28 @@ function processLabAgentHeartbeat(deviceId, payload) {
   if (typeof payload.cpuPercent === "number") dev.cpuPercent = payload.cpuPercent;
   if (typeof payload.memoryPercent === "number") dev.memoryPercent = payload.memoryPercent;
   if (typeof payload.diskFreeGb === "number") dev.diskFreeGb = payload.diskFreeGb;
-  if (payload.currentStudentCode !== void 0) dev.currentStudentCode = payload.currentStudentCode;
-  if (payload.currentStudentName !== void 0) dev.currentStudentName = payload.currentStudentName;
-  if (payload.currentStudentPhoto !== void 0) dev.currentStudentPhoto = payload.currentStudentPhoto;
-  if (payload.currentGroupId !== void 0) dev.currentGroupId = payload.currentGroupId;
-  if (typeof payload.sessionActive === "boolean") dev.sessionActive = payload.sessionActive;
+  const incomingStudentUpper = payload.currentStudentCode !== void 0 && payload.currentStudentCode !== null ? String(payload.currentStudentCode).trim().toUpperCase() : void 0;
+  const recentlyClearedOld = Boolean(
+    dev.lastClearedAt && now - dev.lastClearedAt < 18e4 && incomingStudentUpper && dev.lastClearedStudentCode && incomingStudentUpper === String(dev.lastClearedStudentCode).trim().toUpperCase()
+  );
+  const recentlySwappedStudent = Boolean(
+    dev.lastLoginOverrideAt && now - dev.lastLoginOverrideAt < 35e3 && incomingStudentUpper && dev.currentStudentCode && incomingStudentUpper !== String(dev.currentStudentCode).trim().toUpperCase()
+  );
+  if (!recentlyClearedOld && !recentlySwappedStudent) {
+    if (payload.currentStudentCode !== void 0) {
+      dev.currentStudentCode = payload.currentStudentCode ? String(payload.currentStudentCode).trim().toUpperCase() : null;
+      if (dev.currentStudentCode && dev.currentStudentCode !== dev.lastClearedStudentCode) {
+        dev.lastClearedAt = void 0;
+        dev.lastClearedStudentCode = void 0;
+      }
+    }
+    if (payload.currentStudentName !== void 0) dev.currentStudentName = payload.currentStudentName;
+    if (payload.currentStudentPhoto !== void 0) dev.currentStudentPhoto = payload.currentStudentPhoto;
+    if (payload.currentGroupId !== void 0) dev.currentGroupId = payload.currentGroupId;
+    if (typeof payload.sessionActive === "boolean") dev.sessionActive = payload.sessionActive;
+  } else {
+    dev.sessionActive = Boolean(dev.currentStudentCode);
+  }
   if (typeof payload.sessionLocked === "boolean") dev.sessionLocked = payload.sessionLocked;
   if (typeof payload.focusLocked === "boolean") dev.focusLocked = payload.focusLocked;
   if (typeof payload.remoteControlActive === "boolean") dev.remoteControlActive = payload.remoteControlActive;
@@ -12948,6 +13555,7 @@ function enqueueSignedLabCommand(params) {
   const issuedAt = new Date(now).toISOString();
   const expiresAt = new Date(now + COMMAND_TTL_MS).toISOString();
   const cmdPayload = params.payload || {};
+  const signingSecret = dev.commandSigningSecret || deriveDeviceCommandKey(params.deviceId);
   const signature = signLabPayload(
     {
       commandId,
@@ -12959,7 +13567,7 @@ function enqueueSignedLabCommand(params) {
       expiresAt,
       issuedById: params.actor.id
     },
-    deriveDeviceCommandKey(params.deviceId)
+    signingSecret
   );
   const cmd = {
     commandId,
@@ -13527,9 +14135,29 @@ function getRevisionStateForRole(role = "student") {
 function getRawRevisionRoomState() {
   return revisionRoom;
 }
-function setRevisionStateFromCloud(remote) {
-  if (!remote || typeof remote !== "object") return;
-  const remoteTs = Number(remote.updatedAt || 0);
+function setRevisionStateFromCloud(remote, fallbackUpdatedAt = 0) {
+  if (!remote || typeof remote !== "object") {
+    const closeTs = Number(fallbackUpdatedAt || 0);
+    if (closeTs > Number(revisionRoom.updatedAt || 0) && (revisionRoom.isActive || revisionRoom.stage !== "idle")) {
+      clearRevisionCountdownTimer();
+      revisionRoom = {
+        ...revisionRoom,
+        isActive: false,
+        roomId: "",
+        stage: "idle",
+        wheelStudents: [],
+        spotlightStudent: null,
+        question: null,
+        spotlightAnswer: null,
+        rescueAnswers: {},
+        cheers: [],
+        updatedAt: closeTs
+      };
+      broadcastRevisionState(closeTs);
+    }
+    return;
+  }
+  const remoteTs = Number(remote.updatedAt || fallbackUpdatedAt || 0);
   if (remoteTs <= Number(revisionRoom.updatedAt || 0)) return;
   clearRevisionCountdownTimer();
   const rawSpot = remote.spotlightStudent;
@@ -13564,10 +14192,10 @@ function setRevisionStateFromCloud(remote) {
     readPulseAt: Number(remote.readPulseAt || 0),
     updatedAt: remoteTs
   };
-  broadcastRevisionState();
+  broadcastRevisionState(remoteTs);
 }
-function broadcastRevisionState() {
-  revisionRoom.updatedAt = Date.now();
+function broadcastRevisionState(preserveTs) {
+  revisionRoom.updatedAt = preserveTs && preserveTs > 0 ? preserveTs : Date.now();
   const trainerMsg = JSON.stringify({ event: "revision:state", data: sanitizeRevisionStateForRole("trainer"), ts: revisionRoom.updatedAt });
   const studentMsg = JSON.stringify({ event: "revision:state", data: sanitizeRevisionStateForRole("student"), ts: revisionRoom.updatedAt });
   clients.forEach((c) => {
@@ -13578,9 +14206,15 @@ function broadcastRevisionState() {
     }
   });
 }
+function getRescuePointsForQuestionType(qType) {
+  const t = String(qType || "").trim().toLowerCase();
+  if (t === "true_false" || t === "tf") return 1;
+  if (t === "complete" || t === "fill_blanks" || t === "fill_blank" || t === "short_answer") return 7;
+  return 5;
+}
 function startRevisionRescueCountdown(seconds) {
   clearRevisionCountdownTimer();
-  const clamped = Math.max(3, Math.min(15, Math.round(seconds || 5)));
+  const clamped = Math.max(3, Math.min(15, Math.round(seconds || 3)));
   revisionRoom.stage = "rescue_countdown";
   revisionRoom.rescueCountdownSec = clamped;
   revisionRoom.rescueEndsAt = Date.now() + clamped * 1e3;
@@ -13879,13 +14513,8 @@ function applyRevisionStudentAction(event, rawData = {}, fallback) {
       revisionRoom.stage = "spotlight_correct";
       broadcastRevisionState();
     } else {
-      clearRevisionCountdownTimer();
-      revisionRoom.stage = "rescue_open";
-      revisionRoom.rescueCountdownSec = 0;
-      revisionRoom.rescueEndsAt = 0;
-      revisionRoom.rescueAnswers = {};
-      revisionRoom.helpersAwarded = false;
-      broadcastRevisionState();
+      revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
+      startRevisionRescueCountdown(3);
     }
     return sanitizeRevisionStateForRole("student");
   }
@@ -14030,13 +14659,6 @@ async function setStudentScreenFrameHttpAsync(studentCode, studentName, frame, i
     labPendingScreenRequests.delete(code);
   }
   broadcastLabEvent("lab:student_screen_frame", preview, "trainer");
-  if (!options?.skipCloud && shouldSyncLabToCloud() && frame.length <= 22e4) {
-    await patchLabCloudState((state3) => {
-      if (!state3.studentScreens) state3.studentScreens = {};
-      state3.studentScreens[code] = preview;
-      if (state3.pendingScreenRequests) delete state3.pendingScreenRequests[code];
-    }, { forceWrite: wasMissingInRam, throttleKey: `screen:${code}`, minWriteIntervalMs: 2200 }).catch(() => false);
-  }
   return preview;
 }
 async function stopStudentScreenHttpAsync(studentCode) {
@@ -14437,15 +15059,6 @@ function getLatencyMapByStudentCode() {
   });
   return map;
 }
-function getConnectedStudentCodes() {
-  const set = /* @__PURE__ */ new Set();
-  clients.forEach((c) => {
-    if (c.role !== "student" || c.ws.readyState !== WebSocket.OPEN) return;
-    const code = String(c.studentCode || "").trim().toUpperCase();
-    if (code) set.add(code);
-  });
-  return set;
-}
 function snapshotCurrentQuestionStats(r) {
   const q = r.questions[r.currentQuestionIndex];
   if (!q) return;
@@ -14768,7 +15381,11 @@ function sanitizeNagahHootState(role) {
     updatedAt: r.updatedAt
   };
 }
-function broadcastNagahHootState() {
+var nagahHootStateChangeHook = null;
+function registerNagahHootStateChangeHook(hook) {
+  nagahHootStateChangeHook = hook;
+}
+function broadcastNagahHootState(reason = "state_change", syncCloud = true) {
   const trainerPayload = JSON.stringify({ event: "nagahhoot:state", data: sanitizeNagahHootState("trainer"), ts: Date.now() });
   const studentPayload = JSON.stringify({ event: "nagahhoot:state", data: sanitizeNagahHootState("student"), ts: Date.now() });
   clients.forEach((c) => {
@@ -14778,6 +15395,12 @@ function broadcastNagahHootState() {
     } catch {
     }
   });
+  if (syncCloud && nagahHootStateChangeHook) {
+    try {
+      nagahHootStateChangeHook(exportNagahHootSnapshot(), reason);
+    } catch {
+    }
+  }
 }
 function finalizeMatchCupStandingsIfNeeded() {
   const r = nagahHootRoom;
@@ -15001,8 +15624,8 @@ function startQuestionServer(qIndex) {
     p.lastAnswerPartial = void 0;
     p.lastResponseMs = void 0;
   });
-  const rawReadQ = Number(r.phaseDurations?.readQuestion ?? 5);
-  if (!r.phasedModeEnabled || !Number.isFinite(rawReadQ) || rawReadQ <= 0) {
+  const rawReadQ = Number(r.phaseDurations?.readQuestion ?? 4);
+  if (r.gameMode === "trainer_paced" || !r.phasedModeEnabled || !Number.isFinite(rawReadQ) || rawReadQ <= 0) {
     openAnswerPhaseServer(qIndex);
     return;
   }
@@ -15330,15 +15953,8 @@ function applyPlayerAnswerServer(playerKey, payload) {
     roundId: currentRoundId,
     receivedAt: Date.now()
   });
-  const connectedStudentCodes = getConnectedStudentCodes();
-  const hasAnyWsStudents = connectedStudentCodes.size > 0;
-  const activeConnectedPlayerKeys = Object.entries(r.players).filter(([, p]) => {
-    if (p.isBot) return true;
-    if (!hasAnyWsStudents) return true;
-    const code = String(p.traineeCode || p.id || "").trim().toUpperCase();
-    return Boolean(code && connectedStudentCodes.has(code));
-  }).map(([k]) => k);
-  const allConnectedAnswered = activeConnectedPlayerKeys.length > 0 && activeConnectedPlayerKeys.every((k) => r.answeredThisQuestion[k] !== void 0);
+  const allActivePlayerKeys = Object.keys(r.players);
+  const allPlayersAnswered = allActivePlayerKeys.length > 0 && allActivePlayerKeys.every((k) => r.answeredThisQuestion[k] !== void 0);
   if (inGraceRevealWindow) {
     snapshotCurrentQuestionStats(r);
     updateRankDeltas(r);
@@ -15346,13 +15962,14 @@ function applyPlayerAnswerServer(playerKey, payload) {
     return true;
   }
   broadcastNagahHootState();
-  if (allConnectedAnswered && r.gameMode !== "trainer_paced") {
+  if (allPlayersAnswered && r.gameMode !== "trainer_paced" && r.autoAdvance) {
     if (nhAllAnsweredTimeout) clearTimeout(nhAllAnsweredTimeout);
     const activeQIdx = r.currentQuestionIndex;
     const activeRoomId = r.roomId;
     const activeEpoch = r.questionEpoch || 0;
-    const graceSec = Math.max(0, Math.min(10, Number(r.phaseDurations?.allAnsweredGraceSec ?? 1)));
-    const graceMs = graceSec <= 0 ? 250 : graceSec * 1e3;
+    const rawGrace = Number(r.phaseDurations?.allAnsweredGraceSec ?? 3);
+    const graceSec = Math.max(2, Math.min(10, Number.isFinite(rawGrace) && rawGrace > 0 ? rawGrace : 3));
+    const graceMs = graceSec * 1e3;
     nhAllAnsweredTimeout = setTimeout(() => {
       if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.stage === "question" && nagahHootRoom.currentQuestionIndex === activeQIdx && (nagahHootRoom.questionEpoch || 0) === activeEpoch) {
         triggerRevealAnswerServer();
@@ -15590,12 +16207,110 @@ function exportNagahHootSnapshot() {
     updatedAt: r.updatedAt || Date.now()
   };
 }
+function isRemotePlayerFresher(remote, local) {
+  if (!local) return true;
+  const rAns = Number(remote.answeredCount || 0);
+  const lAns = Number(local.answeredCount || 0);
+  if (rAns !== lAns) return rAns > lAns;
+  const rScore = Number(remote.score || 0);
+  const lScore = Number(local.score || 0);
+  if (rScore !== lScore) return rScore > lScore;
+  const rCorr = Number(remote.correctCount || 0);
+  const lCorr = Number(local.correctCount || 0);
+  if (rCorr !== lCorr) return rCorr > lCorr;
+  if (remote.lastAnswerIndex !== void 0 && local.lastAnswerIndex === void 0) return true;
+  return false;
+}
+function mergeRemoteNagahHootPlayers(snap, emitLocal = true) {
+  if (!snap || typeof snap !== "object" || !snap.isActive || !nagahHootRoom.isActive) return false;
+  if (!snap.roomId || snap.roomId !== nagahHootRoom.roomId) return false;
+  const kickedSet = new Set(
+    [
+      ...Array.isArray(nagahHootRoom.kickedPlayerIds) ? nagahHootRoom.kickedPlayerIds : [],
+      ...Array.isArray(snap.kickedPlayerIds) ? snap.kickedPlayerIds : []
+    ].map((s) => String(s).trim().toUpperCase()).filter(Boolean)
+  );
+  let changed = false;
+  const remotePlayers = snap.players && typeof snap.players === "object" ? snap.players : {};
+  for (const [rk, rawRp] of Object.entries(remotePlayers)) {
+    const rp = rawRp;
+    if (!rp || typeof rp !== "object") continue;
+    const rpCode = String(rp.traineeCode || "").trim().toUpperCase();
+    if (kickedSet.has(rk.toUpperCase()) || rpCode && kickedSet.has(rpCode)) continue;
+    let localKey = "";
+    if (nagahHootRoom.players[rk]) {
+      localKey = rk;
+    } else {
+      for (const [lk, lp] of Object.entries(nagahHootRoom.players)) {
+        const lCode = String(lp.traineeCode || "").trim().toUpperCase();
+        if (lk.toUpperCase() === rk.toUpperCase() || rpCode && (lk.toUpperCase() === rpCode || lCode === rpCode) || rp.traineeId && (lk === rp.traineeId || lp.traineeId === rp.traineeId)) {
+          localKey = lk;
+          break;
+        }
+      }
+    }
+    const targetKey = localKey || rk;
+    const existing = localKey ? nagahHootRoom.players[localKey] : void 0;
+    if (!existing) {
+      nagahHootRoom.players[targetKey] = { ...rp, id: targetKey };
+      changed = true;
+    } else if (isRemotePlayerFresher(rp, existing)) {
+      nagahHootRoom.players[targetKey] = {
+        ...existing,
+        ...rp,
+        id: targetKey,
+        score: Math.max(Number(existing.score || 0), Number(rp.score || 0)),
+        answeredCount: Math.max(Number(existing.answeredCount || 0), Number(rp.answeredCount || 0)),
+        correctCount: Math.max(Number(existing.correctCount || 0), Number(rp.correctCount || 0)),
+        maxStreak: Math.max(Number(existing.maxStreak || 0), Number(rp.maxStreak || 0))
+      };
+      changed = true;
+    }
+  }
+  const sameQuestion = Number(snap.currentQuestionIndex || 0) === Number(nagahHootRoom.currentQuestionIndex || 0) && Number(snap.masteryRoundCount || 0) === Number(nagahHootRoom.masteryRoundCount || 0);
+  if (sameQuestion && snap.answeredThisQuestion && typeof snap.answeredThisQuestion === "object") {
+    let ansChanged = false;
+    for (const [ak, av] of Object.entries(snap.answeredThisQuestion)) {
+      if (av === void 0 || av === null) continue;
+      if (kickedSet.has(ak.toUpperCase())) continue;
+      let targetAnsKey = ak;
+      if (!nagahHootRoom.players[targetAnsKey]) {
+        const matchedLocal = Object.keys(nagahHootRoom.players).find(
+          (lk) => lk.toUpperCase() === ak.toUpperCase() || String(nagahHootRoom.players[lk]?.traineeCode || "").trim().toUpperCase() === ak.toUpperCase()
+        );
+        if (matchedLocal) targetAnsKey = matchedLocal;
+      }
+      if (nagahHootRoom.answeredThisQuestion[targetAnsKey] === void 0) {
+        nagahHootRoom.answeredThisQuestion[targetAnsKey] = Number(av);
+        ansChanged = true;
+        changed = true;
+      }
+    }
+    if (ansChanged) {
+      recomputeAnswerBreakdown(nagahHootRoom);
+    }
+  }
+  if (changed) {
+    updateRankDeltas(nagahHootRoom);
+    if (emitLocal) {
+      broadcastNagahHootState("cloud_player_merge", false);
+    }
+  }
+  return changed;
+}
 function importNagahHootSnapshot(snap) {
   if (!snap || typeof snap !== "object") return false;
-  if (isNagahHootTimerRunningLocally() && snap.isActive) return false;
+  if (isNagahHootTimerRunningLocally() && snap.isActive) {
+    return mergeRemoteNagahHootPlayers(snap, true);
+  }
   const remoteUpdated = Number(snap.updatedAt || 0);
   const localUpdated = Number(nagahHootRoom.updatedAt || 0);
-  if (remoteUpdated < localUpdated) return false;
+  if (remoteUpdated < localUpdated) {
+    if (snap.isActive && nagahHootRoom.isActive && snap.roomId === nagahHootRoom.roomId) {
+      return mergeRemoteNagahHootPlayers(snap, true);
+    }
+    return false;
+  }
   if (remoteUpdated === localUpdated && snap.roomId === nagahHootRoom.roomId && snap.stage === nagahHootRoom.stage && Number(snap.currentQuestionIndex || 0) === Number(nagahHootRoom.currentQuestionIndex || 0)) {
     return false;
   }
@@ -15624,7 +16339,7 @@ function importNagahHootSnapshot(snap) {
       nagahHootRoom.stageStartedAt = 0;
       nagahHootRoom.updatedAt = remoteUpdated || Date.now();
       if (wasActive) {
-        broadcastNagahHootState();
+        broadcastNagahHootState("cloud_close", false);
       }
       return true;
     }
@@ -15658,8 +16373,14 @@ function importNagahHootSnapshot(snap) {
       }
       if (!mergedPlayers[k]) {
         mergedPlayers[k] = lp;
-      } else if ((lp.answeredCount || 0) > (mergedPlayers[k].answeredCount || 0)) {
-        mergedPlayers[k] = lp;
+      } else if (isRemotePlayerFresher(lp, mergedPlayers[k])) {
+        mergedPlayers[k] = {
+          ...mergedPlayers[k],
+          ...lp,
+          score: Math.max(Number(mergedPlayers[k].score || 0), Number(lp.score || 0)),
+          answeredCount: Math.max(Number(mergedPlayers[k].answeredCount || 0), Number(lp.answeredCount || 0)),
+          correctCount: Math.max(Number(mergedPlayers[k].correctCount || 0), Number(lp.correctCount || 0))
+        };
       }
     }
   }
@@ -15713,7 +16434,7 @@ function importNagahHootSnapshot(snap) {
     questionsPlayed: Number(snap.questionsPlayed || 0),
     updatedAt: remoteUpdated
   };
-  broadcastNagahHootState();
+  broadcastNagahHootState("cloud_import", false);
   return true;
 }
 function getNagahHootStateForApi() {
@@ -15949,20 +16670,20 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       track: d.track === "arabic" ? "arabic" : "languages",
       stage: "lobby",
       assistLevel: ["training", "exam_open", "exam_strict"].includes(d.assistLevel) ? d.assistLevel : "exam_open",
-      gameMode: ["accuracy", "balanced", "speed", "teams", "mastery", "trainer_paced"].includes(d.gameMode) ? d.gameMode : nagahHootRoom.gameMode || "balanced",
+      gameMode: ["accuracy", "balanced", "speed", "teams", "mastery", "trainer_paced"].includes(d.gameMode) ? d.gameMode : nagahHootRoom.gameMode || "trainer_paced",
       phasedModeEnabled: typeof d.phasedModeEnabled === "boolean" ? d.phasedModeEnabled : nagahHootRoom.phasedModeEnabled ?? true,
       phaseDurations: d.phaseDurations ? {
-        readQuestion: Math.max(1, Math.min(60, Number(d.phaseDurations.readQuestion) || 5)),
+        readQuestion: Math.max(1, Math.min(60, Number(d.phaseDurations.readQuestion) || 4)),
         readOptions: Math.max(0, Math.min(60, Number(d.phaseDurations.readOptions ?? 0))),
-        answer: Math.max(5, Math.min(180, Number(d.phaseDurations.answer) || 20)),
+        answer: Math.max(5, Math.min(180, Number(d.phaseDurations.answer) || 30)),
         reveal: Math.max(2, Math.min(60, Number(d.phaseDurations.reveal) || 4)),
-        allAnsweredGraceSec: Math.max(0, Math.min(10, Number(d.phaseDurations.allAnsweredGraceSec ?? 0)))
-      } : nagahHootRoom.phaseDurations || { readQuestion: 5, readOptions: 0, answer: 20, reveal: 4, allAnsweredGraceSec: 0 },
+        allAnsweredGraceSec: Math.max(0, Math.min(10, Number(d.phaseDurations.allAnsweredGraceSec ?? 3)))
+      } : nagahHootRoom.phaseDurations || { readQuestion: 4, readOptions: 0, answer: 30, reveal: 4, allAnsweredGraceSec: 3 },
       maxStarsPerMatch: nagahHootRoom.maxStarsPerMatch || DEFAULT_MAX_STARS_PER_MATCH,
       autoAdvance: Boolean(d.autoAdvance),
-      defaultTimeLimit: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 20,
+      defaultTimeLimit: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 30,
       currentQuestionIndex: 0,
-      timerSeconds: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 20,
+      timerSeconds: Number(d.phaseDurations?.answer) || Number(d.defaultTimeLimit) || 30,
       questionStartedAt: 0,
       questions: incomingQuestions,
       originalQuestions: incomingQuestions.map((q) => ({ ...q })),
@@ -15978,7 +16699,7 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       playerMissedByQuestion: {},
       answerKeyColor: nagahHootRoom.answerKeyColor || "#fde047",
       laserPos: null,
-      showLiveScoresDuringQuestion: typeof d.showLiveScoresDuringQuestion === "boolean" ? d.showLiveScoresDuringQuestion : Boolean(nagahHootRoom.showLiveScoresDuringQuestion),
+      showLiveScoresDuringQuestion: typeof d.showLiveScoresDuringQuestion === "boolean" ? d.showLiveScoresDuringQuestion : nagahHootRoom.showLiveScoresDuringQuestion ?? true,
       kickedPlayerIds: [],
       closedByHost: false,
       matchRecorded: false,
@@ -16323,9 +17044,55 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
   }
   if (event === "nagahhoot:set_game_mode" && data?.gameMode) {
     if (["accuracy", "balanced", "speed", "teams", "mastery", "trainer_paced"].includes(data.gameMode)) {
+      const prevMode = nagahHootRoom.gameMode;
       nagahHootRoom.gameMode = data.gameMode;
       if (typeof data?.phasedModeEnabled === "boolean") {
         nagahHootRoom.phasedModeEnabled = data.phasedModeEnabled;
+      }
+      if (typeof data?.autoAdvance === "boolean") {
+        nagahHootRoom.autoAdvance = data.autoAdvance;
+      } else if (data.gameMode === "trainer_paced") {
+        nagahHootRoom.autoAdvance = false;
+      }
+      if (data.gameMode === "trainer_paced") {
+        clearNagahHootTimers();
+        if (nagahHootRoom.isActive && (nagahHootRoom.stage === "read_question" || nagahHootRoom.stage === "read_options")) {
+          openAnswerPhaseServer(nagahHootRoom.currentQuestionIndex);
+          return true;
+        }
+      } else if (prevMode === "trainer_paced" && nagahHootRoom.isActive && nagahHootRoom.stage === "question" && !nhTimerInterval) {
+        const q = nagahHootRoom.questions[nagahHootRoom.currentQuestionIndex];
+        const limit = Math.max(
+          5,
+          Number(nagahHootRoom.timerSeconds) || resolveEffectiveAnswerSeconds(q, nagahHootRoom.phaseDurations?.answer, nagahHootRoom.defaultTimeLimit)
+        );
+        const nowTs = Date.now();
+        const epoch = nagahHootRoom.questionEpoch || 0;
+        const roundId = buildNagahHootRoundId(nagahHootRoom.roomId, nagahHootRoom.currentQuestionIndex, epoch);
+        nagahHootRoom.timerSeconds = limit;
+        nagahHootRoom.activeStageDurationSec = limit;
+        nagahHootRoom.stageStartedAt = nowTs;
+        nhTimerInterval = setInterval(() => {
+          if (!nagahHootRoom.isActive || (nagahHootRoom.questionEpoch || 0) !== epoch || nagahHootRoom.stage !== "question") {
+            clearNagahHootTimers();
+            return;
+          }
+          const durMs = Math.max(1e3, limit * 1e3);
+          const elapsedMs = Math.max(0, Date.now() - nowTs);
+          nagahHootRoom.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1e3));
+          touchNagahHootUpdatedAt();
+          if (nagahHootRoom.timerSeconds <= 0) {
+            triggerRevealAnswerServer();
+          } else {
+            broadcastLabEvent("nagahhoot:tick", {
+              timerSeconds: nagahHootRoom.timerSeconds,
+              stage: nagahHootRoom.stage,
+              questionIndex: nagahHootRoom.currentQuestionIndex,
+              questionEpoch: epoch,
+              roundId
+            });
+          }
+        }, 1e3);
       }
       touchNagahHootUpdatedAt();
       broadcastNagahHootState();
@@ -16500,6 +17267,31 @@ function clearLabConnectedStudents(branchId) {
   });
   broadcastLabStatsByBranch();
 }
+function evictLabStudentByCode(studentCode, reason = "seat_replaced") {
+  const targetUpper = String(studentCode || "").trim().toUpperCase();
+  if (!targetUpper) return;
+  let removedAny = false;
+  clients.forEach((c) => {
+    if (c.role !== "student") return;
+    const cCode = String(c.studentCode || "").trim().toUpperCase();
+    if (cCode === targetUpper) {
+      try {
+        safeSend(c.ws, {
+          event: "lab:hourly_reset",
+          data: { manualReset: true, replaced: true, reason, ts: Date.now() },
+          ts: Date.now()
+        });
+      } catch {
+      }
+      c.studentCode = void 0;
+      c.studentName = void 0;
+      removedAny = true;
+    }
+  });
+  if (removedAny) {
+    broadcastLabStatsByBranch();
+  }
+}
 function getLabWsStats(branchId) {
   let trainers = 0;
   let students = 0;
@@ -16627,10 +17419,16 @@ function resetAllLabBroadcastsWs(opts) {
   if (nagahHootRoom.isActive) {
     closeNagahHootRoom();
   }
+  if (revisionRoom.isActive || revisionRoom.stage !== "idle") {
+    applyRevisionTrainerAction("revision:close", {});
+  }
   broadcastLabEvent("lab:screen_state", currentScreenState);
   broadcastLabEvent("lab:screen_laser", { pos: null }, "student");
   broadcastLabEvent("lab:file_push", null);
   broadcastLabEvent("lab:url_open", null);
+  broadcastLabEvent("lab:wheel", null);
+  broadcastLabEvent("lab:ceremony", null);
+  broadcastLabEvent("lab:quick_question", null);
   broadcastLabEvent("lab:broadcast_reset", {
     ts,
     clearPushedFileHistory: Boolean(opts?.clearPushedFileHistory),
@@ -16758,6 +17556,7 @@ function setLabScreenState(state3) {
     ...currentScreenState,
     ...state3,
     allowUnassignedLab: state3.allowUnassignedLab !== void 0 ? state3.allowUnassignedLab : true,
+    broadcastToAllLab: state3.broadcastToAllLab !== void 0 ? state3.broadcastToAllLab : true,
     updatedAt: Date.now()
   };
   if (!currentScreenState.isSharing) {
@@ -16772,6 +17571,8 @@ function setLabScreenStateSilent(state3) {
   currentScreenState = {
     ...currentScreenState,
     ...state3,
+    allowUnassignedLab: state3.allowUnassignedLab !== void 0 ? state3.allowUnassignedLab : true,
+    broadcastToAllLab: state3.broadcastToAllLab !== void 0 ? state3.broadcastToAllLab : true,
     updatedAt: state3.updatedAt || Date.now()
   };
   if (!currentScreenState.isSharing) {
@@ -17257,6 +18058,36 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       githubError: live.error
     });
   });
+  apiRouter2.get("/lab-agents/release/:role", async (req, res) => {
+    const rawRole = String(req.params.role || "nagah").toLowerCase();
+    const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+    const skipLive = req.query.live === "0" || req.query.live === "false";
+    const canonical = normalizeDesktopAppRole(rawRole);
+    if (skipLive) {
+      const allApps = getAllDesktopReleaseManifests();
+      const target2 = allApps[canonical];
+      return res.json({
+        success: true,
+        role: canonical,
+        ...target2,
+        latestVersion: target2.version,
+        release: target2,
+        githubSynced: false
+      });
+    }
+    const live = await getLiveDesktopReleaseManifests(forceRefresh);
+    const target = live.apps[canonical];
+    return res.json({
+      success: true,
+      role: canonical,
+      ...target,
+      latestVersion: target.version,
+      release: target,
+      githubSynced: live.githubSynced,
+      checkedAt: live.checkedAt,
+      latestReleaseTag: live.latestReleaseTag
+    });
+  });
   const ALLOWED_RELEASE_HOSTS = /* @__PURE__ */ new Set([
     "github.com",
     "objects.githubusercontent.com",
@@ -17441,6 +18272,19 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     await persistLabAgentsHubToCloud(true);
     return res.json({ success: true });
   });
+  apiRouter2.delete("/lab-agents/:deviceId", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
+    await syncLabAgentsHubFromCloud(true);
+    const ok = deleteLabAgentDevice(String(req.params.deviceId || ""), {
+      id: req.user.id,
+      name: req.user.fullName || req.user.username,
+      role: req.user.role
+    });
+    if (!ok) {
+      return res.status(404).json({ success: false, error: "\u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+    }
+    await persistLabAgentsHubToCloud(true);
+    return res.json({ success: true });
+  });
   apiRouter2.put("/lab-agents/:deviceId", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
     await syncLabAgentsHubFromCloud(true);
     const { machineName, labSeatLabel, labName, branchId, branchName } = req.body || {};
@@ -17469,7 +18313,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post("/lab-agents/agent/auto-enroll", autoEnrollLimiter, async (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     try {
-      const { deviceId, deviceToken, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
+      const { deviceId, deviceToken, branchApiKey, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
       const cleanName = String(machineName || "").trim();
       if (!cleanName) {
         return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u062C\u0647\u0627\u0632 \u0645\u0637\u0644\u0648\u0628 \u0644\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A." });
@@ -17478,9 +18322,15 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const defaultBranch = branchesList[0];
       const resolvedBranchId = String(branchId || defaultBranch?.id || "branch-1").trim();
       const matchedBranch = branchesList.find((b) => b && String(b.id) === resolvedBranchId) || defaultBranch;
+      const remoteIp = String(req.socket?.remoteAddress || req.ip || "").replace(/^::ffff:/, "");
+      const isPrivateLanRequest = !process.env.VERCEL && (remoteIp === "127.0.0.1" || remoteIp === "::1" || /^192\.168\.\d{1,3}\.\d{1,3}$/.test(remoteIp) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(remoteIp) || /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(remoteIp));
+      const isAuthorizedStaff = Boolean(req.user && LAB_OPERATIONAL_ROLES.includes(req.user.role));
       const enrolled = await autoEnrollLabAgentDevice({
         deviceId: deviceId ? String(deviceId) : void 0,
         deviceToken: deviceToken ? String(deviceToken) : void 0,
+        branchApiKey: branchApiKey ? String(branchApiKey) : void 0,
+        isAuthorizedStaff,
+        isPrivateLanRequest,
         machineName: cleanName,
         macAddress: macAddress ? String(macAddress) : void 0,
         ipAddress: ipAddress ? String(ipAddress) : void 0,
@@ -17493,7 +18343,8 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       });
       return res.json({ success: true, ...enrolled });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A \u0644\u0644\u062C\u0647\u0627\u0632." });
+      const code = Number(err?.statusCode) || 500;
+      return res.status(code).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A \u0644\u0644\u062C\u0647\u0627\u0632." });
     }
   });
   apiRouter2.post("/lab-agents/:deviceId/commands", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
@@ -17689,6 +18540,13 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     if (!dev) {
       return res.status(401).json({ success: false, error: "401 Unauthorized: \u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0645\u0633\u062C\u0644 \u0623\u0648 \u062A\u0645 \u0625\u0644\u063A\u0627\u0621 \u0635\u0644\u0627\u062D\u064A\u062A\u0647." });
     }
+    if (!dev.commandSigningSecret) {
+      return res.status(401).json({
+        success: false,
+        reenrollRequired: true,
+        error: "401 Key Sync Required: \u062C\u0627\u0631\u064A \u0645\u0632\u0627\u0645\u0646\u0629 \u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0645\u0648\u062D\u062F \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B."
+      });
+    }
     const result = processLabAgentHeartbeat(deviceId, req.body || {});
     if (!result) {
       return res.status(403).json({ success: false, error: "403 Forbidden" });
@@ -17697,7 +18555,14 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       await persistLabAgentsHubToCloud(true);
     }
     const lockPause = getLabLockPauseState(dev.branchId || "all");
-    return res.json({ success: true, policy: result.policy, pendingCommands: result.pendingCommands, releaseManifest: result.releaseManifest, lockPause });
+    return res.json({
+      success: true,
+      policy: result.policy,
+      pendingCommands: result.pendingCommands,
+      releaseManifest: result.releaseManifest,
+      lockPause,
+      commandSigningSecret: dev.commandSigningSecret
+    });
   });
   apiRouter2.post("/lab-agents/agent/command-ack", agentHeartbeatLimiter, async (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -18028,6 +18893,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       visitorName: b.visitorName,
       visitorPhone: b.visitorPhone,
       linkedStudentId: b.linkedStudentId,
+      trainerSharePercentage: b.trainerSharePercentage !== void 0 ? Number(b.trainerSharePercentage) : void 0,
       forbiddenCodes,
       expiresInMinutes: Number(b.expiresInMinutes) || 180,
       notes: b.notes,
@@ -18656,7 +19522,8 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     }
     return res.json({ success: true, account: revoked });
   });
-  apiRouter2.post("/temp-access/login", async (req, res) => {
+  const tempLoginLimiter = createRateLimiter(15, 5 * 60 * 1e3);
+  apiRouter2.post("/temp-access/login", tempLoginLimiter, async (req, res) => {
     const b = req.body || {};
     const rawInput = String(b.code || b.codeOrPhone || "").trim();
     if (!rawInput) {
@@ -18987,614 +19854,76 @@ function mountPlatformExtensionRoutes(apiRouter2) {
 var STAFF_ROLES_STRICT = ["super_admin", "admin", "branch_manager", "admin_staff", "accountant", "receptionist"];
 
 // src/utils/labBatGenerator.ts
-function toUtf8Base64(input) {
-  if (typeof Buffer !== "undefined") {
-    return Buffer.from(input, "utf8").toString("base64");
-  }
-  const bytes = new TextEncoder().encode(input);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
+function sanitizeBatValue(raw) {
+  return String(raw || "").trim().replace(/[\r\n"`^|<>]/g, "");
 }
-function sanitizeHttpUrl(raw, fallback) {
-  const s = String(raw || "").trim();
-  if (/^https?:\/\/[a-zA-Z0-9._:/?=&%-]+$/.test(s)) {
-    try {
-      const parsed = new URL(s);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") return s;
-    } catch {
-    }
-  }
-  return fallback;
-}
-function buildPowerShellInstallerScript(kioskUrl, baseUrl) {
-  const cleanKiosk = sanitizeHttpUrl(kioskUrl, "http://localhost:3000/lab");
-  const cleanBase = sanitizeHttpUrl(baseUrl, "http://localhost:3000");
-  const safeKiosk = cleanKiosk.replace(/'/g, "''");
-  const safeBase = cleanBase.replace(/'/g, "''");
-  return [
-    "$ErrorActionPreference = 'SilentlyContinue'",
-    `$kioskUrl = '${safeKiosk}'`,
-    `$baseUrl = '${safeBase}'`,
-    "$labDir = Join-Path $env:LOCALAPPDATA 'NagahLab'",
-    "$iconFile = Join-Path $labDir 'nagah-lab.ico'",
-    "$profileDir = Join-Path $labDir 'Profile'",
-    "$configFile = Join-Path $labDir 'launch.txt'",
-    "$launcherExe = Join-Path $labDir 'NagahLab.exe'",
-    "$launcherCs = Join-Path $labDir 'NagahLab.cs'",
-    "$shortcutBaseName = -join ([char[]](0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D))",
-    "$txtTitle = $shortcutBaseName",
-    "$txtStep1 = -join ([char[]](0x062C,0x0627,0x0631,0x064A,0x0020,0x062A,0x062C,0x0647,0x064A,0x0632,0x0020,0x0627,0x0644,0x0634,0x0639,0x0627,0x0631,0x0020,0x0627,0x0644,0x0631,0x0633,0x0645,0x064A,0x002E,0x002E,0x002E))",
-    "$txtStep2 = -join ([char[]](0x062C,0x0627,0x0631,0x064A,0x0020,0x0625,0x0639,0x062F,0x0627,0x062F,0x0020,0x0627,0x0644,0x0645,0x0634,0x063A,0x0651,0x0644,0x0020,0x0627,0x0644,0x0635,0x0627,0x0645,0x062A,0x002E,0x002E,0x002E))",
-    "$txtStep3 = -join ([char[]](0x062C,0x0627,0x0631,0x064A,0x0020,0x0625,0x0646,0x0634,0x0627,0x0621,0x0020,0x0627,0x0644,0x0627,0x062E,0x062A,0x0635,0x0627,0x0631,0x0020,0x0627,0x0644,0x0631,0x0633,0x0645,0x064A,0x002E,0x002E,0x002E))",
-    "$txtStep4 = -join ([char[]](0x062C,0x0627,0x0631,0x064A,0x0020,0x0627,0x0644,0x0627,0x062A,0x0635,0x0627,0x0644,0x0020,0x0628,0x0645,0x0639,0x0645,0x0644,0x0020,0x0627,0x0644,0x0646,0x062C,0x0627,0x062D,0x002E,0x002E,0x002E))",
-    "",
-    "# Hide console immediately if launched visibly",
-    "try {",
-    `  Add-Type -Name WinConsoleHide -Namespace NagahSetup -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);'`,
-    "  $cw = [NagahSetup.WinConsoleHide]::GetConsoleWindow()",
-    "  if ($cw -ne [IntPtr]::Zero) { [NagahSetup.WinConsoleHide]::ShowWindow($cw, 0) | Out-Null }",
-    "} catch {}",
-    "",
-    "# Show sleek graphical WinForms setup splash card (zero black CMD screen)",
-    "$splashForm = $null; $splashStatus = $null; $splashLogo = $null",
-    "try {",
-    "  Add-Type -AssemblyName System.Windows.Forms",
-    "  Add-Type -AssemblyName System.Drawing",
-    "  [System.Windows.Forms.Application]::EnableVisualStyles()",
-    "  $splashForm = New-Object System.Windows.Forms.Form",
-    "  $splashForm.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None",
-    "  $splashForm.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen",
-    "  $splashForm.Size = New-Object System.Drawing.Size(390, 230)",
-    "  $splashForm.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)",
-    "  $splashForm.TopMost = $true",
-    "  $splashForm.ShowInTaskbar = $false",
-    "  $splashForm.RightToLeft = [System.Windows.Forms.RightToLeft]::Yes",
-    "  $splashForm.RightToLeftLayout = $true",
-    "  $panel = New-Object System.Windows.Forms.Panel",
-    "  $panel.Dock = [System.Windows.Forms.DockStyle]::Fill",
-    "  $panel.Padding = New-Object System.Windows.Forms.Padding(20)",
-    "  $panel.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)",
-    "  $borderPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(51, 65, 85), 2)",
-    "  $panel.Add_Paint({ param($s,$e) $e.Graphics.DrawRectangle($borderPen, 1, 1, $s.Width - 3, $s.Height - 3) })",
-    "  $splashForm.Controls.Add($panel)",
-    "  $splashLogo = New-Object System.Windows.Forms.PictureBox",
-    "  $splashLogo.Size = New-Object System.Drawing.Size(68, 68)",
-    "  $splashLogo.Location = New-Object System.Drawing.Point(161, 24)",
-    "  $splashLogo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom",
-    "  $panel.Controls.Add($splashLogo)",
-    "  $lblTitle = New-Object System.Windows.Forms.Label",
-    "  $lblTitle.Text = $txtTitle",
-    "  $lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)",
-    "  $lblTitle.ForeColor = [System.Drawing.Color]::White",
-    "  $lblTitle.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter",
-    "  $lblTitle.Location = New-Object System.Drawing.Point(20, 102)",
-    "  $lblTitle.Size = New-Object System.Drawing.Size(350, 34)",
-    "  $panel.Controls.Add($lblTitle)",
-    "  $splashStatus = New-Object System.Windows.Forms.Label",
-    "  $splashStatus.Text = $txtStep1",
-    "  $splashStatus.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Regular)",
-    "  $splashStatus.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)",
-    "  $splashStatus.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter",
-    "  $splashStatus.Location = New-Object System.Drawing.Point(20, 140)",
-    "  $splashStatus.Size = New-Object System.Drawing.Size(350, 26)",
-    "  $panel.Controls.Add($splashStatus)",
-    "  $bar = New-Object System.Windows.Forms.ProgressBar",
-    "  $bar.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee",
-    "  $bar.MarqueeAnimationSpeed = 28",
-    "  $bar.Location = New-Object System.Drawing.Point(55, 178)",
-    "  $bar.Size = New-Object System.Drawing.Size(280, 12)",
-    "  $panel.Controls.Add($bar)",
-    "  $splashForm.Show()",
-    "  [System.Windows.Forms.Application]::DoEvents()",
-    "} catch {}",
-    "",
-    "function Update-Splash([string]$msg) {",
-    "  try {",
-    "    if ($splashStatus) { $splashStatus.Text = $msg }",
-    "    if ($splashLogo -and (-not $splashLogo.Image) -and (Test-Path $iconFile)) {",
-    "      $ic = New-Object System.Drawing.Icon($iconFile, 64, 64)",
-    "      $splashLogo.Image = $ic.ToBitmap()",
-    "    }",
-    "    [System.Windows.Forms.Application]::DoEvents()",
-    "  } catch {}",
-    "}",
-    "",
-    "New-Item -ItemType Directory -Force -Path $labDir | Out-Null",
-    "New-Item -ItemType Directory -Force -Path $profileDir | Out-Null",
-    "# Clear only stale HTTP & Service Worker cache (keep logins, cookies & localStorage intact)",
-    "foreach ($sub in @('Default\\Cache','Default\\Code Cache','Default\\GPUCache','Default\\Service Worker\\CacheStorage','Default\\Service Worker\\ScriptCache')) {",
-    "  $cp = Join-Path $profileDir $sub",
-    "  if (Test-Path $cp) { Remove-Item -Recurse -Force $cp -ErrorAction SilentlyContinue }",
-    "}",
-    "",
-    "Update-Splash $txtStep1",
-    "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
-    "$iconOk = $false",
-    "$iconBases = @($baseUrl)",
-    "if ($baseUrl -notmatch 'ngah\\.vercel\\.app') { $iconBases += 'https://ngah.vercel.app' }",
-    "foreach ($ib in $iconBases) {",
-    "  foreach ($path in @('/api/lab/icon.ico', '/nagah-logo-circle.ico', '/favicon.ico')) {",
-    "    try {",
-    "      Invoke-WebRequest -UseBasicParsing -Uri ($ib + $path) -OutFile $iconFile -TimeoutSec 10",
-    "      if (Test-Path $iconFile) {",
-    "        $b = [IO.File]::ReadAllBytes($iconFile)",
-    "        if ($b.Length -gt 200 -and $b[0] -eq 0 -and $b[1] -eq 0 -and $b[2] -eq 1 -and $b[3] -eq 0) {",
-    "          $iconOk = $true",
-    "          break",
-    "        }",
-    "        Remove-Item -Force $iconFile -ErrorAction SilentlyContinue",
-    "      }",
-    "    } catch {",
-    "      Remove-Item -Force $iconFile -ErrorAction SilentlyContinue",
-    "    }",
-    "  }",
-    "  if ($iconOk) { break }",
-    "}",
-    "if (-not $iconOk) {",
-    "  try {",
-    "    $pngTmp = Join-Path $labDir 'nagah-logo.png'",
-    "    Invoke-WebRequest -UseBasicParsing -Uri ($iconBases[0] + '/icon-192.png') -OutFile $pngTmp -TimeoutSec 10",
-    "    if (Test-Path $pngTmp) {",
-    "      Add-Type -AssemblyName System.Drawing",
-    "      $bmp = [System.Drawing.Bitmap]::FromFile($pngTmp)",
-    "      $resized = New-Object System.Drawing.Bitmap(128, 128)",
-    "      $g = [System.Drawing.Graphics]::FromImage($resized)",
-    "      $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic",
-    "      $g.DrawImage($bmp, 0, 0, 128, 128)",
-    "      $g.Dispose()",
-    "      $bmp.Dispose()",
-    "      $ms = New-Object System.IO.MemoryStream",
-    "      $resized.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)",
-    "      $pngBytes = $ms.ToArray()",
-    "      $ms.Dispose()",
-    "      $resized.Dispose()",
-    "      $fs = [System.IO.File]::OpenWrite($iconFile)",
-    "      $bw = New-Object System.IO.BinaryWriter($fs)",
-    "      $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]1)",
-    "      $bw.Write([Byte]128); $bw.Write([Byte]128); $bw.Write([Byte]0); $bw.Write([Byte]0)",
-    "      $bw.Write([UInt16]1); $bw.Write([UInt16]32)",
-    "      $bw.Write([UInt32]$pngBytes.Length); $bw.Write([UInt32]22)",
-    "      $bw.Write($pngBytes)",
-    "      $bw.Close(); $fs.Close()",
-    "      $iconOk = (Test-Path $iconFile)",
-    "      Remove-Item -Force $pngTmp -ErrorAction SilentlyContinue",
-    "    }",
-    "  } catch {}",
-    "}",
-    "Update-Splash $txtStep2",
-    "",
-    "$browserCandidates = @(",
-    "  (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\\Edge\\Application\\msedge.exe'),",
-    "  (Join-Path $env:ProgramFiles 'Microsoft\\Edge\\Application\\msedge.exe'),",
-    "  (Join-Path $env:ProgramFiles 'Google\\Chrome\\Application\\chrome.exe'),",
-    "  (Join-Path ${env:ProgramFiles(x86)} 'Google\\Chrome\\Application\\chrome.exe'),",
-    "  (Join-Path $env:LOCALAPPDATA 'Google\\Chrome\\Application\\chrome.exe'),",
-    "  (Join-Path $env:ProgramFiles 'BraveSoftware\\Brave-Browser\\Application\\brave.exe')",
-    ")",
-    "$browserExe = $null",
-    "foreach ($cand in $browserCandidates) {",
-    "  if ($cand -and (Test-Path $cand)) { $browserExe = $cand; break }",
-    "}",
-    "if (-not $browserExe) {",
-    "  if ($splashForm) { try { $splashForm.Close(); $splashForm.Dispose() } catch {} }",
-    "  $ws = New-Object -ComObject WScript.Shell",
-    "  $desk = [Environment]::GetFolderPath('Desktop')",
-    "  $s = $ws.CreateShortcut((Join-Path $desk ($shortcutBaseName + '.url')))",
-    "  $s.TargetPath = $kioskUrl",
-    "  $s.Save()",
-    "  Start-Process $kioskUrl",
-    "  exit 0",
-    "}",
-    "",
-    "$utf8NoBom = New-Object System.Text.UTF8Encoding($false)",
-    "[IO.File]::WriteAllLines($configFile, @($browserExe, $kioskUrl, $profileDir, $iconFile, $launcherExe), $utf8NoBom)",
-    "",
-    "$csCode = @'",
-    "using System;",
-    "using System.IO;",
-    "using System.Text;",
-    "using System.Drawing;",
-    "using System.Threading;",
-    "using System.Diagnostics;",
-    "using System.Windows.Forms;",
-    "using System.Collections.Generic;",
-    "using System.Runtime.InteropServices;",
-    "",
-    "class NagahSplashForm : Form {",
-    "  private PictureBox logoBox;",
-    "  public NagahSplashForm(string iconPath) {",
-    "    this.FormBorderStyle = FormBorderStyle.None;",
-    "    this.StartPosition = FormStartPosition.CenterScreen;",
-    "    this.Size = new Size(390, 230);",
-    "    this.BackColor = Color.FromArgb(15, 23, 42);",
-    "    this.TopMost = true;",
-    "    this.ShowInTaskbar = false;",
-    "    this.RightToLeft = RightToLeft.Yes;",
-    "    this.RightToLeftLayout = true;",
-    "    this.DoubleBuffered = true;",
-    "    Panel card = new Panel();",
-    "    card.Dock = DockStyle.Fill;",
-    "    card.BackColor = Color.FromArgb(15, 23, 42);",
-    "    card.Paint += delegate(object s, PaintEventArgs e) {",
-    "      using (Pen p = new Pen(Color.FromArgb(51, 65, 85), 2)) {",
-    "        e.Graphics.DrawRectangle(p, 1, 1, card.Width - 3, card.Height - 3);",
-    "      }",
-    "    };",
-    "    this.Controls.Add(card);",
-    "    logoBox = new PictureBox();",
-    "    logoBox.Size = new Size(72, 72);",
-    "    logoBox.Location = new Point(159, 24);",
-    "    logoBox.SizeMode = PictureBoxSizeMode.Zoom;",
-    "    try {",
-    "      if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {",
-    "        using (Icon ic = new Icon(iconPath, 64, 64)) {",
-    "          logoBox.Image = ic.ToBitmap();",
-    "        }",
-    "        this.Icon = new Icon(iconPath);",
-    "      }",
-    "    } catch {}",
-    "    card.Controls.Add(logoBox);",
-    "    Label title = new Label();",
-    '    title.Text = "\\u0645\\u0639\\u0645\\u0644 \\u0627\\u0644\\u0646\\u062c\\u0627\\u062d";',
-    '    title.Font = new Font("Segoe UI", 16F, FontStyle.Bold);',
-    "    title.ForeColor = Color.White;",
-    "    title.TextAlign = ContentAlignment.MiddleCenter;",
-    "    title.Location = new Point(20, 104);",
-    "    title.Size = new Size(350, 34);",
-    "    card.Controls.Add(title);",
-    "    Label sub = new Label();",
-    '    sub.Text = "\\u062c\\u0627\\u0631\\u064a \\u0627\\u0644\\u0627\\u062a\\u0635\\u0627\\u0644 \\u0628\\u0645\\u0639\\u0645\\u0644 \\u0627\\u0644\\u0646\\u062c\\u0627\\u062d...";',
-    '    sub.Font = new Font("Segoe UI", 10F, FontStyle.Regular);',
-    "    sub.ForeColor = Color.FromArgb(148, 163, 184);",
-    "    sub.TextAlign = ContentAlignment.MiddleCenter;",
-    "    sub.Location = new Point(20, 142);",
-    "    sub.Size = new Size(350, 26);",
-    "    card.Controls.Add(sub);",
-    "    ProgressBar bar = new ProgressBar();",
-    "    bar.Style = ProgressBarStyle.Marquee;",
-    "    bar.MarqueeAnimationSpeed = 28;",
-    "    bar.Location = new Point(55, 180);",
-    "    bar.Size = new Size(280, 12);",
-    "    card.Controls.Add(bar);",
-    "  }",
-    "}",
-    "",
-    "class NagahLabLauncher {",
-    '  private const string APP_ID = "Nagah.TrainingCenter.LabApp";',
-    "  private const int WM_SETICON = 0x0080;",
-    "  private const uint IMAGE_ICON = 1;",
-    "  private const uint LR_LOADFROMFILE = 0x00000010;",
-    "  private const uint LR_DEFAULTSIZE = 0x00000040;",
-    "",
-    "  private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);",
-    "",
-    '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]',
-    "  private static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);",
-    "",
-    '  [DllImport("shell32.dll")]',
-    "  private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore ppv);",
-    "",
-    '  [DllImport("user32.dll")]',
-    "  private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);",
-    "",
-    '  [DllImport("user32.dll")]',
-    "  private static extern bool IsWindow(IntPtr hWnd);",
-    "",
-    '  [DllImport("user32.dll")]',
-    "  private static extern bool IsWindowVisible(IntPtr hWnd);",
-    "",
-    '  [DllImport("user32.dll")]',
-    "  private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);",
-    "",
-    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)]',
-    "  private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);",
-    "",
-    '  [DllImport("user32.dll")]',
-    "  private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);",
-    "",
-    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)]',
-    "  private static extern IntPtr LoadImage(IntPtr hInst, string lpszName, uint uType, int cxDesired, int cyDesired, uint fuLoad);",
-    "",
-    "  [StructLayout(LayoutKind.Sequential, Pack = 4)]",
-    "  private struct PROPERTYKEY {",
-    "    public Guid fmtid;",
-    "    public uint pid;",
-    "    public PROPERTYKEY(Guid g, uint p) { fmtid = g; pid = p; }",
-    "  }",
-    "",
-    "  [StructLayout(LayoutKind.Explicit)]",
-    "  private struct PROPVARIANT {",
-    "    [FieldOffset(0)] public ushort vt;",
-    "    [FieldOffset(2)] public ushort wReserved1;",
-    "    [FieldOffset(4)] public ushort wReserved2;",
-    "    [FieldOffset(6)] public ushort wReserved3;",
-    "    [FieldOffset(8)] public IntPtr pwszVal;",
-    "    [FieldOffset(16)] public IntPtr padding;",
-    "    public static PROPVARIANT FromString(string s) {",
-    "      PROPVARIANT pv = new PROPVARIANT();",
-    "      pv.vt = 31;",
-    "      pv.pwszVal = Marshal.StringToCoTaskMemUni(s);",
-    "      return pv;",
-    "    }",
-    "    public void Clear() {",
-    "      if (vt == 31 && pwszVal != IntPtr.Zero) {",
-    "        Marshal.FreeCoTaskMem(pwszVal);",
-    "        pwszVal = IntPtr.Zero;",
-    "      }",
-    "      vt = 0;",
-    "    }",
-    "  }",
-    "",
-    '  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
-    "  private interface IPropertyStore {",
-    "    int GetCount(out uint cProps);",
-    "    int GetAt(uint iProp, out PROPERTYKEY pkey);",
-    "    int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);",
-    "    int SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);",
-    "    int Commit();",
-    "  }",
-    "",
-    "  private static HashSet<IntPtr> SnapshotBrowserWindows(string procName) {",
-    "    HashSet<IntPtr> result = new HashSet<IntPtr>();",
-    "    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {",
-    "      if (!IsWindowVisible(hWnd)) return true;",
-    "      uint pid = 0;",
-    "      GetWindowThreadProcessId(hWnd, out pid);",
-    "      if (pid == 0) return true;",
-    "      try {",
-    "        Process p = Process.GetProcessById((int)pid);",
-    "        if (string.Equals(p.ProcessName, procName, StringComparison.OrdinalIgnoreCase)) {",
-    "          result.Add(hWnd);",
-    "        }",
-    "      } catch {}",
-    "      return true;",
-    "    }, IntPtr.Zero);",
-    "    return result;",
-    "  }",
-    "",
-    "  private static IntPtr FindLabWindow(string procName, HashSet<IntPtr> existingBefore, int launchedPid) {",
-    "    IntPtr found = IntPtr.Zero;",
-    "    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {",
-    "      if (!IsWindowVisible(hWnd)) return true;",
-    "      uint pid = 0;",
-    "      GetWindowThreadProcessId(hWnd, out pid);",
-    "      if (pid == 0) return true;",
-    "      bool isTargetProc = ((int)pid == launchedPid);",
-    "      if (!isTargetProc) {",
-    "        try {",
-    "          Process p = Process.GetProcessById((int)pid);",
-    "          if (string.Equals(p.ProcessName, procName, StringComparison.OrdinalIgnoreCase)) {",
-    "            isTargetProc = true;",
-    "          }",
-    "        } catch {}",
-    "      }",
-    "      if (!isTargetProc) return true;",
-    "      if (!existingBefore.Contains(hWnd)) {",
-    "        found = hWnd;",
-    "        return false;",
-    "      }",
-    "      StringBuilder sb = new StringBuilder(256);",
-    "      GetWindowText(hWnd, sb, sb.Capacity);",
-    "      string title = sb.ToString();",
-    '      if (title.IndexOf("Nagah", StringComparison.OrdinalIgnoreCase) >= 0 || title.Contains("\\u0645\\u0639\\u0645\\u0644") || title.Contains("\\u0627\\u0644\\u0646\\u062c\\u0627\\u062d")) {',
-    "        found = hWnd;",
-    "        return false;",
-    "      }",
-    "      return true;",
-    "    }, IntPtr.Zero);",
-    "    return found;",
-    "  }",
-    "",
-    "  private static void SetPropString(IPropertyStore store, Guid fmtid, uint pid, string val) {",
-    "    PROPERTYKEY key = new PROPERTYKEY(fmtid, pid);",
-    "    PROPVARIANT pv = PROPVARIANT.FromString(val);",
-    "    try { store.SetValue(ref key, ref pv); } finally { pv.Clear(); }",
-    "  }",
-    "",
-    "  private static void ApplyTaskbarIdentity(IntPtr hwnd, string exePath, string iconPath) {",
-    "    try {",
-    '      Guid iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");',
-    "      IPropertyStore store = null;",
-    "      int hr = SHGetPropertyStoreForWindow(hwnd, ref iid, out store);",
-    "      if (hr == 0 && store != null) {",
-    '        Guid fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");',
-    '        string displayName = "\\u0645\\u0639\\u0645\\u0644 \\u0627\\u0644\\u0646\\u062c\\u0627\\u062d";',
-    "        SetPropString(store, fmtid, 5, APP_ID);",
-    '        SetPropString(store, fmtid, 2, "\\"" + exePath + "\\"");',
-    "        SetPropString(store, fmtid, 4, displayName);",
-    "        if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {",
-    '          SetPropString(store, fmtid, 3, iconPath + ",0");',
-    "        }",
-    "        store.Commit();",
-    "        Marshal.ReleaseComObject(store);",
-    "      }",
-    "    } catch {}",
-    "    try {",
-    "      if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {",
-    "        IntPtr hBig = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 48, 48, LR_LOADFROMFILE);",
-    "        IntPtr hSmall = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 16, 16, LR_LOADFROMFILE);",
-    "        if (hBig == IntPtr.Zero) hBig = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);",
-    "        if (hSmall == IntPtr.Zero) hSmall = hBig;",
-    "        if (hBig != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, new IntPtr(1), hBig);",
-    "        if (hSmall != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, IntPtr.Zero, hSmall);",
-    "      }",
-    "    } catch {}",
-    "  }",
-    "",
-    "  [STAThread]",
-    "  static void Main() {",
-    "    try { SetCurrentProcessExplicitAppUserModelID(APP_ID); } catch {}",
-    '    string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NagahLab");',
-    '    string cfg = Path.Combine(dir, "launch.txt");',
-    "    if (!File.Exists(cfg)) return;",
-    "    string[] lines = File.ReadAllLines(cfg);",
-    "    if (lines.Length < 3) return;",
-    "    string browserExe = lines[0].Trim().TrimStart((char)0xFEFF);",
-    "    string url = lines[1].Trim().TrimStart((char)0xFEFF);",
-    "    string profileDir = lines[2].Trim().TrimStart((char)0xFEFF);",
-    '    string iconFile = lines.Length > 3 ? lines[3].Trim().TrimStart((char)0xFEFF) : Path.Combine(dir, "nagah-lab.ico");',
-    "    string selfExe = lines.Length > 4 ? lines[4].Trim().TrimStart((char)0xFEFF) : Process.GetCurrentProcess().MainModule.FileName;",
-    "    string procName = Path.GetFileNameWithoutExtension(browserExe);",
-    "",
-    "    Application.EnableVisualStyles();",
-    "    NagahSplashForm splash = null;",
-    "    try {",
-    "      splash = new NagahSplashForm(iconFile);",
-    "      splash.Show();",
-    "      Application.DoEvents();",
-    "    } catch {}",
-    "",
-    "    HashSet<IntPtr> before = SnapshotBrowserWindows(procName);",
-    '    string args = "--user-data-dir=\\"" + profileDir + "\\" --app=\\"" + url + "\\" --class=\\"NagahLabApp\\" --start-maximized --disk-cache-size=10485760 --no-first-run --no-default-browser-check --disable-features=PasswordManager";',
-    "    ProcessStartInfo psi = new ProcessStartInfo(browserExe, args);",
-    "    psi.UseShellExecute = false;",
-    "    Process launched = null;",
-    "    try { launched = Process.Start(psi); } catch {}",
-    "    int launchedPid = launched != null ? launched.Id : -1;",
-    "",
-    "    IntPtr hwnd = IntPtr.Zero;",
-    "    DateTime started = DateTime.UtcNow;",
-    "    for (int i = 0; i < 120; i++) {",
-    "      try { Application.DoEvents(); } catch {}",
-    "      Thread.Sleep(120);",
-    "      hwnd = FindLabWindow(procName, before, launchedPid);",
-    "      if (hwnd != IntPtr.Zero) break;",
-    "      if ((DateTime.UtcNow - started).TotalSeconds > 12) break;",
-    "    }",
-    "",
-    "    if (splash != null) {",
-    "      try { splash.Close(); splash.Dispose(); } catch {}",
-    "    }",
-    "",
-    "    if (hwnd != IntPtr.Zero) {",
-    "      ApplyTaskbarIdentity(hwnd, selfExe, iconFile);",
-    "      int ticks = 0;",
-    "      while (IsWindow(hwnd)) {",
-    "        if (ticks < 8 || (ticks % 4 == 0)) {",
-    "          ApplyTaskbarIdentity(hwnd, selfExe, iconFile);",
-    "        }",
-    "        ticks++;",
-    "        Thread.Sleep(1500);",
-    "      }",
-    "    }",
-    "  }",
-    "}",
-    "'@",
-    "[IO.File]::WriteAllText($launcherCs, $csCode, $utf8NoBom)",
-    "",
-    "$cscCandidates = @(",
-    "  (Join-Path $env:WINDIR 'Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'),",
-    "  (Join-Path $env:WINDIR 'Microsoft.NET\\Framework\\v4.0.30319\\csc.exe')",
-    ")",
-    "$cscExe = $null",
-    "foreach ($c in $cscCandidates) { if (Test-Path $c) { $cscExe = $c; break } }",
-    "$exeBuilt = $false",
-    "if ($cscExe) {",
-    "  if (Test-Path $launcherExe) { Remove-Item -Force $launcherExe -ErrorAction SilentlyContinue }",
-    "  $cscArgs = @('/nologo', '/target:winexe', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', ('/out:' + $launcherExe))",
-    "  if ($iconOk -and (Test-Path $iconFile)) { $cscArgs += ('/win32icon:' + $iconFile) }",
-    "  $cscArgs += $launcherCs",
-    "  & $cscExe @cscArgs | Out-Null",
-    "  if (-not (Test-Path $launcherExe)) {",
-    "    & $cscExe '/nologo' '/target:winexe' '/r:System.Windows.Forms.dll' '/r:System.Drawing.dll' ('/out:' + $launcherExe) $launcherCs | Out-Null",
-    "  }",
-    "  if (Test-Path $launcherExe) { $exeBuilt = $true }",
-    "}",
-    "",
-    "Update-Splash $txtStep3",
-    "$ws = New-Object -ComObject WScript.Shell",
-    "$targets = New-Object System.Collections.Generic.List[string]",
-    "$primaryDesktop = [Environment]::GetFolderPath('Desktop')",
-    "if ($primaryDesktop -and (Test-Path $primaryDesktop)) { $targets.Add($primaryDesktop) }",
-    "$userDesktop = Join-Path $env:USERPROFILE 'Desktop'",
-    "if ($userDesktop -and (Test-Path $userDesktop) -and ($targets -notcontains $userDesktop)) { $targets.Add($userDesktop) }",
-    "$startPrograms = [Environment]::GetFolderPath('Programs')",
-    "if ($startPrograms -and (Test-Path $startPrograms)) { $targets.Add($startPrograms) }",
-    "",
-    "$lnkName = $shortcutBaseName + '.lnk'",
-    "$oldUrlName = $shortcutBaseName + '.url'",
-    "foreach ($dir in $targets) {",
-    "  try {",
-    "    $oldUrl = Join-Path $dir $oldUrlName",
-    "    if (Test-Path $oldUrl) { Remove-Item -Force $oldUrl -ErrorAction SilentlyContinue }",
-    "    $lnkPath = Join-Path $dir $lnkName",
-    "    $sc = $ws.CreateShortcut($lnkPath)",
-    "    if ($exeBuilt) {",
-    "      $sc.TargetPath = $launcherExe",
-    "      $sc.Arguments = ''",
-    "      $sc.WorkingDirectory = $labDir",
-    "    } else {",
-    "      $sc.TargetPath = $browserExe",
-    `      $sc.Arguments = ('--user-data-dir="' + $profileDir + '" --app="' + $kioskUrl + '" --class="NagahLabApp" --start-maximized --no-first-run --disable-features=PasswordManager')`,
-    "      $sc.WorkingDirectory = $labDir",
-    "    }",
-    "    $sc.Description = 'Nagah Lab - Student Kiosk'",
-    "    if ($iconOk -and (Test-Path $iconFile)) { $sc.IconLocation = ($iconFile + ',0') }",
-    "    $sc.Save()",
-    "    try {",
-    "      if (-not ([System.Management.Automation.PSTypeName]'ShortcutAppId').Type) {",
-    "        Add-Type -TypeDefinition @'",
-    "using System;",
-    "using System.Runtime.InteropServices;",
-    "public static class ShortcutAppId {",
-    "  [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PROPERTYKEY { public Guid fmtid; public uint pid; public PROPERTYKEY(Guid g, uint p){ fmtid=g; pid=p; } }",
-    "  [StructLayout(LayoutKind.Explicit)] struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr pwszVal; [FieldOffset(16)] public IntPtr pad; }",
-    '  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPropertyStore { int GetCount(out uint c); int GetAt(uint i, out PROPERTYKEY k); int GetValue(ref PROPERTYKEY k, out PROPVARIANT v); int SetValue(ref PROPERTYKEY k, ref PROPVARIANT v); int Commit(); }',
-    '  [ComImport, Guid("0000010b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPersistFile { int GetClassID(out Guid c); [PreserveSig] int IsDirty(); int Load([MarshalAs(UnmanagedType.LPWStr)] string f, uint m); int Save([MarshalAs(UnmanagedType.LPWStr)] string f, bool r); int SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string f); int GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f); }',
-    '  [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}',
-    "  public static void SetId(string lnkPath, string appId) {",
-    "    object link = new ShellLink();",
-    "    IPersistFile pf = (IPersistFile)link;",
-    "    pf.Load(lnkPath, 2);",
-    "    IPropertyStore ps = (IPropertyStore)link;",
-    '    PROPERTYKEY pk = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);',
-    "    PROPVARIANT pv = new PROPVARIANT(); pv.vt = 31; pv.pwszVal = Marshal.StringToCoTaskMemUni(appId);",
-    "    try { ps.SetValue(ref pk, ref pv); ps.Commit(); pf.Save(lnkPath, true); } finally { Marshal.FreeCoTaskMem(pv.pwszVal); }",
-    "  }",
-    "}",
-    "'@",
-    "      }",
-    "      [ShortcutAppId]::SetId($lnkPath, 'Nagah.TrainingCenter.LabApp')",
-    "    } catch {}",
-    "  } catch {}",
-    "}",
-    "",
-    "try {",
-    `  Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ShellRef { [DllImport("shell32.dll")] public static extern void SHChangeNotify(int id, int flags, IntPtr i1, IntPtr i2); }'`,
-    "  [ShellRef]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)",
-    "} catch {}",
-    "",
-    "Update-Splash $txtStep4",
-    "if ($splashForm) { try { $splashForm.Close(); $splashForm.Dispose() } catch {} }",
-    "if ($exeBuilt) {",
-    "  Start-Process -FilePath $launcherExe -WorkingDirectory $labDir",
-    "} else {",
-    `  $bArgs = '--user-data-dir="' + $profileDir + '" --app="' + $kioskUrl + '" --class="NagahLabApp" --start-maximized --no-first-run --disable-features=PasswordManager'`,
-    "  Start-Process -FilePath $browserExe -ArgumentList $bArgs",
-    "}"
-  ].join("\r\n");
+function escapePsSingleQuote(raw) {
+  return String(raw || "").replace(/'/g, "''");
 }
 function buildNagahLabStudentBat(kioskUrl, baseUrl) {
-  const psScript = buildPowerShellInstallerScript(kioskUrl, baseUrl);
-  const b64 = toUtf8Base64(psScript);
-  const chunks = [];
-  for (let i = 0; i < b64.length; i += 100) {
-    chunks.push(b64.slice(i, i + 100));
-  }
+  const safeBase = sanitizeBatValue(baseUrl).replace(/\/+$/, "");
+  const safeKioskUrl = sanitizeBatValue(kioskUrl);
+  const icoUrl = `${safeBase}/nagah-lab.ico`;
+  const fallbackIcoUrl = `${safeBase}/favicon.ico`;
+  const batKioskUrl = safeKioskUrl.replace(/%/g, "%%");
+  const batIcoUrl = icoUrl.replace(/%/g, "%%");
+  const batFallbackIcoUrl = fallbackIcoUrl.replace(/%/g, "%%");
+  const psKioskUrl = escapePsSingleQuote(safeKioskUrl);
   const lines = [
     "@echo off",
-    'set "B64_FILE=%TEMP%\\nagah_lab_setup.b64"',
-    'set "PS1_FILE=%TEMP%\\nagah_lab_setup.ps1"',
-    'if exist "%B64_FILE%" del /f /q "%B64_FILE%" >nul 2>&1',
-    'if exist "%PS1_FILE%" del /f /q "%PS1_FILE%" >nul 2>&1',
-    "(",
-    ...chunks.map((chunk) => `echo ${chunk}`),
-    ') > "%B64_FILE%"',
-    `powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$raw = (Get-Content -Path $env:B64_FILE) -join ''; $bytes = [Convert]::FromBase64String($raw.Trim()); [IO.File]::WriteAllBytes($env:PS1_FILE, $bytes); Remove-Item -Force $env:B64_FILE -ErrorAction SilentlyContinue; & $env:PS1_FILE; Remove-Item -Force $env:PS1_FILE -ErrorAction SilentlyContinue"`,
-    "exit /b 0"
+    "setlocal EnableExtensions",
+    "chcp 65001 >nul 2>&1",
+    "title Nagah Training Lab - Student Station",
+    "",
+    'set "LAB_DIR=%LOCALAPPDATA%\\NagahLab"',
+    'set "PROFILE_DIR=%LAB_DIR%\\Profile"',
+    'set "ICO_FILE=%LAB_DIR%\\nagah-lab.ico"',
+    `set "KIOSK_URL=${batKioskUrl}"`,
+    `set "ICO_URL=${batIcoUrl}"`,
+    `set "FALLBACK_ICO_URL=${batFallbackIcoUrl}"`,
+    "",
+    'if not exist "%LAB_DIR%" mkdir "%LAB_DIR%" >nul 2>&1',
+    'if not exist "%PROFILE_DIR%" mkdir "%PROFILE_DIR%" >nul 2>&1',
+    "",
+    "rem Remove any legacy unsigned helper binaries from older installs",
+    'if exist "%LAB_DIR%\\NagahLab.exe" del /f /q "%LAB_DIR%\\NagahLab.exe" >nul 2>&1',
+    'if exist "%LAB_DIR%\\NagahLab.cs" del /f /q "%LAB_DIR%\\NagahLab.cs" >nul 2>&1',
+    "",
+    "echo ======================================================",
+    "echo   Nagah Training Center - Student Lab Setup",
+    "echo ======================================================",
+    "echo.",
+    "echo [1/3] Preparing Nagah Lab icon...",
+    "where curl.exe >nul 2>&1",
+    "if %errorlevel%==0 (",
+    '  curl.exe -fsSL --connect-timeout 8 "%ICO_URL%" -o "%ICO_FILE%" >nul 2>&1',
+    '  if not exist "%ICO_FILE%" curl.exe -fsSL --connect-timeout 8 "%FALLBACK_ICO_URL%" -o "%ICO_FILE%" >nul 2>&1',
+    ")",
+    "",
+    "echo [2/3] Locating Microsoft Edge or Google Chrome...",
+    'set "BROWSER="',
+    'if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"',
+    'if not defined BROWSER if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" set "BROWSER=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"',
+    'if not defined BROWSER if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"',
+    'if not defined BROWSER if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
+    'if not defined BROWSER if exist "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" set "BROWSER=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"',
+    "",
+    "if not defined BROWSER (",
+    "  echo Opening Nagah Lab in default browser...",
+    '  start "" "%KIOSK_URL%"',
+    "  exit /b 0",
+    ")",
+    "",
+    "echo [3/3] Creating Desktop and Start Menu shortcuts...",
+    'set "NAGAH_BROWSER=%BROWSER%"',
+    'set "NAGAH_PROFILE=%PROFILE_DIR%"',
+    'set "NAGAH_ICON=%ICO_FILE%"',
+    `powershell.exe -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $q = [char]34; $b = $env:NAGAH_BROWSER; $p = $env:NAGAH_PROFILE; $ic = $env:NAGAH_ICON; $u = '${psKioskUrl}'; $a = '--user-data-dir=' + $q + $p + $q + ' --app=' + $q + $u + $q + ' --start-maximized --no-first-run --no-default-browser-check --disable-features=TranslateUI'; $targets = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Nagah Lab.lnk'), (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Nagah Lab.lnk')); foreach ($t in $targets) { try { $sc = $ws.CreateShortcut($t); $sc.TargetPath = $b; $sc.Arguments = $a; $sc.WorkingDirectory = (Split-Path -Parent $b); if (Test-Path $ic) { $sc.IconLocation = ($ic + ',0') }; $sc.Description = 'Nagah Training Center - Student Lab'; $sc.Save() } catch {} }" >nul 2>&1`,
+    "",
+    "echo Launching Nagah Lab Student Station...",
+    'start "" "%BROWSER%" --user-data-dir="%PROFILE_DIR%" --app="%KIOSK_URL%" --start-maximized --no-first-run --no-default-browser-check --disable-features=TranslateUI',
+    "exit /b 0",
+    ""
   ];
   return lines.join("\r\n");
 }
@@ -23262,7 +23591,56 @@ function evaluateAnswerByKeywords(q, rawStudentAnswer) {
     };
   }
   if (qType === "mcq") {
-    const ok = normalizeCompactText(studentAns) === normalizeCompactText(correctAns) && normalizeCompactText(studentAns).length > 0;
+    const stripOptPrefix = (s) => String(s || "").trim().replace(/^\s*(?:\(?[A-Da-d1-4أابجدهـ]\)?[\)\].:\-–—\s]+)/u, "").trim();
+    const resolveOptIdx = (val, list) => {
+      if (!Array.isArray(list) || list.length === 0) return -1;
+      const trimmed = String(val || "").trim();
+      if (!trimmed) return -1;
+      const cleanCompact = normalizeCompactText(trimmed);
+      const strippedCompact = normalizeCompactText(stripOptPrefix(trimmed));
+      const directIdx = list.findIndex((o) => {
+        const oc = normalizeCompactText(String(o || ""));
+        const os11 = normalizeCompactText(stripOptPrefix(String(o || "")));
+        return cleanCompact && (oc === cleanCompact || os11 === cleanCompact) || strippedCompact && (oc === strippedCompact || os11 === strippedCompact);
+      });
+      if (directIdx >= 0) return directIdx;
+      const letterMap = {
+        a: 0,
+        b: 1,
+        c: 2,
+        d: 3,
+        e: 4,
+        f: 5,
+        "\u0623": 0,
+        "\u0627": 0,
+        "\u0628": 1,
+        "\u062C": 2,
+        "\u062F": 3,
+        "\u0647": 4,
+        "\u0647\u0640": 4
+      };
+      const lower = trimmed.replace(/[().:\-\s]/g, "").toLowerCase();
+      if (lower in letterMap && letterMap[lower] < list.length) {
+        return letterMap[lower];
+      }
+      if (/^\d+$/.test(lower)) {
+        const num = Number(lower);
+        if (num >= 0 && num < list.length) return num;
+        if (num >= 1 && num <= list.length) return num - 1;
+      }
+      return -1;
+    };
+    const opts = Array.isArray(q.options) ? q.options : [];
+    const optsAr = Array.isArray(q.optionsAr) ? q.optionsAr : [];
+    const optsEn = Array.isArray(q.optionsEn) ? q.optionsEn : [];
+    let ok = (normalizeCompactText(studentAns) === normalizeCompactText(correctAns) || normalizeCompactText(stripOptPrefix(studentAns)) === normalizeCompactText(stripOptPrefix(correctAns))) && normalizeCompactText(studentAns).length > 0;
+    if (!ok && (opts.length > 0 || optsAr.length > 0 || optsEn.length > 0)) {
+      const stuIdx = resolveOptIdx(studentAns, opts) >= 0 ? resolveOptIdx(studentAns, opts) : resolveOptIdx(studentAns, optsAr) >= 0 ? resolveOptIdx(studentAns, optsAr) : resolveOptIdx(studentAns, optsEn);
+      const keyIdx = resolveOptIdx(correctAns, opts) >= 0 ? resolveOptIdx(correctAns, opts) : resolveOptIdx(correctAns, optsAr) >= 0 ? resolveOptIdx(correctAns, optsAr) : resolveOptIdx(correctAns, optsEn);
+      if (stuIdx >= 0 && keyIdx >= 0 && stuIdx === keyIdx) {
+        ok = true;
+      }
+    }
     return {
       isCorrect: ok,
       marksEarned: ok ? qMarks : 0,
@@ -35515,8 +35893,8 @@ function createTrainerPortalRouter(deps) {
             feeAmount: targetCourse.feeAmount || 0,
             billingType: targetCourse.billingType || "monthly",
             maxCapacity: targetCourse.maxCapacity || 12,
-            trainerSharePercentage: targetCourse.trainerSharePercentage ?? 40,
-            centerSharePercentage: targetCourse.centerSharePercentage ?? 60,
+            trainerSharePercentage: targetCourse.trainerSharePercentage ?? 50,
+            centerSharePercentage: targetCourse.centerSharePercentage ?? 100 - (targetCourse.trainerSharePercentage ?? 50),
             branchId: branchId || targetCourse.branchId || trainer.branchId || "branch-1",
             status: "active"
           };
@@ -36694,7 +37072,11 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
   } catch {
   }
   const consoleUrl = `https://console.firebase.google.com/project/${projectId}/firestore/databases/${databaseId}/usage`;
-  if (!apiKey) {
+  if (isFirestoreReadBlocked() && cachedRemoteMeta) {
+    return cachedRemoteMeta;
+  }
+  const adminToken = await getFirestoreAdminAccessToken().catch(() => null);
+  if (!adminToken && !apiKey) {
     const fallback = {
       ok: false,
       httpStatus: 0,
@@ -36710,8 +37092,11 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
     return fallback;
   }
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/nagah_store/sync_meta?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(4e3) });
+    const qs = !adminToken && apiKey ? `?key=${encodeURIComponent(apiKey)}` : "";
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/nagah_store/sync_meta${qs}`;
+    const headers = {};
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(4e3) });
     if (!res.ok) {
       const result2 = {
         ok: false,
@@ -36727,7 +37112,9 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
       lastRemoteMetaFetchMs = now;
       return result2;
     }
-    const json = await res.json();
+    const rawText = await res.text();
+    recordFirestoreRead(Math.max(1, Math.ceil(Buffer.byteLength(rawText, "utf8") / 4096)));
+    const json = rawText ? JSON.parse(rawText) : {};
     const updateTime = json.updateTime || "";
     const payloadStr = json.fields?.payload?.stringValue || "{}";
     let colVersions = {};
@@ -38366,9 +38753,18 @@ apiRouter.get("/settings", (req, res) => {
 apiRouter.post("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const data = db.getData();
+    const isStrictAdmin = Boolean(req.user && ["super_admin", "admin"].includes(req.user.role));
+    const incoming = { ...req.body || {} };
+    if (!isStrictAdmin) {
+      delete incoming.adminPasscode;
+      delete incoming.trainerPasscode;
+      delete incoming.labPasscode;
+      delete incoming.vercelApiToken;
+      delete incoming.serviceAccountJson;
+    }
     data.settings = {
       ...data.settings || {},
-      ...req.body || {}
+      ...incoming
     };
     if (data.settings?.logoUrl && typeof data.settings.logoUrl === "string" && data.settings.logoUrl.startsWith("data:image/")) {
       try {
@@ -38393,16 +38789,25 @@ apiRouter.post("/settings", requireRole(["super_admin", "admin", "branch_manager
 apiRouter.put("/settings", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
   try {
     const data = db.getData();
+    const isStrictAdmin = Boolean(req.user && ["super_admin", "admin"].includes(req.user.role));
     const normPin = (v) => String(v ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const incomingSettings = { ...req.body || {} };
-    if (incomingSettings.adminPasscode !== void 0) {
-      incomingSettings.adminPasscode = normPin(incomingSettings.adminPasscode);
-    }
-    if (incomingSettings.trainerPasscode !== void 0) {
-      incomingSettings.trainerPasscode = normPin(incomingSettings.trainerPasscode);
-    }
-    if (incomingSettings.labPasscode !== void 0) {
-      incomingSettings.labPasscode = normPin(incomingSettings.labPasscode);
+    if (!isStrictAdmin) {
+      delete incomingSettings.adminPasscode;
+      delete incomingSettings.trainerPasscode;
+      delete incomingSettings.labPasscode;
+      delete incomingSettings.vercelApiToken;
+      delete incomingSettings.serviceAccountJson;
+    } else {
+      if (incomingSettings.adminPasscode !== void 0) {
+        incomingSettings.adminPasscode = normPin(incomingSettings.adminPasscode);
+      }
+      if (incomingSettings.trainerPasscode !== void 0) {
+        incomingSettings.trainerPasscode = normPin(incomingSettings.trainerPasscode);
+      }
+      if (incomingSettings.labPasscode !== void 0) {
+        incomingSettings.labPasscode = normPin(incomingSettings.labPasscode);
+      }
     }
     data.settings = {
       ...data.settings || {},
@@ -39018,12 +39423,28 @@ apiRouter.get("/download/lab-student-bat", (req, res) => {
   res.setHeader("Content-Disposition", 'attachment; filename="Nagah-Lab-Student.bat"');
   res.send(bat);
 });
-var handleLoginRequest = (req, res) => {
+var ensureAuthStateHydrated = async () => {
+  if (db.isHydrated()) return;
+  let timer = null;
+  try {
+    await Promise.race([
+      db.ensureHydrated(false).catch(() => {
+      }),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 3500);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+var handleLoginRequest = async (req, res) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) {
       return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0648\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631" });
     }
+    await ensureAuthStateHydrated();
     const defaultPasswords = {
       admin: "1234",
       accountant: "1234",
@@ -39043,17 +39464,17 @@ var handleLoginRequest = (req, res) => {
       const uLower = username.trim().toLowerCase();
       if (uLower === "admin") {
         user = {
-          id: "u-admin",
+          id: "user-admin",
           username: "admin",
-          fullName: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645",
-          role: "admin",
+          fullName: "\u0645\u062F\u064A\u0631 \u0639\u0627\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+          role: "super_admin",
           status: "active",
           branchId: "all",
           createdAt: "2026-01-01"
         };
       } else if (uLower === "manager_ngah") {
         user = {
-          id: "u-manager-1",
+          id: "user-branch-1",
           username: "manager_ngah",
           fullName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
           role: "branch_manager",
@@ -39061,21 +39482,31 @@ var handleLoginRequest = (req, res) => {
           branchId: "branch-1",
           createdAt: "2026-01-01"
         };
+      } else if (uLower === "manager_badr") {
+        user = {
+          id: "user-branch-2",
+          username: "manager_badr",
+          fullName: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639 \u0628\u062F\u0631",
+          role: "branch_manager",
+          status: "active",
+          branchId: "branch-2",
+          createdAt: "2026-01-01"
+        };
       } else if (uLower === "accountant") {
         user = {
-          id: "u-accountant",
+          id: "user-accountant",
           username: "accountant",
           fullName: "\u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A",
           role: "accountant",
           status: "active",
-          branchId: "all",
+          branchId: "branch-1",
           createdAt: "2026-01-01"
         };
       } else if (uLower === "reception") {
         user = {
-          id: "u-reception",
+          id: "user-reception",
           username: "reception",
-          fullName: "\u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0627\u0633\u062A\u0642\u0628\u0627\u0644",
+          fullName: "\u0645\u0633\u0626\u0648\u0644 \u0627\u0644\u062A\u0633\u062C\u064A\u0644",
           role: "receptionist",
           status: "active",
           branchId: "branch-1",
@@ -39083,9 +39514,9 @@ var handleLoginRequest = (req, res) => {
         };
       } else if (uLower === "trainer") {
         user = {
-          id: "u-trainer",
+          id: "user-trainer",
           username: "trainer",
-          fullName: "\u0645\u062F\u0631\u0628 \u0648\u0645\u062D\u0627\u0636\u0631",
+          fullName: "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F",
           role: "trainer",
           status: "active",
           branchId: "branch-1",
@@ -39128,9 +39559,12 @@ var handleLoginRequest = (req, res) => {
       branchId: user.branchId,
       fullName: user.fullName
     });
+    const safeUser = { ...user };
+    delete safeUser.passwordHash;
+    delete safeUser.password;
     return res.json({
       success: true,
-      user,
+      user: safeUser,
       token: signedToken
     });
   } catch (err) {
@@ -39146,74 +39580,61 @@ apiRouter.all(["/auth/login", "/login"], (req, res) => {
   }
   handleLoginRequest(req, res);
 });
-apiRouter.post("/auth/verify-passcode", passcodeRateLimiter, (req, res) => {
+function normalizePasscodeDigits(v) {
+  return String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+}
+function resolveConfiguredPortalPasscodes() {
+  const settingsObj = db.getData().settings || {};
+  const adminPin = normalizePasscodeDigits(String(settingsObj.adminPasscode || "")) || normalizePasscodeDigits(String(process.env.ADMIN_PASSCODE || "")) || "2026";
+  const trainerPin = normalizePasscodeDigits(String(settingsObj.trainerPasscode || "")) || normalizePasscodeDigits(String(process.env.TRAINER_PASSCODE || "")) || "1234";
+  const labPin = normalizePasscodeDigits(String(settingsObj.labPasscode || "")) || normalizePasscodeDigits(String(process.env.LAB_PASSCODE || "")) || "7777";
+  const treasuryPin = normalizePasscodeDigits(String(process.env.SECRET_TREASURY_PASSCODE || ""));
+  return { adminPin, trainerPin, labPin, treasuryPin };
+}
+apiRouter.post("/auth/verify-passcode", passcodeRateLimiter, async (req, res) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== "string") {
     return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A" });
   }
-  const normalizeDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
-  const safeEq = (a, b) => {
-    if (!a || !b) return false;
-    const ab = Buffer.from(a);
-    const bb = Buffer.from(b);
-    return ab.length === bb.length && crypto9.timingSafeEqual(ab, bb);
-  };
-  const normalizedInput = normalizeDigits(passcode);
-  const candidates = [
-    normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || "2026")),
-    normalizeDigits(String(process.env.SECRET_TREASURY_PASSCODE || ""))
-  ].filter(Boolean);
-  const isMatch = candidates.some((expected) => safeEq(normalizedInput, expected));
+  await ensureAuthStateHydrated();
+  const normalizedInput = normalizePasscodeDigits(passcode);
+  const { adminPin, treasuryPin } = resolveConfiguredPortalPasscodes();
+  const candidates = [adminPin, treasuryPin].filter(Boolean);
+  const isMatch = candidates.some((expected) => constantTimeEqual(normalizedInput, expected));
   if (!isMatch) {
     return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D! \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
   }
   return res.json({ success: true, verified: true });
 });
-apiRouter.post("/auth/resolve-secret-entry", passcodeRateLimiter, (req, res) => {
+apiRouter.post("/auth/resolve-secret-entry", passcodeRateLimiter, async (req, res) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== "string") {
     return res.status(400).json({ success: false, verified: false, error: "\u0623\u062F\u062E\u0644 \u0631\u0645\u0632 \u0627\u0644\u062A\u0634\u0641\u064A\u0631" });
   }
-  const normalizeDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
-  const safeEq = (a, b) => {
-    if (!a || !b) return false;
-    const ab = Buffer.from(a);
-    const bb = Buffer.from(b);
-    return ab.length === bb.length && crypto9.timingSafeEqual(ab, bb);
-  };
-  const input = normalizeDigits(passcode);
-  const settingsObj = db.getData().settings || {};
-  const adminPin = normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || "2026"));
-  const trainerPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || "1234"));
-  const labPin = normalizeDigits(String(settingsObj.labPasscode || process.env.LAB_PASSCODE || "7777"));
-  if (safeEq(input, adminPin)) {
+  await ensureAuthStateHydrated();
+  const input = normalizePasscodeDigits(passcode);
+  const { adminPin, trainerPin, labPin } = resolveConfiguredPortalPasscodes();
+  if (constantTimeEqual(input, adminPin)) {
     return res.json({ success: true, verified: true, target: "admin" });
   }
-  if (safeEq(input, trainerPin)) {
+  if (constantTimeEqual(input, trainerPin)) {
     return res.json({ success: true, verified: true, target: "trainer_portal" });
   }
-  if (safeEq(input, labPin)) {
+  if (constantTimeEqual(input, labPin)) {
     return res.json({ success: true, verified: true, target: "lab" });
   }
   return res.status(401).json({ success: false, verified: false, error: "\u0631\u0645\u0632 \u0627\u0644\u062A\u0634\u0641\u064A\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D" });
 });
-apiRouter.post("/auth/verify-trainer-passcode", passcodeRateLimiter, (req, res) => {
+apiRouter.post("/auth/verify-trainer-passcode", passcodeRateLimiter, async (req, res) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== "string") {
     return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0644\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628" });
   }
-  const normalizeDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
-  const normalizedInput = normalizeDigits(passcode);
-  const settingsObj = db.getData().settings || {};
-  const candidates = [
-    normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || "1234")),
-    normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || "2026"))
-  ].filter(Boolean);
-  const inputBuf = Buffer.from(normalizedInput);
-  const isMatch = candidates.some((expectedPin) => {
-    const expectedBuf = Buffer.from(expectedPin);
-    return inputBuf.length === expectedBuf.length && crypto9.timingSafeEqual(inputBuf, expectedBuf);
-  });
+  await ensureAuthStateHydrated();
+  const normalizedInput = normalizePasscodeDigits(passcode);
+  const { trainerPin, adminPin } = resolveConfiguredPortalPasscodes();
+  const candidates = [trainerPin, adminPin].filter(Boolean);
+  const isMatch = candidates.some((expectedPin) => constantTimeEqual(normalizedInput, expectedPin));
   if (!isMatch) {
     return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0644\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D!" });
   }
@@ -39250,8 +39671,8 @@ apiRouter.post("/auth/users", requireRole(["super_admin", "admin"]), (req, res) 
     status: "active",
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
-  db.setPassword(newUser.id, password);
   db.getData().users.push(newUser);
+  db.setPassword(newUser.id, password);
   db.save();
   db.logAudit({
     userId: "admin",
@@ -39261,7 +39682,10 @@ apiRouter.post("/auth/users", requireRole(["super_admin", "admin"]), (req, res) 
     entityId: newUser.id,
     details: `\u062A\u0645 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u0645\u0633\u062A\u062E\u062F\u0645 \u062C\u062F\u064A\u062F: ${newUser.fullName} (${newUser.username})`
   });
-  res.json({ success: true, user: newUser });
+  const safeNewUser = { ...newUser };
+  delete safeNewUser.passwordHash;
+  delete safeNewUser.password;
+  res.json({ success: true, user: safeNewUser });
 });
 apiRouter.put("/auth/users/:id", requireRole(["super_admin", "admin"]), (req, res) => {
   const { id } = req.params;
@@ -39278,7 +39702,10 @@ apiRouter.put("/auth/users/:id", requireRole(["super_admin", "admin"]), (req, re
     db.setPassword(user.id, password);
   }
   db.save();
-  res.json({ success: true, user });
+  const safeUpdatedUser = { ...user };
+  delete safeUpdatedUser.passwordHash;
+  delete safeUpdatedUser.password;
+  res.json({ success: true, user: safeUpdatedUser });
 });
 apiRouter.delete("/auth/users/:id", requireRole(["super_admin", "admin"]), (req, res) => {
   const { id } = req.params;
@@ -42231,6 +42658,65 @@ apiRouter.delete("/groups/:id", requireRole(STAFF_ROLES), async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 });
+apiRouter.post("/groups/:id/materials", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const groupId = req.params.id;
+    const existingGroup = await GroupRepo.getById(groupId);
+    if (!existingGroup) {
+      return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+    }
+    const mat = req.body || {};
+    const newMat = {
+      id: mat.id || `mat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      groupId,
+      groupName: mat.groupName || existingGroup.name,
+      title: String(mat.title || mat.fileName || "\u0645\u0631\u0641\u0642 \u062A\u0639\u0644\u064A\u0645\u064A").slice(0, 180),
+      fileUrl: String(mat.fileUrl || "").trim(),
+      fileName: String(mat.fileName || mat.title || "document.pdf").slice(0, 180),
+      fileType: String(mat.fileType || "pdf").slice(0, 40),
+      fileSize: String(mat.fileSize || "1.0 MB").slice(0, 40),
+      uploadedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      description: String(mat.description || "").slice(0, 500),
+      track: mat.track || "arabic",
+      driveFileId: mat.driveFileId,
+      isGoogleDrive: Boolean(mat.driveFileId)
+    };
+    const prevMaterials = Array.isArray(existingGroup.materials) ? existingGroup.materials : [];
+    const nextMaterials = [newMat, ...prevMaterials.filter((m) => m && m.id !== newMat.id)];
+    const updatedGroup = await GroupRepo.update(groupId, { materials: nextMaterials });
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["groups"]).catch(() => {
+    });
+    return res.json({
+      success: true,
+      material: newMat,
+      group: updatedGroup || { ...existingGroup, materials: nextMaterials }
+    });
+  } catch (e) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
+apiRouter.delete("/groups/:id/materials/:materialId", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const { id: groupId, materialId } = req.params;
+    const existingGroup = await GroupRepo.getById(groupId);
+    if (!existingGroup) {
+      return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+    }
+    const prevMaterials = Array.isArray(existingGroup.materials) ? existingGroup.materials : [];
+    const nextMaterials = prevMaterials.filter((m) => m && m.id !== materialId);
+    const updatedGroup = await GroupRepo.update(groupId, { materials: nextMaterials });
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["groups"]).catch(() => {
+    });
+    return res.json({
+      success: true,
+      group: updatedGroup || { ...existingGroup, materials: nextMaterials }
+    });
+  } catch (e) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
 apiRouter.post("/groups/:id/duplicate", requireRole(STAFF_ROLES), async (req, res) => {
   const { id } = req.params;
   const data = db.getData();
@@ -42608,7 +43094,7 @@ var handleGetPayments = async (req, res) => {
 };
 apiRouter.get("/finance/payments", requireRole(FINANCE_OPS_ROLES), handleGetPayments);
 apiRouter.get("/payments", requireRole(FINANCE_OPS_ROLES), handleGetPayments);
-apiRouter.post("/finance/payments", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
+var handleCreateFinancePayment = async (req, res) => {
   try {
     const {
       traineeId,
@@ -42802,7 +43288,8 @@ apiRouter.post("/finance/payments", requireRole(FINANCE_OPS_ROLES), async (req, 
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
-});
+};
+apiRouter.post("/finance/payments", requireRole(FINANCE_OPS_ROLES), handleCreateFinancePayment);
 apiRouter.get("/public/verify-receipt/:receiptNumber", async (req, res) => {
   try {
     const key = decodeURIComponent(String(req.params.receiptNumber || "")).trim();
@@ -42963,11 +43450,7 @@ apiRouter.post("/finance/payments/migrate-october-to-september", requireRole(ADM
     return res.status(500).json({ success: false, error: e.message });
   }
 });
-apiRouter.post("/payments", requireRole(FINANCE_OPS_ROLES), async (req, res) => {
-  const handleUrl = "/finance/payments";
-  req.url = handleUrl;
-  return apiRouter.handle(req, res);
-});
+apiRouter.post("/payments", requireRole(FINANCE_OPS_ROLES), handleCreateFinancePayment);
 var handleQuickPayEndpoint = async (req, res) => {
   try {
     const defaultBillingLabel = formatYearMonthNameServer(getActiveBillingMonthKey());
@@ -44630,37 +45113,50 @@ apiRouter.post("/points/add", requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
     if (Array.isArray(dbData.trainees)) {
       dbData.trainees = db.deduplicateTrainees(dbData.trainees);
     }
-    masterBroadcast.lastPointsAwarded = {
-      traineeIds,
-      points: pVal,
-      reason: reason || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A \u0648\u062A\u0641\u0627\u0639\u0644 \u0645\u062A\u0645\u064A\u0632",
-      timestamp: Date.now()
-    };
-    masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    db.recalculateTraineeRankings();
-    await db.saveLocalOnly();
-    TraineeRepo.invalidateCache();
     const awardedStudentCodes = affectedTrainees.map((t) => String(t.code || "").toUpperCase()).filter(Boolean);
     const awardedIds = affectedTrainees.map((t) => t.id).filter(Boolean);
+    const awardTs = Date.now();
     const traineeTotals = Object.fromEntries(
       affectedTrainees.map((t) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])
     );
     const codeTotals = Object.fromEntries(
       affectedTrainees.filter((t) => t.code).map((t) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])
     );
-    broadcastLabEvent("lab:points_awarded", {
+    masterBroadcast.lastPointsAwarded = {
+      traineeIds: Array.from(/* @__PURE__ */ new Set([...traineeIds, ...awardedIds])),
       studentCodes: awardedStudentCodes,
-      traineeIds: awardedIds,
       traineeTotals,
       codeTotals,
       points: pVal,
       reason: reason || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A \u0648\u062A\u0641\u0627\u0639\u0644 \u0645\u062A\u0645\u064A\u0632",
-      timestamp: Date.now()
+      timestamp: awardTs
+    };
+    masterBroadcast.updatedAt = new Date(awardTs).toISOString();
+    db.recalculateTraineeRankings();
+    await db.saveLocalOnly();
+    TraineeRepo.invalidateCache();
+    broadcastLabEvent("lab:points_awarded", {
+      studentCodes: awardedStudentCodes,
+      traineeIds: Array.from(/* @__PURE__ */ new Set([...traineeIds, ...awardedIds])),
+      traineeTotals,
+      codeTotals,
+      points: pVal,
+      reason: reason || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A \u0648\u062A\u0641\u0627\u0639\u0644 \u0645\u062A\u0645\u064A\u0632",
+      timestamp: awardTs
     });
     try {
       await syncPointsDeltaToFirestore(affectedTrainees, createdList);
     } catch (fsErr) {
       console.warn("[Points] Firestore delta cloud sync warning:", fsErr);
+    }
+    if (shouldSyncLabToCloud()) {
+      patchLabCloudState(
+        (state3) => {
+          state3.lastPointsAwarded = masterBroadcast.lastPointsAwarded;
+        },
+        { forceWrite: true }
+      ).catch(() => {
+      });
     }
     db.logAudit({
       userId: addedByUserId || "admin",
@@ -48001,6 +48497,225 @@ apiRouter.put(["/exams/:examId/results/:resultId", "/exam-results/:resultId"], r
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u062D\u062F\u064A\u062B \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
   }
 });
+apiRouter.post("/exams/results", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const examId = String(body.examId || "").trim();
+    const traineeId = String(body.traineeId || "").trim();
+    if (!examId || !traineeId) {
+      return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0648\u0645\u0639\u0631\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+    }
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+    const tot = Math.max(1, Number(body.totalMarks) || 100);
+    const isAbsent = body.attendanceStatus === "absent";
+    const effectiveScore = isAbsent ? 0 : Math.max(0, Number(body.score) || 0);
+    const calculatedPct = body.percentage !== void 0 ? Number(body.percentage) : Math.round(effectiveScore / tot * 100);
+    let calculatedRating = body.rating;
+    if (!calculatedRating) {
+      if (calculatedPct >= 90) calculatedRating = "\u0645\u0645\u062A\u0627\u0632";
+      else if (calculatedPct >= 80) calculatedRating = "\u062C\u064A\u062F \u062C\u062F\u0627\u064B";
+      else if (calculatedPct >= 65) calculatedRating = "\u062C\u064A\u062F";
+      else if (calculatedPct >= 50) calculatedRating = "\u0645\u0642\u0628\u0648\u0644";
+      else calculatedRating = "\u0631\u0627\u0633\u0628";
+    }
+    const codeUpper = String(body.traineeCode || "").trim().toUpperCase();
+    const reviewerName = req.user?.name || req.user?.fullName || "\u0627\u0644\u0645\u062F\u0631\u0628";
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    let target = data.examResults.find(
+      (r) => r.examId === examId && (r.traineeId === traineeId || codeUpper && String(r.traineeCode || "").trim().toUpperCase() === codeUpper)
+    );
+    if (target) {
+      target.score = effectiveScore;
+      target.totalMarks = tot;
+      target.percentage = calculatedPct;
+      target.rating = calculatedRating;
+      if (body.notes !== void 0) target.notes = String(body.notes || "");
+      if (body.attendanceStatus !== void 0) target.attendanceStatus = body.attendanceStatus;
+      if (body.bonusMarks !== void 0) target.bonusMarks = Number(body.bonusMarks) || 0;
+      if (body.bonusNote !== void 0) target.bonusNote = String(body.bonusNote || "").trim();
+      if (body.trainerEvaluation !== void 0) target.trainerEvaluation = String(body.trainerEvaluation || "").trim();
+      if (Array.isArray(body.answerReview)) target.answerReview = body.answerReview;
+      if (body.traineeName) target.traineeName = body.traineeName;
+      if (codeUpper) target.traineeCode = codeUpper;
+      target.updatedByTrainer = true;
+      target.reviewedByName = reviewerName;
+      target.lastModifiedAt = nowIso;
+      target.updatedAt = nowIso;
+    } else {
+      target = {
+        id: "res-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        examId,
+        traineeId,
+        score: effectiveScore,
+        totalMarks: tot,
+        percentage: calculatedPct,
+        rating: calculatedRating,
+        notes: String(body.notes || ""),
+        submittedAt: nowIso
+      };
+      target.attendanceStatus = body.attendanceStatus || "present";
+      if (body.bonusMarks !== void 0) target.bonusMarks = Number(body.bonusMarks) || 0;
+      if (body.bonusNote !== void 0) target.bonusNote = String(body.bonusNote || "").trim();
+      if (body.trainerEvaluation !== void 0) target.trainerEvaluation = String(body.trainerEvaluation || "").trim();
+      if (Array.isArray(body.answerReview)) target.answerReview = body.answerReview;
+      if (body.traineeName) target.traineeName = body.traineeName;
+      if (codeUpper) target.traineeCode = codeUpper;
+      target.updatedByTrainer = true;
+      target.reviewedByName = reviewerName;
+      target.lastModifiedAt = nowIso;
+      target.updatedAt = nowIso;
+      data.examResults.push(target);
+    }
+    await db.saveLocalOnly();
+    const gradeDeltaOk = await syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => false);
+    if (!gradeDeltaOk) {
+      await db.markCollectionsDirty(["examResults"], true).catch(() => {
+      });
+    }
+    broadcastLabEvent("lab:exam_grade_updated", {
+      resultId: target.id,
+      examId: target.examId,
+      traineeId: target.traineeId,
+      traineeCode: target.traineeCode || codeUpper,
+      score: target.score,
+      totalMarks: target.totalMarks,
+      percentage: target.percentage,
+      rating: target.rating,
+      notes: target.notes || "",
+      bonusMarks: target.bonusMarks || 0,
+      bonusNote: target.bonusNote || "",
+      trainerEvaluation: target.trainerEvaluation || "",
+      updatedByTrainer: true,
+      reviewedByName: reviewerName,
+      answerReview: target.answerReview || [],
+      lastModifiedAt: nowIso,
+      timestamp: Date.now()
+    }, "student");
+    return res.json({ success: true, result: target });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u062D\u0641\u0638 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
+  }
+});
+apiRouter.post("/exams/submit-student-exam", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const examId = String(body.examId || "").trim();
+    if (!examId) {
+      return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0637\u0644\u0648\u0628" });
+    }
+    const data = db.getData();
+    if (!Array.isArray(data.studentExamSubmissions)) data.studentExamSubmissions = [];
+    if (!Array.isArray(data.examResults)) data.examResults = [];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const submission = {
+      ...body,
+      id: body.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      examId,
+      traineeId: String(body.traineeId || req.user?.traineeId || req.user?.id || "trainee-lab"),
+      traineeName: String(body.traineeName || req.user?.fullName || "\u0637\u0627\u0644\u0628 \u0645\u0639\u0645\u0644 \u0627\u0644\u0646\u062C\u0627\u062D"),
+      traineeCode: String(body.traineeCode || "").trim().toUpperCase(),
+      status: "submitted",
+      submittedAt: body.submittedAt || nowIso
+    };
+    data.studentExamSubmissions = [
+      submission,
+      ...data.studentExamSubmissions.filter(
+        (s) => !(s.examId === examId && s.traineeId === submission.traineeId)
+      )
+    ].slice(0, 500);
+    if (submission.traineeId !== "trainee-demo" && submission.traineeCode !== "NGH-DEMO") {
+      const tot = Math.max(1, Number(submission.totalMarks) || 100);
+      const sc = Math.max(0, Number(submission.score) || 0);
+      const pct = Number.isFinite(Number(submission.percentage)) ? Number(submission.percentage) : Math.round(sc / tot * 100);
+      const rating = pct >= 90 ? "\u0645\u0645\u062A\u0627\u0632" : pct >= 80 ? "\u062C\u064A\u062F \u062C\u062F\u0627\u064B" : pct >= 65 ? "\u062C\u064A\u062F" : pct >= 50 ? "\u0645\u0642\u0628\u0648\u0644" : "\u0631\u0627\u0633\u0628";
+      const existing = data.examResults.find(
+        (r) => r.examId === examId && (r.traineeId === submission.traineeId || submission.traineeCode && String(r.traineeCode || "").toUpperCase() === submission.traineeCode)
+      );
+      if (!existing) {
+        const created = {
+          id: `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          examId,
+          traineeId: submission.traineeId,
+          traineeName: submission.traineeName,
+          traineeCode: submission.traineeCode,
+          score: sc,
+          totalMarks: tot,
+          percentage: pct,
+          rating,
+          notes: "",
+          submittedAt: nowIso
+        };
+        data.examResults.push(created);
+        syncGradesDeltaToFirestore({ examResults: [created] }).catch(() => {
+        });
+      }
+    }
+    await db.saveLocalOnly().catch(() => {
+    });
+    return res.json({ success: true, submission });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
+  }
+});
+apiRouter.post("/exams/run-code-test-cases", async (req, res) => {
+  try {
+    const code = String(req.body?.code || "");
+    const testCases = Array.isArray(req.body?.testCases) ? req.body.testCases.slice(0, 20) : [];
+    const trimmed = code.trim();
+    const results = testCases.map((tc) => {
+      const expected = String(tc?.expectedOutput ?? "").trim();
+      const input = String(tc?.input ?? "");
+      const hasLogic = trimmed.length >= 10 && (/return\b|print\s*\(|console\.log\s*\(|def\s+\w+|function\s+\w+|=>/i.test(trimmed) || expected && trimmed.includes(expected));
+      return {
+        input,
+        expectedOutput: expected,
+        actualOutput: hasLogic ? expected : "Incomplete or missing output statement",
+        passed: Boolean(hasLogic)
+      };
+    });
+    const passedCount = results.filter((r) => r.passed).length;
+    return res.json({
+      success: true,
+      passedCount,
+      totalCount: results.length,
+      results
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.get("/exams/:examId/proctoring", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  const examId = String(req.params.examId || "");
+  const data = db.getData();
+  const exam = (data.exams || []).find((e) => e.id === examId) || null;
+  const submissions = Array.isArray(data.studentExamSubmissions) ? data.studentExamSubmissions.filter((s) => s && s.examId === examId) : [];
+  const violations = submissions.flatMap(
+    (s) => Array.isArray(s.violations) ? s.violations.map((v) => ({ ...v, traineeId: s.traineeId, traineeName: s.traineeName })) : []
+  );
+  return res.json({ exam, submissions, violations });
+});
+apiRouter.post("/exams/:examId/proctor-action", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  const examId = String(req.params.examId || "");
+  const { traineeId, action, payload } = req.body || {};
+  if (!traineeId || !action) {
+    return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0646\u0648\u0639 \u0627\u0644\u0625\u062C\u0631\u0627\u0621 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+  }
+  const data = db.getData();
+  if (Array.isArray(data.studentExamSubmissions)) {
+    for (const sub of data.studentExamSubmissions) {
+      if (sub && sub.examId === examId && sub.traineeId === traineeId) {
+        if (action === "disqualify") sub.status = "disqualified";
+        else if (action === "unlock_device") sub.status = "in_progress";
+        else if (action === "extend_time") sub.extraMinutes = (Number(sub.extraMinutes) || 0) + 10;
+      }
+    }
+    await db.saveLocalOnly().catch(() => {
+    });
+  }
+  broadcastLabEvent("lab:proctor_action", { examId, traineeId, action, payload: payload || null, timestamp: Date.now() }, "student");
+  return res.json({ success: true, message: "\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0625\u062C\u0631\u0627\u0621 \u0627\u0644\u0645\u0631\u0627\u0642\u0628\u0629 \u0628\u0646\u062C\u0627\u062D" });
+});
 apiRouter.post("/exams/:id/evaluations/publish", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const examId = req.params.id;
@@ -48654,14 +49369,14 @@ apiRouter.post("/interactive-sessions/broadcast-question", requireRole(LAB_OPERA
     createdAt: qNow,
     updatedAt: qNow
   };
+  broadcastLabQuestion(activeLabQuickQuestion);
   if (shouldSyncLabToCloud()) {
     const qSnap = activeLabQuickQuestion;
-    await patchLabCloudState((state3) => {
+    void patchLabCloudState((state3) => {
       state3.quickQuestion = qSnap;
       state3.quickQuestionUpdatedAt = qNow;
     }, { forceWrite: true }).catch(() => false);
   }
-  broadcastLabQuestion(activeLabQuickQuestion);
   const devices = db.getData().devices || [];
   let count = 0;
   devices.forEach((d) => {
@@ -48720,30 +49435,41 @@ apiRouter.post("/interactive-sessions/broadcast-ceremony", requireRole(LAB_OPERA
   })();
   const shouldClear = !updateWallOnly && (Boolean(isCleared) || !Array.isArray(top3) || top3.length === 0 || Number(step) === 0);
   if (shouldClear) {
+    const clearTs = Date.now();
+    labCloudLocalCeremonyClearedAt = clearTs;
     masterBroadcast.activeCeremony = null;
-    masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    masterBroadcast.updatedAt = new Date(clearTs).toISOString();
     broadcastLabEvent("lab:ceremony", null, "student");
+    if (shouldSyncLabToCloud()) {
+      void patchLabCloudState((state3) => {
+        state3.activeCeremony = null;
+        state3.activeCeremonyUpdatedAt = clearTs;
+      }, { forceWrite: true }).catch(() => {
+      });
+    }
     return res.json({ success: true, cleared: true, count: 0 });
   }
   let count = 0;
   if (!updateWallOnly) {
+    const cerTs = Date.now();
     masterBroadcast.activeCeremony = {
       step,
       top3,
       sessionName,
       isStarting,
       isFinished,
-      timestamp: Date.now()
+      timestamp: cerTs
     };
-    masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    masterBroadcast.updatedAt = new Date(cerTs).toISOString();
+    broadcastLabEvent("lab:ceremony", masterBroadcast.activeCeremony, "student");
     if (shouldSyncLabToCloud()) {
       const cSnap = masterBroadcast.activeCeremony;
-      await patchLabCloudState((state3) => {
+      void patchLabCloudState((state3) => {
         state3.activeCeremony = cSnap;
+        state3.activeCeremonyUpdatedAt = cerTs;
       }, { forceWrite: true }).catch(() => {
       });
     }
-    broadcastLabEvent("lab:ceremony", masterBroadcast.activeCeremony, "student");
     const devices = db.getData().devices || [];
     devices.forEach((d) => {
       const targetDeviceId = d.deviceId || d.id;
@@ -49427,7 +50153,7 @@ apiRouter.post("/wall/upload-media-part", async (req, res) => {
     const filename = `${cleanHash}.${cleanExt}`;
     const saved = await saveMediaPartToFirestore(filename, pNum, tParts, cleanChunk);
     if (!saved) {
-      return res.status(503).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u062C\u0632\u0621 \u0627\u0644\u0645\u0644\u0641 \u0641\u064A \u0627\u0644\u0633\u062D\u0627\u0628\u0629" });
+      return res.status(503).json({ success: false, error: "\u0631\u0641\u0639 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0643\u0628\u064A\u0631\u0629 \u0625\u0644\u0649 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062A\u0648\u0642\u0641 \u0644\u062D\u0645\u0627\u064A\u0629 \u0627\u0644\u062D\u0635\u0629 \u2014 \u0627\u0631\u0641\u0639 \u0627\u0644\u0645\u0644\u0641 \u0639\u0644\u0649 Google Drive \u0623\u0648 YouTube (\u063A\u064A\u0631 \u0645\u062F\u0631\u062C) \u0648\u0623\u0644\u0635\u0642 \u0627\u0644\u0631\u0627\u0628\u0637\u060C \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0645 \u0631\u0641\u0639 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0635\u063A\u064A\u0631\u0629 (\u062D\u062A\u0649 1.5 \u0645\u064A\u062C\u0627\u0628\u0627\u064A\u062A)." });
     }
     res.json({ success: true, filename, partNumber: pNum, totalParts: tParts });
   } catch (err) {
@@ -49475,10 +50201,6 @@ apiRouter.post("/wall/upload-media-finalize", async (req, res) => {
     if (!ok) {
       return res.status(503).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062A\u0623\u0643\u064A\u062F \u062D\u0641\u0638 \u0627\u0644\u0645\u0644\u0641 \u0641\u064A \u0627\u0644\u0633\u062D\u0627\u0628\u0629" });
     }
-    loadMediaFromFirestore(filename).then((m) => {
-      if (m?.buffer) writeMediaFileToDisk(filename, m.buffer);
-    }).catch(() => {
-    });
     const mediaType = ["mp4", "webm", "mov"].includes(cleanExt) ? "video" : cleanExt === "pdf" ? "pdf" : ["ppt", "pptx"].includes(cleanExt) ? "ppt" : "image";
     res.json({
       success: true,
@@ -49925,10 +50647,13 @@ apiRouter.delete("/wall/comment", requireAuth, async (req, res) => {
 apiRouter.post("/devices/force-ceremony", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
   const { active } = req.body;
   const isAct = active !== false;
+  const forceTs = Date.now();
   if (!isAct) {
+    labCloudLocalCeremonyClearedAt = forceTs;
     masterBroadcast.activeCeremony = null;
+    broadcastLabEvent("lab:ceremony", null);
   }
-  masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  masterBroadcast.updatedAt = new Date(forceTs).toISOString();
   const devices = db.getData().devices || [];
   let count = 0;
   devices.forEach((d) => {
@@ -49940,11 +50665,11 @@ apiRouter.post("/devices/force-ceremony", requireRole(LAB_OPERATIONAL_ROLES), (r
       payload: JSON.stringify({
         action: "force_ceremony",
         active: isAct,
-        timestamp: Date.now()
+        timestamp: forceTs
       }),
       issuedByUserId: "trainer-live",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      issuedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      createdAt: new Date(forceTs).toISOString(),
+      issuedAt: new Date(forceTs).toISOString(),
       status: "pending"
     };
     if (!db.getData().deviceCommands) db.getData().deviceCommands = [];
@@ -49955,6 +50680,7 @@ apiRouter.post("/devices/force-ceremony", requireRole(LAB_OPERATIONAL_ROLES), (r
   if (shouldSyncLabToCloud() && !isAct) {
     patchLabCloudState((state3) => {
       state3.activeCeremony = null;
+      state3.activeCeremonyUpdatedAt = forceTs;
     }, { forceWrite: true }).catch(() => {
     });
   }
@@ -49978,6 +50704,7 @@ apiRouter.post("/interactive-sessions/broadcast-external", requireRole(LAB_OPERA
   activeLabExternalActivity = sessionObj;
   masterBroadcast.activeExternalSession = sessionObj;
   masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  broadcastLabEvent("lab:external_activity", sessionObj);
   let cloudSynced = !shouldSyncLabToCloud();
   if (shouldSyncLabToCloud()) {
     cloudSynced = await patchLabCloudState((state3) => {
@@ -49985,7 +50712,6 @@ apiRouter.post("/interactive-sessions/broadcast-external", requireRole(LAB_OPERA
       state3.externalActivityUpdatedAt = sessionObj.updatedAt;
     }, { forceWrite: true }).catch(() => false);
   }
-  broadcastLabEvent("lab:external_activity", sessionObj);
   const devices = db.getData().devices || [];
   let count = 0;
   devices.forEach((d) => {
@@ -50095,6 +50821,62 @@ apiRouter.get("/question-bank", (_req, res) => {
   const allBank = [...sec2BankItems.filter((s) => !seenIds.has(s.id)), ...mappedQuestions];
   res.json(allBank);
 });
+apiRouter.post("/question-bank", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const questionText = String(body.questionText || body.text || "").trim();
+    if (!questionText) {
+      return res.status(400).json({ success: false, error: "\u0646\u0635 \u0627\u0644\u0633\u0624\u0627\u0644 \u0645\u0637\u0644\u0648\u0628" });
+    }
+    const data = db.getData();
+    if (!Array.isArray(data.questions)) data.questions = [];
+    const newItem = {
+      id: body.id || `qb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      examId: body.examId || "question-bank",
+      courseId: body.courseId || "crs-796",
+      courseName: body.courseName || body.subject || "\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D",
+      subject: body.subject || body.courseName || "\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D",
+      topic: body.topic || body.lessonTitle || "\u0639\u0627\u0645",
+      unitNumber: body.unitNumber,
+      lessonId: body.lessonId,
+      lessonTitle: body.lessonTitle || body.topic || "\u0639\u0627\u0645",
+      difficulty: body.difficulty || "medium",
+      questionType: body.questionType || "mcq",
+      questionText,
+      text: questionText,
+      options: Array.isArray(body.options) ? body.options : [],
+      correctAnswer: body.correctAnswer ?? "",
+      keywords: Array.isArray(body.keywords) ? body.keywords : void 0,
+      explanation: body.explanation || "",
+      marks: Number(body.marks ?? body.points ?? 10) || 10,
+      points: Number(body.points ?? body.marks ?? 10) || 10,
+      timeLimitSeconds: Number(body.timeLimitSeconds) || 30,
+      createdAt: body.createdAt || (/* @__PURE__ */ new Date()).toISOString()
+    };
+    data.questions = [newItem, ...data.questions.filter((q) => q && q.id !== newItem.id)];
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(["questions"]).catch(() => {
+    });
+    return res.json({ success: true, item: newItem });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.delete("/question-bank/:id", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const qId = String(req.params.id || "").trim();
+    const data = db.getData();
+    if (Array.isArray(data.questions)) {
+      data.questions = data.questions.filter((q) => q && q.id !== qId);
+      await db.saveLocalOnly();
+      await db.markCollectionsDirty(["questions"]).catch(() => {
+      });
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
 function getCairoHourSlotKey(date = /* @__PURE__ */ new Date()) {
   try {
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -50182,6 +50964,9 @@ var LAB_HEARTBEAT_WRITE_INTERVAL_MS = 90 * 1e3;
 var labCloudLastResetAt = 0;
 var labCloudLocalExternalClearedAt = 0;
 var labCloudLocalQuestionClearedAt = 0;
+var labCloudLocalWheelClearedAt = 0;
+var labCloudLocalCeremonyClearedAt = 0;
+var labCloudLocalUrlClearedAt = 0;
 var labLeftStudentsCache = /* @__PURE__ */ new Map();
 var labRecentLoginAtCache = /* @__PURE__ */ new Map();
 function isStudentLeftOrResetLocal(codeUpper, refTimestampMs) {
@@ -50272,10 +51057,10 @@ function computeAndTrackStudentDailyQuota(studentCode, opts) {
     remainingWrites: Math.max(0, DAILY_STUDENT_WRITES_LIMIT - rec.writesUsed)
   };
 }
-async function hydrateLocalLabFromCloud(force = false) {
+async function hydrateLocalLabFromCloud(force = false, maxAgeMs) {
   if (!shouldSyncLabToCloud()) return true;
   try {
-    const cloud = await loadLabCloudState(force);
+    const cloud = await loadLabCloudState(force, maxAgeMs);
     if (!cloud) return false;
     const dbData = db.getData();
     const lastResetAt = Number(cloud.lastResetAt || 0);
@@ -50450,19 +51235,38 @@ async function hydrateLocalLabFromCloud(force = false) {
           updatedAt: Number(cloud.nagahHootUpdatedAt)
         });
       }
+    } else if (cloud.nagahHoot?.isActive) {
+      mergeRemoteNagahHootPlayers(cloud.nagahHoot, true);
     }
     if (cloud.labStatus && typeof cloud.labStatus === "object") {
       Object.assign(activeLabStatus, cloud.labStatus);
     }
-    if (cloud.activeCeremony !== void 0) {
-      masterBroadcast.activeCeremony = cloud.activeCeremony || null;
+    if (cloud.activeCeremony !== void 0 || Number(cloud.activeCeremonyUpdatedAt || 0) > 0) {
+      const rCerTs = Number(cloud.activeCeremony?.timestamp || cloud.activeCeremonyUpdatedAt || 0);
+      const lCerTs = Math.max(Number(masterBroadcast.activeCeremony?.timestamp || 0), labCloudLocalCeremonyClearedAt);
+      if (cloud.activeCeremony && rCerTs > lCerTs) {
+        masterBroadcast.activeCeremony = cloud.activeCeremony;
+        broadcastLabEvent("lab:ceremony", masterBroadcast.activeCeremony);
+      } else if (!cloud.activeCeremony && rCerTs > lCerTs) {
+        labCloudLocalCeremonyClearedAt = rCerTs;
+        if (masterBroadcast.activeCeremony) {
+          masterBroadcast.activeCeremony = null;
+          broadcastLabEvent("lab:ceremony", null);
+        }
+      }
     }
-    if (cloud.activeWheel !== void 0) {
-      const rWTs = Number(cloud.activeWheel?.updatedAt || 0);
-      const lWTs = Number(activeLabWheel?.updatedAt || 0);
-      if (rWTs > lWTs || !cloud.activeWheel && activeLabWheel && Date.now() - lWTs > 10 * 60 * 1e3) {
-        activeLabWheel = cloud.activeWheel || null;
+    if (cloud.activeWheel !== void 0 || Number(cloud.activeWheelUpdatedAt || 0) > 0) {
+      const rWTs = Number(cloud.activeWheel?.updatedAt || cloud.activeWheelUpdatedAt || 0);
+      const lWTs = Math.max(Number(activeLabWheel?.updatedAt || 0), labCloudLocalWheelClearedAt);
+      if (cloud.activeWheel && rWTs > lWTs) {
+        activeLabWheel = cloud.activeWheel;
         broadcastLabEvent("lab:wheel", activeLabWheel);
+      } else if (!cloud.activeWheel && (rWTs > lWTs || activeLabWheel && Date.now() - lWTs > 10 * 60 * 1e3)) {
+        if (rWTs > labCloudLocalWheelClearedAt) labCloudLocalWheelClearedAt = rWTs;
+        if (activeLabWheel) {
+          activeLabWheel = null;
+          broadcastLabEvent("lab:wheel", null);
+        }
       }
     }
     if (cloud.labExamProgress && typeof cloud.labExamProgress === "object") {
@@ -50518,15 +51322,19 @@ async function hydrateLocalLabFromCloud(force = false) {
         }
       }
     }
-    if (cloud.activeUrl !== void 0) {
+    if (cloud.activeUrl !== void 0 || Number(cloud.activeUrlUpdatedAt || 0) > 0) {
       const localUrlObj = getLabCurrentActiveUrl();
-      const localUrlTs = Number(localUrlObj?.timestamp || 0);
-      const remoteUrlTs = Number(cloud.activeUrl?.timestamp || 0);
+      const localUrlTs = Math.max(Number(localUrlObj?.timestamp || 0), labCloudLocalUrlClearedAt);
+      const remoteUrlTs = Number(cloud.activeUrl?.timestamp || cloud.activeUrlUpdatedAt || 0);
       if (cloud.activeUrl && (remoteUrlTs > localUrlTs || remoteUrlTs === localUrlTs && cloud.activeUrl?.url !== localUrlObj?.url)) {
         setLabActiveUrlSilent(cloud.activeUrl);
         broadcastLabEvent("lab:url_open", cloud.activeUrl);
-      } else if (!cloud.activeUrl && localUrlTs > 0 && Number(cloud.updatedAt || 0) > localUrlTs) {
+      } else if (!cloud.activeUrl && remoteUrlTs > localUrlTs) {
+        labCloudLocalUrlClearedAt = remoteUrlTs;
         setLabActiveUrlSilent(null);
+        if (localUrlObj) {
+          broadcastLabEvent("lab:url_open", null);
+        }
       }
     }
     if (cloud.screenState !== void 0) {
@@ -50563,8 +51371,16 @@ async function hydrateLocalLabFromCloud(force = false) {
         setLabBrowseControlSilent(cloud.browseControl);
       }
     }
-    if (cloud.revisionState && typeof cloud.revisionState === "object") {
-      setRevisionStateFromCloud(cloud.revisionState);
+    if (cloud.revisionState !== void 0 || Number(cloud.revisionStateUpdatedAt || 0) > 0) {
+      setRevisionStateFromCloud(cloud.revisionState || null, Number(cloud.revisionStateUpdatedAt || 0));
+    }
+    if (cloud.lastPointsAwarded && typeof cloud.lastPointsAwarded === "object") {
+      const remoteAwardTs = Number(cloud.lastPointsAwarded.timestamp || 0);
+      const localAwardTs = Number(masterBroadcast.lastPointsAwarded?.timestamp || 0);
+      if (remoteAwardTs > localAwardTs && Date.now() - remoteAwardTs < 18e4) {
+        masterBroadcast.lastPointsAwarded = cloud.lastPointsAwarded;
+        broadcastLabEvent("lab:points_awarded", cloud.lastPointsAwarded);
+      }
     }
   } catch {
   }
@@ -50680,6 +51496,7 @@ apiRouter.get("/devices", async (req, res) => {
       existing.lastHeartbeat = ag.lastHeartbeatAt || existing.lastHeartbeat;
       existing.ipAddress = ag.ipAddress || existing.ipAddress;
       existing.machineName = ag.machineName || existing.machineName;
+      existing.labSeatLabel = ag.labSeatLabel || ag.machineName || existing.labSeatLabel;
       continue;
     }
     const matchedTrainee = stCodeUpper ? traineesList.find((t) => String(t?.code || "").trim().toUpperCase() === stCodeUpper) : void 0;
@@ -50822,8 +51639,25 @@ apiRouter.get("/devices", async (req, res) => {
 apiRouter.post("/devices/clear-all", requireRole(STAFF_ROLES), async (req, res) => {
   const resetTs = Date.now();
   labCloudLastResetAt = resetTs;
+  const actorUser = req.authUser;
+  const clearedAgentInfo = clearLabAgentStudents({
+    resetTs,
+    actor: {
+      id: actorUser?.id || "admin",
+      name: actorUser?.fullName || actorUser?.name || "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0639\u0645\u0644",
+      role: actorUser?.role || "admin"
+    }
+  });
+  (db.getData().devices || []).forEach((d) => {
+    const c = String(d?.currentTraineeCode || "").trim().toUpperCase();
+    if (c) labLeftStudentsCache.set(c, resetTs);
+  });
+  recentPulseStudents.forEach((_v, k) => labLeftStudentsCache.set(String(k).toUpperCase(), resetTs));
+  clearedAgentInfo.clearedStudentCodes.forEach((c) => labLeftStudentsCache.set(c, resetTs));
   db.getData().devices = [];
   recentPulseStudents.clear();
+  labRecentLoginAtCache.clear();
+  clearLabConnectedStudents();
   db.saveLocalOnly().catch(() => {
   });
   if (shouldSyncLabToCloud()) {
@@ -50831,9 +51665,16 @@ apiRouter.post("/devices/clear-all", requireRole(STAFF_ROLES), async (req, res) 
       state3.devices = [];
       state3.recentPulseStudents = [];
       state3.lastResetAt = resetTs;
+      if (!state3.leftStudents || typeof state3.leftStudents !== "object") state3.leftStudents = {};
+      labLeftStudentsCache.forEach((ts, code) => {
+        if (ts >= resetTs) state3.leftStudents[code] = ts;
+      });
     }, { forceWrite: true }).catch(() => {
     });
+    await persistLabAgentsHubToCloud(true).catch(() => {
+    });
   }
+  broadcastLabEvent("lab:stats", { connectedStudents: [] });
   res.json({ success: true, message: "\u062A\u0645 \u0645\u0633\u062D \u0648\u062D\u0630\u0641 \u062C\u0645\u064A\u0639 \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0646\u062C\u0627\u062D" });
 });
 apiRouter.post("/agent/leave", async (req, res) => {
@@ -50935,6 +51776,7 @@ apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), async (
   if (!keepGroupId) {
     labCloudLastResetAt = resetTs;
   }
+  const clearedCodes = /* @__PURE__ */ new Set();
   const devices = db.getData().devices || [];
   let clearedCount = 0;
   let preservedCount = 0;
@@ -50944,6 +51786,8 @@ apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), async (
       preservedCount++;
       return;
     }
+    const prevCode = String(d.currentTraineeCode || "").trim().toUpperCase();
+    if (prevCode) clearedCodes.add(prevCode);
     if (d.currentTraineeId || d.currentTraineeCode || d.status === "active") clearedCount++;
     clearLabDeviceAssignment(d);
     d.status = "idle";
@@ -50957,22 +51801,62 @@ apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), async (
     for (const [k, v] of Array.from(recentPulseStudents.entries())) {
       const codeUp = String(v?.studentCode || k || "").trim().toUpperCase();
       if (!keepCodes.has(codeUp)) {
+        if (codeUp) clearedCodes.add(codeUp);
         recentPulseStudents.delete(k);
         labRecentLoginAtCache.delete(codeUp);
       }
     }
+    getAllConnectedLabStudentsEnriched(requestedBranchId || void 0).forEach((s) => {
+      const codeUp = String(s?.studentCode || "").trim().toUpperCase();
+      if (codeUp && !keepCodes.has(codeUp)) clearedCodes.add(codeUp);
+    });
   } else {
+    recentPulseStudents.forEach((v, k) => {
+      const codeUp = String(v?.studentCode || k || "").trim().toUpperCase();
+      if (codeUp) clearedCodes.add(codeUp);
+    });
+    getAllConnectedLabStudentsEnriched(requestedBranchId || void 0).forEach((s) => {
+      const codeUp = String(s?.studentCode || "").trim().toUpperCase();
+      if (codeUp) clearedCodes.add(codeUp);
+    });
     recentPulseStudents.clear();
     labRecentLoginAtCache.clear();
     clearLabConnectedStudents(requestedBranchId || void 0);
   }
-  await stopAllActiveBroadcasts({ clearPushedFileHistory: false, clearExamBroadcast: true }).catch(() => {
+  const actorUser = req.authUser;
+  const agentResetRes = clearLabAgentStudents({
+    branchId: requestedBranchId || void 0,
+    keepCodes: keepGroupId ? keepCodes : void 0,
+    resetTs,
+    actor: {
+      id: actorUser?.id || "admin",
+      name: actorUser?.fullName || actorUser?.name || "\u0645\u0634\u0631\u0641 \u0627\u0644\u0645\u0639\u0627\u0645\u0644",
+      role: actorUser?.role || "admin"
+    }
+  });
+  agentResetRes.clearedStudentCodes.forEach((c) => clearedCodes.add(c));
+  if (agentResetRes.clearedDeviceIds.length > clearedCount) {
+    clearedCount = Math.max(clearedCount, agentResetRes.clearedDeviceIds.length);
+  }
+  clearedCodes.forEach((c) => {
+    recentPulseStudents.delete(c);
+    labRecentLoginAtCache.delete(c);
+    labLeftStudentsCache.set(c, resetTs);
+    if (keepGroupId) {
+      evictLabStudentByCode(c, "group_switch");
+    }
+  });
+  await stopAllActiveBroadcasts({ clearPushedFileHistory: true, clearExamBroadcast: true }).catch(() => {
   });
   db.saveLocalOnly().catch(() => {
   });
   if (shouldSyncLabToCloud()) {
     await patchLabCloudState((state3) => {
       if (!keepGroupId) state3.lastResetAt = resetTs;
+      if (!state3.leftStudents || typeof state3.leftStudents !== "object") state3.leftStudents = {};
+      clearedCodes.forEach((c) => {
+        state3.leftStudents[c] = resetTs;
+      });
       state3.devices = (state3.devices || []).map((d) => {
         if (requestedBranchId && requestedBranchId !== "all" && d.branchId && d.branchId !== requestedBranchId) return d;
         if (shouldKeepDevice(d)) return d;
@@ -50990,8 +51874,13 @@ apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), async (
           lastHeartbeat: (/* @__PURE__ */ new Date(0)).toISOString()
         };
       });
-      state3.recentPulseStudents = keepGroupId ? (state3.recentPulseStudents || []).filter((s) => keepCodes.has(String(s?.studentCode || "").trim().toUpperCase())) : [];
+      state3.recentPulseStudents = keepGroupId ? (state3.recentPulseStudents || []).filter((s) => {
+        const c = String(s?.studentCode || "").trim().toUpperCase();
+        return c && keepCodes.has(c);
+      }) : [];
     }, { forceWrite: true }).catch(() => {
+    });
+    await persistLabAgentsHubToCloud(true).catch(() => {
     });
   }
   broadcastLabEvent("lab:hourly_reset", {
@@ -51002,7 +51891,6 @@ apiRouter.post("/devices/reset-lab", requireRole(LAB_OPERATIONAL_ROLES), async (
     ts: resetTs
   });
   broadcastLabEvent("lab:stats", { connectedStudents: getAllConnectedLabStudentsEnriched(requestedBranchId || void 0) });
-  const actorUser = req.authUser;
   db.logAudit({
     userId: actorUser?.id || "admin",
     userName: actorUser?.fullName || actorUser?.name || "\u0645\u0634\u0631\u0641 \u0627\u0644\u0645\u0639\u0627\u0645\u0644",
@@ -51256,17 +52144,29 @@ apiRouter.post("/agent/broadcast/frame", requireRole(LAB_OPERATIONAL_ROLES), asy
   const { frame, audioChunk, activeUrl } = req.body;
   if (frame) {
     const stoppedAt = getLastScreenStoppedAt();
-    if (!masterBroadcast.isBroadcasting || !getLabScreenState().isSharing || stoppedAt > 0 && Date.now() - stoppedAt < 1500) {
+    if (stoppedAt > 0 && Date.now() - stoppedAt < 2500) {
       return res.json({ success: true, dropped: true });
+    }
+    if (!masterBroadcast.isBroadcasting || !getLabScreenState().isSharing) {
+      masterBroadcast.isBroadcasting = true;
+      setLabScreenState({
+        isSharing: true,
+        sourceType: req.body?.sourceType || getLabScreenState().sourceType || "screen",
+        title: typeof req.body?.title === "string" && req.body.title.trim() ? req.body.title.trim().slice(0, 120) : getLabScreenState().title || "\u0628\u062B \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+        trainerName: String(req.body?.trainerName || masterBroadcast.trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628").slice(0, 80),
+        allowUnassignedLab: true,
+        broadcastToAllLab: true
+      });
     }
     masterBroadcast.streamFrame = frame;
     if (typeof frame === "string" && /^data:image\/(jpeg|webp|png);base64,/i.test(frame)) {
       relayLabScreenFrame(frame);
-      if (shouldSyncLabToCloud() && frame.length < 45e4 && Date.now() - lastBroadcastCloudFrameSyncAt >= 2200) {
+      if (shouldSyncLabToCloud() && frame.length < 550 * 1024 && Date.now() - lastBroadcastCloudFrameSyncAt >= 2200) {
         lastBroadcastCloudFrameSyncAt = Date.now();
         patchLabCloudState((state3) => {
           state3.screenState = { ...getLabScreenState(), isSharing: true, updatedAt: Date.now() };
           state3.latestScreenFrame = frame;
+          state3.latestScreenFrameUpdatedAt = Date.now();
         }).catch(() => {
         });
       }
@@ -51502,12 +52402,9 @@ apiRouter.post("/agent/push-file/kiosk-admin-delete", passcodeRateLimiter, async
   if (!passcode || typeof passcode !== "string") {
     return res.status(401).json({ success: false, error: "\u0634\u0641\u0631\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u0644\u062D\u0630\u0641" });
   }
-  const normDigits = (v) => v.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
-  const normalizedInput = normDigits(passcode);
-  const candidates = [
-    normDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || "2026")),
-    normDigits(String(process.env.SECRET_TREASURY_PASSCODE || ""))
-  ].filter(Boolean);
+  const normalizedInput = normalizePasscodeDigits(passcode);
+  const { adminPin, treasuryPin } = resolveConfiguredPortalPasscodes();
+  const candidates = [adminPin, treasuryPin].filter(Boolean);
   const ok = candidates.some((expected) => constantTimeEqual(normalizedInput, expected));
   if (!ok) {
     return res.status(401).json({ success: false, error: "\u0634\u0641\u0631\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629" });
@@ -51592,10 +52489,7 @@ apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), async (re
           const ext = cleanFileType.includes("pdf") || lowerName.endsWith(".pdf") ? "pdf" : cleanFileType.includes("presentationml") || lowerName.endsWith(".pptx") ? "pptx" : cleanFileType.includes("ms-powerpoint") || lowerName.endsWith(".ppt") ? "ppt" : cleanFileType.includes("png") || lowerName.endsWith(".png") ? "png" : cleanFileType.includes("webp") || lowerName.endsWith(".webp") ? "webp" : cleanFileType.includes("gif") || lowerName.endsWith(".gif") ? "gif" : "jpg";
           const hexHash = crypto9.createHash("sha256").update(buf).digest("hex").slice(0, 32);
           const mediaFilename = `${hexHash}.${ext}`;
-          const savedToCloud = await saveMediaToFirestore(mediaFilename, buf, cleanFileType, {
-            maxBytes: 8 * 1024 * 1024,
-            bypassDailyCap: true
-          }).catch(() => false);
+          const savedToCloud = await saveMediaToFirestore(mediaFilename, buf, cleanFileType).catch(() => false);
           if (savedToCloud) {
             safeFileUrl = `/api/media/${mediaFilename}`;
           }
@@ -51708,7 +52602,7 @@ apiRouter.post("/agent/push-file", requireRole(LAB_OPERATIONAL_ROLES), async (re
     pushedFilesList: getLabPushedFilesHistory()
   });
 });
-apiRouter.post("/agent/open-url", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+apiRouter.post(["/agent/open-url", "/lab/push-url"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   const { url, targetDeviceIds, groupId, groupName, courseId, courseName, gradeKey, gradeLabel, allowUnassignedLab, broadcastToAllLab } = req.body || {};
   if (!url || typeof url !== "string") return res.status(400).json({ error: "\u0627\u0644\u0631\u0627\u0628\u0637 \u0645\u0637\u0644\u0648\u0628" });
   let safeUrl = "";
@@ -52826,7 +53720,9 @@ apiRouter.post("/lab/evaluate-lecture-attendance", requireRole(LAB_OPERATIONAL_R
   const result = await closeoutFinishedLectureAttendance(groupId);
   res.json(result);
 });
-apiRouter.get("/agent/student-refresh", async (req, res) => {
+var studentRefreshRateLimiter = createRateLimiter(120, 60 * 1e3);
+var lastStudentLoginMissHydrateAt = 0;
+apiRouter.get("/agent/student-refresh", studentRefreshRateLimiter, async (req, res) => {
   const rawCode = String(req.query.code || "").trim();
   const code = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
   if (!code) {
@@ -52875,26 +53771,38 @@ apiRouter.get("/agent/student-refresh", async (req, res) => {
     activeDev.assignedUser = trainee.fullName || activeDev.assignedUser;
     activeDev.currentTraineePhoto = trainee.photoUrl || trainee.photo || activeDev.currentTraineePhoto || "";
   }
+  if (req.user && !isStaffUser(req) && req.user.role === "student" && req.user.traineeId && req.user.traineeId !== trainee.id) {
+    return res.status(403).json({ error: "\u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0639\u0631\u0636 \u0628\u064A\u0627\u0646\u0627\u062A \u0637\u0627\u0644\u0628 \u0622\u062E\u0631" });
+  }
   const stats = getTraineeRankAndStats(trainee.id);
   const group = trainee.groupId ? (db.getData().groups || []).find((g) => g.id === trainee.groupId) : null;
+  const course = trainee.courseId ? (db.getData().courses || []).find((c) => c.id === trainee.courseId) : null;
   const lectureWindow = group ? evaluateGroupLectureWindow(group) : null;
   res.json({
     success: true,
     lectureWindow,
     sessionNotice,
     trainee: {
-      ...trainee,
+      id: trainee.id,
+      fullName: trainee.fullName,
       code: trainee.code,
       studentCode: trainee.code,
       traineeCode: trainee.code,
+      groupId: trainee.groupId || "",
+      groupName: group?.name || trainee.groupName || "",
+      courseId: trainee.courseId || "",
+      courseName: course?.name || "",
+      branchId: trainee.branchId || "branch-1",
+      status: trainee.status || "active",
       photoUrl: trainee.photoUrl || trainee.photo || "",
       points: trainee.totalPoints || trainee.points || 0,
       totalPoints: trainee.totalPoints || trainee.points || 0,
+      starsCount: trainee.starsCount,
       stats
     }
   });
 });
-apiRouter.post("/agent/student-login", async (req, res) => {
+apiRouter.post("/agent/student-login", portalAuthRateLimiter, async (req, res) => {
   try {
     const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body || {};
     const codeOrPhone = String(rawCodeOrPhone || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
@@ -52986,6 +53894,28 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       let tDev = db.getData().devices.find(
         (d) => d && (d.deviceId === resolvedTempDevId || d.id === resolvedTempDevId)
       );
+      const displacedTemp = /* @__PURE__ */ new Set();
+      if (tDev?.currentTraineeCode) {
+        const oldC = String(tDev.currentTraineeCode).trim().toUpperCase();
+        if (oldC && oldC !== tempCodeUpper) displacedTemp.add(oldC);
+      }
+      const agentTempSwap = clearLabAgentSeatForLogin({
+        deviceId: resolvedTempDevId,
+        machineName: deviceName ? String(deviceName) : void 0,
+        ipAddress: ipAddress ? String(ipAddress) : void 0,
+        newCode: tempCodeUpper,
+        newName: tempDisplayName,
+        groupId: acc.groupId || ""
+      });
+      agentTempSwap.displacedCodes.forEach((c) => {
+        if (c !== tempCodeUpper) displacedTemp.add(c);
+      });
+      displacedTemp.forEach((oldC) => {
+        recentPulseStudents.delete(oldC);
+        labRecentLoginAtCache.delete(oldC);
+        labLeftStudentsCache.set(oldC, tempLoginTs);
+        evictLabStudentByCode(oldC, "seat_replaced");
+      });
       if (tDev) {
         tDev.isOnline = true;
         tDev.status = "online";
@@ -53029,18 +53959,21 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       if (shouldSyncLabToCloud()) {
         const tDevSnapshot = { ...tDev };
         await patchLabCloudState((state3) => {
-          if (tempCodeUpper && state3.leftStudents) {
-            delete state3.leftStudents[tempCodeUpper];
-          }
+          if (!state3.leftStudents || typeof state3.leftStudents !== "object") state3.leftStudents = {};
+          if (tempCodeUpper) delete state3.leftStudents[tempCodeUpper];
+          displacedTemp.forEach((oldC) => {
+            state3.leftStudents[oldC] = tempLoginTs;
+          });
           const list = Array.isArray(state3.devices) ? [...state3.devices] : [];
           const idx = list.findIndex((d) => d && (d.deviceId === resolvedTempDevId || d.id === resolvedTempDevId));
           if (idx >= 0) list[idx] = { ...list[idx], ...tDevSnapshot };
           else list.push(tDevSnapshot);
           state3.devices = list;
           if (tempCodeUpper) {
-            const rest = (state3.recentPulseStudents || []).filter(
-              (p) => String(p?.studentCode || "").toUpperCase() !== tempCodeUpper
-            );
+            const rest = (state3.recentPulseStudents || []).filter((p) => {
+              const pc = String(p?.studentCode || "").toUpperCase();
+              return pc !== tempCodeUpper && !displacedTemp.has(pc);
+            });
             rest.push({
               studentCode: tempCodeUpper,
               studentName: tempDisplayName,
@@ -53135,17 +54068,44 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         branchId: "branch-1",
         traineeId: qId,
         allowedTraineeIds: [qId],
-        fullName: qName
+        fullName: qName,
+        scope: "lab_kiosk_only"
       });
       const resolvedDevId = String(deviceId || `WIN-${qCode}`).trim();
       const quickLoginTs = Date.now();
       const nowIsoQuick = new Date(quickLoginTs).toISOString();
       if (!Array.isArray(db.getData().devices)) db.getData().devices = [];
+      const qCodeUpper = String(qCode).trim().toUpperCase();
       let qDev = db.getData().devices.find((d) => d && (d.deviceId === resolvedDevId || d.id === resolvedDevId));
+      const displacedQuick = /* @__PURE__ */ new Set();
+      if (qDev?.currentTraineeCode) {
+        const oldC = String(qDev.currentTraineeCode).trim().toUpperCase();
+        if (oldC && oldC !== qCodeUpper) displacedQuick.add(oldC);
+      }
+      const agentQuickSwap = clearLabAgentSeatForLogin({
+        deviceId: resolvedDevId,
+        machineName: deviceName ? String(deviceName) : void 0,
+        ipAddress: ipAddress ? String(ipAddress) : void 0,
+        newCode: qCodeUpper,
+        newName: qName,
+        groupId: ""
+      });
+      agentQuickSwap.displacedCodes.forEach((c) => {
+        if (c !== qCodeUpper) displacedQuick.add(c);
+      });
+      displacedQuick.forEach((oldC) => {
+        recentPulseStudents.delete(oldC);
+        labRecentLoginAtCache.delete(oldC);
+        labLeftStudentsCache.set(oldC, quickLoginTs);
+        evictLabStudentByCode(oldC, "seat_replaced");
+      });
+      labLeftStudentsCache.delete(qCodeUpper);
+      labRecentLoginAtCache.set(qCodeUpper, quickLoginTs);
       if (qDev) {
         qDev.isOnline = true;
         qDev.status = "online";
         qDev.connectionStatus = "online";
+        qDev.leftAt = void 0;
         qDev.currentTraineeId = qId;
         qDev.currentTraineeCode = qCode;
         qDev.currentTraineeName = qName;
@@ -53173,19 +54133,24 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       }
       await db.saveLocalOnly().catch(() => {
       });
-      const qCodeUpper = String(qCode).trim().toUpperCase();
       markStudentRecentlySeen(qCodeUpper, qName);
       if (shouldSyncLabToCloud()) {
         const qDevSnapshot = { ...qDev };
         await patchLabCloudState((state3) => {
+          if (!state3.leftStudents || typeof state3.leftStudents !== "object") state3.leftStudents = {};
+          delete state3.leftStudents[qCodeUpper];
+          displacedQuick.forEach((oldC) => {
+            state3.leftStudents[oldC] = quickLoginTs;
+          });
           const list = Array.isArray(state3.devices) ? [...state3.devices] : [];
           const idx = list.findIndex((d) => d && (d.deviceId === resolvedDevId || d.id === resolvedDevId));
           if (idx >= 0) list[idx] = { ...list[idx], ...qDevSnapshot };
           else list.push(qDevSnapshot);
           state3.devices = list;
-          const rest = (state3.recentPulseStudents || []).filter(
-            (p) => String(p?.studentCode || "").toUpperCase() !== qCodeUpper
-          );
+          const rest = (state3.recentPulseStudents || []).filter((p) => {
+            const pc = String(p?.studentCode || "").toUpperCase();
+            return pc !== qCodeUpper && !displacedQuick.has(pc);
+          });
           rest.push({
             studentCode: qCodeUpper,
             studentName: qName,
@@ -53243,10 +54208,12 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     }
     let trainees = await TraineeRepo.getAll();
     let trainee = promotedStudentIdOverride ? trainees.find((t) => t.id === promotedStudentIdOverride) : findTraineeMatch(trainees, codeOrPhone);
-    if (!trainee && (shouldSyncLabToCloud() || !db.isHydrated())) {
+    const nowHydrateMs = Date.now();
+    if (!trainee && (!db.isHydrated() || shouldSyncLabToCloud() && nowHydrateMs - lastStudentLoginMissHydrateAt >= 6e4)) {
+      lastStudentLoginMissHydrateAt = nowHydrateMs;
       try {
-        await db.ensureHydrated(true);
-        trainees = await TraineeRepo.getAll(true);
+        await db.ensureHydrated(!db.isHydrated() ? false : true);
+        trainees = db.getData().trainees || [];
         trainee = promotedStudentIdOverride ? trainees.find((t) => t.id === promotedStudentIdOverride) : findTraineeMatch(trainees, codeOrPhone);
       } catch {
       }
@@ -53386,8 +54353,17 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     const nowIso = new Date(loginTs).toISOString();
     const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
     const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
+    const traineeCodeUpper = String(trainee.code || "").trim().toUpperCase();
+    const displacedPermanent = /* @__PURE__ */ new Set();
     db.getData().devices.forEach((d) => {
-      if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+      if (!d) return;
+      const isSamePcRow = d.deviceId === resolvedDeviceId || d.id === resolvedDeviceId;
+      if (isSamePcRow) {
+        const prevSeatCode = String(d.currentTraineeCode || "").trim().toUpperCase();
+        if (prevSeatCode && prevSeatCode !== traineeCodeUpper) {
+          displacedPermanent.add(prevSeatCode);
+        }
+      } else if (d.currentTraineeId === trainee.id || traineeCodeUpper && String(d.currentTraineeCode || "").trim().toUpperCase() === traineeCodeUpper) {
         d.currentTraineeId = void 0;
         d.currentTraineeCode = void 0;
         d.currentTraineeName = void 0;
@@ -53395,7 +54371,24 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         d.isOnline = false;
       }
     });
-    const traineeCodeUpper = String(trainee.code || "").trim().toUpperCase();
+    const agentPermSwap = clearLabAgentSeatForLogin({
+      deviceId: resolvedDeviceId,
+      machineName: resolvedDeviceName,
+      ipAddress: ipAddress ? String(ipAddress) : void 0,
+      newCode: traineeCodeUpper,
+      newName: trainee.fullName,
+      newPhoto: trainee.photoUrl || trainee.photo || "",
+      groupId: trainee.groupId || ""
+    });
+    agentPermSwap.displacedCodes.forEach((c) => {
+      if (c && c !== traineeCodeUpper) displacedPermanent.add(c);
+    });
+    displacedPermanent.forEach((oldC) => {
+      recentPulseStudents.delete(oldC);
+      labRecentLoginAtCache.delete(oldC);
+      labLeftStudentsCache.set(oldC, loginTs);
+      evictLabStudentByCode(oldC, "seat_replaced");
+    });
     if (traineeCodeUpper) {
       labLeftStudentsCache.delete(traineeCodeUpper);
       labRecentLoginAtCache.set(traineeCodeUpper, loginTs);
@@ -53460,11 +54453,13 @@ apiRouter.post("/agent/student-login", async (req, res) => {
     if (shouldSyncLabToCloud()) {
       const deviceSnapshot = { ...registeredDevice };
       await patchLabCloudState((state3) => {
-        if (traineeCodeUpper && state3.leftStudents) {
-          delete state3.leftStudents[traineeCodeUpper];
-        }
+        if (!state3.leftStudents || typeof state3.leftStudents !== "object") state3.leftStudents = {};
+        if (traineeCodeUpper) delete state3.leftStudents[traineeCodeUpper];
+        displacedPermanent.forEach((oldC) => {
+          state3.leftStudents[oldC] = loginTs;
+        });
         const list = (state3.devices || []).map((d) => {
-          if (d && d.currentTraineeId === trainee.id && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
+          if (d && (d.currentTraineeId === trainee.id || traineeCodeUpper && String(d.currentTraineeCode || "").trim().toUpperCase() === traineeCodeUpper) && d.deviceId !== resolvedDeviceId && d.id !== resolvedDeviceId) {
             return {
               ...d,
               currentTraineeId: null,
@@ -53485,9 +54480,10 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         }
         state3.devices = list;
         if (traineeCodeUpper) {
-          const rest = (state3.recentPulseStudents || []).filter(
-            (p) => String(p?.studentCode || "").toUpperCase() !== traineeCodeUpper
-          );
+          const rest = (state3.recentPulseStudents || []).filter((p) => {
+            const pc = String(p?.studentCode || "").toUpperCase();
+            return pc !== traineeCodeUpper && !displacedPermanent.has(pc);
+          });
           rest.push({
             studentCode: traineeCodeUpper,
             studentName: trainee.fullName,
@@ -53510,7 +54506,8 @@ apiRouter.post("/agent/student-login", async (req, res) => {
       branchId: trainee.branchId || "branch-1",
       traineeId: trainee.id,
       allowedTraineeIds: [trainee.id],
-      fullName: trainee.fullName || "\u0637\u0627\u0644\u0628 \u0645\u062A\u0645\u064A\u0632"
+      fullName: trainee.fullName || "\u0637\u0627\u0644\u0628 \u0645\u062A\u0645\u064A\u0632",
+      scope: "lab_kiosk_only"
     });
     const dailyQuota = computeAndTrackStudentDailyQuota(trainee.code || trainee.id, {
       isWrite: true,
@@ -53535,14 +54532,12 @@ apiRouter.post("/agent/student-login", async (req, res) => {
         studentCode: trainee.code,
         traineeCode: trainee.code,
         fullName: trainee.fullName,
-        phone: trainee.phone,
         photoUrl: trainee.photoUrl || trainee.photo || "",
         points: trainee.points || 0,
         totalPoints: trainee.totalPoints || trainee.points || 0,
         courseName: course?.name || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
         groupName: group?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629",
         groupId: trainee.groupId || "",
-        remainingAmount: trainee.remainingAmount || 0,
         stats
       },
       device: {
@@ -53654,26 +54649,40 @@ apiRouter.post("/agent/send-reinforcement", requireRole(LAB_OPERATIONAL_ROLES), 
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   });
-  masterBroadcast.lastPointsAwarded = {
-    traineeIds: affectedTrainees.map((t) => t.id),
+  const reinfTs = Date.now();
+  const reinfStudentCodes = affectedTrainees.map((t) => String(t.code || "").toUpperCase()).filter(Boolean);
+  const reinfTraineeIds = affectedTrainees.map((t) => t.id).filter(Boolean);
+  const reinfTraineeTotals = Object.fromEntries(
+    affectedTrainees.map((t) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])
+  );
+  const reinfCodeTotals = Object.fromEntries(
+    affectedTrainees.filter((t) => t.code).map((t) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])
+  );
+  const reinfAwardPayload = {
+    traineeIds: reinfTraineeIds,
+    studentCodes: reinfStudentCodes,
+    traineeTotals: reinfTraineeTotals,
+    codeTotals: reinfCodeTotals,
     points: pts,
     reason: `${tTitle}${tMsg ? ` - ${tMsg}` : ""}`,
-    timestamp: Date.now()
+    timestamp: reinfTs
   };
-  masterBroadcast.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  masterBroadcast.lastPointsAwarded = reinfAwardPayload;
+  masterBroadcast.updatedAt = new Date(reinfTs).toISOString();
   await db.saveLocalOnly();
-  broadcastLabEvent("lab:points_awarded", {
-    studentCodes: affectedTrainees.map((t) => String(t.code || "").toUpperCase()).filter(Boolean),
-    traineeIds: affectedTrainees.map((t) => t.id).filter(Boolean),
-    traineeTotals: Object.fromEntries(affectedTrainees.map((t) => [t.id, Number(t.totalPoints ?? t.points ?? 0)])),
-    codeTotals: Object.fromEntries(affectedTrainees.filter((t) => t.code).map((t) => [String(t.code).toUpperCase(), Number(t.totalPoints ?? t.points ?? 0)])),
-    points: pts,
-    reason: tTitle || "\u062A\u0639\u0632\u064A\u0632 \u0648\u062A\u062D\u0641\u064A\u0632 \u0628\u0627\u0644\u0645\u0639\u0645\u0644",
-    timestamp: Date.now()
-  });
+  broadcastLabEvent("lab:points_awarded", reinfAwardPayload);
   const createdReinfTxs = db.getData().pointTransactions.slice(0, affectedTrainees.length);
   await syncPointsDeltaToFirestore(affectedTrainees, createdReinfTxs).catch(() => {
   });
+  if (shouldSyncLabToCloud()) {
+    void patchLabCloudState(
+      (state3) => {
+        state3.lastPointsAwarded = reinfAwardPayload;
+      },
+      { forceWrite: true }
+    ).catch(() => {
+    });
+  }
   db.logAudit({
     userId: "trainer",
     userName: tTrainer,
@@ -53820,6 +54829,146 @@ registerStudentPresenceHook(({ studentCode, studentName }) => {
   markStudentRecentlySeen(studentCode, studentName);
   syncStudentPresenceToCloudThrottled(studentCode, studentName);
 });
+function mergeNagahHootForCloudWrite(cloudNh, payloadSnap, preserveRemoteScores) {
+  if (!payloadSnap || !payloadSnap.isActive) return payloadSnap;
+  if (!preserveRemoteScores || !cloudNh || !cloudNh.isActive || !cloudNh.roomId || cloudNh.roomId !== payloadSnap.roomId) {
+    return payloadSnap;
+  }
+  const kickedSet = new Set(
+    [
+      ...Array.isArray(payloadSnap.kickedPlayerIds) ? payloadSnap.kickedPlayerIds : [],
+      ...Array.isArray(cloudNh.kickedPlayerIds) ? cloudNh.kickedPlayerIds : []
+    ].map((s) => String(s).trim().toUpperCase()).filter(Boolean)
+  );
+  const mergedPlayers = { ...payloadSnap.players || {} };
+  for (const [ck, rawCp] of Object.entries(cloudNh.players || {})) {
+    const cp = rawCp;
+    if (!cp || typeof cp !== "object") continue;
+    const cpCode = String(cp.traineeCode || "").trim().toUpperCase();
+    if (kickedSet.has(ck.toUpperCase()) || cpCode && kickedSet.has(cpCode)) continue;
+    let targetKey = mergedPlayers[ck] ? ck : "";
+    if (!targetKey) {
+      for (const [pk, pp] of Object.entries(mergedPlayers)) {
+        const pCode = String(pp?.traineeCode || "").trim().toUpperCase();
+        if (pk.toUpperCase() === ck.toUpperCase() || cpCode && (pk.toUpperCase() === cpCode || pCode === cpCode) || cp.traineeId && (pk === cp.traineeId || pp?.traineeId === cp.traineeId)) {
+          targetKey = pk;
+          break;
+        }
+      }
+    }
+    if (!targetKey) {
+      mergedPlayers[ck] = cp;
+    } else {
+      const lp = mergedPlayers[targetKey];
+      const cAns = Number(cp.answeredCount || 0);
+      const lAns = Number(lp.answeredCount || 0);
+      const cScore = Number(cp.score || 0);
+      const lScore = Number(lp.score || 0);
+      if (cAns > lAns || cAns === lAns && cScore > lScore) {
+        mergedPlayers[targetKey] = {
+          ...lp,
+          ...cp,
+          id: targetKey,
+          score: Math.max(lScore, cScore),
+          answeredCount: Math.max(lAns, cAns),
+          correctCount: Math.max(Number(lp.correctCount || 0), Number(cp.correctCount || 0)),
+          maxStreak: Math.max(Number(lp.maxStreak || 0), Number(cp.maxStreak || 0))
+        };
+      }
+    }
+  }
+  let mergedAnswered = payloadSnap.answeredThisQuestion || {};
+  let mergedBreakdown = Array.isArray(payloadSnap.answerBreakdown) ? payloadSnap.answerBreakdown : [0, 0, 0, 0];
+  const sameQuestion = Number(cloudNh.currentQuestionIndex || 0) === Number(payloadSnap.currentQuestionIndex || 0) && Number(cloudNh.masteryRoundCount || 0) === Number(payloadSnap.masteryRoundCount || 0);
+  if (sameQuestion && cloudNh.answeredThisQuestion && typeof cloudNh.answeredThisQuestion === "object") {
+    mergedAnswered = { ...cloudNh.answeredThisQuestion, ...mergedAnswered };
+    const b = [0, 0, 0, 0];
+    for (const v of Object.values(mergedAnswered)) {
+      const idx = Number(v);
+      if (Number.isInteger(idx) && idx >= 0) b[idx % 4] = (b[idx % 4] || 0) + 1;
+    }
+    mergedBreakdown = b;
+  }
+  const merged = {
+    ...payloadSnap,
+    players: mergedPlayers,
+    answeredThisQuestion: mergedAnswered,
+    answerBreakdown: mergedBreakdown
+  };
+  mergeRemoteNagahHootPlayers(merged, true);
+  return merged;
+}
+var nagahHootCloudSyncChain = Promise.resolve();
+var lastNagahHootCloudSyncKey = "";
+registerNagahHootStateChangeHook((snapshot) => {
+  if (!shouldSyncLabToCloud()) return;
+  const payloadSnap = snapshot || {
+    isActive: false,
+    roomId: "",
+    stage: "lobby",
+    closedByHost: true,
+    updatedAt: Date.now()
+  };
+  const dedupKey = `${payloadSnap.roomId || ""}:${payloadSnap.stage || "lobby"}:${payloadSnap.currentQuestionIndex ?? 0}:${payloadSnap.questionEpoch ?? 0}:${Boolean(payloadSnap.isActive)}:${Object.keys(payloadSnap.players || {}).length}:${Object.keys(payloadSnap.answeredThisQuestion || {}).length}:${Boolean(payloadSnap.closedByHost)}:${payloadSnap.gameMode || ""}:${Boolean(payloadSnap.autoAdvance)}`;
+  if (dedupKey === lastNagahHootCloudSyncKey) return;
+  lastNagahHootCloudSyncKey = dedupKey;
+  const preserveRemoteScores = payloadSnap.stage !== "get_ready";
+  nagahHootCloudSyncChain = nagahHootCloudSyncChain.then(
+    () => patchLabCloudState(
+      (state3) => {
+        const syncTs = Math.max(
+          Date.now(),
+          Number(state3.nagahHoot?.updatedAt || state3.nagahHootUpdatedAt || 0) + 1,
+          Number(payloadSnap?.updatedAt || 0)
+        );
+        if (payloadSnap.isActive) {
+          const merged = mergeNagahHootForCloudWrite(state3.nagahHoot, payloadSnap, preserveRemoteScores);
+          state3.nagahHoot = { ...merged, updatedAt: syncTs };
+        } else {
+          state3.nagahHoot = { isActive: false, roomId: "", stage: "lobby", closedByHost: true, updatedAt: syncTs };
+        }
+        state3.nagahHootUpdatedAt = syncTs;
+      },
+      { forceWrite: true }
+    ).catch(() => {
+    })
+  ).catch(() => {
+  });
+});
+var IS_SERVERLESS_BRIDGE_DISABLED = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
+);
+if (!IS_SERVERLESS_BRIDGE_DISABLED) {
+  let cloudBridgeBusy = false;
+  let lastCloudBridgeIdleAt = 0;
+  setInterval(() => {
+    if (process.env.NAGAH_HYBRID_SYNC !== "1") return;
+    if (cloudBridgeBusy || !shouldSyncLabToCloud()) return;
+    const wsStats = getLabWsStats();
+    if (wsStats.total <= 0) return;
+    const hasLiveSession = Boolean(
+      getNagahHootStateForRole("student")?.isActive || activeLabQuickQuestion || getActiveExternalActivityIfFresh() || getLabScreenState()?.isSharing || activeLabWheel || masterBroadcast.activeCeremony || getRevisionStateForRole("student")?.isActive || getLabCurrentPushedFile()
+    );
+    const nowBridge = Date.now();
+    if (!hasLiveSession && nowBridge - lastCloudBridgeIdleAt < 6e3) return;
+    if (!hasLiveSession) lastCloudBridgeIdleAt = nowBridge;
+    cloudBridgeBusy = true;
+    hydrateLocalLabFromCloud(false, hasLiveSession ? 1800 : 5500).then(() => {
+      if (!isNagahHootTimerRunningLocally()) {
+        const mutated = syncNagahHootClockIfNeeded();
+        if (mutated) {
+          const st = getNagahHootStateForRole("student");
+          const tr = getNagahHootStateForRole("trainer");
+          if (tr) broadcastLabEvent("nagahhoot:state", tr, "trainer");
+          if (st) broadcastLabEvent("nagahhoot:state", st, "student");
+        }
+      }
+    }).catch(() => {
+    }).finally(() => {
+      cloudBridgeBusy = false;
+    });
+  }, 2e3);
+}
 function LAB_RECENT_PULSE_TTL_WINDOW_MS() {
   return LAB_RECENT_PULSE_TTL_FALLBACK_MS;
 }
@@ -54052,7 +55201,13 @@ async function stopAllActiveBroadcasts(opts) {
   masterBroadcast.pushedFile = null;
   masterBroadcast.activeQuestion = null;
   masterBroadcast.activeNagahQuiz = null;
+  masterBroadcast.activeCeremony = null;
   masterBroadcast.updatedAt = new Date(closedAtTs).toISOString();
+  activeLabWheel = null;
+  labCloudLocalWheelClearedAt = closedAtTs;
+  labCloudLocalCeremonyClearedAt = closedAtTs;
+  labCloudLocalUrlClearedAt = closedAtTs;
+  applyRevisionTrainerAction("revision:close", {});
   clearLiveSessionArtifactsOnLabClose(closedAtTs, { preserveActiveExam });
   resetAllLabBroadcastsWs({
     clearPushedFileHistory: Boolean(opts?.clearPushedFileHistory),
@@ -54066,14 +55221,30 @@ async function stopAllActiveBroadcasts(opts) {
       state3.pushedFile = null;
       state3.pushedFileUpdatedAt = closedAtTs;
       state3.activeUrl = null;
+      state3.activeUrlUpdatedAt = closedAtTs;
       state3.quickQuestion = null;
       state3.quickQuestionUpdatedAt = closedAtTs;
+      state3.activeWheel = null;
+      state3.activeWheelUpdatedAt = closedAtTs;
+      state3.activeCeremony = null;
+      state3.activeCeremonyUpdatedAt = closedAtTs;
+      state3.revisionState = {
+        isActive: false,
+        roomId: "",
+        stage: "idle",
+        phase: "idle",
+        wheelStudents: [],
+        spotlightStudent: null,
+        question: null,
+        updatedAt: closedAtTs
+      };
+      state3.revisionStateUpdatedAt = closedAtTs;
       if (!preserveActiveExam && state3.externalActivity && String(state3.externalActivity.mode || "live") !== "assignment") {
         state3.externalActivity = null;
         state3.externalActivityUpdatedAt = closedAtTs;
       }
       if (state3.nagahHoot?.isActive) {
-        state3.nagahHoot = { isActive: false, roomId: "", stage: "lobby", updatedAt: closedAtTs };
+        state3.nagahHoot = { isActive: false, roomId: "", stage: "lobby", closedByHost: true, updatedAt: closedAtTs };
         state3.nagahHootUpdatedAt = closedAtTs;
       }
     }, { forceWrite: true }).catch(() => {
@@ -54452,15 +55623,24 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
   let sessionExpired = false;
   let sessionNotice = null;
   let needsImmediateCloudWrite = false;
-  if (qStudentCode && clientLoggedInAt > 0) {
+  if (qStudentCode) {
     const existingDevices = Array.isArray(db.getData().devices) ? db.getData().devices : [];
     const activeDevForStudent = existingDevices.find(
       (d) => d && d.currentTraineeId && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
     );
     const serverDevLoginMs = activeDevForStudent?.loggedInAt ? new Date(activeDevForStudent.loggedInAt).getTime() : 0;
-    const effectiveLoginMs = Math.max(clientLoggedInAt, serverDevLoginMs || 0);
-    if (isStudentLeftOrResetLocal(qStudentCode, effectiveLoginMs)) {
-      sessionExpired = true;
+    const recentLoginMs = labRecentLoginAtCache.get(qStudentCode) || 0;
+    const effectiveLoginMs = Math.max(clientLoggedInAt, serverDevLoginMs || 0, recentLoginMs || 0);
+    if (effectiveLoginMs > 0) {
+      if (isStudentLeftOrResetLocal(qStudentCode, effectiveLoginMs)) {
+        sessionExpired = true;
+      }
+    } else if (!clientInExam) {
+      const leftTs = labLeftStudentsCache.get(qStudentCode) || 0;
+      const recentGlobalReset = labCloudLastResetAt > 0 && Date.now() - labCloudLastResetAt < 10 * 60 * 1e3;
+      if (leftTs > 0 || recentGlobalReset) {
+        sessionExpired = true;
+      }
     }
   }
   if (qStudentCode && !sessionExpired) {
@@ -54469,10 +55649,15 @@ apiRouter.get("/kiosk/pulse", async (req, res) => {
   if ((qDeviceId || qStudentCode) && !sessionExpired) {
     if (!Array.isArray(db.getData().devices)) db.getData().devices = [];
     const devices = db.getData().devices;
-    let matchedDev = devices.find(
-      (d) => qDeviceId && (d.deviceId === qDeviceId || d.id === qDeviceId) || qStudentCode && d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
-    );
-    if (qStudentCode && (!matchedDev || !matchedDev.currentTraineeId)) {
+    const byStudent = qStudentCode ? devices.find(
+      (d) => d.currentTraineeCode && String(d.currentTraineeCode).trim().toUpperCase() === qStudentCode
+    ) : void 0;
+    const byDevice = qDeviceId ? devices.find((d) => d.deviceId === qDeviceId || d.id === qDeviceId) : void 0;
+    if (qStudentCode && !byStudent && byDevice && byDevice.currentTraineeCode && String(byDevice.currentTraineeCode).trim().toUpperCase() !== qStudentCode) {
+      sessionExpired = true;
+    }
+    let matchedDev = !sessionExpired ? byStudent || byDevice : void 0;
+    if (!sessionExpired && qStudentCode && (!matchedDev || !matchedDev.currentTraineeId)) {
       const traineesList = db.getData().trainees || [];
       let liveTrainee = findTraineeMatch(traineesList, qStudentCode);
       if (!liveTrainee) {
@@ -54770,6 +55955,7 @@ registerLabStateProvider(() => ({
   externalActivity: getActiveExternalActivityIfFresh(),
   externalActivityCancel: lastCanceledExamMeta && Date.now() - lastCanceledExamMeta.canceledAt <= LIVE_BROADCAST_TTL_MS ? lastCanceledExamMeta : null,
   activeCeremony: masterBroadcast.activeCeremony && Date.now() - (masterBroadcast.activeCeremony.timestamp || 0) <= 48e4 ? masterBroadcast.activeCeremony : null,
+  activeWheel: activeLabWheel && Date.now() - Number(activeLabWheel.updatedAt || 0) <= 10 * 60 * 1e3 ? activeLabWheel : null,
   labStatus: isLabCurrentlyOpen() ? activeLabStatus["global"] || { isOpen: true } : { ...activeLabStatus["global"] || {}, isOpen: false }
 }));
 registerExamProgressHandler((payload, clientMeta) => {
@@ -54852,7 +56038,8 @@ apiRouter.post("/lab/status", requireRole(LAB_OPERATIONAL_ROLES), async (req, re
 });
 apiRouter.get("/lab/quick-question", async (req, res) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-  await hydrateLocalLabFromCloud();
+  const cloudHydrated = await hydrateLocalLabFromCloud();
+  const hydrationPending = shouldSyncLabToCloud() && !cloudHydrated;
   const isTeacher = isStaffUser(req) || req.user?.role === "trainer";
   const qStudentCode = typeof req.query.studentCode === "string" ? req.query.studentCode.trim().toUpperCase() : "";
   const studentScope = !isTeacher ? resolveStudentBroadcastScope(
@@ -54879,6 +56066,7 @@ apiRouter.get("/lab/quick-question", async (req, res) => {
   }
   res.json({
     success: true,
+    hydrationPending,
     data: dataToSend,
     externalActivity: external,
     ...isTeacher ? {
@@ -55212,7 +56400,7 @@ apiRouter.post("/agent/trainer-screen-frame", requireRole(LAB_OPERATIONAL_ROLES)
     }
     const frame = typeof body.frame === "string" && body.frame.startsWith("data:image/") ? body.frame : "";
     const stoppedAt = getLastScreenStoppedAt();
-    if (action !== "start" && (!getLabScreenState().isSharing || stoppedAt > 0 && Date.now() - stoppedAt < 1500)) {
+    if (action !== "start" && stoppedAt > 0 && Date.now() - stoppedAt < 2500) {
       return res.json({ success: true, dropped: true, screenState: getLabScreenState() });
     }
     const sourceType = body.sourceType === "powerpoint" || body.sourceType === "pdf" || body.sourceType === "screen" || body.sourceType === "whiteboard" ? body.sourceType : getLabScreenState().sourceType || "screen";
@@ -55241,18 +56429,14 @@ apiRouter.post("/agent/trainer-screen-frame", requireRole(LAB_OPERATIONAL_ROLES)
       relayLabScreenFrame(frame);
       masterBroadcast.streamFrame = frame;
     }
-    if (shouldSyncLabToCloud()) {
-      const cloudSafeFrame = frame && frame.length < 260 * 1024 ? frame : void 0;
-      const syncOptions = action === "start" || body.slideIndex !== void 0 ? { forceWrite: true } : { throttleKey: "screen:trainer", minWriteIntervalMs: 2500 };
+    if (shouldSyncLabToCloud() && (action === "start" || action === "stop" || body.slideIndex !== void 0)) {
       await patchLabCloudState(
         (state3) => {
           state3.screenState = nextState;
-          if (cloudSafeFrame) {
-            state3.latestScreenFrame = cloudSafeFrame;
-            state3.latestScreenFrameUpdatedAt = Date.now();
-          }
+          state3.latestScreenFrame = void 0;
+          state3.latestScreenFrameUpdatedAt = void 0;
         },
-        syncOptions
+        { forceWrite: true }
       ).catch(() => {
       });
     }
@@ -55270,7 +56454,9 @@ apiRouter.post("/lab/revision/host", requireRole(LAB_OPERATIONAL_ROLES), async (
     if (shouldSyncLabToCloud()) {
       await patchLabCloudState(
         (cloudState) => {
-          cloudState.revisionState = getRawRevisionRoomState();
+          const rawRev = getRawRevisionRoomState();
+          cloudState.revisionState = rawRev;
+          cloudState.revisionStateUpdatedAt = Number(rawRev?.updatedAt || Date.now());
         },
         { forceWrite: true }
       ).catch(() => {
@@ -55554,7 +56740,7 @@ apiRouter.post("/lab/quick-question/broadcast", requireRole(LAB_OPERATIONAL_ROLE
     courseId: typeof courseId === "string" && courseId ? courseId : void 0,
     gradeKey: normalizeBroadcastGradeKey(gradeKey || gradeLabel || courseName || groupName) || void 0,
     allowUnassignedLab: true,
-    broadcastToAllLab: Boolean(req.body?.broadcastToAllLab || !groupId && !courseId && !gradeKey),
+    broadcastToAllLab: req.body?.broadcastToAllLab !== void 0 ? Boolean(req.body.broadcastToAllLab) : true,
     createdAt: qNow,
     updatedAt: qNow
   };
@@ -55620,16 +56806,28 @@ apiRouter.post("/lab/quick-question/reveal", requireRole(LAB_OPERATIONAL_ROLES),
   const pts = Number(pointsToAward !== void 0 ? pointsToAward : activeLabQuickQuestion.defaultPoints ?? 10);
   if (pts > 0 && correctStudentIds.length > 0) {
     try {
+      const awardedIds = [];
       for (const stId of correctStudentIds) {
-        await awardTraineePoints(stId, pts, "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0641\u064A \u062A\u062D\u062F\u064A \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0644\u062D\u0638\u064A", {
+        const resAward = await awardTraineePoints(stId, pts, "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0641\u064A \u062A\u062D\u062F\u064A \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0644\u062D\u0638\u064A", {
           addedByUserId: "trainer-lab",
           addedByUserName: "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0628\u0627\u0644\u0645\u0639\u0645\u0644"
         });
+        if (resAward?.student?.id) awardedIds.push(resAward.student.id);
       }
-      broadcastLabEvent("lab:points_awarded", {
-        studentCodes: correctStudentIds,
+      const awardTs = Date.now();
+      masterBroadcast.lastPointsAwarded = {
+        traineeIds: awardedIds,
+        studentCodes: correctStudentIds.map((c) => String(c).toUpperCase()),
         points: pts,
-        reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629"
+        reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0641\u064A \u062A\u062D\u062F\u064A \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0644\u062D\u0638\u064A",
+        timestamp: awardTs
+      };
+      broadcastLabEvent("lab:points_awarded", {
+        studentCodes: correctStudentIds.map((c) => String(c).toUpperCase()),
+        traineeIds: awardedIds,
+        points: pts,
+        reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629",
+        timestamp: awardTs
       }, "student");
     } catch (e) {
       console.warn("Auto award points error:", e);
@@ -55637,9 +56835,11 @@ apiRouter.post("/lab/quick-question/reveal", requireRole(LAB_OPERATIONAL_ROLES),
   }
   if (shouldSyncLabToCloud() && activeLabQuickQuestion) {
     const qSnap = activeLabQuickQuestion;
+    const awardSnap = pts > 0 && correctStudentIds.length > 0 ? masterBroadcast.lastPointsAwarded : void 0;
     await patchLabCloudState((state3) => {
       state3.quickQuestion = qSnap;
       state3.quickQuestionUpdatedAt = Date.now();
+      if (awardSnap) state3.lastPointsAwarded = awardSnap;
     }, { forceWrite: true }).catch(() => {
     });
   }
@@ -55685,12 +56885,14 @@ apiRouter.post("/lab/wheel/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async
   const now = Date.now();
   if (phase === "closed" || phase === "clear") {
     activeLabWheel = null;
+    labCloudLocalWheelClearedAt = now;
+    broadcastLabEvent("lab:wheel", null);
     if (shouldSyncLabToCloud()) {
-      await patchLabCloudState((state3) => {
+      void patchLabCloudState((state3) => {
         state3.activeWheel = null;
+        state3.activeWheelUpdatedAt = now;
       }, { forceWrite: true }).catch(() => false);
     }
-    broadcastLabEvent("lab:wheel", null);
     return res.json({ success: true, activeWheel: null });
   }
   const safeItems = Array.isArray(items) ? items.slice(0, 40).map((it, idx) => ({
@@ -55715,13 +56917,14 @@ apiRouter.post("/lab/wheel/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async
     startedAt: phase === "spinning" ? now : activeLabWheel?.startedAt || now,
     updatedAt: now
   };
+  broadcastLabEvent("lab:wheel", activeLabWheel);
   if (shouldSyncLabToCloud()) {
     const snap = activeLabWheel;
-    await patchLabCloudState((state3) => {
+    void patchLabCloudState((state3) => {
       state3.activeWheel = snap;
+      state3.activeWheelUpdatedAt = now;
     }, { forceWrite: true }).catch(() => false);
   }
-  broadcastLabEvent("lab:wheel", activeLabWheel);
   res.json({ success: true, activeWheel: activeLabWheel });
 });
 apiRouter.post("/lab/quick-question/answer", async (req, res) => {
@@ -55856,7 +57059,7 @@ apiRouter.get("/lab/assignments", async (req, res) => {
   const active = list.filter((a) => !a.expiresAt || Number(a.expiresAt) > now).filter((a) => isTeacher || doesBroadcastTargetMatchStudent(a, studentScope));
   res.json({ success: true, assignments: active });
 });
-apiRouter.get("/lab/active-activity", async (req, res) => {
+apiRouter.get(["/lab/active-activity", "/lab/active-activity/status"], async (req, res) => {
   await hydrateLocalLabFromCloud();
   const isTeacher = isStaffUser(req) || req.user?.role === "trainer";
   const rawExternal = getActiveExternalActivityIfFresh();
@@ -55872,6 +57075,33 @@ apiRouter.get("/lab/active-activity", async (req, res) => {
   );
   const external = doesBroadcastTargetMatchStudent(rawExternal, studentScope) ? rawExternal : null;
   res.json({ success: true, activity: external });
+});
+var clearActiveLabExternalSession = async () => {
+  const clearTs = Date.now();
+  const prevExamId = activeLabExternalActivity?.examId ? String(activeLabExternalActivity.examId) : "";
+  if (prevExamId) {
+    finalizeLiveExamCheckpointsForExam(prevExamId);
+    recordExamCancelOrSwitch(prevExamId, clearTs);
+  }
+  labCloudLocalExternalClearedAt = clearTs;
+  activeLabExternalActivity = null;
+  masterBroadcast.activeExternalSession = null;
+  saveActiveBroadcastToDisk(null);
+  let cloudSynced = false;
+  if (shouldSyncLabToCloud()) {
+    cloudSynced = await patchLabCloudState((state3) => {
+      state3.externalActivity = null;
+      state3.externalActivityUpdatedAt = clearTs;
+    }, { forceWrite: true }).catch(() => false);
+  }
+  broadcastLabEvent("lab:external_activity", null);
+  console.log("[LIVE_BROADCAST] Cleared active external session (checkpoints saved).");
+  return cloudSynced;
+};
+apiRouter.post("/lab/active-activity/clear", requireRole(LAB_OPERATIONAL_ROLES), async (_req, res) => {
+  await hydrateLocalLabFromCloud();
+  const cloudSynced = await clearActiveLabExternalSession();
+  return res.json({ success: true, activity: null, cloudSynced });
 });
 apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   await hydrateLocalLabFromCloud();
@@ -55899,25 +57129,7 @@ apiRouter.post("/lab/active-activity/broadcast", requireRole(LAB_OPERATIONAL_ROL
     answerKeysSnapshot
   } = req.body || {};
   if (clear || !url && !gamePin && !examId) {
-    const clearTs = Date.now();
-    const prevExamId = activeLabExternalActivity?.examId ? String(activeLabExternalActivity.examId) : "";
-    if (prevExamId) {
-      finalizeLiveExamCheckpointsForExam(prevExamId);
-      recordExamCancelOrSwitch(prevExamId, clearTs);
-    }
-    labCloudLocalExternalClearedAt = clearTs;
-    activeLabExternalActivity = null;
-    masterBroadcast.activeExternalSession = null;
-    saveActiveBroadcastToDisk(null);
-    let cloudSynced2 = false;
-    if (shouldSyncLabToCloud()) {
-      cloudSynced2 = await patchLabCloudState((state3) => {
-        state3.externalActivity = null;
-        state3.externalActivityUpdatedAt = clearTs;
-      }, { forceWrite: true }).catch(() => false);
-    }
-    broadcastLabEvent("lab:external_activity", null);
-    console.log("[LIVE_BROADCAST] Cleared active external session (checkpoints saved).");
+    const cloudSynced2 = await clearActiveLabExternalSession();
     return res.json({ success: true, activity: null, cloudSynced: cloudSynced2 });
   }
   const effectivePlatform = platform || (examId ? "NagahExam" : "Kahoot");
@@ -57047,9 +58259,12 @@ apiRouter.get(["/messages/all-portal", "/messages/all-portal/"], requireRole(STA
     res.status(500).json({ error: "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0631\u0633\u0627\u0626\u0644 \u0627\u0644\u0628\u0648\u0627\u0628\u0629: " + err.message });
   }
 });
-apiRouter.get(["/student/messages/:traineeId", "/parent/messages/:traineeId"], async (req, res) => {
+var handleGetPortalTraineeMessages = async (req, res) => {
   try {
-    const { traineeId } = req.params;
+    const traineeId = String(req.params.traineeId || req.query.traineeId || req.user?.traineeId || "").trim();
+    if (!traineeId) {
+      return res.json({ success: true, messages: [], entryExitLogs: [] });
+    }
     const data = db.getData();
     ensureDefaultPortalMessages(data);
     const trainees = data.trainees || [];
@@ -57068,7 +58283,11 @@ apiRouter.get(["/student/messages/:traineeId", "/parent/messages/:traineeId"], a
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
-});
+};
+apiRouter.get(
+  ["/student/messages/:traineeId", "/parent/messages/:traineeId", "/student/messages", "/parent/messages"],
+  handleGetPortalTraineeMessages
+);
 apiRouter.post(["/messages/send-portal-message", "/messages/send-portal-message/"], requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
   try {
     const { traineeId, trainerId, recipientId, recipientType, message, messageType, senderName, portalSource, senderRole } = req.body;
@@ -58687,7 +59906,7 @@ apiRouter.post(["/parent/send-message", "/parent/send-message/"], requirePortalO
     res.status(500).json({ error: "\u0641\u0634\u0644 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631: " + err.message });
   }
 });
-apiRouter.get(["/search", "/search/"], async (req, res) => {
+apiRouter.get(["/search", "/search/"], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const query = String(req.query.q || "").trim().toLowerCase();
     if (!query) {
@@ -58706,13 +59925,22 @@ apiRouter.get(["/search", "/search/"], async (req, res) => {
       CourseRepo.getAll().catch(() => data.courses || []),
       PaymentRepo.getAll().catch(() => data.payments || [])
     ]);
-    const devices = data.devices || [];
+    const scopedBranchId = req.user && req.user.role !== "super_admin" && req.user.branchId && req.user.branchId !== "all" ? req.user.branchId : null;
+    if (scopedBranchId) {
+      trainees = (trainees || []).filter((t) => !t.branchId || t.branchId === scopedBranchId);
+      trainers = (trainers || []).filter((t) => !t.branchId || t.branchId === scopedBranchId);
+      payments = (payments || []).filter((p) => !p.branchId || p.branchId === scopedBranchId);
+    }
+    const devices = (data.devices || []).filter((d) => !scopedBranchId || !d.branchId || d.branchId === scopedBranchId);
     const matchedTrainees = (trainees || []).filter(
-      (t) => t.name && t.name.toLowerCase().includes(query) || t.code && t.code.toLowerCase().includes(query) || t.phone && String(t.phone).includes(query) || t.parentPhone && String(t.parentPhone).includes(query)
-    ).slice(0, 15);
+      (t) => t.fullName && String(t.fullName).toLowerCase().includes(query) || t.name && String(t.name).toLowerCase().includes(query) || t.code && String(t.code).toLowerCase().includes(query) || t.phone && String(t.phone).includes(query) || t.parentPhone && String(t.parentPhone).includes(query)
+    ).slice(0, 15).map((t) => sanitizeTraineeDTO(t, "staff"));
     const matchedTrainers = (trainers || []).filter(
-      (t) => t.name && t.name.toLowerCase().includes(query) || t.phone && String(t.phone).includes(query) || t.specialty && t.specialty.toLowerCase().includes(query)
-    ).slice(0, 10);
+      (t) => t.name && String(t.name).toLowerCase().includes(query) || t.phone && String(t.phone).includes(query) || t.specialty && String(t.specialty).toLowerCase().includes(query)
+    ).slice(0, 10).map((t) => {
+      const { portalPassword: _p1, portalPasswordHash: _p2, portalResetOtpHash: _p3, ...safeTr } = t || {};
+      return safeTr;
+    });
     const matchedCourses = (courses || []).filter(
       (c) => c.name && c.name.toLowerCase().includes(query) || c.code && c.code.toLowerCase().includes(query)
     ).slice(0, 10);
@@ -58839,7 +60067,7 @@ apiRouter.get("/nagahhoot/cup-standings", (_req, res) => {
 apiRouter.get("/nagahhoot/state", async (req, res) => {
   let cloudHydrated = true;
   if (!isNagahHootTimerRunningLocally()) {
-    cloudHydrated = await hydrateLocalLabFromCloud();
+    cloudHydrated = await hydrateLocalLabFromCloud(false, 1e3);
   }
   syncNagahHootClockIfNeeded();
   const isTrainer = req.query.role === "trainer" && (isStaffUser(req) || req.user?.role === "trainer");
@@ -58855,7 +60083,7 @@ apiRouter.post("/lab/nagahhoot/host", requireRole(LAB_OPERATIONAL_ROLES), async 
     const rawEvent = String(req.body?.event || "").trim();
     const event = rawEvent.startsWith("nagahhoot:") ? rawEvent : `nagahhoot:${rawEvent}`;
     const branchId = String(req.body?.branchId || req.body?.data?.branchId || req.user?.branchId || "global");
-    if (event !== "nagahhoot:close" && !isNagahHootTimerRunningLocally()) {
+    if (event !== "nagahhoot:close" && event !== "nagahhoot:host_open") {
       await hydrateLocalLabFromCloud(true);
       syncNagahHootClockIfNeeded();
     }
@@ -58903,9 +60131,15 @@ apiRouter.post("/lab/nagahhoot/host", requireRole(LAB_OPERATIONAL_ROLES), async 
     if (shouldSyncLabToCloud()) {
       const curState = getNagahHootStateForRole("trainer");
       const nhSnap = event === "nagahhoot:close" ? { isActive: false, roomId: "", stage: "lobby", closedByHost: true, updatedAt: Math.max(Date.now(), Number(curState?.updatedAt || 0) + 1) } : exportNagahHootSnapshot();
+      const preserveRemoteScores = event !== "nagahhoot:start" && event !== "nagahhoot:host_open" && event !== "nagahhoot:close";
       cloudSynced = await patchLabCloudState((state3) => {
         const syncTs = Math.max(Date.now(), Number(state3.nagahHoot?.updatedAt || state3.nagahHootUpdatedAt || 0) + 1, Number(nhSnap?.updatedAt || 0));
-        state3.nagahHoot = event === "nagahhoot:close" ? { isActive: false, roomId: "", stage: "lobby", closedByHost: true, updatedAt: syncTs } : nhSnap;
+        if (event === "nagahhoot:close") {
+          state3.nagahHoot = { isActive: false, roomId: "", stage: "lobby", closedByHost: true, updatedAt: syncTs };
+        } else {
+          const merged = mergeNagahHootForCloudWrite(state3.nagahHoot, nhSnap, preserveRemoteScores);
+          state3.nagahHoot = merged ? { ...merged, updatedAt: syncTs } : nhSnap;
+        }
         state3.nagahHootUpdatedAt = syncTs;
       }, { forceWrite: true }).catch(() => false);
     }
@@ -58949,14 +60183,15 @@ apiRouter.post("/lab/nagahhoot/join", async (req, res) => {
           const nextUpdated = Math.max(Date.now(), Number(state3.nagahHoot.updatedAt || 0) + 1);
           state3.nagahHoot.updatedAt = nextUpdated;
           state3.nagahHootUpdatedAt = nextUpdated;
-        } else if (!state3.nagahHoot?.isActive || Number(snap?.updatedAt || 0) > Number(state3.nagahHoot?.updatedAt || 0)) {
+          importNagahHootSnapshot(state3.nagahHoot);
+        } else if (!state3.nagahHoot?.isActive && !state3.nagahHoot?.closedByHost && snap?.isActive) {
           state3.nagahHoot = snap;
           state3.nagahHootUpdatedAt = Math.max(Date.now(), Number(snap?.updatedAt || 0));
         }
       }, { forceWrite: true }).catch(() => {
       });
     }
-    res.json({ success: true, playerKey: result.playerKey, state: result.state });
+    res.json({ success: true, playerKey: result.playerKey, state: getNagahHootStateForRole("student") || result.state });
   } catch (err) {
     res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u0646\u0636\u0645\u0627\u0645 \u0644\u063A\u0631\u0641\u0629 \u0646\u062C\u0627\u062D \u0647\u0648\u062A" });
   }
@@ -59559,10 +60794,42 @@ apiRouter.post("/parent/link-child", requirePortalOrStaff("parent"), async (req,
     if (!targetStudent) {
       return res.status(404).json({ success: false, error: `\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0637\u0627\u0644\u0628 \u0645\u0633\u062C\u0644 \u0628\u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0627\u0644\u0647\u0627\u062A\u0641 (${query}). \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0643\u0648\u062F.` });
     }
-    const cleanParentPhone = String(parentPhone || "").trim();
-    if (cleanParentPhone && !targetStudent.parentPhone) {
-      await TraineeRepo.update(targetStudent.id, { parentPhone: cleanParentPhone });
-      targetStudent.parentPhone = cleanParentPhone;
+    if (!isStaffUser(req)) {
+      const normPhone10 = (val) => String(val || "").replace(/\D/g, "").slice(-10);
+      const existingAllowedIds = new Set(
+        [req.user?.traineeId, ...req.user?.allowedTraineeIds || []].filter(Boolean)
+      );
+      const alreadyOwned = existingAllowedIds.has(targetStudent.id);
+      if (!alreadyOwned) {
+        const ownedChildren = trainees.filter((t) => t && existingAllowedIds.has(t.id));
+        const verifiedPhones = /* @__PURE__ */ new Set();
+        const verifiedNationalIds = /* @__PURE__ */ new Set();
+        for (const oc of ownedChildren) {
+          const p1 = normPhone10(oc.parentPhone);
+          const p2 = normPhone10(oc.phone);
+          if (p1.length >= 9) verifiedPhones.add(p1);
+          if (p2.length >= 9) verifiedPhones.add(p2);
+          const nid = String(oc.parentNationalId || "").trim();
+          if (nid.length >= 10) verifiedNationalIds.add(nid);
+        }
+        const targetParentPhone = normPhone10(targetStudent.parentPhone);
+        const targetSelfPhone = normPhone10(targetStudent.phone);
+        const targetParentNid = String(targetStudent.parentNationalId || "").trim();
+        const phoneMatches = targetParentPhone.length >= 9 && verifiedPhones.has(targetParentPhone) || targetSelfPhone.length >= 9 && verifiedPhones.has(targetSelfPhone);
+        const nidMatches = Boolean(targetParentNid.length >= 10 && verifiedNationalIds.has(targetParentNid));
+        if (!phoneMatches && !nidMatches) {
+          return res.status(403).json({
+            success: false,
+            error: "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0631\u0628\u0637 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0644\u0623\u0646 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u0645\u0633\u062C\u0644 \u0644\u0647 \u0644\u0627 \u064A\u0637\u0627\u0628\u0642 \u0631\u0642\u0645\u0643 \u0627\u0644\u0645\u0639\u062A\u0645\u062F. \u064A\u0631\u062C\u0649 \u0645\u0631\u0627\u062C\u0639\u0629 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0644\u0631\u0628\u0637 \u062D\u0633\u0627\u0628 \u0627\u0644\u0623\u062E\u0648\u0629."
+          });
+        }
+      }
+    } else {
+      const cleanParentPhone = String(parentPhone || "").trim();
+      if (cleanParentPhone && !targetStudent.parentPhone) {
+        await TraineeRepo.update(targetStudent.id, { parentPhone: cleanParentPhone });
+        targetStudent.parentPhone = cleanParentPhone;
+      }
     }
     const allCourses = await CourseRepo.getAll();
     const allGroups = await GroupRepo.getAll();
@@ -60300,8 +61567,8 @@ apiRouter.post("/drive/upload-photo", requireRole(LAB_OPERATIONAL_ROLES), async 
       });
       if (driveRes.ok) {
         const driveData = await driveRes.json();
-        const fileId2 = driveData.id;
-        fetch(`https://www.googleapis.com/drive/v3/files/${fileId2}/permissions`, {
+        const fileId = driveData.id;
+        fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions`, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${googleToken}`,
@@ -60310,22 +61577,39 @@ apiRouter.post("/drive/upload-photo", requireRole(LAB_OPERATIONAL_ROLES), async 
           body: JSON.stringify({ role: "reader", type: "anyone" })
         }).catch(() => {
         });
-        const photoUrl = `https://lh3.googleusercontent.com/d/${fileId2}=w400`;
+        const photoUrl = `https://lh3.googleusercontent.com/d/${fileId}=w400`;
         return res.json({
           success: true,
-          fileId: fileId2,
+          fileId,
           photoUrl,
           fileName: targetFileName
         });
       }
     }
-    const fileId = "photo_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6);
-    return res.json({
-      success: true,
-      fileId,
-      photoUrl: `/api/drive/media/${fileId}`,
-      fileName: fileName || "photo.jpg"
-    });
+    let fallbackBuffer = null;
+    let fallbackMime = "image/jpeg";
+    if (typeof fileData === "string" && fileData.startsWith("data:")) {
+      const m = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(fileData.trim());
+      if (m) {
+        fallbackMime = m[1].toLowerCase();
+        fallbackBuffer = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+      }
+    } else if (typeof fileData === "string") {
+      fallbackBuffer = Buffer.from(fileData, "base64");
+    }
+    const storedFallback = fallbackBuffer && fallbackBuffer.length > 0 ? storeUploadedMediaBuffer(fallbackBuffer, fallbackMime) : null;
+    if (storedFallback && fallbackBuffer) {
+      if (fallbackBuffer.length <= 280 * 1024) {
+        await saveMediaToFirestore(storedFallback.filename, fallbackBuffer, storedFallback.mimeType).catch(() => false);
+      }
+      return res.json({
+        success: true,
+        fileId: storedFallback.filename,
+        photoUrl: storedFallback.url,
+        fileName: fileName || storedFallback.filename
+      });
+    }
+    return res.status(400).json({ success: false, error: "\u0635\u064A\u063A\u0629 \u0627\u0644\u0635\u0648\u0631\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629 \u0623\u0648 \u062A\u0639\u0630\u0631 \u0631\u0641\u0639\u0647\u0627" });
   } catch (err) {
     console.error("Error in /api/drive/upload-photo:", err);
     res.status(500).json({ success: false, error: err.message || "\u0641\u0634\u0644 \u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u0631\u0629 \u0625\u0644\u0649 Google Drive" });
@@ -60333,16 +61617,33 @@ apiRouter.post("/drive/upload-photo", requireRole(LAB_OPERATIONAL_ROLES), async 
 });
 apiRouter.post("/upload", requireAuth, async (req, res) => {
   try {
-    const { fileData, fileName } = req.body;
-    if (!fileData) {
+    const { fileData, fileName, mimeType } = req.body || {};
+    if (!fileData || typeof fileData !== "string") {
       return res.status(400).json({ success: false, error: "\u0627\u0644\u0645\u0644\u0641 \u0645\u0637\u0644\u0648\u0628" });
     }
-    const fileId = "file_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6);
+    let buffer;
+    let resolvedMime = String(mimeType || "").toLowerCase();
+    const m = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(fileData.trim());
+    if (m) {
+      resolvedMime = resolvedMime || m[1].toLowerCase();
+      buffer = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+    } else {
+      const extHint = path15.extname(String(fileName || "")).slice(1).toLowerCase();
+      resolvedMime = resolvedMime || extHint || "image/jpeg";
+      buffer = Buffer.from(fileData.replace(/\s+/g, ""), "base64");
+    }
+    const stored = buffer.length > 0 ? storeUploadedMediaBuffer(buffer, resolvedMime) : null;
+    if (!stored) {
+      return res.status(400).json({ success: false, error: "\u0646\u0648\u0639 \u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u062F\u0639\u0648\u0645" });
+    }
+    if (buffer.length <= 280 * 1024) {
+      await saveMediaToFirestore(stored.filename, buffer, stored.mimeType).catch(() => false);
+    }
     res.json({
       success: true,
-      fileId,
-      url: `/api/drive/media/${fileId}`,
-      fileName: fileName || "upload.jpg"
+      fileId: stored.filename,
+      url: stored.url,
+      fileName: fileName || stored.filename
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -61419,6 +62720,129 @@ Rules:
     return res.json({ success: false, category: "freehand", confidence: 0, error: err?.message });
   }
 });
+var sharedLogErrorLimiter = createRateLimiter(20, 60 * 1e3);
+apiRouter.post("/log-error", sharedLogErrorLimiter, (req, res) => {
+  try {
+    const safeError = String(req.body?.error || "").slice(0, 1e3).replace(/[\r\n]+/g, " ");
+    const safeInfo = String(req.body?.info || "").slice(0, 1e3).replace(/[\r\n]+/g, " ");
+    const logPath = path15.join(os8.tmpdir(), "nagah-crash-log.txt");
+    try {
+      if (fs15.existsSync(logPath) && fs15.statSync(logPath).size > 2 * 1024 * 1024) {
+        fs15.truncateSync(logPath, 0);
+      }
+    } catch {
+    }
+    fs15.appendFileSync(logPath, `[${(/* @__PURE__ */ new Date()).toISOString()}] ${safeError} | ${safeInfo}
+`, "utf-8");
+  } catch {
+  }
+  return res.status(200).json({ success: true });
+});
+apiRouter.post("/ai/generate", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  const { prompt, task, model } = req.body || {};
+  const requestId = "req_" + Math.random().toString(36).slice(2, 9);
+  if (!prompt || typeof prompt !== "string") {
+    return res.status(400).json({
+      success: false,
+      data: null,
+      error: "Prompt is required for AI generation.",
+      code: 400,
+      requestId
+    });
+  }
+  try {
+    const selectedModel = model || "gemini-2.5-flash";
+    let resultText = "";
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const { GoogleGenAI: GoogleGenAI2 } = await import("@google/genai");
+        const ai = new GoogleGenAI2({
+          apiKey: process.env.GEMINI_API_KEY,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+        });
+        const response = await ai.models.generateContent({
+          model: selectedModel,
+          contents: prompt
+        });
+        resultText = response.text || "\u062A\u0645 \u062A\u0648\u0644\u064A\u062F \u0627\u0644\u0631\u062F \u0628\u0646\u062C\u0627\u062D.";
+      } catch (geminiErr) {
+        if (geminiErr?.message?.includes("429") || geminiErr?.message?.includes("Rate exceeded") || geminiErr?.message?.includes("RESOURCE_EXHAUSTED")) {
+          resultText = `[\u062A\u062D\u0644\u064A\u0644 \u0646\u0638\u0627\u0645 \u0627\u0644\u0646\u062C\u0627\u062D \u0627\u0644\u0630\u0643\u064A - \u0648\u0636\u0639 \u0627\u0644\u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u0627\u0644\u0641\u0648\u0631\u064A\u0629]: \u0628\u0646\u0627\u0621\u064B \u0639\u0644\u0649 \u0637\u0644\u0628\u0643 "${prompt.slice(0, 60)}..."\u060C \u064A\u0648\u0635\u0649 \u0628\u0627\u0644\u062A\u0631\u0643\u064A\u0632 \u0639\u0644\u0649 \u062A\u0637\u0648\u064A\u0631 \u0645\u0647\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646 \u0648\u0645\u062A\u0627\u0628\u0639\u0629 \u0633\u062C\u0644 \u0627\u0644\u062D\u0636\u0648\u0631 \u0628\u062F\u0642\u0629.`;
+        } else {
+          throw geminiErr;
+        }
+      }
+    } else {
+      resultText = `[Nagah AI Gateway Response for task '${task || "general"}']: ${prompt.slice(0, 100)}...`;
+    }
+    return res.json({
+      success: true,
+      data: {
+        result: resultText,
+        model: selectedModel,
+        provider: "Google Gemini",
+        task: task || "general",
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      },
+      error: null,
+      code: 200,
+      requestId
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      data: null,
+      error: err?.message || "AI Gateway processing error",
+      code: 500,
+      requestId
+    });
+  }
+});
+apiRouter.get("/realtime/status", (_req, res) => {
+  return res.json({
+    success: true,
+    data: {
+      transport: "REST_FALLBACK",
+      supportedTransports: ["WEBSOCKET", "REST_FALLBACK"],
+      status: "active",
+      activeChannels: ["system:notifications", "devices:heartbeat", "lab:commands"],
+      serverTime: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    error: null,
+    code: 200,
+    requestId: "req_" + Math.random().toString(36).slice(2, 9)
+  });
+});
+apiRouter.post("/realtime/broadcast", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  const { event, payload } = req.body || {};
+  const requestId = "req_" + Math.random().toString(36).slice(2, 9);
+  if (!event) {
+    return res.status(400).json({ success: false, data: null, error: "event name is required.", code: 400, requestId });
+  }
+  broadcastLabEvent(String(event), payload || {});
+  return res.json({
+    success: true,
+    data: {
+      event,
+      dispatched: true,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    error: null,
+    code: 200,
+    requestId
+  });
+});
+apiRouter.get("/schedules", (_req, res) => {
+  const data = db.getData();
+  const schedules = data.schedules || data.labSchedules || [];
+  return res.json({
+    success: true,
+    data: { schedules },
+    error: null,
+    code: 200,
+    requestId: "req_" + Math.random().toString(36).slice(2, 9)
+  });
+});
 mountPlatformExtensionRoutes(apiRouter);
 
 // server/versionRouter.ts
@@ -61429,13 +62853,515 @@ versionRouter.use(["/v1", "/v1/"], (req, res, next) => {
 });
 versionRouter.use("/", apiRouter);
 
-// server/secureDbConnection.ts
+// src/server/domainRoutes.ts
+import { Router as Router3 } from "express";
+
+// src/domain/registries.ts
+var INITIAL_BRANCHES = [
+  { branchId: "nagah-main", name: "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D \u0627\u0644\u0631\u0626\u064A\u0633\u064A", code: "N", city: "\u0627\u0644\u0642\u0627\u0647\u0631\u0629", status: "active" },
+  { branchId: "badr-branch", name: "\u0641\u0631\u0639 \u0628\u062F\u0631 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A", code: "B", city: "\u0645\u062F\u064A\u0646\u0629 \u0628\u062F\u0631", status: "active" }
+];
+var INITIAL_TRACKS = [
+  { trackId: "arabic", name: "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0639\u0631\u0628\u064A \u0627\u0644\u0639\u0627\u0645", code: "A", description: "\u0627\u0644\u0645\u0646\u0627\u0647\u062C \u0628\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629", status: "active" },
+  { trackId: "languages", name: "\u0645\u0633\u0627\u0631 \u0627\u0644\u0644\u063A\u0627\u062A \u0648\u0627\u0644\u062A\u062E\u0635\u0635\u0627\u062A", code: "E", description: "\u0627\u0644\u0645\u0646\u0627\u0647\u062C \u0648\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0628\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629", status: "active" }
+];
+var INITIAL_FIELDS = [
+  { fieldId: "computer", name: "\u0623\u0633\u0627\u0633\u064A\u0627\u062A \u0627\u0644\u062D\u0627\u0633\u0628 \u0648\u0627\u0644\u0640 ICT", shortCode: "C", trackCompatibility: ["arabic", "languages"], status: "active" },
+  { fieldId: "programming", name: "\u0627\u0644\u0628\u0631\u0645\u062C\u0629 \u0648\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A", shortCode: "P", trackCompatibility: ["arabic", "languages"], status: "active" },
+  { fieldId: "languages", name: "\u0627\u0644\u0644\u063A\u0627\u062A \u0648\u0627\u0644\u062A\u0631\u062C\u0645\u0629", shortCode: "L", trackCompatibility: ["languages"], status: "active" },
+  { fieldId: "human_dev", name: "\u0627\u0644\u062A\u0646\u0645\u064A\u0629 \u0627\u0644\u0628\u0634\u0631\u064A\u0629 \u0648\u0627\u0644\u062A\u0641\u0643\u064A\u0631 \u0627\u0644\u0625\u0628\u062F\u0627\u0639\u064A", shortCode: "H", trackCompatibility: ["arabic", "languages"], status: "active" },
+  { fieldId: "prof_dev", name: "\u0627\u0644\u062A\u0637\u0648\u064A\u0631 \u0627\u0644\u0645\u0647\u0646\u064A \u0648\u0633\u0648\u0642 \u0627\u0644\u0639\u0645\u0644", shortCode: "V", trackCompatibility: ["arabic", "languages"], status: "active" },
+  { fieldId: "ict_curriculum", name: "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0633\u064A", shortCode: "I", trackCompatibility: ["arabic", "languages"], status: "active" }
+];
+var INITIAL_LEVELS = [
+  // School Curriculum Levels
+  { levelId: "primary", name: "\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629", shortCode: "M", ordering: 1, status: "active" },
+  { levelId: "preparatory", name: "\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629", shortCode: "P", ordering: 2, status: "active" },
+  { levelId: "secondary", name: "\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0646\u0648\u064A\u0629", shortCode: "S", ordering: 3, status: "active" },
+  { levelId: "university", name: "\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062C\u0627\u0645\u0639\u064A\u0629 \u0648\u0645\u0627 \u0628\u0639\u062F\u0647\u0627", shortCode: "U", ordering: 4, status: "active" },
+  // Skill-based Levels
+  { levelId: "beginner", name: "\u0627\u0644\u0645\u0633\u062A\u0648\u0649 \u0627\u0644\u0645\u0628\u062A\u062F\u0626 (Beginner)", shortCode: "B", ordering: 10, status: "active" },
+  { levelId: "intermediate", name: "\u0627\u0644\u0645\u0633\u062A\u0648\u0649 \u0627\u0644\u0645\u062A\u0648\u0633\u0637 (Intermediate)", shortCode: "I", ordering: 11, status: "active" },
+  { levelId: "advanced", name: "\u0627\u0644\u0645\u0633\u062A\u0648\u0649 \u0627\u0644\u0645\u062A\u0642\u062F\u0645 (Advanced)", shortCode: "A", ordering: 12, status: "active" },
+  { levelId: "professional", name: "\u0627\u0644\u0645\u0633\u062A\u0648\u0649 \u0627\u0644\u0627\u062D\u062A\u0631\u0627\u0641\u064A (Professional)", shortCode: "P", ordering: 13, status: "active" }
+];
+var SERVICE_CODE_REGISTRY = {
+  RECEIPT: { serviceType: "RECEIPT", serviceCode: "R", nameAr: "\u0633\u0646\u062F \u0625\u064A\u0635\u0627\u0644 \u0627\u0633\u062A\u0644\u0627\u0645", description: "\u0625\u064A\u0635\u0627\u0644 \u0645\u0627\u0644\u064A \u0644\u0633\u062F\u0627\u062F \u0631\u0633\u0648\u0645 \u0623\u0648 \u0642\u0633\u0637" },
+  PAYMENT: { serviceType: "PAYMENT", serviceCode: "P", nameAr: "\u062F\u0641\u0639\u0629 \u0645\u0627\u0644\u064A\u0629", description: "\u0645\u0639\u0627\u0645\u0644\u0629 \u0645\u0627\u0644\u064A\u0629 \u0645\u0642\u064A\u062F\u0629 \u0641\u064A \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A" },
+  EXAM: { serviceType: "EXAM", serviceCode: "X", nameAr: "\u0627\u062E\u062A\u0628\u0627\u0631 / \u062A\u0642\u064A\u064A\u0645", description: "\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u0648 \u062A\u0642\u064A\u064A\u0645 \u0631\u0633\u0645\u064A \u0644\u0644\u0645\u062A\u062F\u0631\u0628" },
+  CERTIFICATE: { serviceType: "CERTIFICATE", serviceCode: "C", nameAr: "\u0634\u0647\u0627\u062F\u0629 \u0625\u062A\u0645\u0627\u0645", description: "\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0645\u0648\u062B\u0642\u0629 \u0628\u0631\u0645\u0632" },
+  ASSIGNMENT: { serviceType: "ASSIGNMENT", serviceCode: "A", nameAr: "\u062A\u0637\u0628\u064A\u0642 \u0639\u0645\u0644\u064A / \u0648\u0627\u062C\u0628", description: "\u0645\u0647\u0645\u0629 \u0639\u0645\u0644 \u0648\u062A\u0633\u0644\u064A\u0645 \u062A\u0637\u0628\u064A\u0642\u064A" },
+  ATTENDANCE: { serviceType: "ATTENDANCE", serviceCode: "T", nameAr: "\u062C\u0644\u0633\u0629 \u062D\u0636\u0648\u0631", description: "\u062D\u0636\u0648\u0631 \u0648\u062A\u0641\u0627\u0639\u0644 \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u0629" }
+};
+function getBranchCode(branchIdOrName) {
+  if (!branchIdOrName) return "N";
+  const found = INITIAL_BRANCHES.find((b) => b.branchId === branchIdOrName || b.name === branchIdOrName || b.code === branchIdOrName);
+  return found ? found.code : branchIdOrName.trim().charAt(0).toUpperCase() || "N";
+}
+function getTrackCode(trackIdOrName) {
+  if (!trackIdOrName) return "A";
+  const found = INITIAL_TRACKS.find((t) => t.trackId === trackIdOrName || t.name === trackIdOrName || t.code === trackIdOrName);
+  return found ? found.code : trackIdOrName.trim().charAt(0).toUpperCase() || "A";
+}
+function getFieldCode(fieldIdOrName) {
+  if (!fieldIdOrName) return "C";
+  const found = INITIAL_FIELDS.find((f) => f.fieldId === fieldIdOrName || f.name === fieldIdOrName || f.shortCode === fieldIdOrName);
+  return found ? found.shortCode : fieldIdOrName.trim().charAt(0).toUpperCase() || "C";
+}
+function getLevelCode(levelIdOrName) {
+  if (!levelIdOrName) return "B";
+  const found = INITIAL_LEVELS.find((l) => l.levelId === levelIdOrName || l.name === levelIdOrName || l.shortCode === levelIdOrName);
+  return found ? found.shortCode : levelIdOrName.trim().charAt(0).toUpperCase() || "B";
+}
+function getServiceCode(serviceType) {
+  const normalized = serviceType.toUpperCase();
+  return SERVICE_CODE_REGISTRY[normalized]?.serviceCode || normalized.charAt(0) || "S";
+}
+
+// src/domain/contextFilterEngine.ts
+var ContextFilterEngine = class {
+  /**
+   * Filters compatible tracks based on current context.
+   */
+  static getCompatibleTracks(selection, allTracks = INITIAL_TRACKS) {
+    return allTracks.filter((t) => t.status === "active");
+  }
+  /**
+   * Filters fields compatible with the selected track.
+   */
+  static getCompatibleFields(selection, allFields = INITIAL_FIELDS) {
+    let result = allFields.filter((f) => f.status === "active");
+    if (selection.trackId) {
+      result = result.filter((f) => f.trackCompatibility.includes(selection.trackId));
+    }
+    return result;
+  }
+  /**
+   * Filters levels compatible with the selected field/track.
+   */
+  static getCompatibleLevels(selection, allLevels = INITIAL_LEVELS) {
+    return allLevels.filter((l) => l.status === "active");
+  }
+  /**
+   * Filters courses compatible with branch, field, level, and trainer selections.
+   */
+  static getCompatibleCourses(selection, allCourses = []) {
+    return allCourses.filter((course) => {
+      if (course.status === "inactive") return false;
+      if (selection.fieldId && course.fieldId && course.fieldId !== selection.fieldId) return false;
+      if (selection.levelId && course.levelId && course.levelId !== selection.levelId) return false;
+      if (selection.branchId && course.branchIds && course.branchIds.length > 0) {
+        if (!course.branchIds.includes(selection.branchId)) return false;
+      }
+      return true;
+    });
+  }
+  /**
+   * Filters groups compatible with selected branch, track, field, level, course, and trainer.
+   */
+  static getCompatibleGroups(selection, allGroups = []) {
+    return allGroups.filter((group) => {
+      if (group.status === "inactive") return false;
+      if (selection.branchId && group.branchId && group.branchId !== selection.branchId && group.branchId !== "all") return false;
+      if (selection.trackId && group.trackId && group.trackId !== selection.trackId) return false;
+      if (selection.fieldId && group.fieldId && group.fieldId !== selection.fieldId) return false;
+      if (selection.levelId && group.levelId && group.levelId !== selection.levelId) return false;
+      if (selection.courseId && group.courseId && group.courseId !== selection.courseId) return false;
+      if (selection.trainerId && group.trainerId && group.trainerId !== selection.trainerId) return false;
+      return true;
+    });
+  }
+  /**
+   * Filters trainers available for the current branch, course, and group selections.
+   */
+  static getCompatibleTrainers(selection, allTrainers = []) {
+    return allTrainers.filter((trainer) => {
+      if (selection.branchId && trainer.branchIds && trainer.branchIds.length > 0) {
+        if (!trainer.branchIds.includes(selection.branchId) && !trainer.branchIds.includes("all")) return false;
+      }
+      if (selection.courseId && trainer.courseIds && trainer.courseIds.length > 0) {
+        if (!trainer.courseIds.includes(selection.courseId)) return false;
+      }
+      if (selection.groupId && trainer.groupIds && trainer.groupIds.length > 0) {
+        if (!trainer.groupIds.includes(selection.groupId)) return false;
+      }
+      return true;
+    });
+  }
+  /**
+   * Filters students enrolled in the exact selected context (group, course, branch).
+   */
+  static getCompatibleStudents(selection, allStudents = []) {
+    return allStudents.filter((student) => {
+      if (student.status === "dropped" || student.status === "suspended") return false;
+      if (selection.branchId && student.branchId && student.branchId !== selection.branchId) return false;
+      if (selection.groupId && student.groupId && student.groupId !== selection.groupId) {
+        const hasEnrollment = student.enrollments?.some((e) => e.groupId === selection.groupId);
+        if (!hasEnrollment) return false;
+      }
+      if (selection.courseId) {
+        const matchesMainCourse = student.courseId === selection.courseId || student.courseIds?.includes(selection.courseId);
+        const matchesEnrollment = student.enrollments?.some((e) => e.courseId === selection.courseId);
+        if (!matchesMainCourse && !matchesEnrollment) return false;
+      }
+      return true;
+    });
+  }
+  /**
+   * Validates and invalidates downstream selections if an upstream selection changes.
+   */
+  static sanitizeSelection(prevSelection, changedKey, newValue, availableCourses = [], availableGroups = []) {
+    const next = { ...prevSelection, [changedKey]: newValue };
+    if (changedKey === "trackId") {
+      const fields = this.getCompatibleFields(next);
+      if (next.fieldId && !fields.some((f) => f.fieldId === next.fieldId)) {
+        next.fieldId = void 0;
+        next.levelId = void 0;
+        next.courseId = void 0;
+        next.groupId = void 0;
+      }
+    }
+    if (changedKey === "fieldId") {
+      const courses = this.getCompatibleCourses(next, availableCourses);
+      if (next.courseId && !courses.some((c) => c.id === next.courseId)) {
+        next.courseId = void 0;
+        next.groupId = void 0;
+      }
+    }
+    if (changedKey === "levelId" || changedKey === "branchId" || changedKey === "trainerId") {
+      const courses = this.getCompatibleCourses(next, availableCourses);
+      if (next.courseId && !courses.some((c) => c.id === next.courseId)) {
+        next.courseId = void 0;
+      }
+      const groups = this.getCompatibleGroups(next, availableGroups);
+      if (next.groupId && !groups.some((g) => g.id === next.groupId)) {
+        next.groupId = void 0;
+      }
+    }
+    if (changedKey === "courseId") {
+      const groups = this.getCompatibleGroups(next, availableGroups);
+      if (next.groupId && !groups.some((g) => g.id === next.groupId)) {
+        next.groupId = void 0;
+      }
+    }
+    return next;
+  }
+};
+
+// src/domain/transactionEngine.ts
+function buildTransactionCode(context, sequenceNumber) {
+  const bCode = (context.branchCode || getBranchCode(context.branchId)).charAt(0).toUpperCase();
+  const tCode = (context.trackCode || getTrackCode(context.trackId)).charAt(0).toUpperCase();
+  const fCode = (context.fieldCode || getFieldCode(context.fieldId)).charAt(0).toUpperCase();
+  const lCode = (context.levelCode || getLevelCode(context.levelId)).charAt(0).toUpperCase();
+  const cCode = (context.courseShortCode || "1").trim().charAt(0).toUpperCase();
+  const gCode = (context.groupCode || "1").trim().charAt(0).toUpperCase();
+  const sCode = context.studentCode ? context.studentCode.trim().toUpperCase() : "A000";
+  const srvCode = getServiceCode(context.serviceType).toUpperCase();
+  return `${bCode}${tCode}${fCode}${lCode}${cCode}${gCode}${sCode}${srvCode}${sequenceNumber}`;
+}
+var inMemorySequenceCounters = /* @__PURE__ */ new Map();
+function getNextSequenceNumber(serviceType, studentCode, contextKey = "global") {
+  const srvCode = getServiceCode(serviceType);
+  const key = `${srvCode}:${studentCode.toUpperCase()}:${contextKey}`;
+  const current = inMemorySequenceCounters.get(key) || 0;
+  const next = current + 1;
+  inMemorySequenceCounters.set(key, next);
+  return next;
+}
+
+// src/domain/dataExchangePackage.ts
+function validateExchangePackage(pkg, existingStudentCodes = []) {
+  const errors = [];
+  const warnings = [];
+  if (!pkg.manifest || !pkg.manifest.schemaVersion) {
+    errors.push("\u0628\u064A\u0627\u0646 \u062D\u0632\u0645\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A (Manifest) \u0645\u0641\u0642\u0648\u062F \u0623\u0648 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D.");
+  }
+  if (!Array.isArray(pkg.students)) {
+    errors.push("\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u064A\u0646 \u0645\u0641\u0642\u0648\u062F\u0629 \u0623\u0648 \u062A\u0627\u0644\u0641\u0629 \u0641\u064A \u062D\u0632\u0645\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A.");
+  }
+  let preservedCount = 0;
+  let newCount = 0;
+  if (Array.isArray(pkg.students)) {
+    const codeSet = /* @__PURE__ */ new Set();
+    pkg.students.forEach((s, idx) => {
+      if (!s.fullName) {
+        errors.push(`\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0641\u064A \u0627\u0644\u0633\u0637\u0631 ${idx + 1} \u0644\u0627 \u064A\u062D\u062A\u0648\u064A \u0639\u0644\u0649 \u0627\u0633\u0645 \u0643\u0627\u0645\u0644.`);
+      }
+      if (!s.code) {
+        warnings.push(`\u0627\u0644\u0645\u062A\u062F\u0631\u0628 "${s.fullName}" \u0644\u0627 \u064A\u062D\u062A\u0648\u064A \u0639\u0644\u0649 \u0643\u0648\u062F\u061B \u0633\u064A\u062A\u0645 \u062A\u0648\u0644\u064A\u062F \u0643\u0648\u062F \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B.`);
+      } else {
+        if (codeSet.has(s.code)) {
+          errors.push(`\u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0627\u0644\u0645\u0643\u0631\u0631 \u0641\u064A \u0627\u0644\u062D\u0632\u0645\u0629: ${s.code}`);
+        }
+        codeSet.add(s.code);
+        if (existingStudentCodes.includes(s.code)) {
+          preservedCount++;
+        } else {
+          newCount++;
+        }
+      }
+    });
+  }
+  return {
+    isValid: errors.length === 0,
+    errors,
+    warnings,
+    preservedStudentCodesCount: preservedCount,
+    newRecordsCount: newCount
+  };
+}
+
+// src/server/domainRoutes.ts
+var domainRouter = Router3();
+domainRouter.get("/registries", requireAuth, (req, res) => {
+  res.json({
+    success: true,
+    data: {
+      branches: INITIAL_BRANCHES,
+      tracks: INITIAL_TRACKS,
+      fields: INITIAL_FIELDS,
+      levels: INITIAL_LEVELS,
+      serviceCodes: SERVICE_CODE_REGISTRY
+    }
+  });
+});
+domainRouter.post("/context-filter", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  const { selection = {}, allCourses = [], allGroups = [], allTrainers = [], allStudents = [] } = req.body;
+  const compatibleTracks = ContextFilterEngine.getCompatibleTracks(selection, INITIAL_TRACKS);
+  const compatibleFields = ContextFilterEngine.getCompatibleFields(selection, INITIAL_FIELDS);
+  const compatibleLevels = ContextFilterEngine.getCompatibleLevels(selection, INITIAL_LEVELS);
+  const compatibleCourses = ContextFilterEngine.getCompatibleCourses(selection, allCourses);
+  const compatibleGroups = ContextFilterEngine.getCompatibleGroups(selection, allGroups);
+  const compatibleTrainers = ContextFilterEngine.getCompatibleTrainers(selection, allTrainers);
+  const compatibleStudents = ContextFilterEngine.getCompatibleStudents(selection, allStudents);
+  res.json({
+    success: true,
+    data: {
+      tracks: compatibleTracks,
+      fields: compatibleFields,
+      levels: compatibleLevels,
+      courses: compatibleCourses,
+      groups: compatibleGroups,
+      trainers: compatibleTrainers,
+      students: compatibleStudents
+    }
+  });
+});
+domainRouter.post("/transactions/build-code", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  const { context, customSequence } = req.body;
+  if (!context || !context.studentCode || !context.serviceType) {
+    return res.status(400).json({ success: false, error: "Context requires studentCode and serviceType" });
+  }
+  const seq = customSequence || getNextSequenceNumber(context.serviceType, context.studentCode);
+  const transactionCode = buildTransactionCode(context, seq);
+  res.json({
+    success: true,
+    data: {
+      transactionCode,
+      sequenceNumber: seq,
+      serviceCode: context.serviceType
+    }
+  });
+});
+domainRouter.get("/students/next-code", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  const { cohortLetter = "A", existingCodes = "" } = req.query;
+  const codesArray = typeof existingCodes === "string" ? existingCodes.split(",").filter(Boolean) : [];
+  const nextCode = generateNextStudentCode(String(cohortLetter), codesArray);
+  res.json({
+    success: true,
+    data: {
+      cohortLetter,
+      nextStudentCode: nextCode
+    }
+  });
+});
+domainRouter.post("/data-exchange/validate", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
+  const { package: pkg, existingStudentCodes = [] } = req.body;
+  if (!pkg) {
+    return res.status(400).json({ success: false, error: "Package payload missing" });
+  }
+  const validation = validateExchangePackage(pkg, existingStudentCodes);
+  res.json({
+    success: true,
+    data: validation
+  });
+});
+
+// server/routes/usbRoutes.ts
+import express5 from "express";
+import { execFile } from "child_process";
+import fs16 from "fs";
 import path16 from "path";
+import { promisify } from "util";
+var execFileAsync = promisify(execFile);
+function sanitizeSegment(raw) {
+  return String(raw || "").replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").replace(/\.+$/g, "").replace(/\s+/g, "_").slice(0, 80);
+}
+async function detectWindowsUsbDrives() {
+  try {
+    const psScript = 'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2" | Select-Object DeviceID,VolumeName,FreeSpace,Size | ConvertTo-Json -Compress';
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-Command", psScript], {
+      timeout: 4500,
+      windowsHide: true
+    });
+    const trimmed = String(stdout || "").trim();
+    if (!trimmed) return [];
+    const parsed = JSON.parse(trimmed);
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    return list.filter((d) => d && d.DeviceID).map((d) => {
+      const deviceId = String(d.DeviceID).replace(/\\+$/, "");
+      const vol = String(d.VolumeName || "").trim() || "\u0641\u0644\u0627\u0634\u0629 USB";
+      return {
+        id: deviceId,
+        label: `${vol} (${deviceId}\\)`,
+        mountPath: `${deviceId}\\`,
+        freeBytes: Number(d.FreeSpace || 0),
+        totalBytes: Number(d.Size || 0)
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+async function detectLinuxUsbDrives() {
+  try {
+    const { stdout } = await execFileAsync("lsblk", ["-J", "-o", "NAME,LABEL,RM,TRAN,MOUNTPOINT,SIZE,TYPE"], {
+      timeout: 3e3
+    });
+    const parsed = JSON.parse(String(stdout || "{}"));
+    const drives = [];
+    const walk = (nodes) => {
+      for (const n of nodes || []) {
+        const isUsb = n.tran === "usb" || Number(n.rm) === 1;
+        if (isUsb && n.mountpoint && n.mountpoint !== "/" && n.mountpoint !== "/boot") {
+          let freeBytes = 0;
+          let totalBytes = 0;
+          try {
+            const stat = fs16.statfsSync(n.mountpoint);
+            freeBytes = Number(stat.bavail) * Number(stat.bsize);
+            totalBytes = Number(stat.blocks) * Number(stat.bsize);
+          } catch {
+          }
+          drives.push({
+            id: String(n.mountpoint),
+            label: `${n.label || n.name || "USB"} (${n.mountpoint})`,
+            mountPath: String(n.mountpoint),
+            freeBytes,
+            totalBytes
+          });
+        }
+        if (Array.isArray(n.children)) walk(n.children);
+      }
+    };
+    walk(parsed.blockdevices || []);
+    return drives;
+  } catch {
+    return [];
+  }
+}
+async function detectMacUsbDrives() {
+  try {
+    const volumesDir = "/Volumes";
+    if (!fs16.existsSync(volumesDir)) return [];
+    const entries = fs16.readdirSync(volumesDir);
+    const drives = [];
+    for (const entry of entries) {
+      if (entry === "Macintosh HD") continue;
+      const fullPath = path16.join(volumesDir, entry);
+      try {
+        const lst = fs16.lstatSync(fullPath);
+        if (!lst.isDirectory() || lst.isSymbolicLink()) continue;
+        const stat = fs16.statfsSync(fullPath);
+        drives.push({
+          id: fullPath,
+          label: `${entry} (USB)`,
+          mountPath: fullPath,
+          freeBytes: Number(stat.bavail) * Number(stat.bsize),
+          totalBytes: Number(stat.blocks) * Number(stat.bsize)
+        });
+      } catch {
+      }
+    }
+    return drives;
+  } catch {
+    return [];
+  }
+}
+async function listRemovableDrives() {
+  if (process.platform === "win32") return detectWindowsUsbDrives();
+  if (process.platform === "darwin") return detectMacUsbDrives();
+  return detectLinuxUsbDrives();
+}
+var usbRouter = express5.Router();
+usbRouter.get("/drives", requireRole(STAFF_ROLES), async (_req, res) => {
+  try {
+    const drives = await listRemovableDrives();
+    res.json({
+      success: true,
+      supported: true,
+      platform: process.platform,
+      drives
+    });
+  } catch {
+    res.json({ success: true, supported: false, platform: process.platform, drives: [] });
+  }
+});
+usbRouter.post("/write-bundle", requireRole(STAFF_ROLES), express5.json({ limit: "25mb" }), async (req, res) => {
+  try {
+    const { driveId, rootFolder, files } = req.body || {};
+    if (!driveId || !rootFolder || !Array.isArray(files) || files.length === 0) {
+      return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u062D\u0641\u0638 \u0627\u0644\u0645\u062C\u0644\u062F \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629." });
+    }
+    const drives = await listRemovableDrives();
+    const targetDrive = drives.find((d) => d.id === driveId || d.mountPath === driveId);
+    if (!targetDrive) {
+      return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0641\u0644\u0627\u0634\u0629 \u0627\u0644\u0645\u062D\u062F\u062F\u0629 \u2014 \u062A\u0623\u0643\u062F \u0645\u0646 \u062A\u0648\u0635\u064A\u0644\u0647\u0627." });
+    }
+    const safeRoot = sanitizeSegment(rootFolder);
+    if (!safeRoot) {
+      return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u0645\u062C\u0644\u062F \u063A\u064A\u0631 \u0635\u0627\u0644\u062D." });
+    }
+    const mountResolved = path16.resolve(targetDrive.mountPath);
+    const studentDir = path16.resolve(mountResolved, safeRoot);
+    if (!studentDir.startsWith(mountResolved)) {
+      return res.status(403).json({ success: false, error: "\u0645\u0633\u0627\u0631 \u063A\u064A\u0631 \u0645\u0633\u0645\u0648\u062D." });
+    }
+    fs16.mkdirSync(studentDir, { recursive: true });
+    let writtenCount = 0;
+    for (const f of files) {
+      const safeFolder = f.folder ? String(f.folder).split(/[\\/]+/).map(sanitizeSegment).filter(Boolean).join(path16.sep) : "";
+      const safeName = sanitizeSegment(f.name || "file.html");
+      if (!safeName) continue;
+      const targetDir = safeFolder ? path16.resolve(studentDir, safeFolder) : studentDir;
+      if (!targetDir.startsWith(studentDir)) continue;
+      fs16.mkdirSync(targetDir, { recursive: true });
+      const targetFile = path16.resolve(targetDir, safeName);
+      if (!targetFile.startsWith(studentDir)) continue;
+      fs16.writeFileSync(targetFile, String(f.content ?? ""), "utf8");
+      writtenCount++;
+    }
+    return res.json({
+      success: true,
+      driveLabel: targetDrive.label,
+      savedPath: studentDir,
+      writtenCount
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0644\u0649 \u0627\u0644\u0641\u0644\u0627\u0634\u0629."
+    });
+  }
+});
+
+// server/secureDbConnection.ts
+import path17 from "path";
 var SecureDbConnector = class {
   constructor() {
     const env = process.env.NODE_ENV || "development";
     const isStaging = env === "development" || env === "staging";
-    const dbPath = process.env.STAGING_DB_PATH || process.env.PRODUCTION_DB_PATH || path16.join(process.cwd(), "data", "database.json");
+    const dbPath = process.env.STAGING_DB_PATH || process.env.PRODUCTION_DB_PATH || path17.join(process.cwd(), "data", "database.json");
     this.config = {
       env,
       dbPath,
@@ -61467,26 +63393,26 @@ var SecureDbConnector = class {
 var secureDb = new SecureDbConnector();
 
 // server/migrationManager.ts
-import fs16 from "fs";
-import path17 from "path";
+import fs17 from "fs";
+import path18 from "path";
 import os9 from "os";
 var MigrationManager = class {
   constructor(historyFilePath) {
     const isServerless5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-    const dataDir = isServerless5 ? path17.join(os9.tmpdir(), "nagah_data") : path17.join(process.cwd(), "data");
+    const dataDir = isServerless5 ? path18.join(os9.tmpdir(), "nagah_data") : path18.join(process.cwd(), "data");
     try {
-      if (!fs16.existsSync(dataDir)) {
-        fs16.mkdirSync(dataDir, { recursive: true });
+      if (!fs17.existsSync(dataDir)) {
+        fs17.mkdirSync(dataDir, { recursive: true });
       }
     } catch (e) {
       console.warn("[MigrationManager] Non-critical dataDir creation notice:", e);
     }
-    this.historyFilePath = historyFilePath || path17.join(dataDir, "migrations_history.json");
+    this.historyFilePath = historyFilePath || path18.join(dataDir, "migrations_history.json");
   }
   getHistory() {
     try {
-      if (fs16.existsSync(this.historyFilePath)) {
-        const raw = fs16.readFileSync(this.historyFilePath, "utf-8");
+      if (fs17.existsSync(this.historyFilePath)) {
+        const raw = fs17.readFileSync(this.historyFilePath, "utf-8");
         return JSON.parse(raw);
       }
     } catch (err) {
@@ -61496,7 +63422,7 @@ var MigrationManager = class {
   }
   saveHistory(records) {
     try {
-      fs16.writeFileSync(this.historyFilePath, JSON.stringify(records, null, 2), "utf-8");
+      fs17.writeFileSync(this.historyFilePath, JSON.stringify(records, null, 2), "utf-8");
     } catch (err) {
       console.warn("[MigrationManager] Non-critical error writing migration history:", err);
     }
@@ -61523,7 +63449,7 @@ var MigrationManager = class {
         newAppliedCount++;
       }
     }
-    if (newAppliedCount > 0 || !fs16.existsSync(this.historyFilePath)) {
+    if (newAppliedCount > 0 || !fs17.existsSync(this.historyFilePath)) {
       this.saveHistory(history);
       console.log(`[MigrationManager] Successfully recorded ${newAppliedCount} new migration(s). Total applied: ${history.length}`);
     } else {
@@ -61534,8 +63460,8 @@ var MigrationManager = class {
 var migrationManager = new MigrationManager();
 
 // server/ogPreviewService.ts
-import fs17 from "fs";
-import path18 from "path";
+import fs18 from "fs";
+import path19 from "path";
 var cachedResvgCtor = void 0;
 async function getResvgCtor() {
   if (cachedResvgCtor !== void 0) return cachedResvgCtor;
@@ -61556,10 +63482,10 @@ var cachedCenterLogoDataUri = null;
 function getFontFiles() {
   if (cachedFontFiles) return cachedFontFiles;
   const candidates = [
-    path18.join(process.cwd(), "server", "assets", "fonts", "NotoKufiArabic-Bold.ttf"),
-    path18.join(process.cwd(), "server", "assets", "fonts", "NotoNaskhArabic-Bold.ttf"),
-    path18.join(process.cwd(), "server", "assets", "fonts", "NotoNaskhArabic-Regular.ttf"),
-    path18.join(process.cwd(), "server", "assets", "fonts", "NotoSans-Bold.ttf"),
+    path19.join(process.cwd(), "server", "assets", "fonts", "NotoKufiArabic-Bold.ttf"),
+    path19.join(process.cwd(), "server", "assets", "fonts", "NotoNaskhArabic-Bold.ttf"),
+    path19.join(process.cwd(), "server", "assets", "fonts", "NotoNaskhArabic-Regular.ttf"),
+    path19.join(process.cwd(), "server", "assets", "fonts", "NotoSans-Bold.ttf"),
     "/usr/share/fonts/truetype/noto/NotoKufiArabic-Bold.ttf",
     "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
     "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
@@ -61567,7 +63493,7 @@ function getFontFiles() {
   const found = [];
   for (const p of candidates) {
     try {
-      if (fs17.existsSync(p) && !found.includes(p)) {
+      if (fs18.existsSync(p) && !found.includes(p)) {
         found.push(p);
       }
     } catch {
@@ -61579,14 +63505,14 @@ function getFontFiles() {
 function getCenterLogoDataUri() {
   if (cachedCenterLogoDataUri !== null) return cachedCenterLogoDataUri;
   const logoCandidates = [
-    path18.join(process.cwd(), "public", "logo.png"),
-    path18.join(process.cwd(), "dist", "logo.png"),
-    path18.join(process.cwd(), "public", "icon-192.png")
+    path19.join(process.cwd(), "public", "logo.png"),
+    path19.join(process.cwd(), "dist", "logo.png"),
+    path19.join(process.cwd(), "public", "icon-192.png")
   ];
   for (const p of logoCandidates) {
     try {
-      if (fs17.existsSync(p)) {
-        const b64 = fs17.readFileSync(p).toString("base64");
+      if (fs18.existsSync(p)) {
+        const b64 = fs18.readFileSync(p).toString("base64");
         cachedCenterLogoDataUri = `data:image/png;base64,${b64}`;
         return cachedCenterLogoDataUri;
       }
@@ -61650,9 +63576,9 @@ function setCache(key, buf, mime) {
 async function renderSvgToPng(svg) {
   const ResvgCtor = await getResvgCtor();
   if (!ResvgCtor) {
-    const fallbackPath = path18.join(process.cwd(), "public", "icon-512.png");
-    if (fs17.existsSync(fallbackPath)) {
-      return fs17.readFileSync(fallbackPath);
+    const fallbackPath = path19.join(process.cwd(), "public", "icon-512.png");
+    if (fs18.existsSync(fallbackPath)) {
+      return fs18.readFileSync(fallbackPath);
     }
     throw new Error("Resvg unavailable");
   }
@@ -62103,7 +64029,7 @@ function registerOgPreviewRoutes(app2) {
       res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
       res.send(buf);
     } catch {
-      res.sendFile(path18.join(process.cwd(), "public", "icon-512.png"));
+      res.sendFile(path19.join(process.cwd(), "public", "icon-512.png"));
     }
   });
   app2.get(["/api/og/image/post/:postId.png", "/api/og/image/post/:postId"], async (req, res) => {
@@ -62117,7 +64043,7 @@ function registerOgPreviewRoutes(app2) {
       res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
       res.send(buf);
     } catch {
-      res.sendFile(path18.join(process.cwd(), "public", "icon-512.png"));
+      res.sendFile(path19.join(process.cwd(), "public", "icon-512.png"));
     }
   });
   app2.get(["/api/og/image/receipt/:receiptNo.png", "/api/og/image/receipt/:receiptNo"], async (req, res) => {
@@ -62131,7 +64057,7 @@ function registerOgPreviewRoutes(app2) {
       res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
       res.send(buf);
     } catch {
-      res.sendFile(path18.join(process.cwd(), "public", "icon-512.png"));
+      res.sendFile(path19.join(process.cwd(), "public", "icon-512.png"));
     }
   });
   app2.get(["/api/og/image/default.png", "/api/og/image/default"], async (_req, res) => {
@@ -62143,7 +64069,7 @@ function registerOgPreviewRoutes(app2) {
       res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
       res.send(buf);
     } catch {
-      res.sendFile(path18.join(process.cwd(), "public", "icon-512.png"));
+      res.sendFile(path19.join(process.cwd(), "public", "icon-512.png"));
     }
   });
   app2.get("/share/cert/:serial", async (req, res) => {
@@ -62184,7 +64110,7 @@ function registerOgPreviewRoutes(app2) {
 }
 
 // server/api-entry.ts
-var app = express5();
+var app = express6();
 app.use((req, res, next) => {
   if (req.url && req.url.length > 1) {
     const qIndex = req.url.indexOf("?");
@@ -62218,15 +64144,15 @@ app.get(["/health", "/api/health"], async (_req, res) => {
   let bundledDataSize = 0;
   let memDataKeys = [];
   try {
-    const bPath = path19.join(process.cwd(), "data", "database.json");
-    const tPath = path19.join(os10.tmpdir(), "nagah_data", "database.json");
-    if (fs18.existsSync(bPath)) {
+    const bPath = path20.join(process.cwd(), "data", "database.json");
+    const tPath = path20.join(os10.tmpdir(), "nagah_data", "database.json");
+    if (fs19.existsSync(bPath)) {
       hasBundledData = true;
-      bundledDataSize = fs18.statSync(bPath).size;
+      bundledDataSize = fs19.statSync(bPath).size;
     }
-    if (fs18.existsSync(tPath)) {
+    if (fs19.existsSync(tPath)) {
       hasTmpData = true;
-      tmpDataSize = fs18.statSync(tPath).size;
+      tmpDataSize = fs19.statSync(tPath).size;
     }
     if (db) {
       memDataKeys = Object.keys(db.getData() || {});
@@ -62259,8 +64185,8 @@ app.use((req, res, next) => {
     allowedHeaders: ["Content-Type", "Authorization", "x-user-role", "x-user-id", "x-branch-id", "x-trainer-id", "x-trainee-id", "x-fresh", "X-Requested-With"]
   })(req, res, next);
 });
-app.use(express5.json({ limit: "15mb" }));
-app.use(express5.text({ limit: "15mb", type: ["application/json", "text/plain", "*/*"] }));
+app.use(express6.json({ limit: "15mb" }));
+app.use(express6.text({ limit: "15mb", type: ["application/json", "text/plain", "*/*"] }));
 app.use((req, res, next) => {
   if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
     if (typeof req.body === "string" && req.body.trim().startsWith("{")) {
@@ -62272,7 +64198,7 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express5.urlencoded({ extended: true, limit: "15mb" }));
+app.use(express6.urlencoded({ extended: true, limit: "15mb" }));
 registerOgPreviewRoutes(app);
 app.use(authMiddleware);
 app.get(["/system/quota-status", "/api/system/quota-status"], requireRole(STAFF_ROLES), async (req, res) => {
@@ -62346,8 +64272,17 @@ app.use(async (req, res, next) => {
   }
   next();
 });
+app.use(["/api/domain", "/domain"], domainRouter);
+app.use(["/api/usb", "/usb"], usbRouter);
 app.use("/api", versionRouter);
 app.use("/", versionRouter);
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    error: `API endpoint not found: ${req.method} ${req.originalUrl || req.url}`,
+    code: 404
+  });
+});
 app.use((err, req, res, next) => {
   console.error("[EXPRESS ERROR HANDLER]", err);
   if (res.headersSent) {

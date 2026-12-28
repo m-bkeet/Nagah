@@ -131,10 +131,8 @@ export function getAllowedCorsOrigin(originHeader?: string, requestHost?: string
     return originHeader;
   }
 
-  if (
-    parsed.protocol === 'https:' &&
-    (hostname === 'ngah.vercel.app' || hostname.endsWith('.vercel.app'))
-  ) {
+  // Strictly allow only exact production origin (never wildcard *.vercel.app with credentials)
+  if (parsed.protocol === 'https:' && hostname === 'ngah.vercel.app') {
     return originHeader;
   }
 
@@ -172,7 +170,7 @@ export function signSessionToken(user: {
   traineeId?: string;
   allowedTraineeIds?: string[];
   fullName?: string;
-  scope?: 'lab_student_portal_preview';
+  scope?: 'lab_student_portal_preview' | 'lab_kiosk_only';
 }): string {
   const now = Date.now();
   const payload = {
@@ -188,7 +186,10 @@ export function signSessionToken(user: {
     traineeId: user.traineeId || undefined,
     allowedTraineeIds: Array.isArray(user.allowedTraineeIds) ? user.allowedTraineeIds : undefined,
     fullName: user.fullName || 'مستخدم النظام',
-    scope: user.scope === 'lab_student_portal_preview' ? 'lab_student_portal_preview' : undefined,
+    scope:
+      user.scope === 'lab_student_portal_preview' || user.scope === 'lab_kiosk_only'
+        ? user.scope
+        : undefined,
     iat: now,
     exp: now + TOKEN_TTL_MS
   };
@@ -235,7 +236,10 @@ export function verifySessionToken(token: string | undefined | null): Authentica
       traineeId: parsed.traineeId,
       allowedTraineeIds: Array.isArray(parsed.allowedTraineeIds) ? parsed.allowedTraineeIds : undefined,
       fullName: parsed.fullName || 'مستخدم النظام',
-      scope: parsed.scope === 'lab_student_portal_preview' ? 'lab_student_portal_preview' : undefined
+      scope:
+        parsed.scope === 'lab_student_portal_preview' || parsed.scope === 'lab_kiosk_only'
+          ? parsed.scope
+          : undefined
     };
   } catch {
     return null;
@@ -278,10 +282,10 @@ export function requireRole(allowedRoles: string[]) {
         error: '401 Unauthorized: يرجى تسجيل الدخول أولاً'
       });
     }
-    if (req.user.scope === 'lab_student_portal_preview') {
+    if (req.user.scope === 'lab_student_portal_preview' || req.user.scope === 'lab_kiosk_only') {
       return res.status(403).json({
         success: false,
-        error: '403 Forbidden: جلسة معاينة بوابة الطالب داخل المعمل معزولة ولا يمكنها الوصول لإدارة النظام'
+        error: '403 Forbidden: جلسة المعمل معزولة ولا يمكنها الوصول لإدارة النظام'
       });
     }
     const normalizedAllowed = allowedRoles.map(r => r.toLowerCase());
@@ -411,6 +415,17 @@ export function requirePortalOrStaff(
         success: false,
         error: '401 Unauthorized: انتهت جلسة البوابة، يرجى تسجيل الدخول مجدداً'
       });
+    }
+
+    // Hard isolation: lab kiosk passwordless check-in tokens cannot change passwords, edit profiles, or access full portal refresh
+    if (user.scope === 'lab_kiosk_only') {
+      const blockedKioskPaths = ['change-password', 'update-profile', 'session-refresh', 'link-child'];
+      if (expectedRole !== 'student' || blockedKioskPaths.some((seg) => req.path.includes(seg))) {
+        return res.status(403).json({
+          success: false,
+          error: '403 Forbidden: جلسة جهاز المعمل مخصصة لأنشطة الحصة فقط — يرجى تسجيل الدخول بكلمة المرور من بوابة الطالب لإدارة الحساب'
+        });
+      }
     }
 
     // Hard isolation: lab student-portal preview tokens are strictly scoped to read-only student preview inside /lab

@@ -110,6 +110,7 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
   const [tempChoice, setTempChoice] = useState<string>('one_lecture');
   const [tempGroupId, setTempGroupId] = useState<string>('auto');
   const [tempMinutes, setTempMinutes] = useState<number>(180);
+  const [tempTrainerPct, setTempTrainerPct] = useState<number>(40);
   const [tempRequireApproval, setTempRequireApproval] = useState<boolean>(false);
   const [creatingTemp, setCreatingTemp] = useState(false);
   const [issuedSandbox, setIssuedSandbox] = useState<any>(null);
@@ -396,7 +397,8 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
           branchId: fallbackBranchId,
           groupId: tempGroupId,
           expiresInMinutes: tempMinutes,
-          requireAdminApproval: tempRequireApproval
+          requireAdminApproval: tempRequireApproval,
+          ...(chosenOpt.roleType === 'trainer' ? { trainerSharePercentage: Number(tempTrainerPct) } : {})
         })
       }).then((r) => r.json());
 
@@ -1486,6 +1488,20 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
                     <option value={10080}>أسبوع</option>
                   </select>
                 </div>
+
+                {tempChoice === 'trainer' && (
+                  <div>
+                    <label className="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">نسبة المدرب المؤقت (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={tempTrainerPct}
+                      onChange={(e) => setTempTrainerPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs font-bold font-mono"
+                    />
+                  </div>
+                )}
 
                 <button
                   type="submit"

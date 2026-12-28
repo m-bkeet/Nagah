@@ -1,68 +1,35 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const IPC_BASE = 'http://127.0.0.1:47821';
+let ipcTokenPromise = null;
+function getIpcToken() {
+  if (!ipcTokenPromise) {
+    ipcTokenPromise = ipcRenderer.invoke('nagah-agent:get-ipc-token').catch(() => '');
+  }
+  return ipcTokenPromise;
+}
+async function ipcFetch(pathname, options = {}) {
+  const tok = await getIpcToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+    ...(tok ? { 'X-Nagah-Ipc-Token': tok } : {})
+  };
+  const res = await fetch(`${IPC_BASE}${pathname}`, { ...options, headers });
+  return res.json();
+}
 
 contextBridge.exposeInMainWorld('nagahLabAgent', {
   getAppRole: () => ipcRenderer.invoke('nagah-agent:get-app-role'),
   getBuildInfo: () => ipcRenderer.invoke('nagah-agent:get-build-info'),
-  verifyUnlock: async (payload) => {
-    const res = await fetch(`${IPC_BASE}/unlock-verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
-  },
-  checkUpdate: async () => {
-    const res = await fetch(`${IPC_BASE}/check-update`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
-    return res.json();
-  },
-  retryConnection: async () => {
-    const res = await fetch(`${IPC_BASE}/retry-connection`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
-    return res.json();
-  },
-  getStatus: async () => {
-    const res = await fetch(`${IPC_BASE}/status`);
-    return res.json();
-  },
-  updateSession: async (session) => {
-    const res = await fetch(`${IPC_BASE}/session`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(session)
-    });
-    return res.json();
-  },
-  registerDevice: async (payload) => {
-    const res = await fetch(`${IPC_BASE}/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
-  },
-  workspaceProvision: async (payload) => {
-    const res = await fetch(`${IPC_BASE}/workspace/provision`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
-  },
-  workspaceWriteFile: async (payload) => {
-    const res = await fetch(`${IPC_BASE}/workspace/write`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
-  },
+  verifyUnlock: (payload) => ipcFetch('/unlock-verify', { method: 'POST', body: JSON.stringify(payload) }),
+  checkUpdate: () => ipcFetch('/check-update', { method: 'POST', body: '{}' }),
+  retryConnection: () => ipcFetch('/retry-connection', { method: 'POST', body: '{}' }),
+  getStatus: (opts) => ipcFetch(opts && opts.peek ? '/status?peek=1' : '/status', { method: 'GET' }),
+  updateSession: (session) => ipcFetch('/session', { method: 'POST', body: JSON.stringify(session) }),
+  registerDevice: (payload) => ipcFetch('/register', { method: 'POST', body: JSON.stringify(payload) }),
+  workspaceProvision: (payload) => ipcFetch('/workspace/provision', { method: 'POST', body: JSON.stringify(payload) }),
+  workspaceWriteFile: (payload) => ipcFetch('/workspace/write', { method: 'POST', body: JSON.stringify(payload) }),
   openWithOsApp: (payload) => ipcRenderer.invoke('nagah-agent:open-os-app', payload),
   setKiosk: (enabled) => ipcRenderer.invoke('nagah-agent:set-kiosk', Boolean(enabled)),
   setUnlockState: (payload) => ipcRenderer.invoke('nagah-agent:set-unlock-state', payload),
@@ -76,34 +43,13 @@ contextBridge.exposeInMainWorld('nagahLabAgent', {
   setBubbleExpanded: (expanded) => ipcRenderer.invoke('nagah-agent:set-bubble-expanded', Boolean(expanded)),
   moveBubbleBy: (delta) => ipcRenderer.invoke('nagah-agent:move-bubble-by', delta),
   logoutAndLock: () => ipcRenderer.invoke('nagah-agent:logout-and-lock'),
-  studentBubbleAction: async (payload) => {
-    const res = await fetch(`${IPC_BASE}/student-action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
-  },
+  studentBubbleAction: (payload) => ipcFetch('/student-action', { method: 'POST', body: JSON.stringify(payload) }),
   openMagnifier: () => ipcRenderer.invoke('nagah-agent:launch-magnifier'),
   bubbleOpenView: (view) => ipcRenderer.invoke('nagah-agent:bubble-open-view', view),
-  bubbleLabAction: async (payload) => {
-    const res = await fetch(`${IPC_BASE}/bubble-lab-action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
-  },
+  bubbleLabAction: (payload) => ipcFetch('/bubble-lab-action', { method: 'POST', body: JSON.stringify(payload) }),
   pickWorkspaceFolder: () => ipcRenderer.invoke('nagah-agent:pick-workspace-folder'),
   captureScreenFrame: () => ipcRenderer.invoke('nagah-agent:capture-screen'),
-  pushScreenFrame: async (payload) => {
-    const res = await fetch(`${IPC_BASE}/screen-frame`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
-  },
+  pushScreenFrame: (payload) => ipcFetch('/screen-frame', { method: 'POST', body: JSON.stringify(payload) }),
   getUpdateProgress: () => ipcRenderer.invoke('nagah-agent:get-update-progress'),
   checkDifferentialUpdate: () => ipcRenderer.invoke('nagah-agent:check-differential-update'),
   installDownloadedUpdate: () => ipcRenderer.invoke('nagah-agent:install-downloaded-update'),

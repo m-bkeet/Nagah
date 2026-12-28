@@ -6,7 +6,10 @@ import {
   getRolePoolQuotaMetrics,
   computeDynamicTrainerQuotas,
   computeDynamicGroupQuotas,
-  computeDynamicStudentQuotaSummary
+  computeDynamicStudentQuotaSummary,
+  getFirestoreAdminAccessToken,
+  isFirestoreReadBlocked,
+  recordFirestoreRead
 } from './firestoreStorage.ts';
 import { db } from './db.ts';
 import { getAiQuotaMetrics } from './gemini.ts';
@@ -140,7 +143,11 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
     }
   } catch {}
   const consoleUrl = `https://console.firebase.google.com/project/${projectId}/firestore/databases/${databaseId}/usage`;
-  if (!apiKey) {
+  if (isFirestoreReadBlocked() && cachedRemoteMeta) {
+    return cachedRemoteMeta;
+  }
+  const adminToken = await getFirestoreAdminAccessToken().catch(() => null);
+  if (!adminToken && !apiKey) {
     const fallback = {
       ok: false,
       httpStatus: 0,
@@ -156,8 +163,11 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
     return fallback;
   }
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/nagah_store/sync_meta?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    const qs = !adminToken && apiKey ? `?key=${encodeURIComponent(apiKey)}` : '';
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/nagah_store/sync_meta${qs}`;
+    const headers: Record<string, string> = {};
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
     if (!res.ok) {
       const result = {
         ok: false,
@@ -173,7 +183,9 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
       lastRemoteMetaFetchMs = now;
       return result;
     }
-    const json: any = await res.json();
+    const rawText = await res.text();
+    recordFirestoreRead(Math.max(1, Math.ceil(Buffer.byteLength(rawText, 'utf8') / 4096)));
+    const json: any = rawText ? JSON.parse(rawText) : {};
     const updateTime: string = json.updateTime || '';
     const payloadStr: string = json.fields?.payload?.stringValue || '{}';
     let colVersions: Record<string, number> = {};

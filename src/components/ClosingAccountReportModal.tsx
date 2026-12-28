@@ -81,7 +81,7 @@ export const ClosingAccountReportModal: React.FC<ClosingAccountReportModalProps>
   const courseGradeBreakdown = courses.map(course => {
     const coursePayments = filteredPayments.filter(p => p.courseId === course.id);
     const totalCollected = coursePayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const trainerPct = course.trainerPercentage || course.trainerSharePercentage || 50;
+    const trainerPct = course.trainerSharePercentage ?? 50;
     const trainerAmount = Math.round((totalCollected * trainerPct) / 100);
     const centerAmount = totalCollected - trainerAmount;
 
@@ -100,12 +100,16 @@ export const ClosingAccountReportModal: React.FC<ClosingAccountReportModalProps>
 
   // 3. Trainer profit share breakdown
   const trainerSharesBreakdown = (trainers || []).map(tr => {
-    const trainerCourses = courses.filter(c => c.trainerId === tr.id || (tr.courses && tr.courses.includes(c.id)));
+    const trainerCourses = courses.filter(c => c.trainerId === tr.id || (Array.isArray(tr.courseIds) && tr.courseIds.includes(c.id)));
     const trainerCourseIds = new Set(trainerCourses.map(c => c.id));
     const trainerPayments = filteredPayments.filter(p => p.trainerId === tr.id || (p.courseId && trainerCourseIds.has(p.courseId)));
     const totalCollected = trainerPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
-    const defaultPct = tr.percentage !== undefined ? tr.percentage : (trainerCourses[0]?.trainerPercentage || trainerCourses[0]?.trainerSharePercentage || 50);
+    const defaultPct =
+      tr.trainerSharePercentage ??
+      (tr.commissionType === 'percentage' || !tr.commissionType ? tr.commissionRate : undefined) ??
+      trainerCourses[0]?.trainerSharePercentage ??
+      (tr.isGuestTrainer ? 40 : 50);
     const trainerEarned = Math.round((totalCollected * defaultPct) / 100);
     const centerShare = totalCollected - trainerEarned;
 

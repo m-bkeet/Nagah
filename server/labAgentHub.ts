@@ -232,9 +232,12 @@ function getSigningKey(): string {
     if (hubState) hubState.hubSigningSecret = generated;
     return generated;
   } catch {
-    const fallback = crypto.createHash('sha256').update('nagah-center:shared-lab-hub-v1').digest('hex');
-    if (hubState && !hubState.hubSigningSecret) hubState.hubSigningSecret = fallback;
-    return hubState?.hubSigningSecret || fallback;
+    // SECURITY: never fall back to a predictable/hardcoded key. Use an ephemeral random secret for this process
+    // and require LAB_COMMAND_SIGNING_SECRET (>= 24 chars) in serverless environments.
+    console.error('[LabAgentHub] LAB_COMMAND_SIGNING_SECRET is not configured and no writable data dir exists — using an ephemeral per-process signing key. Set LAB_COMMAND_SIGNING_SECRET in the environment.');
+    const ephemeral = crypto.randomBytes(48).toString('hex');
+    if (hubState && !hubState.hubSigningSecret) hubState.hubSigningSecret = ephemeral;
+    return hubState?.hubSigningSecret || ephemeral;
   }
 }
 
@@ -629,6 +632,9 @@ export function registerLabAgentDevice(params: {
 export async function autoEnrollLabAgentDevice(params: {
   deviceId?: string;
   deviceToken?: string;
+  branchApiKey?: string;
+  isAuthorizedStaff?: boolean;
+  isPrivateLanRequest?: boolean;
   machineName: string;
   macAddress?: string;
   ipAddress?: string;
@@ -671,6 +677,24 @@ export async function autoEnrollLabAgentDevice(params: {
   const providedMatchesExisting = Boolean(
     existing && providedTok && existing.deviceTokenHash && hashDeviceToken(providedTok) === existing.deviceTokenHash
   );
+
+  // SECURITY: prevent unauthenticated internet callers from hijacking an already-enrolled lab PC by guessing machineName/deviceId
+  if (existing && existing.deviceTokenHash && !providedMatchesExisting) {
+    const validBranchKey = Boolean(
+      params.branchApiKey && verifyBranchPairingKey(existing.branchId || params.branchId || 'branch-1', params.branchApiKey)
+    );
+    const sameMacOnTrustedLan = Boolean(
+      params.isPrivateLanRequest &&
+      normMac &&
+      existing.macAddress &&
+      existing.macAddress.toLowerCase() === normMac
+    );
+    if (!params.isAuthorizedStaff && !validBranchKey && !sameMacOnTrustedLan) {
+      const authErr: any = new Error('هذا الجهاز مسجل مسبقاً — يلزم تقديم رمز الجهاز الحالي أو مفتاح إقران الفرع لإعادة الربط.');
+      authErr.statusCode = 403;
+      throw authErr;
+    }
+  }
   const rawDeviceToken = providedMatchesExisting ? providedTok : `nglab_${crypto.randomBytes(24).toString('base64url')}`;
   const nowIso = new Date().toISOString();
 

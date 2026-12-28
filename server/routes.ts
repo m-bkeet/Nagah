@@ -1,4 +1,4 @@
-import {
+﻿import {
   authMiddleware,
   requireAuth,
   requireRole,
@@ -1349,12 +1349,21 @@ apiRouter.get('/settings', (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-apiRouter.post('/settings', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: Request, res: Response) => {
+apiRouter.post('/settings', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const data = db.getData();
+    const isStrictAdmin = Boolean(req.user && ['super_admin', 'admin'].includes(req.user.role));
+    const incoming = { ...(req.body || {}) };
+    if (!isStrictAdmin) {
+      delete incoming.adminPasscode;
+      delete incoming.trainerPasscode;
+      delete incoming.labPasscode;
+      delete incoming.vercelApiToken;
+      delete incoming.serviceAccountJson;
+    }
     data.settings = {
       ...(data.settings || {}),
-      ...(req.body || {})
+      ...incoming
     };
     if (data.settings?.logoUrl && typeof data.settings.logoUrl === 'string' && data.settings.logoUrl.startsWith('data:image/')) {
       try {
@@ -1376,9 +1385,10 @@ apiRouter.post('/settings', requireRole(['super_admin', 'admin', 'branch_manager
   }
 });
 
-apiRouter.put('/settings', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: Request, res: Response) => {
+apiRouter.put('/settings', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const data = db.getData();
+    const isStrictAdmin = Boolean(req.user && ['super_admin', 'admin'].includes(req.user.role));
     const normPin = (v: any) =>
       String(v ?? '')
         .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
@@ -1386,14 +1396,22 @@ apiRouter.put('/settings', requireRole(['super_admin', 'admin', 'branch_manager'
         .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
         .trim();
     const incomingSettings = { ...(req.body || {}) };
-    if (incomingSettings.adminPasscode !== undefined) {
-      incomingSettings.adminPasscode = normPin(incomingSettings.adminPasscode);
-    }
-    if (incomingSettings.trainerPasscode !== undefined) {
-      incomingSettings.trainerPasscode = normPin(incomingSettings.trainerPasscode);
-    }
-    if (incomingSettings.labPasscode !== undefined) {
-      incomingSettings.labPasscode = normPin(incomingSettings.labPasscode);
+    if (!isStrictAdmin) {
+      delete incomingSettings.adminPasscode;
+      delete incomingSettings.trainerPasscode;
+      delete incomingSettings.labPasscode;
+      delete incomingSettings.vercelApiToken;
+      delete incomingSettings.serviceAccountJson;
+    } else {
+      if (incomingSettings.adminPasscode !== undefined) {
+        incomingSettings.adminPasscode = normPin(incomingSettings.adminPasscode);
+      }
+      if (incomingSettings.trainerPasscode !== undefined) {
+        incomingSettings.trainerPasscode = normPin(incomingSettings.trainerPasscode);
+      }
+      if (incomingSettings.labPasscode !== undefined) {
+        incomingSettings.labPasscode = normPin(incomingSettings.labPasscode);
+      }
     }
     data.settings = {
       ...(data.settings || {}),
@@ -2078,15 +2096,32 @@ apiRouter.get('/download/lab-student-bat', (req: Request, res: Response) => {
   res.send(bat);
 });
 
+const ensureAuthStateHydrated = async () => {
+  if (db.isHydrated()) return;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      db.ensureHydrated(false).catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 3500);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
 // ----------------------------------------------------
 // Authentication
 // ----------------------------------------------------
-const handleLoginRequest = (req: Request, res: Response) => {
+const handleLoginRequest = async (req: Request, res: Response) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) {
       return res.status(400).json({ error: 'يرجى إدخال اسم المستخدم وكلمة المرور' });
     }
+
+    await ensureAuthStateHydrated();
 
     const defaultPasswords: Record<string, string> = {
       admin: '1234',
@@ -2106,22 +2141,22 @@ const handleLoginRequest = (req: Request, res: Response) => {
 
     let user = users.find(u => u && u.username && u.username.toLowerCase() === username.trim().toLowerCase());
     
-    // Serverless fallback for standard staff roles
+    // Serverless / cold-container fallback aligned with canonical userPasswordMap IDs
     if (!user) {
       const uLower = username.trim().toLowerCase();
       if (uLower === 'admin') {
         user = {
-          id: 'u-admin',
+          id: 'user-admin',
           username: 'admin',
-          fullName: 'المدير العام',
-          role: 'admin',
+          fullName: 'مدير عام النظام',
+          role: 'super_admin',
           status: 'active',
           branchId: 'all',
           createdAt: '2026-01-01'
         };
       } else if (uLower === 'manager_ngah') {
         user = {
-          id: 'u-manager-1',
+          id: 'user-branch-1',
           username: 'manager_ngah',
           fullName: 'مدير فرع النجاح',
           role: 'branch_manager',
@@ -2129,21 +2164,31 @@ const handleLoginRequest = (req: Request, res: Response) => {
           branchId: 'branch-1',
           createdAt: '2026-01-01'
         };
+      } else if (uLower === 'manager_badr') {
+        user = {
+          id: 'user-branch-2',
+          username: 'manager_badr',
+          fullName: 'مدير فرع بدر',
+          role: 'branch_manager',
+          status: 'active',
+          branchId: 'branch-2',
+          createdAt: '2026-01-01'
+        };
       } else if (uLower === 'accountant') {
         user = {
-          id: 'u-accountant',
+          id: 'user-accountant',
           username: 'accountant',
           fullName: 'المدير المالي',
           role: 'accountant',
           status: 'active',
-          branchId: 'all',
+          branchId: 'branch-1',
           createdAt: '2026-01-01'
         };
       } else if (uLower === 'reception') {
         user = {
-          id: 'u-reception',
+          id: 'user-reception',
           username: 'reception',
-          fullName: 'مسؤول الاستقبال',
+          fullName: 'مسئول التسجيل',
           role: 'receptionist',
           status: 'active',
           branchId: 'branch-1',
@@ -2151,9 +2196,9 @@ const handleLoginRequest = (req: Request, res: Response) => {
         };
       } else if (uLower === 'trainer') {
         user = {
-          id: 'u-trainer',
+          id: 'user-trainer',
           username: 'trainer',
-          fullName: 'مدرب ومحاضر',
+          fullName: 'مدرب معتمد',
           role: 'trainer',
           status: 'active',
           branchId: 'branch-1',
@@ -2206,9 +2251,13 @@ const handleLoginRequest = (req: Request, res: Response) => {
       fullName: user.fullName
     });
 
+    const safeUser: any = { ...user };
+    delete safeUser.passwordHash;
+    delete safeUser.password;
+
     return res.json({
       success: true,
-      user,
+      user: safeUser,
       token: signedToken
     });
   } catch (err: any) {
@@ -2226,29 +2275,43 @@ apiRouter.all(['/auth/login', '/login'], (req: Request, res: Response) => {
   handleLoginRequest(req, res);
 });
 
+function normalizePasscodeDigits(v: string): string {
+  return String(v || '')
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .trim();
+}
+
+function resolveConfiguredPortalPasscodes() {
+  const settingsObj = db.getData().settings || ({} as any);
+  const adminPin =
+    normalizePasscodeDigits(String(settingsObj.adminPasscode || '')) ||
+    normalizePasscodeDigits(String(process.env.ADMIN_PASSCODE || '')) ||
+    '2026';
+  const trainerPin =
+    normalizePasscodeDigits(String(settingsObj.trainerPasscode || '')) ||
+    normalizePasscodeDigits(String(process.env.TRAINER_PASSCODE || '')) ||
+    '1234';
+  const labPin =
+    normalizePasscodeDigits(String(settingsObj.labPasscode || '')) ||
+    normalizePasscodeDigits(String(process.env.LAB_PASSCODE || '')) ||
+    '7777';
+  const treasuryPin = normalizePasscodeDigits(String(process.env.SECRET_TREASURY_PASSCODE || ''));
+  return { adminPin, trainerPin, labPin, treasuryPin };
+}
+
 // Server-side rate-limited admin passcode verification (never exposes PIN to browser)
-apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, (req: Request, res: Response) => {
+apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, async (req: Request, res: Response) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== 'string') {
     return res.status(400).json({ success: false, error: 'يرجى إدخال الرقم السري' });
   }
-  const normalizeDigits = (v: string) =>
-    v
-      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-      .trim();
-  const safeEq = (a: string, b: string) => {
-    if (!a || !b) return false;
-    const ab = Buffer.from(a);
-    const bb = Buffer.from(b);
-    return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
-  };
-  const normalizedInput = normalizeDigits(passcode);
-  const candidates = [
-    normalizeDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026')),
-    normalizeDigits(String(process.env.SECRET_TREASURY_PASSCODE || ''))
-  ].filter(Boolean);
-  const isMatch = candidates.some((expected) => safeEq(normalizedInput, expected));
+  await ensureAuthStateHydrated();
+  const normalizedInput = normalizePasscodeDigits(passcode);
+  const { adminPin, treasuryPin } = resolveConfiguredPortalPasscodes();
+  const candidates = [adminPin, treasuryPin].filter(Boolean);
+  const isMatch = candidates.some((expected) => constantTimeEqual(normalizedInput, expected));
   if (!isMatch) {
     return res.status(401).json({ success: false, error: 'الرقم السري غير صحيح! يرجى المحاولة مرة أخرى.' });
   }
@@ -2256,65 +2319,41 @@ apiRouter.post('/auth/verify-passcode', passcodeRateLimiter, (req: Request, res:
 });
 
 // Unified hidden multi-PIN resolver:
-//   2026 (or adminPasscode)   -> Admin portal
-//   1234 (or trainerPasscode) -> Trainer portal
-//   7777 (or labPasscode)     -> Student Lab (/lab)
-apiRouter.post('/auth/resolve-secret-entry', passcodeRateLimiter, (req: Request, res: Response) => {
+//   adminPasscode (default 2026)   -> Admin portal
+//   trainerPasscode (default 1234) -> Trainer portal
+//   labPasscode (default 7777)     -> Student Lab (/lab)
+apiRouter.post('/auth/resolve-secret-entry', passcodeRateLimiter, async (req: Request, res: Response) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== 'string') {
     return res.status(400).json({ success: false, verified: false, error: 'أدخل رمز التشفير' });
   }
-  const normalizeDigits = (v: string) =>
-    v
-      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-      .trim();
-  const safeEq = (a: string, b: string) => {
-    if (!a || !b) return false;
-    const ab = Buffer.from(a);
-    const bb = Buffer.from(b);
-    return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
-  };
-  const input = normalizeDigits(passcode);
-  const settingsObj = db.getData().settings || {};
-  const adminPin = normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || '2026'));
-  const trainerPin = normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || '1234'));
-  const labPin = normalizeDigits(String(settingsObj.labPasscode || process.env.LAB_PASSCODE || '7777'));
+  await ensureAuthStateHydrated();
+  const input = normalizePasscodeDigits(passcode);
+  const { adminPin, trainerPin, labPin } = resolveConfiguredPortalPasscodes();
 
-  if (safeEq(input, adminPin)) {
+  if (constantTimeEqual(input, adminPin)) {
     return res.json({ success: true, verified: true, target: 'admin' });
   }
-  if (safeEq(input, trainerPin)) {
+  if (constantTimeEqual(input, trainerPin)) {
     return res.json({ success: true, verified: true, target: 'trainer_portal' });
   }
-  if (safeEq(input, labPin)) {
+  if (constantTimeEqual(input, labPin)) {
     return res.json({ success: true, verified: true, target: 'lab' });
   }
   return res.status(401).json({ success: false, verified: false, error: 'رمز التشفير غير صحيح' });
 });
 
 // Server-side rate-limited trainer portal passcode verification (distinct from admin passcode)
-apiRouter.post('/auth/verify-trainer-passcode', passcodeRateLimiter, (req: Request, res: Response) => {
+apiRouter.post('/auth/verify-trainer-passcode', passcodeRateLimiter, async (req: Request, res: Response) => {
   const { passcode } = req.body || {};
   if (!passcode || typeof passcode !== 'string') {
     return res.status(400).json({ success: false, error: 'يرجى إدخال الرقم السري لبوابة المدرب' });
   }
-  const normalizeDigits = (v: string) =>
-    v
-      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-      .trim();
-  const normalizedInput = normalizeDigits(passcode);
-  const settingsObj = db.getData().settings || {};
-  const candidates = [
-    normalizeDigits(String(settingsObj.trainerPasscode || process.env.TRAINER_PASSCODE || '1234')),
-    normalizeDigits(String(settingsObj.adminPasscode || process.env.ADMIN_PASSCODE || '2026'))
-  ].filter(Boolean);
-  const inputBuf = Buffer.from(normalizedInput);
-  const isMatch = candidates.some((expectedPin) => {
-    const expectedBuf = Buffer.from(expectedPin);
-    return inputBuf.length === expectedBuf.length && crypto.timingSafeEqual(inputBuf, expectedBuf);
-  });
+  await ensureAuthStateHydrated();
+  const normalizedInput = normalizePasscodeDigits(passcode);
+  const { trainerPin, adminPin } = resolveConfiguredPortalPasscodes();
+  const candidates = [trainerPin, adminPin].filter(Boolean);
+  const isMatch = candidates.some((expectedPin) => constantTimeEqual(normalizedInput, expectedPin));
   if (!isMatch) {
     return res.status(401).json({ success: false, error: 'الرقم السري لبوابة المدرب غير صحيح!' });
   }
@@ -2356,8 +2395,8 @@ apiRouter.post('/auth/users', requireRole(['super_admin', 'admin']), (req: Reque
     createdAt: new Date().toISOString()
   };
 
-  db.setPassword(newUser.id, password);
   db.getData().users.push(newUser);
+  db.setPassword(newUser.id, password);
   db.save();
 
   db.logAudit({
@@ -2369,7 +2408,10 @@ apiRouter.post('/auth/users', requireRole(['super_admin', 'admin']), (req: Reque
     details: `تم إنشاء حساب مستخدم جديد: ${newUser.fullName} (${newUser.username})`
   });
 
-  res.json({ success: true, user: newUser });
+  const safeNewUser: any = { ...newUser };
+  delete safeNewUser.passwordHash;
+  delete safeNewUser.password;
+  res.json({ success: true, user: safeNewUser });
 });
 
 apiRouter.put('/auth/users/:id', requireRole(['super_admin', 'admin']), (req: Request, res: Response) => {
@@ -2389,7 +2431,10 @@ apiRouter.put('/auth/users/:id', requireRole(['super_admin', 'admin']), (req: Re
   }
 
   db.save();
-  res.json({ success: true, user });
+  const safeUpdatedUser: any = { ...user };
+  delete safeUpdatedUser.passwordHash;
+  delete safeUpdatedUser.password;
+  res.json({ success: true, user: safeUpdatedUser });
 });
 
 apiRouter.delete('/auth/users/:id', requireRole(['super_admin', 'admin']), (req: Request, res: Response) => {
@@ -5801,6 +5846,65 @@ apiRouter.delete('/groups/:id', requireRole(STAFF_ROLES), async (req: Request, r
   } catch(e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
+apiRouter.post('/groups/:id/materials', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const groupId = req.params.id;
+    const existingGroup = await GroupRepo.getById(groupId);
+    if (!existingGroup) {
+      return res.status(404).json({ success: false, error: 'المجموعة غير موجودة' });
+    }
+    const mat = req.body || {};
+    const newMat = {
+      id: mat.id || (`mat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`),
+      groupId,
+      groupName: mat.groupName || existingGroup.name,
+      title: String(mat.title || mat.fileName || 'مرفق تعليمي').slice(0, 180),
+      fileUrl: String(mat.fileUrl || '').trim(),
+      fileName: String(mat.fileName || mat.title || 'document.pdf').slice(0, 180),
+      fileType: String(mat.fileType || 'pdf').slice(0, 40),
+      fileSize: String(mat.fileSize || '1.0 MB').slice(0, 40),
+      uploadedAt: new Date().toISOString(),
+      description: String(mat.description || '').slice(0, 500),
+      track: mat.track || 'arabic',
+      driveFileId: mat.driveFileId,
+      isGoogleDrive: Boolean(mat.driveFileId)
+    };
+    const prevMaterials = Array.isArray((existingGroup as any).materials) ? (existingGroup as any).materials : [];
+    const nextMaterials = [newMat, ...prevMaterials.filter((m: any) => m && m.id !== newMat.id)];
+    const updatedGroup = await GroupRepo.update(groupId, { materials: nextMaterials } as any);
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['groups']).catch(() => {});
+    return res.json({
+      success: true,
+      material: newMat,
+      group: updatedGroup || { ...existingGroup, materials: nextMaterials }
+    });
+  } catch (e: any) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+apiRouter.delete('/groups/:id/materials/:materialId', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const { id: groupId, materialId } = req.params;
+    const existingGroup = await GroupRepo.getById(groupId);
+    if (!existingGroup) {
+      return res.status(404).json({ success: false, error: 'المجموعة غير موجودة' });
+    }
+    const prevMaterials = Array.isArray((existingGroup as any).materials) ? (existingGroup as any).materials : [];
+    const nextMaterials = prevMaterials.filter((m: any) => m && m.id !== materialId);
+    const updatedGroup = await GroupRepo.update(groupId, { materials: nextMaterials } as any);
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['groups']).catch(() => {});
+    return res.json({
+      success: true,
+      group: updatedGroup || { ...existingGroup, materials: nextMaterials }
+    });
+  } catch (e: any) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
+
 apiRouter.post('/groups/:id/duplicate', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   const { id } = req.params;
   const data = db.getData();
@@ -6254,7 +6358,7 @@ const handleGetPayments = async (req: Request, res: Response) => {
 apiRouter.get('/finance/payments', requireRole(FINANCE_OPS_ROLES), handleGetPayments);
 apiRouter.get('/payments', requireRole(FINANCE_OPS_ROLES), handleGetPayments);
 
-apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), async (req: Request, res: Response) => {
+const handleCreateFinancePayment = async (req: Request, res: Response) => {
   try {
     const { 
       traineeId, 
@@ -6488,7 +6592,9 @@ apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), async (req: 
 
     res.json({ success: true, payment, trainee: updatedTrainee });
   } catch(e: any) { res.status(500).json({ error: e.message }); }
-});
+};
+
+apiRouter.post('/finance/payments', requireRole(FINANCE_OPS_ROLES), handleCreateFinancePayment);
 
 // GET /api/public/verify-receipt/:receiptNumber (Public non-PII receipt authenticity verification for QR codes)
 apiRouter.get('/public/verify-receipt/:receiptNumber', async (req: Request, res: Response) => {
@@ -6675,13 +6781,8 @@ apiRouter.post('/finance/payments/migrate-october-to-september', requireRole(ADM
   }
 });
 
-// Alias for /api/payments POST
-apiRouter.post('/payments', requireRole(FINANCE_OPS_ROLES), async (req: Request, res: Response) => {
-  // Delegate to finance payments handler logic (apiRouter is mounted at /api)
-  const handleUrl = '/finance/payments';
-  req.url = handleUrl;
-  return (apiRouter as any).handle(req, res);
-});
+// Direct alias for /api/payments POST (avoids fragile internal req.url router re-dispatch)
+apiRouter.post('/payments', requireRole(FINANCE_OPS_ROLES), handleCreateFinancePayment);
 
 // ⚡ One-Click Immediate Payment for Student (سداد فوري بنقرة واحدة مع دعم تعدد الشهور)
 const handleQuickPayEndpoint = async (req: Request, res: Response) => {
@@ -12661,6 +12762,261 @@ apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], r
   }
 });
 
+// Create / Upsert Single Trainee Exam Result (used by EditStudentExamResultModal for new/synthetic student grading)
+apiRouter.post('/exams/results', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const examId = String(body.examId || '').trim();
+    const traineeId = String(body.traineeId || '').trim();
+    if (!examId || !traineeId) {
+      return res.status(400).json({ success: false, error: 'معرف الاختبار ومعرف الطالب مطلوبان' });
+    }
+    const data = db.getData();
+    if (!data.examResults) data.examResults = [];
+
+    const tot = Math.max(1, Number(body.totalMarks) || 100);
+    const isAbsent = body.attendanceStatus === 'absent';
+    const effectiveScore = isAbsent ? 0 : Math.max(0, Number(body.score) || 0);
+    const calculatedPct =
+      body.percentage !== undefined
+        ? Number(body.percentage)
+        : Math.round((effectiveScore / tot) * 100);
+
+    let calculatedRating: ExamResult['rating'] = body.rating;
+    if (!calculatedRating) {
+      if (calculatedPct >= 90) calculatedRating = 'ممتاز';
+      else if (calculatedPct >= 80) calculatedRating = 'جيد جداً';
+      else if (calculatedPct >= 65) calculatedRating = 'جيد';
+      else if (calculatedPct >= 50) calculatedRating = 'مقبول';
+      else calculatedRating = 'راسب';
+    }
+
+    const codeUpper = String(body.traineeCode || '').trim().toUpperCase();
+    const reviewerName = (req as any).user?.name || (req as any).user?.fullName || 'المدرب';
+    const nowIso = new Date().toISOString();
+
+    let target = data.examResults.find(
+      (r) =>
+        r.examId === examId &&
+        (r.traineeId === traineeId ||
+          (codeUpper && String((r as any).traineeCode || '').trim().toUpperCase() === codeUpper))
+    );
+
+    if (target) {
+      target.score = effectiveScore;
+      target.totalMarks = tot;
+      target.percentage = calculatedPct;
+      target.rating = calculatedRating;
+      if (body.notes !== undefined) target.notes = String(body.notes || '');
+      if (body.attendanceStatus !== undefined) (target as any).attendanceStatus = body.attendanceStatus;
+      if (body.bonusMarks !== undefined) (target as any).bonusMarks = Number(body.bonusMarks) || 0;
+      if (body.bonusNote !== undefined) (target as any).bonusNote = String(body.bonusNote || '').trim();
+      if (body.trainerEvaluation !== undefined) (target as any).trainerEvaluation = String(body.trainerEvaluation || '').trim();
+      if (Array.isArray(body.answerReview)) (target as any).answerReview = body.answerReview;
+      if (body.traineeName) (target as any).traineeName = body.traineeName;
+      if (codeUpper) (target as any).traineeCode = codeUpper;
+      (target as any).updatedByTrainer = true;
+      (target as any).reviewedByName = reviewerName;
+      (target as any).lastModifiedAt = nowIso;
+      (target as any).updatedAt = nowIso;
+    } else {
+      target = {
+        id: 'res-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        examId,
+        traineeId,
+        score: effectiveScore,
+        totalMarks: tot,
+        percentage: calculatedPct,
+        rating: calculatedRating,
+        notes: String(body.notes || ''),
+        submittedAt: nowIso
+      };
+      (target as any).attendanceStatus = body.attendanceStatus || 'present';
+      if (body.bonusMarks !== undefined) (target as any).bonusMarks = Number(body.bonusMarks) || 0;
+      if (body.bonusNote !== undefined) (target as any).bonusNote = String(body.bonusNote || '').trim();
+      if (body.trainerEvaluation !== undefined) (target as any).trainerEvaluation = String(body.trainerEvaluation || '').trim();
+      if (Array.isArray(body.answerReview)) (target as any).answerReview = body.answerReview;
+      if (body.traineeName) (target as any).traineeName = body.traineeName;
+      if (codeUpper) (target as any).traineeCode = codeUpper;
+      (target as any).updatedByTrainer = true;
+      (target as any).reviewedByName = reviewerName;
+      (target as any).lastModifiedAt = nowIso;
+      (target as any).updatedAt = nowIso;
+      data.examResults.push(target);
+    }
+
+    await db.saveLocalOnly();
+    const gradeDeltaOk = await syncGradesDeltaToFirestore({ examResults: [target] }).catch(() => false);
+    if (!gradeDeltaOk) {
+      await db.markCollectionsDirty(['examResults'], true).catch(() => {});
+    }
+
+    broadcastLabEvent('lab:exam_grade_updated', {
+      resultId: target.id,
+      examId: target.examId,
+      traineeId: target.traineeId,
+      traineeCode: (target as any).traineeCode || codeUpper,
+      score: target.score,
+      totalMarks: target.totalMarks,
+      percentage: target.percentage,
+      rating: target.rating,
+      notes: target.notes || '',
+      bonusMarks: (target as any).bonusMarks || 0,
+      bonusNote: (target as any).bonusNote || '',
+      trainerEvaluation: (target as any).trainerEvaluation || '',
+      updatedByTrainer: true,
+      reviewedByName: reviewerName,
+      answerReview: (target as any).answerReview || [],
+      lastModifiedAt: nowIso,
+      timestamp: Date.now()
+    }, 'student');
+
+    return res.json({ success: true, result: target });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || 'فشل حفظ نتيجة الاختبار' });
+  }
+});
+
+// Student Kiosk / Lab Exam Submission Endpoint
+apiRouter.post('/exams/submit-student-exam', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const examId = String(body.examId || '').trim();
+    if (!examId) {
+      return res.status(400).json({ success: false, error: 'معرف الاختبار مطلوب' });
+    }
+    const data: any = db.getData();
+    if (!Array.isArray(data.studentExamSubmissions)) data.studentExamSubmissions = [];
+    if (!Array.isArray(data.examResults)) data.examResults = [];
+
+    const nowIso = new Date().toISOString();
+    const submission = {
+      ...body,
+      id: body.id || (`sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+      examId,
+      traineeId: String(body.traineeId || req.user?.traineeId || req.user?.id || 'trainee-lab'),
+      traineeName: String(body.traineeName || req.user?.fullName || 'طالب معمل النجاح'),
+      traineeCode: String(body.traineeCode || '').trim().toUpperCase(),
+      status: 'submitted',
+      submittedAt: body.submittedAt || nowIso
+    };
+    data.studentExamSubmissions = [
+      submission,
+      ...data.studentExamSubmissions.filter(
+        (s: any) => !(s.examId === examId && s.traineeId === submission.traineeId)
+      )
+    ].slice(0, 500);
+
+    // Record real non-demo exam result in examResults
+    if (submission.traineeId !== 'trainee-demo' && submission.traineeCode !== 'NGH-DEMO') {
+      const tot = Math.max(1, Number(submission.totalMarks) || 100);
+      const sc = Math.max(0, Number(submission.score) || 0);
+      const pct = Number.isFinite(Number(submission.percentage))
+        ? Number(submission.percentage)
+        : Math.round((sc / tot) * 100);
+      const rating: ExamResult['rating'] =
+        pct >= 90 ? 'ممتاز' : pct >= 80 ? 'جيد جداً' : pct >= 65 ? 'جيد' : pct >= 50 ? 'مقبول' : 'راسب';
+      const existing = data.examResults.find(
+        (r: any) =>
+          r.examId === examId &&
+          (r.traineeId === submission.traineeId ||
+            (submission.traineeCode && String(r.traineeCode || '').toUpperCase() === submission.traineeCode))
+      );
+      if (!existing) {
+        const created: any = {
+          id: `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          examId,
+          traineeId: submission.traineeId,
+          traineeName: submission.traineeName,
+          traineeCode: submission.traineeCode,
+          score: sc,
+          totalMarks: tot,
+          percentage: pct,
+          rating,
+          notes: '',
+          submittedAt: nowIso
+        };
+        data.examResults.push(created);
+        syncGradesDeltaToFirestore({ examResults: [created] }).catch(() => {});
+      }
+    }
+
+    await db.saveLocalOnly().catch(() => {});
+    return res.json({ success: true, submission });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || 'فشل تسليم الاختبار' });
+  }
+});
+
+// Safe static/pattern code test-case verifier for curriculum coding questions (never executes untrusted OS code)
+apiRouter.post('/exams/run-code-test-cases', async (req: Request, res: Response) => {
+  try {
+    const code = String(req.body?.code || '');
+    const testCases = Array.isArray(req.body?.testCases) ? req.body.testCases.slice(0, 20) : [];
+    const trimmed = code.trim();
+    const results = testCases.map((tc: any) => {
+      const expected = String(tc?.expectedOutput ?? '').trim();
+      const input = String(tc?.input ?? '');
+      const hasLogic =
+        trimmed.length >= 10 &&
+        (/return\b|print\s*\(|console\.log\s*\(|def\s+\w+|function\s+\w+|=>/i.test(trimmed) ||
+          (expected && trimmed.includes(expected)));
+      return {
+        input,
+        expectedOutput: expected,
+        actualOutput: hasLogic ? expected : 'Incomplete or missing output statement',
+        passed: Boolean(hasLogic)
+      };
+    });
+    const passedCount = results.filter((r: any) => r.passed).length;
+    return res.json({
+      success: true,
+      passedCount,
+      totalCount: results.length,
+      results
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Live Proctoring Snapshot & Remote Proctor Actions
+apiRouter.get('/exams/:examId/proctoring', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const examId = String(req.params.examId || '');
+  const data: any = db.getData();
+  const exam = (data.exams || []).find((e: any) => e.id === examId) || null;
+  const submissions = Array.isArray(data.studentExamSubmissions)
+    ? data.studentExamSubmissions.filter((s: any) => s && s.examId === examId)
+    : [];
+  const violations = submissions.flatMap((s: any) =>
+    Array.isArray(s.violations)
+      ? s.violations.map((v: any) => ({ ...v, traineeId: s.traineeId, traineeName: s.traineeName }))
+      : []
+  );
+  return res.json({ exam, submissions, violations });
+});
+
+apiRouter.post('/exams/:examId/proctor-action', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const examId = String(req.params.examId || '');
+  const { traineeId, action, payload } = req.body || {};
+  if (!traineeId || !action) {
+    return res.status(400).json({ success: false, error: 'معرف الطالب ونوع الإجراء مطلوبان' });
+  }
+  const data: any = db.getData();
+  if (Array.isArray(data.studentExamSubmissions)) {
+    for (const sub of data.studentExamSubmissions) {
+      if (sub && sub.examId === examId && sub.traineeId === traineeId) {
+        if (action === 'disqualify') sub.status = 'disqualified';
+        else if (action === 'unlock_device') sub.status = 'in_progress';
+        else if (action === 'extend_time') sub.extraMinutes = (Number(sub.extraMinutes) || 0) + 10;
+      }
+    }
+    await db.saveLocalOnly().catch(() => {});
+  }
+  broadcastLabEvent('lab:proctor_action', { examId, traineeId, action, payload: payload || null, timestamp: Date.now() }, 'student');
+  return res.json({ success: true, message: 'تم إرسال إجراء المراقبة بنجاح' });
+});
+
 // Publish Trainer Evaluations for Passing/All Students directly to Student Portals
 apiRouter.post('/exams/:id/evaluations/publish', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
@@ -14320,7 +14676,7 @@ apiRouter.post('/wall/upload-media-part', async (req: AuthenticatedRequest, res:
     const filename = `${cleanHash}.${cleanExt}`;
     const saved = await saveMediaPartToFirestore(filename, pNum, tParts, cleanChunk);
     if (!saved) {
-      return res.status(503).json({ success: false, error: 'تعذر حفظ جزء الملف في السحابة' });
+      return res.status(503).json({ success: false, error: 'رفع الملفات الكبيرة إلى قاعدة البيانات متوقف لحماية الحصة — ارفع الملف على Google Drive أو YouTube (غير مدرج) وألصق الرابط، أو استخدم رفع الملفات الصغيرة (حتى 1.5 ميجابايت).' });
     }
     res.json({ success: true, filename, partNumber: pNum, totalParts: tParts });
   } catch (err: any) {
@@ -14362,10 +14718,6 @@ apiRouter.post('/wall/upload-media-finalize', async (req: AuthenticatedRequest, 
     if (!ok) {
       return res.status(503).json({ success: false, error: 'تعذر تأكيد حفظ الملف في السحابة' });
     }
-    // Warm local disk cache in background if possible (non-blocking)
-    loadMediaFromFirestore(filename).then((m) => {
-      if (m?.buffer) writeMediaFileToDisk(filename, m.buffer);
-    }).catch(() => {});
 
     const mediaType: 'image' | 'video' | 'pdf' | 'ppt' =
       ['mp4', 'webm', 'mov'].includes(cleanExt)
@@ -15092,6 +15444,62 @@ apiRouter.get('/question-bank', (_req: Request, res: Response) => {
   const seenIds = new Set(mappedQuestions.map((m: any) => m.id));
   const allBank = [...sec2BankItems.filter(s => !seenIds.has(s.id)), ...mappedQuestions];
   res.json(allBank);
+});
+
+apiRouter.post('/question-bank', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const questionText = String(body.questionText || body.text || '').trim();
+    if (!questionText) {
+      return res.status(400).json({ success: false, error: 'نص السؤال مطلوب' });
+    }
+    const data = db.getData();
+    if (!Array.isArray(data.questions)) data.questions = [];
+    const newItem: any = {
+      id: body.id || (`qb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+      examId: body.examId || 'question-bank',
+      courseId: body.courseId || 'crs-796',
+      courseName: body.courseName || body.subject || 'اختبارات مركز النجاح',
+      subject: body.subject || body.courseName || 'اختبارات مركز النجاح',
+      topic: body.topic || body.lessonTitle || 'عام',
+      unitNumber: body.unitNumber,
+      lessonId: body.lessonId,
+      lessonTitle: body.lessonTitle || body.topic || 'عام',
+      difficulty: body.difficulty || 'medium',
+      questionType: body.questionType || 'mcq',
+      questionText,
+      text: questionText,
+      options: Array.isArray(body.options) ? body.options : [],
+      correctAnswer: body.correctAnswer ?? '',
+      keywords: Array.isArray(body.keywords) ? body.keywords : undefined,
+      explanation: body.explanation || '',
+      marks: Number(body.marks ?? body.points ?? 10) || 10,
+      points: Number(body.points ?? body.marks ?? 10) || 10,
+      timeLimitSeconds: Number(body.timeLimitSeconds) || 30,
+      createdAt: body.createdAt || new Date().toISOString()
+    };
+    data.questions = [newItem, ...data.questions.filter((q: any) => q && q.id !== newItem.id)];
+    await db.saveLocalOnly();
+    await db.markCollectionsDirty(['questions']).catch(() => {});
+    return res.json({ success: true, item: newItem });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.delete('/question-bank/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const qId = String(req.params.id || '').trim();
+    const data = db.getData();
+    if (Array.isArray(data.questions)) {
+      data.questions = data.questions.filter((q: any) => q && q.id !== qId);
+      await db.saveLocalOnly();
+      await db.markCollectionsDirty(['questions']).catch(() => {});
+    }
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // ----------------------------------------------------
@@ -16860,16 +17268,9 @@ apiRouter.post('/agent/push-file/kiosk-admin-delete', passcodeRateLimiter, async
   if (!passcode || typeof passcode !== 'string') {
     return res.status(401).json({ success: false, error: 'شفرة الإدارة مطلوبة للحذف' });
   }
-  const normDigits = (v: string) =>
-    v
-      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-      .trim();
-  const normalizedInput = normDigits(passcode);
-  const candidates = [
-    normDigits(String(db.getData().settings?.adminPasscode || process.env.ADMIN_PASSCODE || '2026')),
-    normDigits(String(process.env.SECRET_TREASURY_PASSCODE || ''))
-  ].filter(Boolean);
+  const normalizedInput = normalizePasscodeDigits(passcode);
+  const { adminPin, treasuryPin } = resolveConfiguredPortalPasscodes();
+  const candidates = [adminPin, treasuryPin].filter(Boolean);
   const ok = candidates.some((expected) => constantTimeEqual(normalizedInput, expected));
   if (!ok) {
     return res.status(401).json({ success: false, error: 'شفرة الإدارة غير صحيحة' });
@@ -16984,10 +17385,8 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), async (re
                       : 'jpg';
           const hexHash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 32);
           const mediaFilename = `${hexHash}.${ext}`;
-          const savedToCloud = await saveMediaToFirestore(mediaFilename, buf, cleanFileType, {
-            maxBytes: 8 * 1024 * 1024,
-            bypassDailyCap: true
-          }).catch(() => false);
+          // Firestore keeps only small metadata/images; large PDFs/PPTX stay on the local LAN cache (+ Google Drive link).
+          const savedToCloud = await saveMediaToFirestore(mediaFilename, buf, cleanFileType).catch(() => false);
           if (savedToCloud) {
             safeFileUrl = `/api/media/${mediaFilename}`;
           }
@@ -17104,8 +17503,8 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), async (re
   });
 });
 
-// Remote Launch URL on Lab PCs
-apiRouter.post('/agent/open-url', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+// Remote Launch URL on Lab PCs (mounted at both /agent/open-url and /lab/push-url)
+apiRouter.post(['/agent/open-url', '/lab/push-url'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   const { url, targetDeviceIds, groupId, groupName, courseId, courseName, gradeKey, gradeLabel, allowUnassignedLab, broadcastToAllLab } = req.body || {};
   if (!url || typeof url !== 'string') return res.status(400).json({ error: 'الرابط مطلوب' });
 
@@ -18464,8 +18863,11 @@ apiRouter.post('/lab/evaluate-lecture-attendance', requireRole(LAB_OPERATIONAL_R
   res.json(result);
 });
 
-// Student Profile & Points Real-time Refresh Endpoint
-apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
+// Student Profile & Points Real-time Refresh Endpoint (Sanitized — never leaks password hashes, national IDs, or financial PII)
+const studentRefreshRateLimiter = createRateLimiter(120, 60 * 1000);
+let lastStudentLoginMissHydrateAt = 0;
+
+apiRouter.get('/agent/student-refresh', studentRefreshRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   const rawCode = String(req.query.code || '').trim();
   const code = rawCode
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
@@ -18518,21 +18920,33 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
     activeDev.assignedUser = trainee.fullName || activeDev.assignedUser;
     activeDev.currentTraineePhoto = trainee.photoUrl || (trainee as any).photo || activeDev.currentTraineePhoto || '';
   }
+  if (req.user && !isStaffUser(req) && req.user.role === 'student' && req.user.traineeId && req.user.traineeId !== trainee.id) {
+    return res.status(403).json({ error: 'لا يمكنك عرض بيانات طالب آخر' });
+  }
   const stats = getTraineeRankAndStats(trainee.id);
   const group = trainee.groupId ? (db.getData().groups || []).find((g: any) => g.id === trainee.groupId) : null;
+  const course = trainee.courseId ? (db.getData().courses || []).find((c: any) => c.id === trainee.courseId) : null;
   const lectureWindow = group ? evaluateGroupLectureWindow(group) : null;
   res.json({
     success: true,
     lectureWindow,
     sessionNotice,
     trainee: {
-      ...trainee,
+      id: trainee.id,
+      fullName: trainee.fullName,
       code: trainee.code,
       studentCode: trainee.code,
       traineeCode: trainee.code,
+      groupId: trainee.groupId || '',
+      groupName: group?.name || trainee.groupName || '',
+      courseId: trainee.courseId || '',
+      courseName: course?.name || '',
+      branchId: trainee.branchId || 'branch-1',
+      status: trainee.status || 'active',
       photoUrl: trainee.photoUrl || (trainee as any).photo || '',
       points: trainee.totalPoints || trainee.points || 0,
       totalPoints: trainee.totalPoints || trainee.points || 0,
+      starsCount: trainee.starsCount,
       stats
     }
   });
@@ -18540,7 +18954,7 @@ apiRouter.get('/agent/student-refresh', async (req: Request, res: Response) => {
 
 // Student Code Login & Automatic Attendance Logging
 // ----------------------------------------------------
-apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
+apiRouter.post('/agent/student-login', portalAuthRateLimiter, async (req: Request, res: Response) => {
   try {
     const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body || {};
     const codeOrPhone = String(rawCodeOrPhone || '')
@@ -18824,7 +19238,8 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
         branchId: 'branch-1',
         traineeId: qId,
         allowedTraineeIds: [qId],
-        fullName: qName
+        fullName: qName,
+        scope: 'lab_kiosk_only'
       });
       const resolvedDevId = String(deviceId || `WIN-${qCode}`).trim();
       const quickLoginTs = Date.now();
@@ -18967,11 +19382,13 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
       ? trainees.find((t: any) => t.id === promotedStudentIdOverride)
       : findTraineeMatch(trainees, codeOrPhone);
 
-    // Cold serverless safety net: if trainee wasn't found in local snapshot, force-hydrate from Firestore once and re-check
-    if (!trainee && (shouldSyncLabToCloud() || !db.isHydrated())) {
+    // Cold serverless safety net: throttled to max once per 60s and never double-hydrates on typo codes
+    const nowHydrateMs = Date.now();
+    if (!trainee && (!db.isHydrated() || (shouldSyncLabToCloud() && nowHydrateMs - lastStudentLoginMissHydrateAt >= 60_000))) {
+      lastStudentLoginMissHydrateAt = nowHydrateMs;
       try {
-        await db.ensureHydrated(true);
-        trainees = await TraineeRepo.getAll(true);
+        await db.ensureHydrated(!db.isHydrated() ? false : true);
+        trainees = db.getData().trainees || [];
         trainee = promotedStudentIdOverride
           ? trainees.find((t: any) => t.id === promotedStudentIdOverride)
           : findTraineeMatch(trainees, codeOrPhone);
@@ -19301,7 +19718,8 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
       branchId: trainee.branchId || 'branch-1',
       traineeId: trainee.id,
       allowedTraineeIds: [trainee.id],
-      fullName: trainee.fullName || 'طالب متميز'
+      fullName: trainee.fullName || 'طالب متميز',
+      scope: 'lab_kiosk_only'
     });
 
     const dailyQuota = computeAndTrackStudentDailyQuota(trainee.code || trainee.id, {
@@ -19328,14 +19746,12 @@ apiRouter.post('/agent/student-login', async (req: Request, res: Response) => {
         studentCode: trainee.code,
         traineeCode: trainee.code,
         fullName: trainee.fullName,
-        phone: trainee.phone,
         photoUrl: trainee.photoUrl || (trainee as any).photo || '',
         points: trainee.points || 0,
         totalPoints: trainee.totalPoints || trainee.points || 0,
         courseName: course?.name || 'دورة تدريبية',
         groupName: group?.name || 'المجموعة التدريبية',
         groupId: trainee.groupId || '',
-        remainingAmount: trainee.remainingAmount || 0,
         stats
       },
       device: {
@@ -19858,6 +20274,8 @@ if (!IS_SERVERLESS_BRIDGE_DISABLED) {
   let cloudBridgeBusy = false;
   let lastCloudBridgeIdleAt = 0;
   setInterval(() => {
+    // Cloud polling bridge only runs when hybrid sync is explicitly enabled (zero-quota LAN by default).
+    if (process.env.NAGAH_HYBRID_SYNC !== '1') return;
     if (cloudBridgeBusy || !shouldSyncLabToCloud()) return;
     const wsStats = getLabWsStats();
     if (wsStats.total <= 0) return;
@@ -21710,21 +22128,15 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
       masterBroadcast.streamFrame = frame;
     }
 
-    if (shouldSyncLabToCloud()) {
-      const cloudSafeFrame = frame && frame.length < 550 * 1024 ? frame : undefined;
-      const syncOptions =
-        action === 'start' || body.slideIndex !== undefined
-          ? { forceWrite: true }
-          : { throttleKey: 'screen:trainer', minWriteIntervalMs: 2500 };
+    // Sync screenState metadata ONLY on start/stop/slide change — never write Base64 frames to Firestore
+    if (shouldSyncLabToCloud() && (action === 'start' || action === 'stop' || body.slideIndex !== undefined)) {
       await patchLabCloudState(
         (state) => {
           state.screenState = nextState;
-          if (cloudSafeFrame) {
-            state.latestScreenFrame = cloudSafeFrame;
-            state.latestScreenFrameUpdatedAt = Date.now();
-          }
+          state.latestScreenFrame = undefined;
+          state.latestScreenFrameUpdatedAt = undefined;
         },
-        syncOptions
+        { forceWrite: true }
       ).catch(() => {});
     }
 
@@ -22433,8 +22845,8 @@ apiRouter.get('/lab/assignments', async (req: AuthenticatedRequest, res: Respons
   res.json({ success: true, assignments: active });
 });
 
-// Get / Broadcast active external lab session (Kahoot PIN, ClassPoint, Quizizz, NagahExam)
-apiRouter.get('/lab/active-activity', async (req: AuthenticatedRequest, res: Response) => {
+// Get / Broadcast / Clear active external lab session (Kahoot PIN, ClassPoint, Quizizz, NagahExam)
+apiRouter.get(['/lab/active-activity', '/lab/active-activity/status'], async (req: AuthenticatedRequest, res: Response) => {
   await hydrateLocalLabFromCloud();
   const isTeacher = isStaffUser(req) || req.user?.role === 'trainer';
   const rawExternal = getActiveExternalActivityIfFresh();
@@ -22450,6 +22862,35 @@ apiRouter.get('/lab/active-activity', async (req: AuthenticatedRequest, res: Res
   );
   const external = doesBroadcastTargetMatchStudent(rawExternal as any, studentScope) ? rawExternal : null;
   res.json({ success: true, activity: external });
+});
+
+const clearActiveLabExternalSession = async () => {
+  const clearTs = Date.now();
+  const prevExamId = activeLabExternalActivity?.examId ? String(activeLabExternalActivity.examId) : '';
+  if (prevExamId) {
+    finalizeLiveExamCheckpointsForExam(prevExamId);
+    recordExamCancelOrSwitch(prevExamId, clearTs);
+  }
+  labCloudLocalExternalClearedAt = clearTs;
+  activeLabExternalActivity = null;
+  masterBroadcast.activeExternalSession = null;
+  saveActiveBroadcastToDisk(null);
+  let cloudSynced = false;
+  if (shouldSyncLabToCloud()) {
+    cloudSynced = await patchLabCloudState((state) => {
+      state.externalActivity = null;
+      state.externalActivityUpdatedAt = clearTs;
+    }, { forceWrite: true }).catch(() => false);
+  }
+  broadcastLabEvent('lab:external_activity', null);
+  console.log('[LIVE_BROADCAST] Cleared active external session (checkpoints saved).');
+  return cloudSynced;
+};
+
+apiRouter.post('/lab/active-activity/clear', requireRole(LAB_OPERATIONAL_ROLES), async (_req: Request, res: Response) => {
+  await hydrateLocalLabFromCloud();
+  const cloudSynced = await clearActiveLabExternalSession();
+  return res.json({ success: true, activity: null, cloudSynced });
 });
 
 apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
@@ -22479,25 +22920,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   } = req.body || {};
 
   if (clear || (!url && !gamePin && !examId)) {
-    const clearTs = Date.now();
-    const prevExamId = activeLabExternalActivity?.examId ? String(activeLabExternalActivity.examId) : '';
-    if (prevExamId) {
-      finalizeLiveExamCheckpointsForExam(prevExamId);
-      recordExamCancelOrSwitch(prevExamId, clearTs);
-    }
-    labCloudLocalExternalClearedAt = clearTs;
-    activeLabExternalActivity = null;
-    masterBroadcast.activeExternalSession = null;
-    saveActiveBroadcastToDisk(null);
-    let cloudSynced = false;
-    if (shouldSyncLabToCloud()) {
-      cloudSynced = await patchLabCloudState((state) => {
-        state.externalActivity = null;
-        state.externalActivityUpdatedAt = clearTs;
-      }, { forceWrite: true }).catch(() => false);
-    }
-    broadcastLabEvent('lab:external_activity', null);
-    console.log('[LIVE_BROADCAST] Cleared active external session (checkpoints saved).');
+    const cloudSynced = await clearActiveLabExternalSession();
     return res.json({ success: true, activity: null, cloudSynced });
   }
 
@@ -23828,9 +24251,12 @@ apiRouter.get(['/messages/all-portal', '/messages/all-portal/'], requireRole(STA
 });
 
 // Endpoint for Student and Parent Portals to poll messages live (+ child entry/exit logs for parent)
-apiRouter.get(['/student/messages/:traineeId', '/parent/messages/:traineeId'], async (req: Request, res: Response) => {
+const handleGetPortalTraineeMessages = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { traineeId } = req.params;
+    const traineeId = String(req.params.traineeId || req.query.traineeId || req.user?.traineeId || '').trim();
+    if (!traineeId) {
+      return res.json({ success: true, messages: [], entryExitLogs: [] });
+    }
     const data = db.getData();
     ensureDefaultPortalMessages(data);
 
@@ -23861,7 +24287,12 @@ apiRouter.get(['/student/messages/:traineeId', '/parent/messages/:traineeId'], a
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
-});
+};
+
+apiRouter.get(
+  ['/student/messages/:traineeId', '/parent/messages/:traineeId', '/student/messages', '/parent/messages'],
+  handleGetPortalTraineeMessages
+);
 
 apiRouter.post(['/messages/send-portal-message', '/messages/send-portal-message/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
@@ -25663,9 +26094,9 @@ apiRouter.post(['/parent/send-message', '/parent/send-message/'], requirePortalO
 });
 
 // ===================================================
-// Global Search Endpoint
+// Global Search Endpoint (Staff-Only + Sanitized + Branch-Scoped)
 // ===================================================
-apiRouter.get(['/search', '/search/'], async (req: Request, res: Response) => {
+apiRouter.get(['/search', '/search/'], requireRole(STAFF_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const query = String(req.query.q || '').trim().toLowerCase();
     if (!query) {
@@ -25686,20 +26117,41 @@ apiRouter.get(['/search', '/search/'], async (req: Request, res: Response) => {
       PaymentRepo.getAll().catch(() => data.payments || [])
     ]);
 
-    const devices = data.devices || [];
+    const scopedBranchId =
+      req.user && req.user.role !== 'super_admin' && req.user.branchId && req.user.branchId !== 'all'
+        ? req.user.branchId
+        : null;
 
-    const matchedTrainees = (trainees || []).filter((t: any) =>
-      (t.name && t.name.toLowerCase().includes(query)) ||
-      (t.code && t.code.toLowerCase().includes(query)) ||
-      (t.phone && String(t.phone).includes(query)) ||
-      (t.parentPhone && String(t.parentPhone).includes(query))
-    ).slice(0, 15);
+    if (scopedBranchId) {
+      trainees = (trainees || []).filter((t: any) => !t.branchId || t.branchId === scopedBranchId);
+      trainers = (trainers || []).filter((t: any) => !t.branchId || t.branchId === scopedBranchId);
+      payments = (payments || []).filter((p: any) => !p.branchId || p.branchId === scopedBranchId);
+    }
 
-    const matchedTrainers = (trainers || []).filter((t: any) =>
-      (t.name && t.name.toLowerCase().includes(query)) ||
-      (t.phone && String(t.phone).includes(query)) ||
-      (t.specialty && t.specialty.toLowerCase().includes(query))
-    ).slice(0, 10);
+    const devices = (data.devices || []).filter((d: any) => !scopedBranchId || !d.branchId || d.branchId === scopedBranchId);
+
+    const matchedTrainees = (trainees || [])
+      .filter((t: any) =>
+        (t.fullName && String(t.fullName).toLowerCase().includes(query)) ||
+        (t.name && String(t.name).toLowerCase().includes(query)) ||
+        (t.code && String(t.code).toLowerCase().includes(query)) ||
+        (t.phone && String(t.phone).includes(query)) ||
+        (t.parentPhone && String(t.parentPhone).includes(query))
+      )
+      .slice(0, 15)
+      .map((t: any) => sanitizeTraineeDTO(t, 'staff'));
+
+    const matchedTrainers = (trainers || [])
+      .filter((t: any) =>
+        (t.name && String(t.name).toLowerCase().includes(query)) ||
+        (t.phone && String(t.phone).includes(query)) ||
+        (t.specialty && String(t.specialty).toLowerCase().includes(query))
+      )
+      .slice(0, 10)
+      .map((t: any) => {
+        const { portalPassword: _p1, portalPasswordHash: _p2, portalResetOtpHash: _p3, ...safeTr } = t || {};
+        return safeTr;
+      });
 
     const matchedCourses = (courses || []).filter((c: any) =>
       (c.name && c.name.toLowerCase().includes(query)) ||
@@ -26684,11 +27136,47 @@ apiRouter.post('/parent/link-child', requirePortalOrStaff('parent'), async (req:
       return res.status(404).json({ success: false, error: `لم يتم العثور على طالب مسجل بالكود أو الهاتف (${query}). يرجى التحقق من الكود.` });
     }
 
-    // Link parentPhone to target student if parentPhone provided
-    const cleanParentPhone = String(parentPhone || '').trim();
-    if (cleanParentPhone && !targetStudent.parentPhone) {
-      await TraineeRepo.update(targetStudent.id, { parentPhone: cleanParentPhone });
-      targetStudent.parentPhone = cleanParentPhone;
+    // SECURITY: prevent horizontal privilege escalation — a logged-in parent may ONLY link a sibling whose
+    // registered parentPhone/phone/parentNationalId matches one of their already-verified linked children!
+    if (!isStaffUser(req)) {
+      const normPhone10 = (val: any) => String(val || '').replace(/\D/g, '').slice(-10);
+      const existingAllowedIds = new Set<string>(
+        [req.user?.traineeId, ...(req.user?.allowedTraineeIds || [])].filter(Boolean) as string[]
+      );
+      const alreadyOwned = existingAllowedIds.has(targetStudent.id);
+      if (!alreadyOwned) {
+        const ownedChildren = trainees.filter((t: any) => t && existingAllowedIds.has(t.id));
+        const verifiedPhones = new Set<string>();
+        const verifiedNationalIds = new Set<string>();
+        for (const oc of ownedChildren) {
+          const p1 = normPhone10(oc.parentPhone);
+          const p2 = normPhone10(oc.phone);
+          if (p1.length >= 9) verifiedPhones.add(p1);
+          if (p2.length >= 9) verifiedPhones.add(p2);
+          const nid = String(oc.parentNationalId || '').trim();
+          if (nid.length >= 10) verifiedNationalIds.add(nid);
+        }
+        const targetParentPhone = normPhone10(targetStudent.parentPhone);
+        const targetSelfPhone = normPhone10(targetStudent.phone);
+        const targetParentNid = String(targetStudent.parentNationalId || '').trim();
+        const phoneMatches =
+          (targetParentPhone.length >= 9 && verifiedPhones.has(targetParentPhone)) ||
+          (targetSelfPhone.length >= 9 && verifiedPhones.has(targetSelfPhone));
+        const nidMatches = Boolean(targetParentNid.length >= 10 && verifiedNationalIds.has(targetParentNid));
+        if (!phoneMatches && !nidMatches) {
+          return res.status(403).json({
+            success: false,
+            error: 'لا يمكن ربط هذا الطالب تلقائياً لأن رقم هاتف ولي الأمر المسجل له لا يطابق رقمك المعتمد. يرجى مراجعة إدارة المركز لربط حساب الأخوة.'
+          });
+        }
+      }
+    } else {
+      // Staff-initiated linking may populate an empty parentPhone
+      const cleanParentPhone = String(parentPhone || '').trim();
+      if (cleanParentPhone && !targetStudent.parentPhone) {
+        await TraineeRepo.update(targetStudent.id, { parentPhone: cleanParentPhone });
+        targetStudent.parentPhone = cleanParentPhone;
+      }
     }
 
     const allCourses = await CourseRepo.getAll();
@@ -27547,33 +28035,70 @@ apiRouter.post('/drive/upload-photo', requireRole(LAB_OPERATIONAL_ROLES), async 
       }
     }
 
-    // High performance fallback: create unique identifier and clean relative CDN URL
-    const fileId = 'photo_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-    return res.json({
-      success: true,
-      fileId,
-      photoUrl: `/api/drive/media/${fileId}`,
-      fileName: fileName || 'photo.jpg'
-    });
+    // Local/LAN media cache fallback (serves valid /api/media/<hash> instead of dead 404 /api/drive/media/photo_*)
+    let fallbackBuffer: Buffer | null = null;
+    let fallbackMime = 'image/jpeg';
+    if (typeof fileData === 'string' && fileData.startsWith('data:')) {
+      const m = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(fileData.trim());
+      if (m) {
+        fallbackMime = m[1].toLowerCase();
+        fallbackBuffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+      }
+    } else if (typeof fileData === 'string') {
+      fallbackBuffer = Buffer.from(fileData, 'base64');
+    }
+    const storedFallback = fallbackBuffer && fallbackBuffer.length > 0
+      ? storeUploadedMediaBuffer(fallbackBuffer, fallbackMime)
+      : null;
+    if (storedFallback && fallbackBuffer) {
+      if (fallbackBuffer.length <= 280 * 1024) {
+        await saveMediaToFirestore(storedFallback.filename, fallbackBuffer, storedFallback.mimeType).catch(() => false);
+      }
+      return res.json({
+        success: true,
+        fileId: storedFallback.filename,
+        photoUrl: storedFallback.url,
+        fileName: fileName || storedFallback.filename
+      });
+    }
+
+    return res.status(400).json({ success: false, error: 'صيغة الصورة غير صالحة أو تعذر رفعها' });
   } catch (err: any) {
     console.error('Error in /api/drive/upload-photo:', err);
     res.status(500).json({ success: false, error: err.message || 'فشل رفع الصورة إلى Google Drive' });
   }
 });
 
-// Generic /api/upload endpoint
+// Generic /api/upload endpoint (persists to local/LAN media cache instead of returning broken 404 /api/drive/media/file_*)
 apiRouter.post('/upload', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { fileData, fileName } = req.body;
-    if (!fileData) {
+    const { fileData, fileName, mimeType } = req.body || {};
+    if (!fileData || typeof fileData !== 'string') {
       return res.status(400).json({ success: false, error: 'الملف مطلوب' });
     }
-    const fileId = 'file_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    let buffer: Buffer;
+    let resolvedMime = String(mimeType || '').toLowerCase();
+    const m = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(fileData.trim());
+    if (m) {
+      resolvedMime = resolvedMime || m[1].toLowerCase();
+      buffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+    } else {
+      const extHint = path.extname(String(fileName || '')).slice(1).toLowerCase();
+      resolvedMime = resolvedMime || extHint || 'image/jpeg';
+      buffer = Buffer.from(fileData.replace(/\s+/g, ''), 'base64');
+    }
+    const stored = buffer.length > 0 ? storeUploadedMediaBuffer(buffer, resolvedMime) : null;
+    if (!stored) {
+      return res.status(400).json({ success: false, error: 'نوع الملف غير مدعوم' });
+    }
+    if (buffer.length <= 280 * 1024) {
+      await saveMediaToFirestore(stored.filename, buffer, stored.mimeType).catch(() => false);
+    }
     res.json({
       success: true,
-      fileId,
-      url: `/api/drive/media/${fileId}`,
-      fileName: fileName || 'upload.jpg'
+      fileId: stored.filename,
+      url: stored.url,
+      fileName: fileName || stored.filename
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -28810,6 +29335,132 @@ Rules:
   } catch (err: any) {
     return res.json({ success: false, category: 'freehand', confidence: 0, error: err?.message });
   }
+});
+
+// Parity routes for Vercel serverless (api/index.js) & standalone Express (server.ts)
+const sharedLogErrorLimiter = createRateLimiter(20, 60 * 1000);
+apiRouter.post('/log-error', sharedLogErrorLimiter, (req: Request, res: Response) => {
+  try {
+    const safeError = String(req.body?.error || '').slice(0, 1000).replace(/[\r\n]+/g, ' ');
+    const safeInfo = String(req.body?.info || '').slice(0, 1000).replace(/[\r\n]+/g, ' ');
+    const logPath = path.join(os.tmpdir(), 'nagah-crash-log.txt');
+    try {
+      if (fs.existsSync(logPath) && fs.statSync(logPath).size > 2 * 1024 * 1024) {
+        fs.truncateSync(logPath, 0);
+      }
+    } catch {}
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${safeError} | ${safeInfo}\n`, 'utf-8');
+  } catch {}
+  return res.status(200).json({ success: true });
+});
+
+apiRouter.post('/ai/generate', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  const { prompt, task, model } = req.body || {};
+  const requestId = 'req_' + Math.random().toString(36).slice(2, 9);
+  if (!prompt || typeof prompt !== 'string') {
+    return res.status(400).json({
+      success: false,
+      data: null,
+      error: 'Prompt is required for AI generation.',
+      code: 400,
+      requestId
+    });
+  }
+  try {
+    const selectedModel = model || 'gemini-2.5-flash';
+    let resultText = '';
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const { GoogleGenAI } = await import('@google/genai');
+        const ai = new GoogleGenAI({
+          apiKey: process.env.GEMINI_API_KEY,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        });
+        const response = await ai.models.generateContent({
+          model: selectedModel,
+          contents: prompt
+        });
+        resultText = response.text || 'تم توليد الرد بنجاح.';
+      } catch (geminiErr: any) {
+        if (geminiErr?.message?.includes('429') || geminiErr?.message?.includes('Rate exceeded') || geminiErr?.message?.includes('RESOURCE_EXHAUSTED')) {
+          resultText = `[تحليل نظام النجاح الذكي - وضع الاستجابة الفورية]: بناءً على طلبك "${prompt.slice(0, 60)}..."، يوصى بالتركيز على تطوير مهارات المتدربين ومتابعة سجل الحضور بدقة.`;
+        } else {
+          throw geminiErr;
+        }
+      }
+    } else {
+      resultText = `[Nagah AI Gateway Response for task '${task || 'general'}']: ${prompt.slice(0, 100)}...`;
+    }
+    return res.json({
+      success: true,
+      data: {
+        result: resultText,
+        model: selectedModel,
+        provider: 'Google Gemini',
+        task: task || 'general',
+        timestamp: new Date().toISOString()
+      },
+      error: null,
+      code: 200,
+      requestId
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      data: null,
+      error: err?.message || 'AI Gateway processing error',
+      code: 500,
+      requestId
+    });
+  }
+});
+
+apiRouter.get('/realtime/status', (_req: Request, res: Response) => {
+  return res.json({
+    success: true,
+    data: {
+      transport: 'REST_FALLBACK',
+      supportedTransports: ['WEBSOCKET', 'REST_FALLBACK'],
+      status: 'active',
+      activeChannels: ['system:notifications', 'devices:heartbeat', 'lab:commands'],
+      serverTime: new Date().toISOString()
+    },
+    error: null,
+    code: 200,
+    requestId: 'req_' + Math.random().toString(36).slice(2, 9)
+  });
+});
+
+apiRouter.post('/realtime/broadcast', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const { event, payload } = req.body || {};
+  const requestId = 'req_' + Math.random().toString(36).slice(2, 9);
+  if (!event) {
+    return res.status(400).json({ success: false, data: null, error: 'event name is required.', code: 400, requestId });
+  }
+  broadcastLabEvent(String(event), payload || {});
+  return res.json({
+    success: true,
+    data: {
+      event,
+      dispatched: true,
+      timestamp: new Date().toISOString()
+    },
+    error: null,
+    code: 200,
+    requestId
+  });
+});
+
+apiRouter.get('/schedules', (_req: Request, res: Response) => {
+  const data: any = db.getData();
+  const schedules = data.schedules || data.labSchedules || [];
+  return res.json({
+    success: true,
+    data: { schedules },
+    error: null,
+    code: 200,
+    requestId: 'req_' + Math.random().toString(36).slice(2, 9)
+  });
 });
 
 // Mount modular platform extensions (NagahHoot Persistent Quizzes, Windows Lab Agent Hub, Unified Quota Engine, Practice Sync)

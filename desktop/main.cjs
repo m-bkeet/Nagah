@@ -16,15 +16,18 @@ try {
 
 const DEFAULT_PORT = 3000;
 const DEFAULT_CLOUD_URL = 'https://ngah.vercel.app';
-const SHARED_CLOUD_RUN_URL = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
 const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-config.json');
 const HUB_STATE_FILE = () => path.join(app.getPath('userData'), 'hub-state.json');
 const DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
 
 function isDeadEphemeralUrl(url) {
   const s = String(url || '').toLowerCase();
-  // Block only auth-gated ais-dev- preview containers; keep ais-pre- (persistent WebSocket Cloud Run hub) allowed!
-  return s.includes('ais-dev-');
+  return (
+    s.includes('ais-dev-') ||
+    s.includes('ais-pre-') ||
+    s.includes('7wkppak7c63am6ebvulppu') ||
+    s.includes('nagah-ms.vercel.app')
+  );
 }
 
 function readHubState() {
@@ -154,7 +157,10 @@ function readConfig() {
         settingsPin: '2026',
         ...parsed,
         mode: validMode, // 'hybrid' (LAN + Cloud sync) | 'local' (LAN only) | 'cloud' (Vercel remote)
-        cloudUrl: (parsed.cloudUrl && String(parsed.cloudUrl).trim()) || DEFAULT_CLOUD_URL,
+        cloudUrl:
+          parsed.cloudUrl && String(parsed.cloudUrl).trim() && !isDeadEphemeralUrl(parsed.cloudUrl)
+            ? String(parsed.cloudUrl).trim()
+            : DEFAULT_CLOUD_URL,
         settingsPin: parsed.settingsPin && String(parsed.settingsPin).trim() ? String(parsed.settingsPin).trim() : '2026'
       };
     }
@@ -348,7 +354,7 @@ async function startLocalServer(port) {
   const detectedLanUrl = detectedLanIps.length > 0 ? `http://${detectedLanIps[0]}:${port}` : '';
   // Always keep Hybrid Cloud Sync enabled unless user explicitly selected pure offline_only,
   // so Local LAN (0-quota for lab PCs) + Cloud (Vercel/Home PCs) + Google Drive stay unified!
-  const hybridSyncFlag = activeCfg.mode === 'offline_only' ? '0' : '1';
+  const hybridSyncFlag = activeCfg.mode === 'local' ? '0' : '1';
   serverProcess = spawn(process.execPath, [path.join(runtimeDir, 'server.cjs')], {
     cwd: runtimeDir,
     env: {
@@ -418,7 +424,6 @@ async function navigateToActiveMode() {
     // Start local LAN server silently in background so lab PCs on http://<LAN_IP>:3000/lab work zero-touch
     startLocalServer(port).catch(() => {});
     showSplashScreen('جاري التحقق السريع من المنصة السحابية...');
-    // Prefer the single persistent Cloud Run WebSocket hub (ais-pre-) over stateless Vercel when using default cloud mode
     const cloudCandidates = [];
     const seenCloud = new Set();
     const pushCloud = (u) => {
@@ -430,8 +435,7 @@ async function navigateToActiveMode() {
     if (cloudTarget && cloudTarget !== DEFAULT_CLOUD_URL) {
       pushCloud(cloudTarget);
     }
-    pushCloud(SHARED_CLOUD_RUN_URL);
-    pushCloud(cloudTarget || DEFAULT_CLOUD_URL);
+    pushCloud(DEFAULT_CLOUD_URL);
     for (const candidate of cloudCandidates) {
       const cloudReachable = await probeUrlHealth(candidate, 2200);
       if (cloudReachable) {

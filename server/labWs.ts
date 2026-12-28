@@ -31,7 +31,7 @@ export type { BroadcastTargetScope, StudentBroadcastScope };
 export { normalizeBroadcastGradeKey, doesBroadcastTargetMatchStudent, hasBroadcastTargetScope };
 
 import { shouldSyncLabToCloud, patchLabCloudState } from './firestoreStorage.ts';
-import { authenticateLabAgentToken, signLabPayload } from './labAgentHub.ts';
+import { authenticateLabAgentToken, signLabPayload, deriveDeviceCommandKey } from './labAgentHub.ts';
 
 interface LabAgentSocketEntry {
   ws: WebSocket;
@@ -1214,13 +1214,7 @@ export function setStudentScreenFrameHttp(
   labStudentScreens.set(code, preview);
   labPendingScreenRequests.delete(code);
   broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
-  if (shouldSyncLabToCloud() && frame.length <= 220000) {
-    patchLabCloudState((state) => {
-      if (!state.studentScreens) state.studentScreens = {};
-      state.studentScreens[code] = preview;
-      if (state.pendingScreenRequests) delete state.pendingScreenRequests[code];
-    }, { forceWrite: false, throttleKey: `screen:${code}`, minWriteIntervalMs: 3000 }).catch(() => {});
-  }
+  // Base64 screen frames travel over LAN WebSockets only (0 Firestore writes).
   return preview;
 }
 
@@ -1252,13 +1246,7 @@ export async function setStudentScreenFrameHttpAsync(
     labPendingScreenRequests.delete(code);
   }
   broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
-  if (!options?.skipCloud && shouldSyncLabToCloud() && frame.length <= 220000) {
-    await patchLabCloudState((state) => {
-      if (!state.studentScreens) state.studentScreens = {};
-      state.studentScreens[code] = preview;
-      if (state.pendingScreenRequests) delete state.pendingScreenRequests[code];
-    }, { forceWrite: wasMissingInRam, throttleKey: `screen:${code}`, minWriteIntervalMs: 2200 }).catch(() => false);
-  }
+  // Base64 screen frames travel over LAN WebSockets only (0 Firestore writes).
   return preview;
 }
 
@@ -5250,24 +5238,7 @@ export function initLabWebSocket(server: HttpServer) {
         return;
       }
 
-      if (msg.event === 'trainer:broadcast_hint' && msg.data) {
-        const activeExt = stateProvider?.()?.externalActivity;
-        const hintPayload = {
-          ...msg.data,
-          ...(activeExt && (!msg.data.examId || String(activeExt.examId || '') === String(msg.data.examId))
-            ? {
-                groupId: msg.data.groupId || activeExt.groupId,
-                groupName: msg.data.groupName || activeExt.groupName,
-                courseId: msg.data.courseId || activeExt.courseId,
-                gradeKey: msg.data.gradeKey || activeExt.gradeKey,
-                targetGroupIds: msg.data.targetGroupIds || activeExt.targetGroupIds,
-                targetStudentIds: msg.data.targetStudentIds || activeExt.targetStudentIds
-              }
-            : {})
-        };
-        broadcastLabEvent('lab:question_hint', hintPayload);
-        return;
-      }
+      // NOTE: trainer:broadcast_hint moved below the verified trainer auth guard!
 
       // ====================================================
       // NagahHoot Student Real-Time Actions (Zero-Quota LAN)
@@ -5429,12 +5400,6 @@ export function initLabWebSocket(server: HttpServer) {
         };
         labStudentScreens.set(code, preview);
         broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
-        if (shouldSyncLabToCloud() && frame.length <= 220000) {
-          patchLabCloudState((state) => {
-            if (!state.studentScreens) state.studentScreens = {};
-            state.studentScreens[code] = preview;
-          }, { forceWrite: false, throttleKey: `screen:${code}`, minWriteIntervalMs: 3500 }).catch(() => {});
-        }
         return;
       }
 
@@ -5514,6 +5479,25 @@ export function initLabWebSocket(server: HttpServer) {
 
       // Only verified trainer/staff sockets may control screen, files, remote input, or host NagahHoot
       if (!meta.authenticated || meta.role !== 'trainer') {
+        return;
+      }
+
+      if (msg.event === 'trainer:broadcast_hint' && msg.data) {
+        const activeExt = stateProvider?.()?.externalActivity;
+        const hintPayload = {
+          ...msg.data,
+          ...(activeExt && (!msg.data.examId || String(activeExt.examId || '') === String(msg.data.examId))
+            ? {
+                groupId: msg.data.groupId || activeExt.groupId,
+                groupName: msg.data.groupName || activeExt.groupName,
+                courseId: msg.data.courseId || activeExt.courseId,
+                gradeKey: msg.data.gradeKey || activeExt.gradeKey,
+                targetGroupIds: msg.data.targetGroupIds || activeExt.targetGroupIds,
+                targetStudentIds: msg.data.targetStudentIds || activeExt.targetStudentIds
+              }
+            : {})
+        };
+        broadcastLabEvent('lab:question_hint', hintPayload);
         return;
       }
 
@@ -5606,15 +5590,18 @@ export function initLabWebSocket(server: HttpServer) {
           issuedByName: meta.studentName || 'المدرب',
           fastWs: true
         };
-        cmdObj.signature = signLabPayload({
-          commandId: cmdObj.commandId,
-          deviceId: cmdObj.deviceId,
-          type: cmdObj.type,
-          payload: cmdObj.payload,
-          nonce: cmdObj.nonce,
-          issuedAt: cmdObj.issuedAt,
-          expiresAt: cmdObj.expiresAt
-        });
+        cmdObj.signature = signLabPayload(
+          {
+            commandId: cmdObj.commandId,
+            deviceId: cmdObj.deviceId,
+            type: cmdObj.type,
+            payload: cmdObj.payload,
+            nonce: cmdObj.nonce,
+            issuedAt: cmdObj.issuedAt,
+            expiresAt: cmdObj.expiresAt
+          },
+          deriveDeviceCommandKey(target.deviceId)
+        );
         try {
           target.ws.send(JSON.stringify({ event: 'agent:remote_input', data: cmdObj, ts: Date.now() }));
         } catch {}

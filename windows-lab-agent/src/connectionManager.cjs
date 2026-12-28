@@ -46,12 +46,15 @@ function appendDiagnosticLog(level, component, message, meta) {
 }
 
 const DEFAULT_VERCEL_CLOUD_URL = 'https://ngah.vercel.app';
-const SHARED_CLOUD_RUN_URL = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
 
 function isDeadEphemeralUrl(url) {
   const s = String(url || '').toLowerCase();
-  // Block only auth-gated ais-dev- preview containers; keep ais-pre- (persistent WebSocket Cloud Run hub) allowed!
-  return s.includes('ais-dev-');
+  return (
+    s.includes('ais-dev-') ||
+    s.includes('ais-pre-') ||
+    s.includes('7wkppak7c63am6ebvulppu') ||
+    s.includes('nagah-ms.vercel.app')
+  );
 }
 
 function isLocalLanUrl(url) {
@@ -340,9 +343,7 @@ class LabConnectionManager {
       if (cloudUrl && cloudUrl !== DEFAULT_VERCEL_CLOUD_URL) {
         add(cloudUrl, 'cloud');
       }
-      // Prefer persistent Cloud Run WebSocket server (ais-pre-) over stateless Vercel when LAN isn't reachable
-      add(SHARED_CLOUD_RUN_URL, 'cloud');
-      if (cloudUrl) add(cloudUrl, 'cloud');
+      add(cloudUrl || DEFAULT_VERCEL_CLOUD_URL, 'cloud');
     };
 
     if (localOnly || mode === 'local') {
@@ -803,8 +804,8 @@ class LabConnectionManager {
               creds.commandSigningSecret = data.commandSigningSecret;
               this.config.commandSigningSecret = data.commandSigningSecret;
               try {
-                if (typeof this.saveServerCredential === 'function') {
-                  this.saveServerCredential(candidate.url, { ...creds, commandSigningSecret: data.commandSigningSecret });
+                if (typeof this.saveCredentialsForUrl === 'function') {
+                  this.saveCredentialsForUrl(candidate.url, { ...creds, commandSigningSecret: data.commandSigningSecret });
                 }
               } catch {}
             }

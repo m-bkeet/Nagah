@@ -284,8 +284,8 @@ export const CoursesView: React.FC = () => {
     feeAmount: 2000,
     billingType: 'one_time',
     maxCapacity: 15,
-    trainerSharePercentage: 35,
-    centerSharePercentage: 65,
+    trainerSharePercentage: 50,
+    centerSharePercentage: 50,
     branchId: '',
     status: 'active',
     googleDriveFileId: ''
@@ -349,8 +349,8 @@ export const CoursesView: React.FC = () => {
       feeAmount: 2000,
       billingType: 'one_time',
       maxCapacity: 15,
-      trainerSharePercentage: 35,
-      centerSharePercentage: 65,
+      trainerSharePercentage: 50,
+      centerSharePercentage: 50,
       branchId: activeBranchId !== 'all' ? activeBranchId : branches?.[0]?.id || 'branch-1',
       status: 'active',
       googleDriveFileId: ''
@@ -396,8 +396,8 @@ export const CoursesView: React.FC = () => {
       feeAmount: c.feeAmount,
       billingType: c.billingType || 'one_time',
       maxCapacity: c.maxCapacity,
-      trainerSharePercentage: c.trainerSharePercentage,
-      centerSharePercentage: c.centerSharePercentage,
+      trainerSharePercentage: c.trainerSharePercentage ?? 50,
+      centerSharePercentage: c.centerSharePercentage ?? (100 - (c.trainerSharePercentage ?? 50)),
       branchId: c.branchId,
       status: c.status,
       googleDriveFileId: (c as any).googleDriveFileId || ''

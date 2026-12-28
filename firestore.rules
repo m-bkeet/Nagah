@@ -140,46 +140,10 @@ service cloud.firestore {
       allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
     }
 
-    // Backend compact sync store: allowlisted collection IDs & strict schema bounds only
+    // Backend compact sync store: strictly locked to server-side Service Account IAM (firebase-admin) ONLY.
+    // Zero public or client-SDK read/write access is permitted on nagah_store/*.
     match /nagah_store/{collectionName} {
-      function isValidStoreId() {
-        return collectionName is string &&
-          collectionName.size() > 0 &&
-          collectionName.size() <= 96 &&
-          collectionName.matches('^(trainees|payments|expenses|pointTransactions|sync_meta|branches|groups|courses|trainers|programs|settings|exams|questions|examResults|sessionGrades|certificates|certificateTemplates|trainerAttestations|assignments|homeworkSubmissions|attendance|users|badges|traineeBadges|traineeEvaluations|pointRules|trainerSettlements|schedules|labSchedules|lectureRecaps|portalMessages|interactiveSessions|devices|ownerWithdrawals|secretFinancialArchives|freedTraineeCodes|deletedTraineeIds|languageProfiles|languageActivities|languageSubmissions|studentPosts|notifications|live_deltas|trainees_live_delta|payments_live_delta|homework_status_live_delta|trainee_points_delta|points_batch_delta|pt_live_delta|attendance_live_delta|grades_live_delta|wall_live_delta|certificates_live_delta|profiles_live_delta|notifications_live_delta|tpts_[a-zA-Z0-9_\\-]+|media_[a-f0-9]+_[a-z0-9]+)(_p[1-9][0-9]?)?$');
-      }
-
-      function isValidStorePayload(data) {
-        return data.keys().hasOnly([
-            'payload',
-            'encoding',
-            'isDelta',
-            'itemCount',
-            'isSplit',
-            'totalParts',
-            'part',
-            'updatedAt',
-            'lastUpdatedCollection',
-            'lastCollection',
-            'version'
-          ]) &&
-          (!('payload' in data) || (data.payload is string && data.payload.size() <= 900000)) &&
-          (!('encoding' in data) || (data.encoding is string && data.encoding in ['plain', 'gzip+base64'])) &&
-          (!('isDelta' in data) || data.isDelta is bool) &&
-          (!('itemCount' in data) || data.itemCount is int) &&
-          (!('isSplit' in data) || data.isSplit is bool) &&
-          (!('totalParts' in data) || (data.totalParts is int && data.totalParts >= 1 && data.totalParts <= 50)) &&
-          (!('part' in data) || (data.part is int && data.part >= 1 && data.part <= 50)) &&
-          (!('updatedAt' in data) || data.updatedAt is int) &&
-          (!('version' in data) || data.version is int) &&
-          (!('lastUpdatedCollection' in data) || (data.lastUpdatedCollection is string && data.lastUpdatedCollection.size() <= 80)) &&
-          (!('lastCollection' in data) || (data.lastCollection is string && data.lastCollection.size() <= 80));
-      }
-
-      allow get: if isValidStoreId();
-      allow list: if isAdmin();
-      allow create, update: if isValidStoreId() && isValidStorePayload(request.resource.data);
-      allow delete: if isAdmin() && isValidStoreId();
+      allow read, write: if false;
     }
   }
 }

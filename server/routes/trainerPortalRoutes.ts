@@ -1393,8 +1393,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             feeAmount: targetCourse.feeAmount || 0,
             billingType: targetCourse.billingType || 'monthly',
             maxCapacity: targetCourse.maxCapacity || 12,
-            trainerSharePercentage: targetCourse.trainerSharePercentage ?? 40,
-            centerSharePercentage: targetCourse.centerSharePercentage ?? 60,
+            trainerSharePercentage: targetCourse.trainerSharePercentage ?? 50,
+            centerSharePercentage: targetCourse.centerSharePercentage ?? (100 - (targetCourse.trainerSharePercentage ?? 50)),
             branchId: branchId || targetCourse.branchId || trainer.branchId || 'branch-1',
             status: 'active'
           };

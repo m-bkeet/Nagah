@@ -262,8 +262,11 @@ export interface Trainer {
   courseIds: string[];
   programIds?: string[];
   commissionType: 'percentage' | 'fixed_per_session' | 'fixed_per_hour' | 'per_trainee' | 'per_hour';
-  commissionRate: number; // e.g. 40 (%) or 150 (EGP)
+  commissionRate: number; // e.g. 50 (%) for permanent trainers, 40 (%) for one-day guest trainers
   commissionValue?: number; // Alias
+  trainerSharePercentage?: number; // Canonical percentage override for this trainer
+  isGuestTrainer?: boolean; // True for temporary / one-day guest trainers (defaults to 40%)
+  guestAccessCode?: string;
   status: 'active' | 'inactive';
   contractDate?: string;
   notes?: string;
@@ -289,10 +292,8 @@ export interface Course {
   feeAmount: number;
   price?: number;
   billingType?: 'one_time' | 'monthly';
-  trainerPercentage?: number;
-  trainerSharePercentage?: number;
-  centerPercentage?: number;
-  centerSharePercentage?: number;
+  trainerSharePercentage?: number; // Canonical trainer share percentage (default 50%)
+  centerSharePercentage?: number; // Canonical center share percentage (default 50%)
   startDate?: string;
   endDate?: string;
   defaultGroupId?: string;
@@ -429,6 +430,8 @@ export interface Payment {
   collectedVia?: 'admin' | 'trainer_portal' | 'collector_portal' | string;
   collectedByTrainerId?: string;
   collectedByTrainerName?: string;
+  sessionTrainerSharePercentage?: number; // Session / one-day guest trainer percentage override (e.g. 40%)
+  guestAccessCode?: string; // Linked one-day guest trainer access code
   waivedAmount?: number;
   remainderAction?: 'waive' | 'carry_debt';
   expectedMonthAmount?: number;
@@ -1283,6 +1286,8 @@ export interface HomeworkSubmission {
     completeness?: string;
     coveredCoreConcepts?: string[];
     missingConcepts?: string[];
+    dataCycleUnderstood?: boolean;
+    hardwarePartsIdentified?: boolean;
     overallVerdict?: string;
   };
   generalFeedback: string;
@@ -1303,14 +1308,6 @@ export interface HomeworkSubmission {
   trainerFeedback?: string;
   testCaseResults?: { input: string; expected: string; actual: string; passed: boolean }[];
   isLate?: boolean;
-  lessonSummaryEvaluation?: {
-    completeness: string;
-    coveredCoreConcepts: string[];
-    missingConcepts?: string[];
-    dataCycleUnderstood?: boolean;
-    hardwarePartsIdentified?: boolean;
-    overallVerdict: string;
-  };
 }
 
 export interface LectureRecap {

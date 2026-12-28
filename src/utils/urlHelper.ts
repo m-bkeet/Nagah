@@ -51,7 +51,7 @@ export function isNonLiveLabHost(): { isVercel: boolean; isDevContainer: boolean
   }
   const host = window.location.hostname || '';
   const isVercel = host.includes('vercel.app') || host.includes('versia.com');
-  const isDevContainer = host.includes('ais-dev-');
+  const isDevContainer = host.includes('ais-dev-') || host.includes('ais-pre-');
   return {
     isVercel,
     isDevContainer,
@@ -62,11 +62,10 @@ export function isNonLiveLabHost(): { isVercel: boolean; isDevContainer: boolean
 export function getLiveLabServerUrl(view?: string): string {
   if (typeof window !== 'undefined') {
     const origin = window.location.origin;
-    if (origin.includes('ais-dev-')) {
+    if (origin.includes('ais-dev-') || origin.includes('ais-pre-')) {
       const target = getVercelBaseUrl();
       return view ? `${target}/?view=${encodeURIComponent(view)}` : target;
     }
-    // Keep ais-pre- (stateful Cloud Run server with live WebSockets) intact for real-time lab connections.
     return view ? `${origin}/?view=${encodeURIComponent(view)}` : origin;
   }
   return view ? `${LIVE_LAB_SERVER_URL}/?view=${encodeURIComponent(view)}` : LIVE_LAB_SERVER_URL;

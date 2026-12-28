@@ -524,14 +524,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     setIsUpdatingTrainerPct(true);
     try {
       const res = await api.updateTrainer(trainerId, { 
-        percentage: Number(newPct),
+        trainerSharePercentage: Number(newPct),
         commissionRate: Number(newPct),
         commissionValue: Number(newPct)
       });
       if (res) {
         setTrainers(prev => prev.map(t => t.id === trainerId ? { 
           ...t, 
-          percentage: Number(newPct),
+          trainerSharePercentage: Number(newPct),
           commissionRate: Number(newPct),
           commissionValue: Number(newPct)
         } : t));
@@ -982,8 +982,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
           traineeName: p.traineeName || pTrainee?.fullName || 'طالب',
           traineeCode: pTrainee?.code || '',
           groupName: pGroup?.name || p.groupName || '—',
-          month: (p as any).month || (p as any).billingMonth || '',
-          date: p.paymentDate || p.date || '',
+          month: p.targetMonth || (Array.isArray(p.paidMonths) ? p.paidMonths.join(' + ') : ''),
+          date: p.date || '',
           paymentAmount: alloc.paymentAmount,
           pct: sh.pct,
           shareAmount: sh.amount
@@ -994,7 +994,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
     return (trainers || [])
       .filter((tr) => tr.portalRole !== 'collector')
       .map((tr) => {
-        const trainerCourses = courses.filter((c) => c.trainerId === tr.id || (tr.courses && tr.courses.includes(c.id)));
+        const trainerCourses = courses.filter((c) => c.trainerId === tr.id || (Array.isArray(tr.courseIds) && tr.courseIds.includes(c.id)));
         const trainerGroups = groupsList.filter(
           (g) => g.trainerId === tr.id || (Array.isArray(g.trainerIds) && g.trainerIds.includes(tr.id))
         );
@@ -1020,9 +1020,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
         const effectivePct =
           totalPaymentBasis > 0
             ? Number((bucket.weightedPctSum / totalPaymentBasis).toFixed(1))
-            : tr.percentage !== undefined
-            ? tr.percentage
-            : trainerCourses[0]?.trainerPercentage || trainerCourses[0]?.trainerSharePercentage || 50;
+            : tr.trainerSharePercentage ??
+              (tr.commissionType === 'percentage' || !tr.commissionType ? tr.commissionRate : undefined) ??
+              trainerCourses[0]?.trainerSharePercentage ??
+              (tr.isGuestTrainer ? 40 : 50);
 
         const trainerSettlements = settlements.filter((s) => s.trainerId === tr.id);
         const totalSettled = trainerSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
@@ -1073,7 +1074,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ initialTab }) => {
       );
       const collectionRate = expectedRevenue > 0 ? Math.round((totalCollected / expectedRevenue) * 100) : 0;
 
-      const trainerPct = course.trainerPercentage || course.trainerSharePercentage || 50;
+      const trainerPct = course.trainerSharePercentage ?? 50;
       const trainerAmount = Math.round((totalCollected * trainerPct) / 100);
       const centerAmount = totalCollected - trainerAmount;
 

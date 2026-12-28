@@ -9,12 +9,29 @@ const { readJsonSafe, writeJsonAtomic, appendDiagnosticLog } = require('./connec
  * Dynamically selects safe local Nagah/ workspace directory OUTSIDE Electron install directory.
  * Never hardcodes D: — inspects configured path or detects writable non-system drives / user Documents.
  */
+function isForbiddenSystemWorkspacePath(candidatePath) {
+  const norm = path.resolve(String(candidatePath || '')).toLowerCase();
+  if (!norm || norm.startsWith('\\\\')) return true;
+  const blockedFragments = [
+    '\\windows\\',
+    '\\system32',
+    '\\program files',
+    '\\programdata\\microsoft\\windows\\start menu',
+    '\\appdata\\roaming\\microsoft\\windows\\start menu',
+    '\\startup'
+  ];
+  return blockedFragments.some((frag) => norm.includes(frag));
+}
+
 function detectWorkspaceRoot(customRoot) {
   if (customRoot && typeof customRoot === 'string' && path.isAbsolute(customRoot)) {
-    return customRoot;
+    if (isForbiddenSystemWorkspacePath(customRoot)) {
+      throw new Error('مسار النظام غير مسموح كمجلد عمل لطالب المعمل.');
+    }
+    return path.resolve(customRoot);
   }
   const cfg = readJsonSafe('workspace-config.json', {});
-  if (cfg.rootPath && typeof cfg.rootPath === 'string') {
+  if (cfg.rootPath && typeof cfg.rootPath === 'string' && !isForbiddenSystemWorkspacePath(cfg.rootPath)) {
     return cfg.rootPath;
   }
   if (process.env.NAGAH_WORKSPACE_ROOT) {

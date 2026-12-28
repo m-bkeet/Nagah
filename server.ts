@@ -407,53 +407,7 @@ app.get("/api/schedules", async (req, res) => {
   }
 });
 
-// ==========================================
-// Group Materials API (Course/Materials/PUT handled by apiRouter)
-// ==========================================
-const inMemoryMaterialsStore: Map<string, any[]> = new Map();
-
-// POST /api/groups/:id/materials
-app.post("/api/groups/:id/materials", requireRole(STAFF_ROLES), express.json({ limit: "50mb" }), async (req, res) => {
-  const groupId = req.params.id;
-  const mat = req.body;
-  const newMat = {
-    id: mat.id || ("mat_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7)),
-    groupId,
-    groupName: mat.groupName,
-    title: mat.title,
-    fileUrl: mat.fileUrl,
-    fileName: mat.fileName || mat.title,
-    fileType: mat.fileType || "pdf",
-    fileSize: mat.fileSize || "1.0 MB",
-    uploadedAt: new Date().toISOString(),
-    description: mat.description || "",
-    track: mat.track || "arabic",
-    driveFileId: mat.driveFileId,
-    isGoogleDrive: !!mat.driveFileId
-  };
-
-  const existing = inMemoryMaterialsStore.get(groupId) || [];
-  inMemoryMaterialsStore.set(groupId, [newMat, ...existing]);
-
-  return res.json({
-    success: true,
-    material: newMat,
-    group: { id: groupId, materials: [newMat, ...existing] }
-  });
-});
-
-// DELETE /api/groups/:id/materials/:materialId
-app.delete("/api/groups/:id/materials/:materialId", requireRole(STAFF_ROLES), async (req, res) => {
-  const { id: groupId, materialId } = req.params;
-  const existing = inMemoryMaterialsStore.get(groupId) || [];
-  const filtered = existing.filter(m => m.id !== materialId);
-  inMemoryMaterialsStore.set(groupId, filtered);
-
-  return res.json({
-    success: true,
-    group: { id: groupId, materials: filtered }
-  });
-});
+// (Group Materials POST/DELETE, log-error, ai/generate, realtime, and schedules are mounted inside apiRouter for 100% parity with Vercel api/index.js)
 
 // JSON 404 Handler for all unhandled /api requests to avoid serving HTML for API endpoints
 app.use("/api", (req, res) => {

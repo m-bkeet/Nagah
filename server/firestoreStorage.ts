@@ -39,6 +39,155 @@ const FIRESTORE_DATABASE_ID =
   firebaseConfig?.firestoreDatabaseId || 
   'ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573';
 
+// ============================================================================
+// Firebase Admin / Google Cloud IAM Service Account Authentication (Zero-SDK REST)
+// Bypasses public firestore.rules safely so nagah_store/* stays locked (allow read, write: if false)
+// ============================================================================
+let cachedServiceAccountCreds: { clientEmail: string; privateKey: string } | null | undefined = undefined;
+let cachedAdminAccessToken: string | null = null;
+let cachedAdminAccessTokenExpMs = 0;
+let inflightAdminTokenPromise: Promise<string | null> | null = null;
+let loggedMissingServiceAccountWarning = false;
+
+function parseDotEnvFallback(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const envPath = path.join(process.cwd(), '.env');
+    if (!fs.existsSync(envPath)) return out;
+    const content = fs.readFileSync(envPath, 'utf-8');
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eqIdx = line.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      let val = line.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      out[key] = val;
+    }
+  } catch {}
+  return out;
+}
+
+function resolveServiceAccountCredentials(): { clientEmail: string; privateKey: string } | null {
+  if (cachedServiceAccountCreds !== undefined) return cachedServiceAccountCreds;
+  try {
+    const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+    if (rawJson) {
+      const parsed = JSON.parse(rawJson);
+      if (parsed?.client_email && parsed?.private_key) {
+        cachedServiceAccountCreds = {
+          clientEmail: String(parsed.client_email).trim(),
+          privateKey: String(parsed.private_key).replace(/\\n/g, '\n')
+        };
+        return cachedServiceAccountCreds;
+      }
+    }
+    const gacPath = (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim();
+    if (gacPath && fs.existsSync(gacPath)) {
+      const parsed = JSON.parse(fs.readFileSync(gacPath, 'utf-8'));
+      if (parsed?.client_email && parsed?.private_key) {
+        cachedServiceAccountCreds = {
+          clientEmail: String(parsed.client_email).trim(),
+          privateKey: String(parsed.private_key).replace(/\\n/g, '\n')
+        };
+        return cachedServiceAccountCreds;
+      }
+    }
+    let email = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
+    let pkey = (process.env.FIREBASE_PRIVATE_KEY || '').trim();
+    if (!email || !pkey) {
+      const dotEnv = parseDotEnvFallback();
+      email = email || (dotEnv.FIREBASE_CLIENT_EMAIL || '').trim();
+      pkey = pkey || (dotEnv.FIREBASE_PRIVATE_KEY || '').trim();
+    }
+    email = email.replace(/^["']|["']$/g, '');
+    pkey = pkey.replace(/^["']|["']$/g, '').replace(/\\n/g, '\n');
+    if (email && pkey && pkey.includes('BEGIN PRIVATE KEY')) {
+      cachedServiceAccountCreds = { clientEmail: email, privateKey: pkey };
+      return cachedServiceAccountCreds;
+    }
+  } catch (err) {
+    console.warn('[FirestoreStorage] Failed to parse service account credentials:', err);
+  }
+  cachedServiceAccountCreds = null;
+  return null;
+}
+
+export async function getFirestoreAdminAccessToken(): Promise<string | null> {
+  const now = Date.now();
+  if (cachedAdminAccessToken && now < cachedAdminAccessTokenExpMs - 5 * 60 * 1000) {
+    return cachedAdminAccessToken;
+  }
+  const creds = resolveServiceAccountCredentials();
+  if (!creds) {
+    if (!loggedMissingServiceAccountWarning) {
+      loggedMissingServiceAccountWarning = true;
+      console.warn('[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment — falling back to Web API key. Configure Service Account env vars on Vercel when nagah_store rules are locked.');
+    }
+    return null;
+  }
+  if (inflightAdminTokenPromise) return inflightAdminTokenPromise;
+
+  inflightAdminTokenPromise = (async () => {
+    try {
+      const iat = Math.floor(Date.now() / 1000);
+      const exp = iat + 3600;
+      const headerB64 = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' }), 'utf8').toString('base64url');
+      const payloadB64 = Buffer.from(
+        JSON.stringify({
+          iss: creds.clientEmail,
+          scope: 'https://www.googleapis.com/auth/datastore',
+          aud: 'https://oauth2.googleapis.com/token',
+          iat,
+          exp
+        }),
+        'utf8'
+      ).toString('base64url');
+      const unsignedJwt = `${headerB64}.${payloadB64}`;
+      const signer = crypto.createSign('RSA-SHA256');
+      signer.update(unsignedJwt);
+      signer.end();
+      const sigB64 = signer.sign(creds.privateKey).toString('base64url');
+      const assertion = `${unsignedJwt}.${sigB64}`;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`,
+          signal: controller.signal
+        });
+        if (!res.ok) {
+          console.warn(`[FirestoreStorage] Service Account OAuth2 token exchange HTTP ${res.status}`);
+          return null;
+        }
+        const tokJson: any = await res.json();
+        if (tokJson?.access_token) {
+          cachedAdminAccessToken = String(tokJson.access_token);
+          const expiresInSec = Number(tokJson.expires_in) || 3600;
+          cachedAdminAccessTokenExpMs = Date.now() + expiresInSec * 1000;
+          return cachedAdminAccessToken;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      return null;
+    } catch (err: any) {
+      console.warn('[FirestoreStorage] Service Account token mint error:', err?.message || err);
+      return null;
+    } finally {
+      inflightAdminTokenPromise = null;
+    }
+  })();
+
+  return inflightAdminTokenPromise;
+}
+
 let firestoreInstance: Firestore | null = null;
 function getDb(): Firestore | null {
   if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') return null;
@@ -133,7 +282,7 @@ export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
   system:          { labelAr: 'المزامنة والإعدادات',       dailyWriteLimit: 800,   protected: false, priority: 4 },
   media:           { labelAr: 'الصور والملفات (<1.5MB)',   dailyWriteLimit: 600,   protected: false, priority: 4 },
   attendance:      { labelAr: 'الحضور الإداري (المعمل LAN)', dailyWriteLimit: 400,  protected: false, priority: 4 },
-  lab_live:        { labelAr: 'بث المعمل والاختبارات المباشرة', dailyWriteLimit: 6000, protected: true,  priority: 3 }
+  lab_live:        { labelAr: 'بث المعمل والاختبارات المباشرة', dailyWriteLimit: 1200, protected: false, priority: 4 }
 };
 
 export const STUDENT_DAILY_LIMITS = {
@@ -1502,17 +1651,32 @@ type RestReadResult =
   | { status: 'not_found' }
   | { status: 'error'; error: any; httpStatus?: number };
 
-async function restReadDoc(docId: string, timeoutMs = 5000): Promise<RestReadResult> {
+async function restReadDoc(docId: string, timeoutMs = 5000, fieldMask?: string[]): Promise<RestReadResult> {
   if (isFirestoreReadBlocked()) {
     return { status: 'error', error: new Error('Firestore read quota backoff active') };
   }
-  const projectId = firebaseConfig?.projectId || 'booming-list-379600';
+  const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig?.projectId || 'booming-list-379600';
   const apiKey = firebaseConfig?.apiKey || '';
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}`;
+  const adminToken = await getFirestoreAdminAccessToken();
+  const queryParams: string[] = [];
+  if (!adminToken && apiKey) {
+    queryParams.push(`key=${encodeURIComponent(apiKey)}`);
+  }
+  if (Array.isArray(fieldMask) && fieldMask.length > 0) {
+    for (const fm of fieldMask) {
+      if (fm) queryParams.push(`mask.fieldPaths=${encodeURIComponent(fm)}`);
+    }
+  }
+  const qs = queryParams.length > 0 ? `?${queryParams.join('&')}` : '';
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}${qs}`;
+  const headers: Record<string, string> = {};
+  if (adminToken) {
+    headers.Authorization = `Bearer ${adminToken}`;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { method: 'GET', signal: controller.signal });
+    const res = await fetch(url, { method: 'GET', headers, signal: controller.signal });
     if (res.status === 404) {
       recordFirestoreRead(1);
       return { status: 'not_found' };
@@ -1612,15 +1776,16 @@ export async function updateSyncMetaHeartbeat(collections: string[], labelOverri
   }
   const primaryLabel = labelOverride || validCols[validCols.length - 1] || 'sync_deltas';
   try {
+    const metaPayloadStr = JSON.stringify({ colVersions: cachedSyncMetaColVersions });
     await restWriteDoc('sync_meta', {
       lastUpdatedCollection: { stringValue: primaryLabel.slice(0, 80) },
       lastCollection: { stringValue: primaryLabel.slice(0, 80) },
-      payload: { stringValue: JSON.stringify({ colVersions: cachedSyncMetaColVersions }) },
+      payload: { stringValue: metaPayloadStr },
       updatedAt: { integerValue: String(now) },
       version: { integerValue: String(now) }
     }, 4500);
     lastSyncMetaWriteAt = now;
-    recordFirestoreWrite(1);
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(metaPayloadStr, 'utf8') / 1024)), 'system');
   } catch (metaErr: any) {
     if (!handleQuotaExceeded(metaErr)) {
       console.warn('[FirestoreStorage] sync_meta update failed:', metaErr?.message || metaErr);
@@ -1763,7 +1928,7 @@ async function flushDirectStudentPoints(docId: string, flushMetaImmediately = fa
       payload: { stringValue: serialized },
       updatedAt: { integerValue: String(Date.now()) }
     }, 5000);
-    recordFirestoreWrite(1, 'points');
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(serialized, 'utf8') / 1024)), 'points');
 
     // Keep cached local override map fresh for same-container merges without rewriting shared blob docs
     if (!cachedTraineePointsDelta) cachedTraineePointsDelta = {};
@@ -2670,16 +2835,22 @@ function sanitizeForFirestore(collectionName: string, items: any): any {
 }
 
 async function restWriteDoc(docId: string, fields: Record<string, any>, timeoutMs = 8000): Promise<void> {
-  const projectId = firebaseConfig?.projectId || 'booming-list-379600';
+  const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig?.projectId || 'booming-list-379600';
   const apiKey = firebaseConfig?.apiKey || '';
+  const adminToken = await getFirestoreAdminAccessToken();
   const fieldPaths = Object.keys(fields).map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?key=${encodeURIComponent(apiKey)}&${fieldPaths}`;
+  const authQuery = !adminToken && apiKey ? `key=${encodeURIComponent(apiKey)}&` : '';
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/nagah_store/${encodeURIComponent(docId)}?${authQuery}${fieldPaths}`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (adminToken) {
+    headers.Authorization = `Bearer ${adminToken}`;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ fields }),
       signal: controller.signal
     });
@@ -3422,20 +3593,17 @@ export async function saveMediaToFirestore(
   if (!docId || !buffer || buffer.length === 0) return false;
   if (knownCloudMediaSet.has(docId)) return true;
   if (isFirestoreWriteBlocked()) return false;
-  const maxAllowedBytes =
-    typeof opts?.maxBytes === 'number' && opts.maxBytes > 0
-      ? Math.min(opts.maxBytes, 12 * 1024 * 1024)
-      : MAX_CLOUD_MEDIA_BYTES;
-  // Cap standard student uploads at 1.5 MB while allowing staff-pushed Lab PDFs up to 8 MB via multi-part chunks
+  // Firestore holds metadata/links only. Binary media is capped at the small-image limit; bypass flags are ignored.
+  const maxAllowedBytes = MAX_CLOUD_MEDIA_BYTES;
   if (buffer.length > maxAllowedBytes) {
-    console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > ${Math.round(maxAllowedBytes / 1024)} KB cap). Keeping locally.`);
+    console.warn(`[FirestoreQuotaPartition] Skipping cloud media upload for ${filename} (${Math.round(buffer.length / 1024)} KB > ${Math.round(maxAllowedBytes / 1024)} KB cap). Keeping locally / Google Drive.`);
     return false;
   }
-  // Check 1 read unit first (only when reads are available) so cold containers never spend 100+ write units re-uploading already stored media
+  // Check 1 read unit first using fieldMask (avoids downloading full 500KB Base64 payload!)
   if (!isFirestoreReadBlocked()) {
     try {
-      const existing = await restReadDoc(docId, 3500);
-      if (existing.status === 'ok' && (existing.fields?.payload?.stringValue || existing.fields?.isSplit?.booleanValue)) {
+      const existing = await restReadDoc(docId, 3500, ['updatedAt', 'isSplit']);
+      if (existing.status === 'ok' && (existing.fields?.updatedAt?.integerValue || existing.fields?.isSplit?.booleanValue)) {
         knownCloudMediaSet.add(docId);
         missingMediaNegCache.delete(docId);
         return true;
@@ -3443,7 +3611,7 @@ export async function saveMediaToFirestore(
     } catch {}
   }
   const estUnits = Math.max(1, Math.ceil((buffer.length * 1.37) / 1024));
-  const targetDomain: QuotaDomain = opts?.bypassDailyCap ? 'lab_live' : 'media';
+  const targetDomain: QuotaDomain = 'media';
   const gate = canWriteDomain(targetDomain, estUnits);
   if (!gate.allowed) {
     console.warn(`[FirestoreQuotaPartition] Media daily budget reached (${gate.reason}). Keeping ${filename} locally to protect points/attendance/payments/certificates.`);
@@ -3494,7 +3662,7 @@ export async function saveMediaToFirestore(
             totalParts: { integerValue: String(totalParts) },
             updatedAt: { integerValue: String(Date.now()) }
           }, 9000);
-          recordFirestoreWrite(1, 'media');
+          recordFirestoreWrite(Math.max(1, Math.ceil(chunk.length / 1024)), 'media');
         })
       );
     }
@@ -3516,7 +3684,7 @@ export async function saveMediaToFirestore(
       itemCount: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 8000);
-    recordFirestoreWrite(1, 'media');
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(manifest, 'utf8') / 1024)), 'media');
     return true;
   } catch (err: any) {
     handleQuotaExceeded(err);
@@ -3531,6 +3699,8 @@ export async function saveMediaPartToFirestore(
   chunkBase64: string
 ): Promise<boolean> {
   if (isFirestoreWriteBlocked()) return false;
+  // Large multi-part binaries (PDF/PPTX/video) are no longer stored in Firestore — use Google Drive / local LAN cache.
+  if (process.env.NAGAH_ALLOW_FIRESTORE_MEDIA_PARTS !== '1') return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || partNumber < 1 || partNumber > MAX_CLOUD_MEDIA_PARTS || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) {
     return false;
@@ -3552,7 +3722,7 @@ export async function saveMediaPartToFirestore(
       totalParts: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 9000);
-    recordFirestoreWrite(1, 'media');
+    recordFirestoreWrite(Math.max(1, Math.ceil(chunkBase64.length / 1024)), 'media');
     return true;
   } catch (err: any) {
     handleQuotaExceeded(err);
@@ -3567,6 +3737,7 @@ export async function finalizeSplitMediaInFirestore(
   byteLength?: number
 ): Promise<boolean> {
   if (isFirestoreWriteBlocked()) return false;
+  if (process.env.NAGAH_ALLOW_FIRESTORE_MEDIA_PARTS !== '1') return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) return false;
   if (!canWriteDomain('media', 1).allowed) return false;
@@ -3588,7 +3759,7 @@ export async function finalizeSplitMediaInFirestore(
       itemCount: { integerValue: String(totalParts) },
       updatedAt: { integerValue: String(Date.now()) }
     }, 8000);
-    recordFirestoreWrite(1, 'media');
+    recordFirestoreWrite(Math.max(1, Math.ceil(Buffer.byteLength(manifest, 'utf8') / 1024)), 'media');
     knownCloudMediaSet.add(docId);
     return true;
   } catch (err: any) {
@@ -3812,13 +3983,13 @@ let lastLabCloudWrittenHash = '';
 const lastLabCloudWriteByKey: Record<string, number> = {};
 
 export function shouldSyncLabToCloud(): boolean {
-  // Strictly false only when explicitly disabled (NAGAH_HYBRID_SYNC=0 or FIRESTORE_SYNC disabled).
-  // Enabled automatically across Cloud Run (ais-dev / ais-pre), Vercel serverless, desktop hybrid,
-  // and any instance connected to the shared Firebase project so devices & broadcasts sync across all versions.
+  // Quota protection (Firestore Enterprise bills per KiB): lab live state syncs to the cloud ONLY on
+  // serverless (Vercel), Cloud Run, or when hybrid sync is explicitly enabled (NAGAH_HYBRID_SYNC=1).
+  // Pure LAN / desktop servers run 100% in RAM + WebSockets (zero Firestore reads/writes).
   if (process.env.NAGAH_HYBRID_SYNC === '0' || process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') {
     return false;
   }
-  return IS_SERVERLESS_STORAGE || IS_CLOUD_RUN || process.env.NAGAH_HYBRID_SYNC === '1' || Boolean(getDb());
+  return IS_SERVERLESS_STORAGE || IS_CLOUD_RUN || process.env.NAGAH_HYBRID_SYNC === '1';
 }
 
 function createEmptyLabCloudState(): LabCloudState {
@@ -3918,7 +4089,8 @@ function compactQuestionForLabCloud(q: any): any | null {
     createdAt: Number(q.createdAt || Date.now()),
     updatedAt: Number(q.updatedAt || q.createdAt || Date.now())
   };
-  if (typeof q.questionImage === 'string' && q.questionImage.length > 0 && q.questionImage.length <= 120000) {
+  if (typeof q.questionImage === 'string' && q.questionImage.length > 0 && !q.questionImage.startsWith('data:') && q.questionImage.length <= 2000) {
+    // Only URL references are synced; Base64 images stay in local LAN memory (Firestore Enterprise bills per KiB).
     compact.questionImage = q.questionImage;
   }
   return compact;
@@ -4396,10 +4568,8 @@ export async function patchLabCloudState(
       broadcastToAllLab: draft.pushedFile.broadcastToAllLab !== undefined ? Boolean(draft.pushedFile.broadcastToAllLab) : true,
       timestamp: Number(draft.pushedFile.timestamp || pruneNow)
     };
-    const maxInlineB64 = !pf.fileUrl || pf.fileUrl.startsWith('/api/lab/pushed-file/') ? 450000 : 120000;
-    if (typeof draft.pushedFile.fileBase64 === 'string' && draft.pushedFile.fileBase64.length > 0 && draft.pushedFile.fileBase64.length <= maxInlineB64) {
-      pf.fileBase64 = draft.pushedFile.fileBase64;
-    }
+    // NEVER inline binary (Base64) file payloads inside nagah_store/devices (Firestore Enterprise bills 1 write unit per KiB).
+    // Files are served via fileUrl (local LAN cache / Google Drive / media link) — only metadata is synced.
     draft.pushedFile = pf.fileName && pruneNow - pf.timestamp <= LAB_INBOX_TTL_MS ? pf : null;
   } else {
     draft.pushedFile = null;
@@ -4465,31 +4635,8 @@ export async function patchLabCloudState(
   }
 
   // Prune & aggressively size-cap studentScreens so nagah_store/devices stays lightweight (saves 4KiB Firestore read units)
-  const cleanStudentScreens: Record<string, any> = {};
-  if (draft.studentScreens && typeof draft.studentScreens === 'object') {
-    const validScreens = Object.entries(draft.studentScreens)
-      .filter(([, v]: [string, any]) =>
-        v &&
-        typeof v === 'object' &&
-        typeof v.frame === 'string' &&
-        v.frame.startsWith('data:image/') &&
-        v.frame.length <= 110000 &&
-        Number(v.updatedAt || 0) >= pruneNow - 90 * 1000
-      )
-      .sort((a: any, b: any) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
-      .slice(0, 2);
-    for (const [k, v] of validScreens) {
-      cleanStudentScreens[String(k).trim().toUpperCase()] = {
-        studentCode: String((v as any).studentCode || k).trim().toUpperCase(),
-        studentName: String((v as any).studentName || k).slice(0, 60),
-        frame: (v as any).frame,
-        isLive: Boolean((v as any).isLive),
-        updatedAt: Number((v as any).updatedAt || pruneNow),
-        branchId: String((v as any).branchId || 'global')
-      };
-    }
-  }
-  draft.studentScreens = cleanStudentScreens;
+  // Live screen frames (Base64 JPEG) must NEVER be persisted to Firestore — they travel over LAN WebSockets only.
+  draft.studentScreens = {};
 
   const cleanPendingScreenReqs: Record<string, { trainerName: string; requestedAt: number }> = {};
   if (draft.pendingScreenRequests && typeof draft.pendingScreenRequests === 'object') {
@@ -4506,12 +4653,8 @@ export async function patchLabCloudState(
   }
   draft.pendingScreenRequests = cleanPendingScreenReqs;
 
-  if (
-    typeof draft.latestScreenFrame === 'string' &&
-    draft.latestScreenFrame.length > 260000
-  ) {
-    draft.latestScreenFrame = undefined;
-  }
+  draft.latestScreenFrame = undefined;
+  draft.latestScreenFrameUpdatedAt = undefined;
   if (draft.pushedFile && draft.pushedFile.timestamp) {
     draft.pushedFileUpdatedAt = Math.max(Number(draft.pushedFileUpdatedAt || 0), Number(draft.pushedFile.timestamp));
   }
@@ -4622,8 +4765,9 @@ export async function loadLabAgentsHubCloud(force = false): Promise<LabAgentsHub
     const res = await readDeltaDocSafe(LAB_AGENTS_HUB_CLOUD_DOC);
     lastLabAgentsHubReadAt = Date.now();
     if (res.status === 'ok' && res.data && typeof res.data === 'object') {
+      // SECURITY: never load or trust HMAC signing secrets from Firestore documents (derived strictly from server env/secret)
       const snap: LabAgentsHubCloudSnapshot = {
-        hubSigningSecret: typeof res.data.hubSigningSecret === 'string' && res.data.hubSigningSecret.length >= 24 ? res.data.hubSigningSecret : undefined,
+        hubSigningSecret: undefined,
         devices: res.data.devices && typeof res.data.devices === 'object' ? res.data.devices : {},
         commands: Array.isArray(res.data.commands) ? res.data.commands : [],
         policy: res.data.policy && typeof res.data.policy === 'object' ? res.data.policy : null,
@@ -4719,7 +4863,7 @@ export async function saveLabAgentsHubCloud(
       stagedVersion: d.stagedVersion || undefined,
       updateMessage: d.updateMessage || '',
       deviceTokenHash: d.deviceTokenHash || '',
-      commandSigningSecret: typeof d.commandSigningSecret === 'string' && d.commandSigningSecret.length >= 24 ? d.commandSigningSecret : undefined,
+      // SECURITY: never persist commandSigningSecret in Firestore; derived deterministically from server LAB_COMMAND_SIGNING_SECRET
       revokedAt: d.revokedAt || undefined,
       alerts: Array.isArray(d.alerts) ? d.alerts.slice(0, 5) : []
     };
@@ -4764,10 +4908,8 @@ export async function saveLabAgentsHubCloud(
       ? rawPolicy
       : existingCloud?.policy || rawPolicy || null;
 
-  const mergedHubSecret =
-    existingCloud?.hubSigningSecret && existingCloud.hubSigningSecret.length >= 24
-      ? existingCloud.hubSigningSecret
-      : rawHubSecret;
+  // SECURITY: never persist hubSigningSecret into Firestore devices_p9
+  const mergedHubSecret: string | undefined = undefined;
 
   const filteredMergedCommands = mergedCommands.filter((c) => !deletedSet.has(String(c.deviceId || '')));
 

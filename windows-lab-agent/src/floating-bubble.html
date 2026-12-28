@@ -469,7 +469,7 @@
 
     async function syncStatus() {
       try {
-        const s = await window.nagahLabAgent?.getStatus?.();
+        const s = await window.nagahLabAgent?.getStatus?.({ peek: true });
         if (s?.updateProgress?.updatePhase) renderBubbleUpdateRing(s.updateProgress);
         if (isTr) return;
         const session = s?.sessionState || {};
