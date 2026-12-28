@@ -45,9 +45,13 @@ function appendDiagnosticLog(level, component, message, meta) {
   } catch {}
 }
 
+const DEFAULT_VERCEL_CLOUD_URL = 'https://ngah.vercel.app';
+const SHARED_CLOUD_RUN_URL = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
+
 function isDeadEphemeralUrl(url) {
   const s = String(url || '').toLowerCase();
-  return s.includes('ais-pre-') || s.includes('ais-dev-');
+  // Block only auth-gated ais-dev- preview containers; keep ais-pre- (persistent WebSocket Cloud Run hub) allowed!
+  return s.includes('ais-dev-');
 }
 
 function isLocalLanUrl(url) {
@@ -333,6 +337,11 @@ class LabConnectionManager {
     };
     const addCloud = () => {
       if (localOnly) return;
+      if (cloudUrl && cloudUrl !== DEFAULT_VERCEL_CLOUD_URL) {
+        add(cloudUrl, 'cloud');
+      }
+      // Prefer persistent Cloud Run WebSocket server (ais-pre-) over stateless Vercel when LAN isn't reachable
+      add(SHARED_CLOUD_RUN_URL, 'cloud');
       if (cloudUrl) add(cloudUrl, 'cloud');
     };
 
@@ -458,38 +467,57 @@ class LabConnectionManager {
     const candidates = this.getCandidateServers({ localOnly });
     const localCandidates = candidates.filter((c) => c.channel === 'local');
     const cloudCandidates = localOnly ? [] : candidates.filter((c) => c.channel === 'cloud');
+    const mode = ['local', 'cloud', 'dual'].includes(this.config.mode) ? this.config.mode : 'dual';
+    const preferLocalFirst = localOnly || mode === 'local' || (mode === 'dual' && this.config.localPriority !== false);
 
-    // First try configured/direct candidates in priority order
-    for (const candidate of candidates) {
-      const ok = await this.checkCandidateHealth(candidate.url, this.getTimeoutForCandidate(candidate));
-      if (ok) {
-        this.persistWorkingServer(candidate.url, candidate.channel);
-        return { ok: true, serverUrl: candidate.url, channel: candidate.channel };
-      }
-      // If a cloud candidate failed in cloud-first mode, immediately run fast parallel LAN discovery before giving up
-      if (candidate.channel === 'cloud' && localCandidates.length === 0) {
-        const discovered = await this.discoverLanServerFast();
-        if (discovered) {
-          this.persistWorkingServer(discovered, 'local');
-          return { ok: true, serverUrl: discovered, channel: 'local' };
+    if (preferLocalFirst) {
+      // 1. Check saved / direct local LAN candidates first
+      for (const candidate of localCandidates) {
+        const ok = await this.checkCandidateHealth(candidate.url, this.getTimeoutForCandidate(candidate));
+        if (ok) {
+          this.persistWorkingServer(candidate.url, 'local');
+          return { ok: true, serverUrl: candidate.url, channel: 'local' };
         }
       }
-    }
 
-    // Fast parallel LAN subnet auto-discovery (Zero-Touch) if direct candidates did not respond
-    const discovered = await this.discoverLanServerFast();
-    if (discovered) {
-      this.persistWorkingServer(discovered, 'local');
-      appendDiagnosticLog('INFO', 'ConnectionManager', 'Auto-discovered LAN server', { serverUrl: discovered });
-      return { ok: true, serverUrl: discovered, channel: 'local' };
-    }
+      // 2. CRITICAL FIX: Run fast UDP broadcast + /24 subnet LAN discovery BEFORE falling back to Cloud!
+      // Previously, cloud candidates ran first and succeeded, so LAN discovery NEVER executed when internet was up.
+      const discovered = await this.discoverLanServerFast();
+      if (discovered) {
+        this.persistWorkingServer(discovered, 'local');
+        appendDiagnosticLog('INFO', 'ConnectionManager', 'Auto-discovered LAN server (pre-cloud)', { serverUrl: discovered });
+        return { ok: true, serverUrl: discovered, channel: 'local' };
+      }
 
-    // Final fallback to cloud only if allowed and not yet checked
-    for (const candidate of cloudCandidates) {
-      const ok = await this.checkCandidateHealth(candidate.url, 2000);
-      if (ok) {
-        this.persistWorkingServer(candidate.url, 'cloud');
-        return { ok: true, serverUrl: candidate.url, channel: 'cloud' };
+      // 3. Failover cleanly to Cloud when no Local LAN Desktop server is running on this router
+      for (const candidate of cloudCandidates) {
+        const ok = await this.checkCandidateHealth(candidate.url, this.getTimeoutForCandidate(candidate));
+        if (ok) {
+          this.persistWorkingServer(candidate.url, 'cloud');
+          return { ok: true, serverUrl: candidate.url, channel: 'cloud' };
+        }
+      }
+    } else {
+      // Cloud-first mode: check cloud first, then direct local + LAN discovery if cloud is unreachable or quota-limited
+      for (const candidate of cloudCandidates) {
+        const ok = await this.checkCandidateHealth(candidate.url, this.getTimeoutForCandidate(candidate));
+        if (ok) {
+          this.persistWorkingServer(candidate.url, 'cloud');
+          return { ok: true, serverUrl: candidate.url, channel: 'cloud' };
+        }
+      }
+      for (const candidate of localCandidates) {
+        const ok = await this.checkCandidateHealth(candidate.url, this.getTimeoutForCandidate(candidate));
+        if (ok) {
+          this.persistWorkingServer(candidate.url, 'local');
+          return { ok: true, serverUrl: candidate.url, channel: 'local' };
+        }
+      }
+      const discovered = await this.discoverLanServerFast();
+      if (discovered) {
+        this.persistWorkingServer(discovered, 'local');
+        appendDiagnosticLog('INFO', 'ConnectionManager', 'Auto-discovered LAN server (cloud fallback)', { serverUrl: discovered });
+        return { ok: true, serverUrl: discovered, channel: 'local' };
       }
     }
 
@@ -769,13 +797,25 @@ class LabConnectionManager {
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           this.persistWorkingServer(candidate.url, candidate.channel);
+          if (typeof data?.commandSigningSecret === 'string' && data.commandSigningSecret.length >= 24) {
+            const curSecret = creds.commandSigningSecret || this.config.commandSigningSecret;
+            if (curSecret !== data.commandSigningSecret) {
+              creds.commandSigningSecret = data.commandSigningSecret;
+              this.config.commandSigningSecret = data.commandSigningSecret;
+              try {
+                if (typeof this.saveServerCredential === 'function') {
+                  this.saveServerCredential(candidate.url, { ...creds, commandSigningSecret: data.commandSigningSecret });
+                }
+              } catch {}
+            }
+          }
           if (Array.isArray(data?.pendingCommands)) {
             data.pendingCommands = data.pendingCommands.map((cmd) => ({
               ...cmd,
               _serverUrl: candidate.url,
               _serverChannel: candidate.channel,
               _serverDeviceId: creds.deviceId || this.config.deviceId,
-              _serverSecret: creds.commandSigningSecret || this.config.commandSigningSecret
+              _serverSecret: data?.commandSigningSecret || creds.commandSigningSecret || this.config.commandSigningSecret
             }));
           }
           return { ok: true, status: res.status, channel: candidate.channel, serverUrl: candidate.url, data };

@@ -16,13 +16,15 @@ try {
 
 const DEFAULT_PORT = 3000;
 const DEFAULT_CLOUD_URL = 'https://ngah.vercel.app';
+const SHARED_CLOUD_RUN_URL = 'https://ais-pre-7wkppak7c63am6ebvulppu-481160813332.europe-west2.run.app';
 const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-config.json');
 const HUB_STATE_FILE = () => path.join(app.getPath('userData'), 'hub-state.json');
 const DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
 
 function isDeadEphemeralUrl(url) {
   const s = String(url || '').toLowerCase();
-  return s.includes('ais-pre-') || s.includes('ais-dev-');
+  // Block only auth-gated ais-dev- preview containers; keep ais-pre- (persistent WebSocket Cloud Run hub) allowed!
+  return s.includes('ais-dev-');
 }
 
 function readHubState() {
@@ -342,6 +344,11 @@ async function startLocalServer(port) {
 
   lastServerError = '';
   const activeCfg = readConfig();
+  const detectedLanIps = getLanIps();
+  const detectedLanUrl = detectedLanIps.length > 0 ? `http://${detectedLanIps[0]}:${port}` : '';
+  // Always keep Hybrid Cloud Sync enabled unless user explicitly selected pure offline_only,
+  // so Local LAN (0-quota for lab PCs) + Cloud (Vercel/Home PCs) + Google Drive stay unified!
+  const hybridSyncFlag = activeCfg.mode === 'offline_only' ? '0' : '1';
   serverProcess = spawn(process.execPath, [path.join(runtimeDir, 'server.cjs')], {
     cwd: runtimeDir,
     env: {
@@ -351,7 +358,8 @@ async function startLocalServer(port) {
       PORT: String(port),
       DEFAULT_APP_PORT: String(port),
       NAGAH_LOCAL_DATA_DIR: dataPath,
-      NAGAH_HYBRID_SYNC: activeCfg.mode === 'local' ? '0' : '1',
+      NAGAH_HYBRID_SYNC: hybridSyncFlag,
+      ...(detectedLanUrl ? { NAGAH_LOCAL_LAN_URL: detectedLanUrl } : {}),
       NAGAH_CLOUD_URL: normalizeUrl(activeCfg.cloudUrl || DEFAULT_CLOUD_URL)
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -410,12 +418,27 @@ async function navigateToActiveMode() {
     // Start local LAN server silently in background so lab PCs on http://<LAN_IP>:3000/lab work zero-touch
     startLocalServer(port).catch(() => {});
     showSplashScreen('جاري التحقق السريع من المنصة السحابية...');
-    // Fast 2-second probe: if cloud returns 404 or times out, fall back silently and immediately to local LAN
-    const cloudReachable = await probeUrlHealth(cloudTarget, 2000);
-    if (cloudReachable) {
-      writeHubState({ lastWorkingServerUrl: cloudTarget, lastWorkingChannel: 'cloud' });
-      await mainWindow.loadURL(buildViewUrl(cloudTarget, cfg.defaultView));
-      return;
+    // Prefer the single persistent Cloud Run WebSocket hub (ais-pre-) over stateless Vercel when using default cloud mode
+    const cloudCandidates = [];
+    const seenCloud = new Set();
+    const pushCloud = (u) => {
+      const cleanU = String(u || '').trim().replace(/\/+$/, '');
+      if (!cleanU || isDeadEphemeralUrl(cleanU) || seenCloud.has(cleanU)) return;
+      seenCloud.add(cleanU);
+      cloudCandidates.push(cleanU);
+    };
+    if (cloudTarget && cloudTarget !== DEFAULT_CLOUD_URL) {
+      pushCloud(cloudTarget);
+    }
+    pushCloud(SHARED_CLOUD_RUN_URL);
+    pushCloud(cloudTarget || DEFAULT_CLOUD_URL);
+    for (const candidate of cloudCandidates) {
+      const cloudReachable = await probeUrlHealth(candidate, 2200);
+      if (cloudReachable) {
+        writeHubState({ lastWorkingServerUrl: candidate, lastWorkingChannel: 'cloud' });
+        await mainWindow.loadURL(buildViewUrl(candidate, cfg.defaultView));
+        return;
+      }
     }
     // Silent fallback to local LAN server
     const existingLan = await discoverExistingLocalOrLanServer(port);
@@ -1016,6 +1039,39 @@ function registerIpc() {
     openSettingsWindow();
     return true;
   });
+  ipcMain.handle('nagah:open-lan-firewall', async () => {
+    const cfg = readConfig();
+    const port = Number(cfg.port) || DEFAULT_PORT;
+    if (process.platform !== 'win32') {
+      return { ok: true, message: `منفذ الشبكة المحلية (${port}) جاهز على هذا النظام.` };
+    }
+    try {
+      const cmd = [
+        `netsh advfirewall firewall delete rule name="Nagah Lab Server TCP ${port}" >nul 2>&1`,
+        `netsh advfirewall firewall add rule name="Nagah Lab Server TCP ${port}" dir=in action=allow protocol=TCP localport=${port} profile=any`,
+        `netsh advfirewall firewall delete rule name="Nagah Lab Discovery UDP 47822" >nul 2>&1`,
+        `netsh advfirewall firewall add rule name="Nagah Lab Discovery UDP 47822" dir=in action=allow protocol=UDP localport=47822 profile=any`
+      ].join(' & ');
+      const psScript = `Start-Process cmd -ArgumentList '/c ${cmd.replace(/'/g, "''")}' -Verb RunAs -WindowStyle Hidden -Wait`;
+      await new Promise((resolve, reject) => {
+        const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
+          windowsHide: true,
+          stdio: 'ignore'
+        });
+        child.on('error', reject);
+        child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))));
+      });
+      return {
+        ok: true,
+        message: `تم فتح منافذ المعمل (TCP ${port} و UDP 47822) في Windows Firewall بنجاح ✅ — أعد فتح تطبيق المعمل الآن ليربط فوراً محلياً!`
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `تعذر فتح المنفذ تلقائياً (اضغط "نعم" عند ظهور رسالة صلاحية المسؤول): ${err?.message || err}`
+      };
+    }
+  });
   ipcMain.handle('nagah:win-minimize', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
     return true;
@@ -1101,7 +1157,7 @@ function registerIpc() {
       const centerX = curBounds.x + Math.round(curBounds.width / 2);
       const centerY = curBounds.y + Math.round(curBounds.height / 2);
       const isExpanded = Boolean(expanded);
-      const targetSize = isExpanded ? 316 : 80;
+      const targetSize = isExpanded ? 284 : 64;
       const nextX = Math.max(
         area.x + 4,
         Math.min(area.x + area.width - targetSize - 4, centerX - Math.round(targetSize / 2))
@@ -1122,8 +1178,8 @@ function registerIpc() {
       const curBounds = bubbleWindow.getBounds();
       const cx = curBounds.x + Math.round(curBounds.width / 2);
       const cy = curBounds.y + Math.round(curBounds.height / 2);
-      const s = 80;
-      bubbleWindow.setBounds({ x: cx - 40, y: cy - 40, width: s, height: s }, false);
+      const s = 64;
+      bubbleWindow.setBounds({ x: cx - 32, y: cy - 32, width: s, height: s }, false);
       return { ok: true, collapsed: true };
     } catch {
       return { ok: false };
@@ -1137,7 +1193,7 @@ function registerIpc() {
       const curBounds = bubbleWindow.getBounds();
       const cx = curBounds.x + Math.round(curBounds.width / 2);
       const cy = curBounds.y + Math.round(curBounds.height / 2);
-      const s = mode === 'expanded' ? 316 : 80;
+      const s = mode === 'expanded' ? 284 : 64;
       const half = Math.round(s / 2);
       bubbleWindow.setBounds({
         x: Math.max(area.x + 4, Math.min(area.x + area.width - s - 4, cx - half)),
@@ -1460,16 +1516,21 @@ function createFloatingBubbleWindow(showImmediately = false) {
   }
   const primaryDisplay = screen.getPrimaryDisplay();
   const area = primaryDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
-  const bubbleSize = 80;
+  const bubbleSize = 64;
 
   bubbleWindow = new BrowserWindow({
     width: bubbleSize,
     height: bubbleSize,
     x: area.x + 28,
     y: area.y + Math.max(100, Math.round(area.height * 0.62)),
+    title: '',
     frame: false,
+    thickFrame: false,
     transparent: true,
     resizable: false,
+    maximizable: false,
+    minimizable: false,
+    autoHideMenuBar: true,
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false,
@@ -1481,6 +1542,10 @@ function createFloatingBubbleWindow(showImmediately = false) {
       nodeIntegration: false
     }
   });
+  try {
+    bubbleWindow.setMenu(null);
+    bubbleWindow.setMenuBarVisibility(false);
+  } catch {}
 
   try {
     bubbleWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });

@@ -1260,6 +1260,23 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       return;
     }
     if (!isStudentMode && toolId === 'class_switcher') {
+      const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+      if (desktopBridge && (desktopBridge.minimizeToFloatingToolbar || desktopBridge.showFloatingToolbar)) {
+        const nextPinned = !isPinned;
+        setIsPinned(nextPinned);
+        if (nextPinned) {
+          desktopBridge.setBubblePinned?.(true);
+          desktopBridge.showFloatingToolbar?.();
+          showToast('تم تشغيل وفصل الزر العائم فوق كل البرامج (اضغط مرة أخرى لإخفائه)', 'success');
+        } else {
+          desktopBridge.setBubblePinned?.(false);
+          desktopBridge.hideFloatingToolbar?.();
+          showToast('تم إخفاء الزر العائم الخارجي', 'info');
+        }
+        audioService.playChime([700, 900]);
+        setIsIsOpen(false);
+        return;
+      }
       syncBranchStudents(activeBranchId, true, true);
       setActiveTool(prev => prev === 'class_switcher' ? 'none' : 'class_switcher');
       audioService.playChime([700, 900]);
@@ -1417,7 +1434,16 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     }
     return [
       { id: 'points', label: 'منح النجوم ⭐️', category: 'تفاعل', shortcut: 'Alt+A', icon: Star, textColor: 'text-amber-500 dark:text-amber-400' },
-      { id: 'class_switcher', label: 'فصل 👥', category: 'المجموعة', shortcut: 'Alt+G', icon: Layers, textColor: 'text-cyan-600 dark:text-cyan-400' },
+      {
+        id: 'class_switcher',
+        label: typeof window !== 'undefined' && (window as any).nagahDesktop
+          ? (isPinned ? 'إخفاء الزر العائم 🫧' : 'تشغيل/فصل الزر العائم 🫧')
+          : 'فصل 👥',
+        category: 'الزر العائم',
+        shortcut: 'Alt+G',
+        icon: Layers,
+        textColor: 'text-cyan-600 dark:text-cyan-400'
+      },
       { id: 'quick_question', label: 'سؤال سريع ⚡', category: 'تفاعل', shortcut: '', icon: Zap, textColor: 'text-sky-600 dark:text-sky-400' },
       { id: 'wheel', label: 'عجلة الحظ 🎡', category: 'تفاعل', shortcut: 'Alt+R', icon: RotateCw, textColor: 'text-amber-600 dark:text-yellow-400' },
       { id: 'pen', label: 'قلم 🖊️', category: 'رسم', shortcut: 'Alt+P', icon: PenTool, textColor: 'text-rose-500 dark:text-red-400' },

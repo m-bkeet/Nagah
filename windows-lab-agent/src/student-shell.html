@@ -266,6 +266,7 @@
     <button id="btnMinimizeWindow" class="ftc-btn" type="button" title="تصغير إلى الزر العائم">🗕</button>
     <button id="btnToggleMaximize" class="ftc-btn" type="button" title="تکبير / استعادة الشاشة">🗖</button>
     <button id="btnReturnHome" class="ftc-btn" type="button" title="العودة للرئيسية">↩</button>
+    <button id="btnCloseWindow" class="ftc-btn" type="button" title="إغلاق نافذة المعمل" style="color:#fda4af;">✕</button>
   </div>
 
   <div class="frame-wrap">
@@ -1095,6 +1096,15 @@
         loadPortalUrl(home, true);
       }
     };
+    const btnCloseWindow = document.getElementById('btnCloseWindow');
+    if (btnCloseWindow) {
+      btnCloseWindow.onclick = async () => {
+        const res = await window.nagahLabAgent?.closeWindow?.();
+        if (res && res.ok === false && res.error) {
+          showToast('لا يمكن الإغلاق الآن', res.error);
+        }
+      };
+    }
 
     // Retry connection button on lock screen
     btnRetryConn.onclick = async () => {

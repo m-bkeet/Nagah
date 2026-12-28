@@ -705,6 +705,28 @@ ipcMain.handle('nagah-agent:toggle-maximize', () => {
   return { ok: false };
 });
 
+ipcMain.handle('nagah-agent:close-window', () => {
+  if (APP_ROLE === 'lab' && !isLabUnlocked) {
+    return { ok: false, error: 'الجهاز مقفل حالياً — فك القفل أولاً أو استخدم رمز الصيانة' };
+  }
+  try {
+    if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+      bubbleWindow.destroy();
+    }
+  } catch {}
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setKiosk(false);
+      mainWindow.setFullScreen(false);
+      mainWindow.setAlwaysOnTop(false);
+      mainWindow.setClosable(true);
+      mainWindow.destroy();
+    }
+  } catch {}
+  app.quit();
+  return { ok: true };
+});
+
 ipcMain.handle('nagah-agent:hide-bubble', () => {
   agentBubbleUserDismissed = true;
   stopAgentBubbleKeepAlive();

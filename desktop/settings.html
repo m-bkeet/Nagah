@@ -78,6 +78,7 @@
     <div id="studentUrls"></div>
     <div class="row" style="margin-top:8px;">
       <button class="success" id="copyBtn">نسخ رابط المعمل للطلاب</button>
+      <button class="primary" id="firewallBtn">🛡️ فتح منفذ المعمل في Firewall</button>
       <button class="secondary" id="restartBtn">إعادة تشغيل السيرفر</button>
     </div>
     <p style="margin-top:10px;font-size:11px;color:#94a3b8;" id="metaInfo"></p>
@@ -187,6 +188,12 @@
     document.getElementById('copyBtn').onclick = async () => {
       await api.copyText(firstStudentUrl);
       statusMsg.textContent = 'تم نسخ رابط المعمل (LAN) إلى الحافظة ✓';
+    };
+
+    document.getElementById('firewallBtn').onclick = async () => {
+      statusMsg.textContent = 'جاري فتح منافذ المعمل في Windows Firewall (اضغط "نعم" في نافذة الصلاحية)...';
+      const res = await api.openLanFirewall();
+      statusMsg.textContent = res.ok ? res.message : (res.error || 'تعذر فتح المنفذ');
     };
 
     document.getElementById('restartBtn').onclick = async () => {

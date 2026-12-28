@@ -45,6 +45,7 @@ import {
   touchLabAgentSession,
   authenticateLabAgentToken,
   revokeLabAgentDevice,
+  deleteLabAgentDevice,
   processLabAgentHeartbeat,
   enqueueSignedLabCommand,
   acknowledgeLabCommandExecution,
@@ -508,6 +509,20 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     return res.json({ success: true });
   });
 
+  apiRouter.delete('/lab-agents/:deviceId', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
+    await syncLabAgentsHubFromCloud(true);
+    const ok = deleteLabAgentDevice(String(req.params.deviceId || ''), {
+      id: req.user!.id,
+      name: req.user!.fullName || req.user!.username,
+      role: req.user!.role
+    });
+    if (!ok) {
+      return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
+    }
+    await persistLabAgentsHubToCloud(true);
+    return res.json({ success: true });
+  });
+
   apiRouter.put('/lab-agents/:deviceId', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
     await syncLabAgentsHubFromCloud(true);
     const { machineName, labSeatLabel, labName, branchId, branchName } = req.body || {};
@@ -765,6 +780,15 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!dev) {
       return res.status(401).json({ success: false, error: '401 Unauthorized: الجهاز غير مسجل أو تم إلغاء صلاحيته.' });
     }
+    // Self-heal agents enrolled before unified cloud HMAC signing key: returning 401 once triggers
+    // Nagah-Lab's built-in auto-enroll retry so it immediately receives the shared commandSigningSecret!
+    if (!dev.commandSigningSecret) {
+      return res.status(401).json({
+        success: false,
+        reenrollRequired: true,
+        error: '401 Key Sync Required: جاري مزامنة مفتاح الأوامر الموحد تلقائياً.'
+      });
+    }
     const result = processLabAgentHeartbeat(deviceId, req.body || {});
     if (!result) {
       return res.status(403).json({ success: false, error: '403 Forbidden' });
@@ -773,7 +797,14 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       await persistLabAgentsHubToCloud(true);
     }
     const lockPause = getLabLockPauseState(dev.branchId || 'all');
-    return res.json({ success: true, policy: result.policy, pendingCommands: result.pendingCommands, releaseManifest: result.releaseManifest, lockPause });
+    return res.json({
+      success: true,
+      policy: result.policy,
+      pendingCommands: result.pendingCommands,
+      releaseManifest: result.releaseManifest,
+      lockPause,
+      commandSigningSecret: dev.commandSigningSecret
+    });
   });
 
   apiRouter.post('/lab-agents/agent/command-ack', agentHeartbeatLimiter, async (req: Request, res: Response) => {

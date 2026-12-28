@@ -811,20 +811,46 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
       const json = await res.json();
       if (json) {
-        const sig = JSON.stringify({ q: json.data || null, ext: json.externalActivity || null });
-        if (sig !== lastLabStateSigRef.current) {
-          lastLabStateSigRef.current = sig;
-          setActiveQuickQuestion(json.data || null);
-          setActiveBroadcast(json.externalActivity || null);
-          if (json.externalActivity) {
-            if (json.externalActivity.gamePin) {
-              setExternalPin(json.externalActivity.gamePin);
+        const hydrationPending = Boolean(json.hydrationPending);
+        const incomingQ = json.data || null;
+        const incomingExt = json.externalActivity || null;
+        if (!hydrationPending || incomingQ || incomingExt) {
+          const sig = JSON.stringify({ q: incomingQ, ext: incomingExt });
+          if (sig !== lastLabStateSigRef.current) {
+            lastLabStateSigRef.current = sig;
+            if (!hydrationPending || incomingQ) {
+              setActiveQuickQuestion((prev: any) => {
+                if (incomingQ) return incomingQ;
+                // Only clear an active question if it wasn't just created within the last 8s (guards Vercel multi-Lambda lag)
+                if (prev && Date.now() - Number(prev.updatedAt || prev.createdAt || 0) < 8000) return prev;
+                return null;
+              });
             }
-            if (json.externalActivity.platform) {
-              setExternalPlatform(json.externalActivity.platform);
+            if (!hydrationPending || incomingExt) {
+              setActiveBroadcast((prev: any) => {
+                if (incomingExt) {
+                  if (prev && Number(incomingExt.updatedAt || 0) > 0 && Number(incomingExt.updatedAt || 0) < Number(prev.updatedAt || 0)) {
+                    return prev;
+                  }
+                  return incomingExt;
+                }
+                // Guard against cold Lambda flipping the RED "إيقاف البث" button back to BLUE right after broadcasting
+                if (prev && Date.now() - Number(prev.updatedAt || prev.startedAt || 0) < 12000) {
+                  return prev;
+                }
+                return null;
+              });
             }
-            if (json.externalActivity.examId) {
-              setSelectedExamId((prev) => prev || String(json.externalActivity.examId));
+            if (incomingExt) {
+              if (incomingExt.gamePin) {
+                setExternalPin(incomingExt.gamePin);
+              }
+              if (incomingExt.platform) {
+                setExternalPlatform(incomingExt.platform);
+              }
+              if (incomingExt.examId) {
+                setSelectedExamId((prev) => prev || String(incomingExt.examId));
+              }
             }
           }
         }
@@ -1150,14 +1176,26 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
     }
 
+    const nowMs = Date.now();
     return (devices || []).filter((d: any) => {
       if (!d || (!d.isOnline && d.status !== 'online' && d.status !== 'locked')) return false;
       if (!(d.currentTraineeId || d.currentTraineeCode || d.currentTraineeName)) return false;
+      // Ignore stale devices whose last heartbeat is older than 5 minutes so yesterday's sessions never pollute live counts
+      if (d.lastHeartbeat) {
+        const hbMs = Date.parse(String(d.lastHeartbeat));
+        if (Number.isFinite(hbMs) && hbMs > 0 && nowMs - hbMs > 5 * 60 * 1000 && !d.wsOnline) {
+          return false;
+        }
+      }
       const devId = d.currentTraineeId ? String(d.currentTraineeId) : '';
       const devCode = d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : '';
       const devBranch = d.branchId && d.branchId !== 'global' ? String(d.branchId) : '';
       const isGuest = Boolean((devId && guestIdSet.has(devId)) || (devCode && guestCodeSet.has(devCode)));
-      if (branchFiltered) {
+      const isFreshPulse = Boolean(
+        d.wsOnline ||
+          (d.lastHeartbeat && Number.isFinite(Date.parse(String(d.lastHeartbeat))) && nowMs - Date.parse(String(d.lastHeartbeat)) <= 3 * 60 * 1000)
+      );
+      if (branchFiltered && !isFreshPulse) {
         if (devBranch && devBranch !== activeBranchId && !isGuest) return false;
         const matched = trainees.find(t => (devId && String(t.id) === devId) || (devCode && String(t.code || '').trim().toUpperCase() === devCode));
         if (matched?.branchId && matched.branchId !== activeBranchId && !isGuest) {
@@ -5057,13 +5095,25 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 </div>
 
                 {activeQuickQuestion && (
-                  <button
-                    onClick={handleClearQuestion}
-                    className="px-3 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>سؤال جديد</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleClearQuestion}
+                      className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 rounded-xl text-xs font-black flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                      title="إنهاء البث وإخفاء السؤال فوراً من شاشات جميع الطلاب"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>إغلاق السؤال عند الطلاب</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearQuestion}
+                      className="px-3 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>سؤال جديد</span>
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -5400,6 +5450,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <div className="flex items-center gap-2 flex-wrap">
                     {!activeQuickQuestion.closed && !activeQuickQuestion.revealed && (
                       <button
+                        type="button"
                         onClick={handleCloseVoting}
                         className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/40 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer"
                       >
@@ -5409,6 +5460,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     )}
 
                     <button
+                      type="button"
+                      onClick={handleClearQuestion}
+                      className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>إنهاء البث وإغلاق السؤال عند الطلاب</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={handleClearQuestion}
                       className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer"
                     >
@@ -6624,6 +6685,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             trainerName={scopedTrainer?.name || user?.fullName || 'المحاضر'}
             branchId={activeBranchId || 'global'}
             presentCount={presentCount}
+            onlineDevicesCount={onlineLabDevices.length}
             students={currentGroupTrainees.map((t) => ({
               id: t.id,
               code: t.code,

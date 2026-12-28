@@ -497,7 +497,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         }
         nhInactiveStreakRef.current = 0;
       } else if (hasActiveRoom) {
-        if (incomingClosedTs === 0 || incomingClosedTs < lastNhAppliedRef.current.updatedAt) {
+        if (incomingClosedTs > 0 && incomingClosedTs < lastNhAppliedRef.current.updatedAt) {
           return;
         }
         nhInactiveStreakRef.current += 1;
@@ -516,7 +516,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         questionIndex: 0,
         questionEpoch: 0
       };
-      setNagahHootState(nhData || null);
+      setNagahHootState(null);
       setIsNagahHootOpen(false);
       nagahHootDismissedRoomRef.current = '';
       setNagahHootDismissedRoomId('');
@@ -525,22 +525,41 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     nhInactiveStreakRef.current = 0;
     const nextRoomId = String(nhData.roomId || '');
     const nextUpdatedAt = Number(nhData.updatedAt || 0);
-    if (
-      nextRoomId &&
-      nextRoomId === lastNhAppliedRef.current.roomId &&
-      nextUpdatedAt > 0 &&
-      nextUpdatedAt < lastNhAppliedRef.current.updatedAt
-    ) {
-      return;
+    const nextQIdx = Number(nhData.currentQuestionIndex ?? 0);
+    const nextEpoch = Number(nhData.questionEpoch ?? 0);
+    const nextStage = String(nhData.stage || 'lobby');
+    const stageRank: Record<string, number> = {
+      lobby: 0,
+      get_ready: 1,
+      read_question: 2,
+      read_options: 3,
+      question: 4,
+      reveal_answer: 5,
+      leaderboard: 6,
+      podium: 7
+    };
+    if (nextRoomId && nextRoomId === lastNhAppliedRef.current.roomId) {
+      if (nextUpdatedAt > 0 && nextUpdatedAt < lastNhAppliedRef.current.updatedAt) {
+        return;
+      }
+      if (nextEpoch < lastNhAppliedRef.current.questionEpoch) return;
+      if (nextEpoch === lastNhAppliedRef.current.questionEpoch && nextQIdx < lastNhAppliedRef.current.questionIndex) return;
+      if (
+        nextEpoch === lastNhAppliedRef.current.questionEpoch &&
+        nextQIdx === lastNhAppliedRef.current.questionIndex &&
+        (stageRank[nextStage] ?? 0) < (stageRank[lastNhAppliedRef.current.stage] ?? 0)
+      ) {
+        return;
+      }
     }
     const prevChimed = lastNhAppliedRef.current.chimedRoomId;
     lastNhAppliedRef.current = {
       roomId: nextRoomId || lastNhAppliedRef.current.roomId,
       updatedAt: Math.max(nextUpdatedAt, lastNhAppliedRef.current.updatedAt),
       chimedRoomId: prevChimed,
-      stage: String(nhData.stage || 'lobby'),
-      questionIndex: Number(nhData.currentQuestionIndex ?? 0),
-      questionEpoch: Number(nhData.questionEpoch ?? 0)
+      stage: nextStage,
+      questionIndex: nextQIdx,
+      questionEpoch: nextEpoch
     };
     setNagahHootState(nhData);
     if (typeof nhData.timerSeconds === 'number') {
@@ -1332,6 +1351,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         }
         if (event === 'nagahhoot:state') {
           applyNagahHootState(data);
+          return;
+        }
+        if (event === 'nagahhoot:closed') {
+          applyNagahHootState({
+            isActive: false,
+            closedByHost: true,
+            updatedAt: Number(data?.ts || Date.now())
+          });
           return;
         }
         if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
@@ -5860,7 +5887,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               })
                 .then((r) => r.json())
                 .then((json) => {
-                  if (json?.success && json?.state) setNagahHootState(json.state);
+                  if (json?.success && json?.state) applyNagahHootState(json.state);
                 })
                 .catch(() => {});
               return true;

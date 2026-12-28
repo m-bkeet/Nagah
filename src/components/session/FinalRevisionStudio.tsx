@@ -667,6 +667,13 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       });
     }
 
+    const qTypeNorm = String(liveArena?.question?.type || '').trim().toLowerCase();
+    const dynamicRescuePts =
+      qTypeNorm === 'true_false' || qTypeNorm === 'tf'
+        ? 1
+        : qTypeNorm === 'complete' || qTypeNorm === 'fill_blanks' || qTypeNorm === 'fill_blank' || qTypeNorm === 'short_answer'
+        ? 7
+        : 5;
     const rescueMap = (liveArena?.peerRescueAnswers || liveArena?.rescueAnswers || {}) as Record<string, any>;
     Object.values(rescueMap).forEach((ans: any) => {
       if (ans?.isCorrect && ans?.studentCode) {
@@ -675,8 +682,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           `rescue_win:${qId}:${rCode}`,
           rCode,
           String(ans.studentName || rCode),
-          5,
-          'إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+5)'
+          dynamicRescuePts,
+          `إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+${dynamicRescuePts})`
         );
       }
     });
@@ -970,6 +977,13 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   const handleAwardAllRescuers = () => {
     if (!onAwardPointsToStudent) return;
     const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '');
+    const qTypeNorm = String(liveArena?.question?.type || '').trim().toLowerCase();
+    const dynamicRescuePts =
+      qTypeNorm === 'true_false' || qTypeNorm === 'tf'
+        ? 1
+        : qTypeNorm === 'complete' || qTypeNorm === 'fill_blanks' || qTypeNorm === 'fill_blank' || qTypeNorm === 'short_answer'
+        ? 7
+        : 5;
     const answers = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>).filter((a) => a.isCorrect);
     if (answers.length === 0) {
       onShowToast('لا توجد إجابات إنقاذ صحيحة بعد', 'info');
@@ -980,14 +994,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       const rCode = String(a.studentCode || '').toUpperCase();
       const key = `rescue_win:${qId}:${rCode}`;
       if (!autoCreditedKeysRef.current.has(key)) {
-        creditStudentOnce(key, rCode, a.studentName, 5, 'إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+5)');
+        creditStudentOnce(key, rCode, a.studentName, dynamicRescuePts, `إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+${dynamicRescuePts})`);
         newlyCredited++;
       }
     });
     onShowToast(
       newlyCredited > 0
-        ? `تم منح +5 نقاط لـ ${newlyCredited} بطل!`
-        : `تم احتساب +5 تلقائياً لجميع الأبطال (${answers.length}) بالفعل ✓`,
+        ? `تم منح +${dynamicRescuePts} ${dynamicRescuePts === 1 ? 'نقطة' : 'نقاط'} لـ ${newlyCredited} بطل!`
+        : `تم احتساب +${dynamicRescuePts} تلقائياً لجميع الأبطال (${answers.length}) بالفعل ✓`,
       'success'
     );
   };
@@ -1219,17 +1233,31 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[18px] border-t-amber-500 drop-shadow" />
                   <svg
                     viewBox="0 0 220 220"
-                    className="w-full h-full drop-shadow-md"
+                    className="w-full h-full drop-shadow-[0_12px_22px_rgba(15,23,42,0.35)]"
                     style={{
                       transform: `rotate(${wheelRotation}deg)`,
                       transition: isSpinning ? 'transform 3.2s cubic-bezier(0.16, 0.88, 0.22, 1)' : 'none'
                     }}
                   >
+                    <defs>
+                      <linearGradient id="revRimGold1" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#fde68a" />
+                        <stop offset="45%" stopColor="#f59e0b" />
+                        <stop offset="100%" stopColor="#b45309" />
+                      </linearGradient>
+                      <radialGradient id="revHub3d1" cx="35%" cy="30%" r="70%">
+                        <stop offset="0%" stopColor="#ffffff" />
+                        <stop offset="70%" stopColor="#e0e7ff" />
+                        <stop offset="100%" stopColor="#c7d2fe" />
+                      </radialGradient>
+                    </defs>
+                    <circle cx="110" cy="110" r="108" fill="url(#revRimGold1)" />
+                    <circle cx="110" cy="110" r="101" fill="#0f172a" />
                     {wheelStudents.length === 0 ? (
-                      <circle cx="110" cy="110" r="102" fill="#e2e8f0" />
+                      <circle cx="110" cy="110" r="99" fill="#e2e8f0" />
                     ) : wheelStudents.length === 1 ? (
                       <>
-                        <circle cx="110" cy="110" r="102" fill="#2563eb" />
+                        <circle cx="110" cy="110" r="99" fill="#2563eb" />
                         <text x="110" y="114" textAnchor="middle" fill="#ffffff" fontSize="13" fontWeight="900">
                           {shortFirstName(wheelStudents[0].fullName)}
                         </text>
@@ -1241,34 +1269,41 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         const end = start + slice;
                         const mid = start + slice / 2;
                         const rad = ((mid - 90) * Math.PI) / 180;
-                        const tx = 110 + 64 * Math.cos(rad);
-                        const ty = 110 + 64 * Math.sin(rad);
+                        const tx = 110 + 61 * Math.cos(rad);
+                        const ty = 110 + 61 * Math.sin(rad);
+                        const radialAngle = mid > 180 ? mid - 270 : mid - 90;
+                        const pegRad = ((start - 90) * Math.PI) / 180;
+                        const px = 110 + 104 * Math.cos(pegRad);
+                        const py = 110 + 104 * Math.sin(pegRad);
                         return (
                           <g key={st.id || idx}>
                             <path
-                              d={describeSlice(110, 110, 102, start, end)}
+                              d={describeSlice(110, 110, 99, start, end)}
                               fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
-                              stroke="#ffffff"
-                              strokeWidth="1.8"
+                              stroke="rgba(255,255,255,0.85)"
+                              strokeWidth="1.5"
                             />
                             <text
                               x={tx}
                               y={ty}
                               fill="#ffffff"
-                              fontSize={wheelStudents.length > 10 ? '8.5' : '10.5'}
-                              fontWeight="800"
+                              fontSize={wheelStudents.length > 12 ? '7.5' : wheelStudents.length > 8 ? '8.8' : '10.2'}
+                              fontWeight="900"
                               textAnchor="middle"
                               dominantBaseline="middle"
-                              transform={`rotate(${mid}, ${tx}, ${ty})`}
+                              style={{ paintOrder: 'stroke', stroke: 'rgba(15,23,42,0.55)', strokeWidth: '2px' }}
+                              transform={`rotate(${radialAngle}, ${tx}, ${ty})`}
                             >
                               {shortFirstName(st.fullName)}
                             </text>
+                            <circle cx={px} cy={py} r="2.2" fill="#fef9c3" stroke="#92400e" strokeWidth="0.7" />
                           </g>
                         );
                       })
                     )}
-                    <circle cx="110" cy="110" r="20" fill="#ffffff" stroke="#f59e0b" strokeWidth="3.5" />
-                    <text x="110" y="114" textAnchor="middle" fill="#4f46e5" fontSize="10" fontWeight="900">
+                    <circle cx="110" cy="110" r="99" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.5" />
+                    <circle cx="110" cy="110" r="22" fill="url(#revHub3d1)" stroke="url(#revRimGold1)" strokeWidth="4" />
+                    <text x="110" y="114" textAnchor="middle" fill="#312e81" fontSize="10.5" fontWeight="900">
                       GO
                     </text>
                   </svg>
@@ -2210,17 +2245,31 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[16px] border-l-transparent border-r-[16px] border-r-transparent border-t-[28px] border-t-amber-500 drop-shadow-lg" />
                     <svg
                       viewBox="0 0 220 220"
-                      className="w-full h-full drop-shadow-2xl"
+                      className="w-full h-full drop-shadow-[0_18px_32px_rgba(15,23,42,0.42)]"
                       style={{
                         transform: `rotate(${wheelRotation}deg)`,
                         transition: isSpinning ? 'transform 3.2s cubic-bezier(0.16, 0.88, 0.22, 1)' : 'none'
                       }}
                     >
+                      <defs>
+                        <linearGradient id="revRimGold2" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#fde68a" />
+                          <stop offset="45%" stopColor="#f59e0b" />
+                          <stop offset="100%" stopColor="#b45309" />
+                        </linearGradient>
+                        <radialGradient id="revHub3d2" cx="35%" cy="30%" r="70%">
+                          <stop offset="0%" stopColor="#ffffff" />
+                          <stop offset="70%" stopColor="#e0e7ff" />
+                          <stop offset="100%" stopColor="#c7d2fe" />
+                        </radialGradient>
+                      </defs>
+                      <circle cx="110" cy="110" r="108" fill="url(#revRimGold2)" />
+                      <circle cx="110" cy="110" r="101" fill="#0f172a" />
                       {wheelStudents.length === 0 ? (
-                        <circle cx="110" cy="110" r="102" fill="#e2e8f0" />
+                        <circle cx="110" cy="110" r="99" fill="#e2e8f0" />
                       ) : wheelStudents.length === 1 ? (
                         <>
-                          <circle cx="110" cy="110" r="102" fill="#2563eb" />
+                          <circle cx="110" cy="110" r="99" fill="#2563eb" />
                           <text x="110" y="114" textAnchor="middle" fill="#ffffff" fontSize="14" fontWeight="900">
                             {shortFirstName(wheelStudents[0].fullName)}
                           </text>
@@ -2232,34 +2281,41 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           const end = start + slice;
                           const mid = start + slice / 2;
                           const rad = ((mid - 90) * Math.PI) / 180;
-                          const tx = 110 + 64 * Math.cos(rad);
-                          const ty = 110 + 64 * Math.sin(rad);
+                          const tx = 110 + 61 * Math.cos(rad);
+                          const ty = 110 + 61 * Math.sin(rad);
+                          const radialAngle = mid > 180 ? mid - 270 : mid - 90;
+                          const pegRad = ((start - 90) * Math.PI) / 180;
+                          const px = 110 + 104 * Math.cos(pegRad);
+                          const py = 110 + 104 * Math.sin(pegRad);
                           return (
                             <g key={st.id || idx}>
                               <path
-                                d={describeSlice(110, 110, 102, start, end)}
+                                d={describeSlice(110, 110, 99, start, end)}
                                 fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
-                                stroke="#ffffff"
-                                strokeWidth="1.8"
+                                stroke="rgba(255,255,255,0.85)"
+                                strokeWidth="1.5"
                               />
                               <text
                                 x={tx}
                                 y={ty}
                                 fill="#ffffff"
-                                fontSize={wheelStudents.length > 10 ? '8.5' : '10.5'}
+                                fontSize={wheelStudents.length > 12 ? '7.8' : wheelStudents.length > 8 ? '9' : '10.5'}
                                 fontWeight="900"
                                 textAnchor="middle"
                                 dominantBaseline="middle"
-                                transform={`rotate(${mid}, ${tx}, ${ty})`}
+                                style={{ paintOrder: 'stroke', stroke: 'rgba(15,23,42,0.55)', strokeWidth: '2px' }}
+                                transform={`rotate(${radialAngle}, ${tx}, ${ty})`}
                               >
                                 {shortFirstName(st.fullName)}
                               </text>
+                              <circle cx={px} cy={py} r="2.4" fill="#fef9c3" stroke="#92400e" strokeWidth="0.7" />
                             </g>
                           );
                         })
                       )}
-                      <circle cx="110" cy="110" r="21" fill="#ffffff" stroke="#f59e0b" strokeWidth="4" />
-                      <text x="110" y="114" textAnchor="middle" fill="#4f46e5" fontSize="10" fontWeight="900">
+                      <circle cx="110" cy="110" r="99" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.5" />
+                      <circle cx="110" cy="110" r="22" fill="url(#revHub3d2)" stroke="url(#revRimGold2)" strokeWidth="4" />
+                      <text x="110" y="114" textAnchor="middle" fill="#312e81" fontSize="10.5" fontWeight="900">
                         GO
                       </text>
                     </svg>
@@ -2325,44 +2381,47 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[14px] border-t-amber-500" />
                       <svg
                         viewBox="0 0 220 220"
-                        className="w-full h-full drop-shadow"
+                        className="w-full h-full drop-shadow-md"
                         style={{
                           transform: `rotate(${wheelRotation}deg)`,
                           transition: isSpinning ? 'transform 3.2s cubic-bezier(0.16, 0.88, 0.22, 1)' : 'none'
                         }}
                       >
+                        <circle cx="110" cy="110" r="107" fill="#f59e0b" />
                         {wheelStudents.map((st, idx) => {
                           const slice = 360 / Math.max(1, wheelStudents.length);
                           const start = idx * slice;
                           const end = start + slice;
                           const mid = start + slice / 2;
                           const rad = ((mid - 90) * Math.PI) / 180;
-                          const tx = 110 + 64 * Math.cos(rad);
-                          const ty = 110 + 64 * Math.sin(rad);
+                          const tx = 110 + 61 * Math.cos(rad);
+                          const ty = 110 + 61 * Math.sin(rad);
+                          const radialAngle = mid > 180 ? mid - 270 : mid - 90;
                           return (
                             <g key={st.id || idx}>
                               <path
-                                d={describeSlice(110, 110, 102, start, end)}
+                                d={describeSlice(110, 110, 99, start, end)}
                                 fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
-                                stroke="#ffffff"
-                                strokeWidth="1.8"
+                                stroke="rgba(255,255,255,0.85)"
+                                strokeWidth="1.5"
                               />
                               <text
                                 x={tx}
                                 y={ty}
                                 fill="#ffffff"
-                                fontSize={wheelStudents.length > 10 ? '8.5' : '10.5'}
-                                fontWeight="800"
+                                fontSize={wheelStudents.length > 10 ? '7.5' : '9.5'}
+                                fontWeight="900"
                                 textAnchor="middle"
                                 dominantBaseline="middle"
-                                transform={`rotate(${mid}, ${tx}, ${ty})`}
+                                style={{ paintOrder: 'stroke', stroke: 'rgba(15,23,42,0.5)', strokeWidth: '1.8px' }}
+                                transform={`rotate(${radialAngle}, ${tx}, ${ty})`}
                               >
                                 {shortFirstName(st.fullName)}
                               </text>
                             </g>
                           );
                         })}
-                        <circle cx="110" cy="110" r="20" fill="#ffffff" stroke="#f59e0b" strokeWidth="3.5" />
+                        <circle cx="110" cy="110" r="21" fill="#ffffff" stroke="#f59e0b" strokeWidth="3.5" />
                       </svg>
                     </div>
 

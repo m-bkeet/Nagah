@@ -1019,13 +1019,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         }
         nhInactiveStreakRef.current = 0;
       } else if (hasActiveRoom) {
-        // NEVER close an active NagahHoot room from a single cold/unhydrated Lambda response (updatedAt === 0 or stale/null)
-        if (incomingClosedTs === 0 || incomingClosedTs < lastNagahHootAppliedRef.current.updatedAt) {
+        // NEVER close an active NagahHoot room from a single cold/unhydrated Lambda response
+        if (incomingClosedTs > 0 && incomingClosedTs < lastNagahHootAppliedRef.current.updatedAt) {
           return;
         }
         nhInactiveStreakRef.current += 1;
-        // Tolerate transient Vercel Lambda cold starts / quota pauses without kicking students out mid-question
-        if (nhInactiveStreakRef.current < 10) {
+        // Tolerate brief transient cold starts while still closing reliably if host ended game
+        if (nhInactiveStreakRef.current < 4) {
           return;
         }
         nhInactiveStreakRef.current = 0;
@@ -1100,8 +1100,28 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       if (
         nextMastery === lastNagahHootAppliedRef.current.masteryRoundCount &&
         nextEpoch === lastNagahHootAppliedRef.current.questionEpoch &&
-        nextQIdx < lastNagahHootAppliedRef.current.questionIndex &&
-        nhData.stage !== 'lobby'
+        nextQIdx < lastNagahHootAppliedRef.current.questionIndex
+      ) {
+        return;
+      }
+      // Never roll back stage (e.g. question -> lobby avatar picker) within the same room/round/question!
+      const stageRank: Record<string, number> = {
+        lobby: 0,
+        get_ready: 1,
+        read_question: 2,
+        read_options: 3,
+        question: 4,
+        reveal_answer: 5,
+        leaderboard: 6,
+        podium: 7
+      };
+      const curRank = stageRank[String(nhSyncMetaRef.current.stage || 'lobby')] ?? 0;
+      const incRank = stageRank[String(nhData.stage || 'lobby')] ?? 0;
+      if (
+        nextMastery === lastNagahHootAppliedRef.current.masteryRoundCount &&
+        nextEpoch === lastNagahHootAppliedRef.current.questionEpoch &&
+        nextQIdx === lastNagahHootAppliedRef.current.questionIndex &&
+        incRank < curRank
       ) {
         return;
       }
@@ -1326,7 +1346,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const chimedNoticeStagesRef = useRef<Set<string>>(new Set());
   const [kioskConnectionStatus, setKioskConnectionStatus] = useState<'online' | 'reconnecting'>('online');
   const pulseInFlightRef = useRef<boolean>(false);
-  const clientLoggedInAtRef = useRef<number>(0);
+  const clientLoggedInAtRef = useRef<number>(
+    typeof window !== 'undefined' ? Number(sessionStorage.getItem('nagah_lab_logged_in_at') || 0) || 0 : 0
+  );
   const loginGenerationRef = useRef<number>(0);
   const inputFieldNonceRef = useRef<string>(Math.random().toString(36).slice(2, 8));
   const lastHandledActivityKeyRef = useRef<string>('');
@@ -1345,6 +1367,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       localStorage.removeItem('student_session_code');
       localStorage.removeItem('student_session_password');
       sessionStorage.removeItem('nagah_student_portal_token');
+      sessionStorage.removeItem('nagah_lab_logged_in_at');
     } catch {}
     if (!pendingAutoCodeRef.current) {
       setStudentCodeInput('');
@@ -2060,9 +2083,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         const incomingTs = Number(json.screenState.updatedAt || 0);
         const wsFrameFresh = Date.now() - lastWsScreenFrameAtRef.current < 5000;
         if (!json.screenState.isSharing) {
-          // Always honor an explicit stop immediately when timestamp is current or missing (never stick on last frame)
-          if (incomingTs >= screenStateTsRef.current || !incomingTs) {
-            screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs || Date.now());
+          // Only stop an active broadcast on an explicit newer server stop timestamp (never on cold-Lambda updatedAt === 0!)
+          if (incomingTs > 0 && incomingTs >= screenStateTsRef.current) {
+            screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs);
             lastScreenStoppedTsRef.current = Date.now();
             setLiveScreenState({ ...json.screenState, isSharing: false });
             setLiveScreenFrame('');
@@ -2120,16 +2143,36 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
       if (json.lastPointsAwarded && Number(json.lastPointsAwarded.timestamp || 0) > lastAwardTimestampRef.current) {
         const award = json.lastPointsAwarded;
-        const myId = String(currentTrainee?.id || '');
-        const myCodeUpper = String(currentTrainee?.code || currentTrainee?.studentCode || '').trim().toUpperCase();
+        const activeT = currentTrainee || (() => {
+          try {
+            const raw = sessionStorage.getItem('nagah_kiosk_trainee') || localStorage.getItem('nagah_kiosk_trainee');
+            return raw ? JSON.parse(raw) : null;
+          } catch {
+            return null;
+          }
+        })();
+        const myId = String(activeT?.id || '');
+        const myCodeUpper = String(activeT?.code || activeT?.studentCode || '').trim().toUpperCase();
         const awardIds: string[] = Array.isArray(award.traineeIds) ? award.traineeIds.map(String) : [];
         const awardCodes: string[] = Array.isArray(award.studentCodes) ? award.studentCodes.map((c: string) => String(c).toUpperCase()) : [];
-        if ((myId && awardIds.includes(myId)) || (myCodeUpper && awardCodes.includes(myCodeUpper))) {
+        const matched = Boolean((myId && awardIds.includes(myId)) || (myCodeUpper && awardCodes.includes(myCodeUpper)));
+        if (matched) {
           lastAwardTimestampRef.current = Number(award.timestamp || Date.now());
           const pts = Number(award.points || 0);
           if (pts !== 0) {
             setPointsAwardBanner({ points: pts, reason: award.reason || 'تميز وتفاعل في الحصة' });
-            if (pts > 0) triggerPointsBalloons(pts, award.reason || 'تميز وتفاعل في الحصة');
+            if (pts > 0) {
+              triggerPointsBalloons(pts, award.reason || 'تميز وتفاعل في الحصة');
+              playKioskSoundOnce(`star-award:${award.timestamp}`, 'star', 30000);
+            }
+            if (!json.studentPoints) {
+              setCurrentTrainee((prev: any) => {
+                if (!prev) return prev;
+                const curPts = Number(prev.totalPoints ?? prev.points ?? 0);
+                const nextPts = Math.max(0, curPts + pts);
+                return { ...prev, points: nextPts, totalPoints: nextPts, starsCount: Math.max(0, Math.floor(nextPts / 10)) };
+              });
+            }
             setTimeout(() => setPointsAwardBanner(null), 5000);
           }
         }
@@ -2309,6 +2352,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             setActiveExternalActivity(null);
           }
           if (data?.activeCeremony?.top3?.length) setActiveCeremony(data.activeCeremony);
+          if (data?.activeWheel && data.activeWheel.id && data.activeWheel.phase !== 'closed' && Array.isArray(data.activeWheel.items) && data.activeWheel.items.length > 0) {
+            setActiveWheel(data.activeWheel);
+          }
           if (data?.nagahhootState) {
             applyNagahHootState(data.nagahhootState);
           }
@@ -2843,16 +2889,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     );
     const intervalMs = !wsConnected
       ? isVercelHost
-        ? (isLiveBroadcastRunning ? 1800 : activeStudentCode ? 3500 : 10000)
-        : (isLiveBroadcastRunning ? 1500 : 3000)
+        ? (isLiveBroadcastRunning ? 1200 : activeStudentCode ? 3000 : 10000)
+        : (isLiveBroadcastRunning ? 1200 : 3000)
       : isVercelHost
-        ? 0
-        : 25000;
+        ? (isLiveBroadcastRunning ? 2500 : 0)
+        : (isLiveBroadcastRunning ? 3500 : 25000);
     const timer =
       intervalMs > 0
         ? setInterval(() => {
             if (typeof document !== 'undefined' && document.hidden) return;
-            if (wsConnected) return;
+            if (wsConnected && !isLiveBroadcastRunning) return;
             fetchKioskPulse();
           }, intervalMs)
         : null;
@@ -2909,7 +2955,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         applyNagahHootState(json.state || null);
       } catch {}
     };
-    const id = window.setInterval(verifyActive, 4500);
+    const id = window.setInterval(verifyActive, 2000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -3085,6 +3131,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       loginGenerationRef.current += 1;
       // Always anchor to server clock so student PC clock skew never triggers false sessionExpired kickouts
       clientLoggedInAtRef.current = Number(data.serverLoggedInAt || Date.now());
+      try {
+        sessionStorage.setItem('nagah_lab_logged_in_at', String(clientLoggedInAtRef.current));
+      } catch {}
       lastHandledActivityKeyRef.current = '';
       ackedActivityRef.current = { id: '', version: 0 };
       ackedQuestionIdRef.current = '';

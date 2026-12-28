@@ -516,18 +516,20 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
     }
   };
 
-  const handleRevokeDevice = async (deviceId: string) => {
+  const handleDeleteDevice = async (deviceId: string) => {
     try {
-      const res = await fetch(`/api/lab-agents/${encodeURIComponent(deviceId)}/revoke`, {
-        method: 'POST',
+      const res = await fetch(`/api/lab-agents/${encodeURIComponent(deviceId)}`, {
+        method: 'DELETE',
         headers: getAuthHeaders()
       }).then((r) => r.json());
       if (res?.success) {
-        onToast?.('تم إلغاء ربط الجهاز', 'info');
+        onToast?.('تم حذف الجهاز نهائياً من قائمة المعمل', 'success');
         loadAll();
+      } else {
+        onToast?.(res?.error || 'تعذر حذف الجهاز', 'error');
       }
     } catch {
-      onToast?.('تعذر الإلغاء', 'error');
+      onToast?.('تعذر الاتصال بالخادم لحذف الجهاز', 'error');
     }
   };
 
@@ -1219,11 +1221,27 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
 
                           <button
                             type="button"
-                            onClick={() => handleRevokeDevice(dev.deviceId)}
+                            onClick={() => handleDeleteDevice(dev.deviceId)}
                             className="p-1.5 rounded-xl bg-white hover:bg-rose-50 dark:bg-slate-900 dark:hover:bg-rose-950/50 text-rose-600 border border-slate-200 dark:border-slate-700 cursor-pointer mr-auto"
-                            title="حذف الجهاز"
+                            title="حذف الجهاز نهائياً"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      {dev.status === 'revoked' && (
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                            هذا الجهاز موقوف — يمكنك حذفه نهائياً من القائمة
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDevice(dev.deviceId)}
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                            title="حذف الجهاز نهائياً"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف نهائي</span>
                           </button>
                         </div>
                       )}

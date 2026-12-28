@@ -66,10 +66,7 @@ export function getLiveLabServerUrl(view?: string): string {
       const target = getVercelBaseUrl();
       return view ? `${target}/?view=${encodeURIComponent(view)}` : target;
     }
-    if (origin.includes('ais-pre-')) {
-      const target = getVercelBaseUrl();
-      return view ? `${target}/?view=${encodeURIComponent(view)}` : target;
-    }
+    // Keep ais-pre- (stateful Cloud Run server with live WebSockets) intact for real-time lab connections.
     return view ? `${origin}/?view=${encodeURIComponent(view)}` : origin;
   }
   return view ? `${LIVE_LAB_SERVER_URL}/?view=${encodeURIComponent(view)}` : LIVE_LAB_SERVER_URL;

@@ -115,7 +115,11 @@ export interface LabAgentRecord {
   lastCommandAt?: string;
   alerts: string[];
   deviceTokenHash: string;
+  commandSigningSecret?: string;
   revokedAt?: string;
+  lastClearedAt?: number;
+  lastClearedStudentCode?: string | null;
+  lastLoginOverrideAt?: number;
 }
 
 export interface SignedLabCommand {
@@ -183,11 +187,13 @@ export interface LabReleaseManifest {
 }
 
 interface LabAgentHubState {
+  hubSigningSecret?: string;
   policy: LabConnectionPolicy;
   devices: Record<string, LabAgentRecord>;
   commands: SignedLabCommand[];
   auditLogs: LabAgentAuditEntry[];
   usedNonces: Record<string, number>;
+  deletedDeviceIds?: string[];
 }
 
 const COMMAND_TTL_MS = 10 * 60 * 1000; // 10 minutes anti-replay window
@@ -202,20 +208,33 @@ function getHubFilePath(): string {
 }
 
 function getSigningKey(): string {
+  // 1. Prefer the unified Firestore-synced hub signing secret so Vercel, AI Studio, and Desktop ALL sign identically!
+  if (hubState?.hubSigningSecret && hubState.hubSigningSecret.length >= 24) {
+    return hubState.hubSigningSecret;
+  }
   const envKey = (process.env.LAB_COMMAND_SIGNING_SECRET || process.env.SESSION_SECRET || '').trim();
-  if (envKey.length >= 24) return envKey;
+  if (envKey.length >= 24) {
+    if (hubState) hubState.hubSigningSecret = envKey;
+    return envKey;
+  }
   const keyFile = path.join(getDataDir(), '.lab_signing_secret');
   try {
     if (fs.existsSync(keyFile)) {
       const existing = fs.readFileSync(keyFile, 'utf-8').trim();
-      if (existing.length >= 32) return existing;
+      if (existing.length >= 32) {
+        if (hubState) hubState.hubSigningSecret = existing;
+        return existing;
+      }
     }
     const generated = crypto.randomBytes(48).toString('hex');
     fs.mkdirSync(path.dirname(keyFile), { recursive: true });
     fs.writeFileSync(keyFile, generated, { mode: 0o600 });
+    if (hubState) hubState.hubSigningSecret = generated;
     return generated;
   } catch {
-    return crypto.createHash('sha256').update(process.cwd() + ':nagah_lab_hub').digest('hex');
+    const fallback = crypto.createHash('sha256').update('nagah-center:shared-lab-hub-v1').digest('hex');
+    if (hubState && !hubState.hubSigningSecret) hubState.hubSigningSecret = fallback;
+    return hubState?.hubSigningSecret || fallback;
   }
 }
 
@@ -292,22 +311,30 @@ function loadHub(): LabAgentHubState {
       if (mergedPolicy.heartbeatIntervalSec === 15 && ((mergedPolicy.policyVersion || 1) <= 1 || !mergedPolicy.updatedBy || mergedPolicy.updatedBy === 'system')) {
         mergedPolicy.heartbeatIntervalSec = 4;
       }
+      const envLanUrl = (process.env.NAGAH_LOCAL_LAN_URL || '').trim().replace(/\/+$/, '');
+      if (envLanUrl && /^http:\/\/(192\.168\.|10\.|172\.)/.test(envLanUrl)) {
+        mergedPolicy.localServerUrl = envLanUrl;
+      }
       hubState = {
+        hubSigningSecret: typeof parsed.hubSigningSecret === 'string' && parsed.hubSigningSecret.length >= 24 ? parsed.hubSigningSecret : undefined,
         policy: mergedPolicy,
         devices: parsed.devices || {},
         commands: Array.isArray(parsed.commands) ? parsed.commands.slice(-400) : [],
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(-500) : [],
-        usedNonces: parsed.usedNonces || {}
+        usedNonces: parsed.usedNonces || {},
+        deletedDeviceIds: []
       };
       return hubState;
     }
   } catch {}
   hubState = {
+    hubSigningSecret: undefined,
     policy: defaultPolicy(),
     devices: {},
     commands: [],
     auditLogs: [],
-    usedNonces: {}
+    usedNonces: {},
+    deletedDeviceIds: []
   };
   return hubState;
 }
@@ -326,17 +353,41 @@ function writeHubToDisk(h: LabAgentHubState) {
 
 function persistHub(forceCloud = false) {
   const h = loadHub();
+  if (!h.hubSigningSecret) h.hubSigningSecret = getSigningKey();
   writeHubToDisk(h);
   try {
-    saveLabAgentsHubCloud({ devices: h.devices, commands: h.commands, policy: h.policy }, forceCloud).catch(() => {});
+    saveLabAgentsHubCloud(
+      {
+        hubSigningSecret: h.hubSigningSecret,
+        devices: h.devices,
+        commands: h.commands,
+        policy: h.policy,
+        deletedDeviceIds: h.deletedDeviceIds
+      },
+      forceCloud
+    ).catch(() => {});
   } catch {}
 }
 
 export async function persistLabAgentsHubToCloud(forceCloud = true): Promise<boolean> {
   const h = loadHub();
+  if (!h.hubSigningSecret) h.hubSigningSecret = getSigningKey();
   writeHubToDisk(h);
   try {
-    return await saveLabAgentsHubCloud({ devices: h.devices, commands: h.commands, policy: h.policy }, forceCloud);
+    const ok = await saveLabAgentsHubCloud(
+      {
+        hubSigningSecret: h.hubSigningSecret,
+        devices: h.devices,
+        commands: h.commands,
+        policy: h.policy,
+        deletedDeviceIds: h.deletedDeviceIds
+      },
+      forceCloud
+    );
+    if (ok && h.deletedDeviceIds?.length) {
+      h.deletedDeviceIds = [];
+    }
+    return ok;
   } catch {
     return false;
   }
@@ -358,13 +409,21 @@ export async function syncLabAgentsHubFromCloud(force = false): Promise<void> {
     const h = loadHub();
     let changed = false;
 
+    // Always adopt the canonical cloud hubSigningSecret so every server/Lambda verifies & signs identically
+    if (snap.hubSigningSecret && snap.hubSigningSecret.length >= 24 && h.hubSigningSecret !== snap.hubSigningSecret) {
+      h.hubSigningSecret = snap.hubSigningSecret;
+      changed = true;
+    }
+
+    const deletedSet = new Set(h.deletedDeviceIds || []);
     const cloudDevices = snap.devices || {};
     for (const [id, cd] of Object.entries(cloudDevices)) {
-      if (!cd || typeof cd !== 'object' || !id) continue;
+      if (!cd || typeof cd !== 'object' || !id || deletedSet.has(id)) continue;
       const local = h.devices[id];
       const cloudHb = Date.parse(String(cd.lastHeartbeatAt || '0')) || 0;
       const localHb = local ? Date.parse(String(local.lastHeartbeatAt || '0')) || 0 : -1;
-      if (!local || cloudHb > localHb || (cd.status === 'revoked' && local.status !== 'revoked')) {
+      const hasNewSecret = Boolean(cd.commandSigningSecret && (!local || local.commandSigningSecret !== cd.commandSigningSecret));
+      if (!local || cloudHb > localHb || hasNewSecret || (cd.status === 'revoked' && local.status !== 'revoked')) {
         h.devices[id] = {
           ...(local || {}),
           ...cd,
@@ -541,7 +600,8 @@ export function registerLabAgentDevice(params: {
     updatePhase: 'idle',
     downloadProgressPct: 0,
     alerts: [],
-    deviceTokenHash: hashDeviceToken(rawDeviceToken)
+    deviceTokenHash: hashDeviceToken(rawDeviceToken),
+    commandSigningSecret: deriveDeviceCommandKey(deviceId)
   };
 
   h.devices[deviceId] = record;
@@ -557,11 +617,11 @@ export function registerLabAgentDevice(params: {
   });
   persistHub(true);
 
-  const { deviceTokenHash: _hidden, ...publicDevice } = record;
+  const { deviceTokenHash: _hidden, commandSigningSecret: _secret, ...publicDevice } = record;
   return {
     device: publicDevice,
     deviceToken: rawDeviceToken,
-    commandSigningSecret: deriveDeviceCommandKey(deviceId),
+    commandSigningSecret: record.commandSigningSecret!,
     policy: getLabConnectionPolicy()
   };
 }
@@ -642,7 +702,8 @@ export async function autoEnrollLabAgentDevice(params: {
     updatePhase: existing?.updatePhase || 'idle',
     downloadProgressPct: existing?.downloadProgressPct || 0,
     alerts: existing?.alerts || [],
-    deviceTokenHash: existing?.deviceTokenHash && providedMatchesExisting ? existing.deviceTokenHash : hashDeviceToken(rawDeviceToken)
+    deviceTokenHash: existing?.deviceTokenHash && providedMatchesExisting ? existing.deviceTokenHash : hashDeviceToken(rawDeviceToken),
+    commandSigningSecret: existing?.commandSigningSecret || deriveDeviceCommandKey(deviceId)
   };
 
   h.devices[deviceId] = record;
@@ -658,11 +719,11 @@ export async function autoEnrollLabAgentDevice(params: {
   });
   await persistLabAgentsHubToCloud(true);
 
-  const { deviceTokenHash: _hidden, ...publicDevice } = record;
+  const { deviceTokenHash: _hidden, commandSigningSecret: _secret, ...publicDevice } = record;
   return {
     device: publicDevice,
     deviceToken: rawDeviceToken,
-    commandSigningSecret: deriveDeviceCommandKey(deviceId),
+    commandSigningSecret: record.commandSigningSecret!,
     policy: getLabConnectionPolicy(),
     alreadyExisted: Boolean(existing)
   };
@@ -719,6 +780,134 @@ export function touchLabAgentSession(
   persistLabAgentsHubToCloud(true).catch(() => {});
 }
 
+export function clearLabAgentStudents(opts?: {
+  branchId?: string;
+  keepCodes?: Set<string>;
+  resetTs?: number;
+  actor?: { id: string; name: string; role: string };
+}): { clearedDeviceIds: string[]; clearedStudentCodes: string[] } {
+  const h = loadHub();
+  const resetTs = Number(opts?.resetTs || Date.now());
+  const branchFilter = opts?.branchId && opts.branchId !== 'all' && opts.branchId !== 'global' ? opts.branchId.trim() : '';
+  const keepCodes = opts?.keepCodes;
+  const clearedDeviceIds: string[] = [];
+  const clearedStudentCodes = new Set<string>();
+  const now = Date.now();
+  const devicesToSignOut: string[] = [];
+
+  for (const dev of Object.values(h.devices)) {
+    if (!dev || dev.status === 'revoked') continue;
+    const roleNorm = normalizeDesktopAppRole(dev.appRole);
+    if (roleNorm === 'nagah_tr') continue;
+    if (branchFilter && dev.branchId && dev.branchId !== branchFilter) continue;
+
+    const codeUpper = String(dev.currentStudentCode || '').trim().toUpperCase();
+    if (keepCodes && keepCodes.size > 0 && codeUpper && keepCodes.has(codeUpper)) {
+      continue;
+    }
+
+    if (codeUpper) clearedStudentCodes.add(codeUpper);
+    if (codeUpper || dev.sessionActive) {
+      clearedDeviceIds.push(dev.deviceId);
+    }
+    dev.lastClearedAt = resetTs;
+    dev.lastClearedStudentCode = codeUpper || null;
+    dev.lastLoginOverrideAt = undefined;
+    dev.currentStudentCode = null;
+    dev.currentStudentName = null;
+    dev.currentStudentPhoto = null;
+    dev.currentGroupId = null;
+    dev.sessionActive = false;
+    dev.focusLocked = false;
+    const lastMs = Date.parse(String(dev.lastHeartbeatAt || '0')) || 0;
+    if (now - lastMs <= HEARTBEAT_ONLINE_WINDOW_MS) {
+      devicesToSignOut.push(dev.deviceId);
+    }
+  }
+
+  for (const dId of devicesToSignOut) {
+    enqueueSignedLabCommand({
+      deviceId: dId,
+      type: 'sign_out_student',
+      payload: { reason: 'تم تفريغ المعمل بواسطة المدرب', windowsLogoff: false, resetTs },
+      idempotencyKey: `reset_lab:${dId}:${resetTs}`,
+      actor: opts?.actor || { id: 'admin', name: 'إدارة المعمل', role: 'admin' }
+    });
+  }
+
+  persistHub(true);
+  persistLabAgentsHubToCloud(true).catch(() => {});
+  return { clearedDeviceIds, clearedStudentCodes: Array.from(clearedStudentCodes) };
+}
+
+export function clearLabAgentSeatForLogin(params: {
+  deviceId?: string;
+  machineName?: string;
+  ipAddress?: string;
+  newCode: string;
+  newName?: string;
+  newPhoto?: string;
+  groupId?: string;
+}): { matchedDeviceId: string | null; displacedCodes: string[] } {
+  const h = loadHub();
+  const newCodeUpper = String(params.newCode || '').trim().toUpperCase();
+  const reqDevUpper = String(params.deviceId || '').trim().toUpperCase();
+  const reqNameLower = String(params.machineName || '').trim().toLowerCase();
+  const reqIp = String(params.ipAddress || '').trim();
+  const displacedCodes = new Set<string>();
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  let matchedDev: LabAgentRecord | null = null;
+
+  for (const dev of Object.values(h.devices)) {
+    if (!dev || dev.status === 'revoked') continue;
+    if (normalizeDesktopAppRole(dev.appRole) === 'nagah_tr') continue;
+    const devIdUp = String(dev.deviceId || '').trim().toUpperCase();
+    const devMacLower = String(dev.machineName || '').trim().toLowerCase();
+    const devSeatLower = String(dev.labSeatLabel || '').trim().toLowerCase();
+    const isSamePc = Boolean(
+      (reqDevUpper && devIdUp === reqDevUpper) ||
+        (reqNameLower && (devMacLower === reqNameLower || devSeatLower === reqNameLower)) ||
+        (reqIp && dev.ipAddress && dev.ipAddress === reqIp && !reqDevUpper)
+    );
+    const curCodeUp = String(dev.currentStudentCode || '').trim().toUpperCase();
+    if (isSamePc) {
+      if (!matchedDev) matchedDev = dev;
+      if (curCodeUp && curCodeUp !== newCodeUpper) {
+        displacedCodes.add(curCodeUp);
+      }
+      dev.lastClearedAt = undefined;
+      dev.lastClearedStudentCode = undefined;
+      dev.lastLoginOverrideAt = now;
+      dev.currentStudentCode = newCodeUpper;
+      dev.currentStudentName = params.newName || newCodeUpper;
+      dev.currentStudentPhoto = params.newPhoto || null;
+      if (params.groupId !== undefined) dev.currentGroupId = params.groupId || null;
+      dev.sessionActive = true;
+      dev.status = 'online';
+      dev.lastHeartbeatAt = nowIso;
+    } else if (newCodeUpper && curCodeUp === newCodeUpper) {
+      // Remove duplicate seat occupied elsewhere by this same student
+      dev.currentStudentCode = null;
+      dev.currentStudentName = null;
+      dev.currentStudentPhoto = null;
+      dev.currentGroupId = null;
+      dev.sessionActive = false;
+      dev.lastClearedAt = now;
+      dev.lastClearedStudentCode = newCodeUpper;
+    }
+  }
+
+  if (matchedDev || displacedCodes.size > 0) {
+    persistHub(true);
+    persistLabAgentsHubToCloud(true).catch(() => {});
+  }
+  return {
+    matchedDeviceId: matchedDev?.deviceId || null,
+    displacedCodes: Array.from(displacedCodes)
+  };
+}
+
 export function authenticateLabAgentToken(deviceId: string, bearerToken: string): LabAgentRecord | null {
   const h = loadHub();
   const dev = h.devices[deviceId];
@@ -750,6 +939,27 @@ export function revokeLabAgentDevice(deviceId: string, actor: { id: string; name
     actorRole: actor.role,
     status: 'ok',
     details: `Revoked & unregistered device ${dev.machineName}`
+  });
+  persistHub(true);
+  return true;
+}
+
+export function deleteLabAgentDevice(deviceId: string, actor: { id: string; name: string; role: string }): boolean {
+  const h = loadHub();
+  const dev = h.devices[deviceId];
+  if (!dev) return false;
+  delete h.devices[deviceId];
+  h.commands = h.commands.filter((c) => c.deviceId !== deviceId);
+  h.deletedDeviceIds = Array.from(new Set([...(h.deletedDeviceIds || []), deviceId]));
+  appendLabAudit({
+    action: 'device_deleted',
+    deviceId,
+    branchId: dev.branchId,
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    status: 'ok',
+    details: `Permanently deleted device ${dev.machineName}`
   });
   persistHub(true);
   return true;
@@ -815,11 +1025,39 @@ export function processLabAgentHeartbeat(
   if (typeof payload.cpuPercent === 'number') dev.cpuPercent = payload.cpuPercent;
   if (typeof payload.memoryPercent === 'number') dev.memoryPercent = payload.memoryPercent;
   if (typeof payload.diskFreeGb === 'number') dev.diskFreeGb = payload.diskFreeGb;
-  if (payload.currentStudentCode !== undefined) dev.currentStudentCode = payload.currentStudentCode;
-  if (payload.currentStudentName !== undefined) dev.currentStudentName = payload.currentStudentName;
-  if (payload.currentStudentPhoto !== undefined) dev.currentStudentPhoto = payload.currentStudentPhoto;
-  if (payload.currentGroupId !== undefined) dev.currentGroupId = payload.currentGroupId;
-  if (typeof payload.sessionActive === 'boolean') dev.sessionActive = payload.sessionActive;
+  const incomingStudentUpper =
+    payload.currentStudentCode !== undefined && payload.currentStudentCode !== null
+      ? String(payload.currentStudentCode).trim().toUpperCase()
+      : undefined;
+  const recentlyClearedOld = Boolean(
+    dev.lastClearedAt &&
+      now - dev.lastClearedAt < 180_000 &&
+      incomingStudentUpper &&
+      dev.lastClearedStudentCode &&
+      incomingStudentUpper === String(dev.lastClearedStudentCode).trim().toUpperCase()
+  );
+  const recentlySwappedStudent = Boolean(
+    dev.lastLoginOverrideAt &&
+      now - dev.lastLoginOverrideAt < 35_000 &&
+      incomingStudentUpper &&
+      dev.currentStudentCode &&
+      incomingStudentUpper !== String(dev.currentStudentCode).trim().toUpperCase()
+  );
+  if (!recentlyClearedOld && !recentlySwappedStudent) {
+    if (payload.currentStudentCode !== undefined) {
+      dev.currentStudentCode = payload.currentStudentCode ? String(payload.currentStudentCode).trim().toUpperCase() : null;
+      if (dev.currentStudentCode && dev.currentStudentCode !== dev.lastClearedStudentCode) {
+        dev.lastClearedAt = undefined;
+        dev.lastClearedStudentCode = undefined;
+      }
+    }
+    if (payload.currentStudentName !== undefined) dev.currentStudentName = payload.currentStudentName;
+    if (payload.currentStudentPhoto !== undefined) dev.currentStudentPhoto = payload.currentStudentPhoto;
+    if (payload.currentGroupId !== undefined) dev.currentGroupId = payload.currentGroupId;
+    if (typeof payload.sessionActive === 'boolean') dev.sessionActive = payload.sessionActive;
+  } else {
+    dev.sessionActive = Boolean(dev.currentStudentCode);
+  }
   if (typeof payload.sessionLocked === 'boolean') dev.sessionLocked = payload.sessionLocked;
   if (typeof payload.focusLocked === 'boolean') dev.focusLocked = payload.focusLocked;
   if (typeof payload.remoteControlActive === 'boolean') dev.remoteControlActive = payload.remoteControlActive;
@@ -908,6 +1146,7 @@ export function enqueueSignedLabCommand(params: {
   const expiresAt = new Date(now + COMMAND_TTL_MS).toISOString();
   const cmdPayload = params.payload || {};
 
+  const signingSecret = dev.commandSigningSecret || deriveDeviceCommandKey(params.deviceId);
   const signature = signLabPayload(
     {
       commandId,
@@ -919,7 +1158,7 @@ export function enqueueSignedLabCommand(params: {
       expiresAt,
       issuedById: params.actor.id
     },
-    deriveDeviceCommandKey(params.deviceId)
+    signingSecret
   );
 
   const cmd: SignedLabCommand = {

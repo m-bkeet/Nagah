@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>أدوات النجاح العائمة</title>
+    <title></title>
     <style>
       * { box-sizing: border-box; }
       html, body {
@@ -20,7 +20,7 @@
 
       @keyframes nagahFloat {
         0%, 100% { transform: translateY(0px); }
-        50% { transform: translateY(-3px); }
+        50% { transform: translateY(-2.5px); }
       }
       @keyframes spinCW {
         from { transform: rotate(0deg); }
@@ -31,7 +31,7 @@
         to { transform: rotate(0deg); }
       }
       @keyframes pulseGlow {
-        0%, 100% { opacity: 0.72; transform: scale(1); }
+        0%, 100% { opacity: 0.65; transform: scale(1); }
         50% { opacity: 1; transform: scale(1.08); }
       }
 
@@ -45,12 +45,12 @@
         background: transparent;
       }
 
-      /* Central transparent 3D Nagah Logo Orb */
+      /* Central transparent 3D Nagah Logo Orb — matches platform FloatingTeachingToolsOverlay */
       .orb-btn {
         position: relative;
         z-index: 30;
-        width: 64px;
-        height: 64px;
+        width: 44px;
+        height: 44px;
         border: none;
         padding: 0;
         margin: 0;
@@ -62,16 +62,16 @@
         justify-content: center;
         outline: none;
         animation: nagahFloat 3.4s ease-in-out infinite;
-        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
       }
-      .orb-btn:hover { transform: scale(1.09); }
-      .orb-btn:active { cursor: grabbing; transform: scale(0.95); }
+      .orb-btn:hover { transform: scale(1.12); }
+      .orb-btn:active { cursor: grabbing; transform: scale(0.94); }
 
       .orb-halo {
         position: absolute;
-        inset: 4px;
+        inset: 3px;
         border-radius: 50%;
-        background: radial-gradient(circle, rgba(251, 191, 36, 0.32) 0%, rgba(168, 85, 247, 0.24) 55%, rgba(56, 189, 248, 0.16) 80%, transparent 100%);
+        background: radial-gradient(circle, rgba(251, 191, 36, 0.35) 0%, rgba(168, 85, 247, 0.25) 55%, rgba(56, 189, 248, 0.16) 82%, transparent 100%);
         filter: blur(7px);
         animation: pulseGlow 2.8s ease-in-out infinite;
         pointer-events: none;
@@ -87,7 +87,7 @@
         height: 100%;
         overflow: visible;
         pointer-events: none;
-        filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.8)) drop-shadow(0 0 5px rgba(168, 85, 247, 0.55));
+        filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.85)) drop-shadow(0 0 5px rgba(168, 85, 247, 0.55));
       }
       .ring-outer {
         transform-origin: 32px 32px;
@@ -98,41 +98,26 @@
         animation: spinCCW 6.5s linear infinite;
       }
 
-      .orb-sparkle {
-        position: absolute;
-        width: 34px;
-        height: 34px;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.2s ease;
-        filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.95));
-      }
-      body.expanded .orb-sparkle,
-      .orb-btn.has-tool .orb-sparkle {
-        opacity: 0.9;
-        animation: spinCCW 5s linear infinite;
-      }
-
       .orb-logo {
         position: relative;
         z-index: 2;
-        width: 38px;
-        height: 38px;
+        width: 28px;
+        height: 28px;
         object-fit: contain;
         pointer-events: none;
-        filter: drop-shadow(0 1px 4px rgba(88, 28, 135, 0.48)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.6));
+        filter: drop-shadow(0 1px 4px rgba(88, 28, 135, 0.48)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.65));
         transition: transform 0.2s ease;
       }
       body.expanded .orb-logo,
       .orb-btn.has-tool .orb-logo {
-        transform: scale(0.84);
+        transform: scale(0.86);
       }
 
       .update-arc {
         position: absolute;
         inset: -2px;
-        width: 68px;
-        height: 68px;
+        width: 48px;
+        height: 48px;
         transform: rotate(-90deg);
         opacity: 0;
         pointer-events: none;
@@ -142,10 +127,10 @@
 
       .active-dot {
         position: absolute;
-        top: 6px;
-        right: 6px;
-        width: 11px;
-        height: 11px;
+        top: 4px;
+        right: 4px;
+        width: 10px;
+        height: 10px;
         border-radius: 50%;
         background: #f43f5e;
         border: 2px solid #fff;
@@ -155,89 +140,217 @@
       }
       .orb-btn.has-tool .active-dot { display: block; }
 
-      /* Radial Tool Buttons fanned smoothly around the orb */
+      /* Translucent 3D Pastel Glass Radial Spheres — matching main platform orb */
       .radial-layer {
         position: absolute;
         inset: 0;
         pointer-events: none;
       }
 
-      .tool-btn {
+      .tool-wrap {
         position: absolute;
         left: 50%;
         top: 50%;
-        width: 44px;
-        height: 44px;
-        margin-left: -22px;
-        margin-top: -22px;
-        border-radius: 50%;
-        border: 1.5px solid rgba(255, 255, 255, 0.85);
-        color: #ffffff;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        font-size: 16px;
-        line-height: 1;
-        padding: 0;
+        width: 38px;
+        height: 38px;
+        margin-left: -19px;
+        margin-top: -19px;
         opacity: 0;
         pointer-events: none;
-        transform: translate3d(0, 0, 0) scale(0.35);
+        transform: translate3d(0, 0, 0) scale(0.3);
         transition:
-          transform 0.26s cubic-bezier(0.22, 1.25, 0.36, 1),
-          opacity 0.2s ease,
-          box-shadow 0.2s ease;
-        box-shadow: 0 0 14px var(--glow, rgba(124, 58, 237, 0.65)), 0 6px 14px rgba(15, 23, 42, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+          transform 0.26s cubic-bezier(0.22, 1.28, 0.36, 1),
+          opacity 0.2s ease;
       }
-      body.expanded .tool-btn {
+      body.expanded .tool-wrap {
         opacity: 1;
         pointer-events: auto;
         transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0) scale(1);
       }
-      body.expanded .tool-btn:hover {
-        transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0) scale(1.16);
-        box-shadow: 0 0 22px var(--glow, rgba(124, 58, 237, 0.9)), 0 8px 20px rgba(15, 23, 42, 0.42), inset 0 1px 2px rgba(255, 255, 255, 0.8);
-      }
-      .tool-btn.active {
-        border: 2.5px solid #fef08a;
-        box-shadow: 0 0 24px rgba(251, 191, 36, 0.95), 0 0 0 3px rgba(251, 191, 36, 0.4);
+      .tool-wrap:hover {
+        z-index: 60;
       }
 
-      .tool-label {
+      .tool-aura {
         position: absolute;
-        bottom: -15px;
+        inset: -3px;
+        border-radius: 50%;
+        background: linear-gradient(45deg, rgba(252, 211, 77, 0.42), rgba(192, 132, 252, 0.32), rgba(103, 232, 249, 0.42));
+        filter: blur(4px);
+        opacity: 0.72;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+      }
+      .tool-wrap:hover .tool-aura {
+        opacity: 1;
+      }
+
+      .tool-btn {
+        position: relative;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 255, 255, 0.92);
+        background: var(--glass-bg);
+        color: var(--ink);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        outline: none;
+        box-shadow:
+          inset 0 2px 4px rgba(255, 255, 255, 0.92),
+          inset 0 -2px 5px rgba(15, 23, 42, 0.1),
+          0 7px 16px var(--glow, rgba(15, 23, 42, 0.24));
+        transition: transform 0.18s cubic-bezier(0.22, 1.25, 0.36, 1), box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+      }
+      /* 3D specular gloss pill on top-left of glass sphere */
+      .tool-btn::before {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 7px;
+        width: 13px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.82);
+        filter: blur(0.7px);
+        transform: rotate(-16deg);
+        pointer-events: none;
+      }
+      .tool-btn svg {
+        position: relative;
+        z-index: 2;
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        filter: drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.65));
+      }
+      .tool-wrap:hover .tool-btn {
+        transform: scale(1.18);
+        box-shadow:
+          inset 0 2px 5px rgba(255, 255, 255, 0.96),
+          0 10px 22px var(--glow, rgba(15, 23, 42, 0.32));
+      }
+      .tool-btn:active {
+        transform: scale(0.95);
+      }
+      .tool-btn.active {
+        background: var(--active-bg);
+        color: #ffffff;
+        border: 2px solid #ffffff;
+        box-shadow:
+          0 0 0 3px rgba(253, 224, 71, 0.55),
+          0 0 20px var(--glow-active, rgba(245, 158, 11, 0.72));
+      }
+      .tool-btn.active svg {
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+      }
+
+      /* Clean 3D glass hover tooltip (appears ONLY on hover — zero permanent cluttered black pills) */
+      .tool-tip {
+        position: absolute;
+        top: -28px;
         left: 50%;
-        transform: translateX(-50%);
-        padding: 1px 6px;
-        border-radius: 999px;
-        background: rgba(15, 23, 42, 0.88);
-        color: #f8fafc;
-        font-size: 9.5px;
+        transform: translateX(-50%) scale(0.9);
+        padding: 3px 9px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        color: #0f172a;
+        font-size: 10px;
         font-weight: 800;
         white-space: nowrap;
         pointer-events: none;
-        border: 1px solid rgba(255, 255, 255, 0.25);
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        opacity: 0;
+        transition: opacity 0.15s ease, transform 0.15s ease;
+      }
+      .tool-wrap:hover .tool-tip {
+        opacity: 1;
+        transform: translateX(-50%) scale(1);
       }
 
-      /* Tool color themes */
-      .t-pen         { background: linear-gradient(145deg, #f43f5e, #be123c); --glow: rgba(244, 63, 94, 0.72); }
-      .t-highlighter { background: linear-gradient(145deg, #eab308, #b45309); --glow: rgba(234, 179, 8, 0.72); }
-      .t-laser       { background: linear-gradient(145deg, #ef4444, #991b1b); --glow: rgba(239, 68, 68, 0.78); }
-      .t-magnifier   { background: linear-gradient(145deg, #06b6d4, #0369a1); --glow: rgba(6, 182, 212, 0.75); }
-      .t-whiteboard  { background: linear-gradient(145deg, #8b5cf6, #5b21b6); --glow: rgba(139, 92, 246, 0.75); }
-      .t-stars       { background: linear-gradient(145deg, #f59e0b, #d97706); --glow: rgba(245, 158, 11, 0.78); }
-      .t-wheel       { background: linear-gradient(145deg, #ec4899, #9d174d); --glow: rgba(236, 72, 153, 0.72); }
-      .t-home        { background: linear-gradient(145deg, #10b981, #047857); --glow: rgba(16, 185, 129, 0.75); }
-      .t-hide        { background: linear-gradient(145deg, #475569, #1e293b); --glow: rgba(100, 116, 139, 0.65); }
+      /* Pastel translucent 3D glass themes (identical palette to FloatingTeachingToolsOverlay) */
+      .t-pen {
+        --glass-bg: linear-gradient(135deg, rgba(255, 228, 230, 0.92), rgba(254, 205, 211, 0.86), rgba(253, 164, 175, 0.88));
+        --active-bg: linear-gradient(135deg, #f43f5e, #e11d48, #be123c);
+        --ink: #be123c;
+        --glow: rgba(244, 63, 94, 0.34);
+        --glow-active: rgba(244, 63, 94, 0.72);
+      }
+      .t-highlighter {
+        --glass-bg: linear-gradient(135deg, rgba(254, 243, 199, 0.92), rgba(254, 240, 138, 0.86), rgba(252, 211, 77, 0.88));
+        --active-bg: linear-gradient(135deg, #f59e0b, #d97706, #b45309);
+        --ink: #92400e;
+        --glow: rgba(245, 158, 11, 0.34);
+        --glow-active: rgba(245, 158, 11, 0.72);
+      }
+      .t-laser {
+        --glass-bg: linear-gradient(135deg, rgba(254, 226, 226, 0.92), rgba(254, 202, 202, 0.86), rgba(252, 165, 165, 0.88));
+        --active-bg: linear-gradient(135deg, #ef4444, #dc2626, #991b1b);
+        --ink: #b91c1c;
+        --glow: rgba(239, 68, 68, 0.34);
+        --glow-active: rgba(239, 68, 68, 0.75);
+      }
+      .t-magnifier {
+        --glass-bg: linear-gradient(135deg, rgba(207, 250, 254, 0.92), rgba(165, 243, 252, 0.86), rgba(103, 232, 249, 0.88));
+        --active-bg: linear-gradient(135deg, #06b6d4, #0284c7, #0369a1);
+        --ink: #0e7490;
+        --glow: rgba(6, 182, 212, 0.34);
+        --glow-active: rgba(6, 182, 212, 0.72);
+      }
+      .t-whiteboard {
+        --glass-bg: linear-gradient(135deg, rgba(237, 233, 254, 0.92), rgba(221, 214, 254, 0.86), rgba(196, 181, 253, 0.88));
+        --active-bg: linear-gradient(135deg, #8b5cf6, #7c3aed, #5b21b6);
+        --ink: #6d28d9;
+        --glow: rgba(139, 92, 246, 0.34);
+        --glow-active: rgba(139, 92, 246, 0.72);
+      }
+      .t-stars {
+        --glass-bg: linear-gradient(135deg, rgba(255, 237, 213, 0.92), rgba(254, 215, 170, 0.86), rgba(253, 186, 116, 0.88));
+        --active-bg: linear-gradient(135deg, #f97316, #ea580c, #c2410c);
+        --ink: #c2410c;
+        --glow: rgba(249, 115, 22, 0.34);
+        --glow-active: rgba(249, 115, 22, 0.72);
+      }
+      .t-wheel {
+        --glass-bg: linear-gradient(135deg, rgba(252, 231, 243, 0.92), rgba(249, 168, 212, 0.86), rgba(244, 114, 182, 0.86));
+        --active-bg: linear-gradient(135deg, #ec4899, #db2777, #9d174d);
+        --ink: #be185d;
+        --glow: rgba(236, 72, 153, 0.34);
+        --glow-active: rgba(236, 72, 153, 0.72);
+      }
+      .t-home {
+        --glass-bg: linear-gradient(135deg, rgba(209, 250, 229, 0.92), rgba(167, 243, 208, 0.86), rgba(110, 231, 183, 0.88));
+        --active-bg: linear-gradient(135deg, #10b981, #059669, #047857);
+        --ink: #047857;
+        --glow: rgba(16, 185, 129, 0.34);
+        --glow-active: rgba(16, 185, 129, 0.72);
+      }
+      .t-hide {
+        --glass-bg: linear-gradient(135deg, rgba(241, 245, 249, 0.92), rgba(226, 232, 240, 0.88), rgba(203, 213, 225, 0.88));
+        --active-bg: linear-gradient(135deg, #475569, #334155, #1e293b);
+        --ink: #334155;
+        --glow: rgba(100, 116, 139, 0.32);
+        --glow-active: rgba(71, 85, 105, 0.7);
+      }
     </style>
   </head>
   <body>
     <div class="stage" id="stage">
       <div class="radial-layer" id="radialLayer"></div>
 
-      <button type="button" class="orb-btn" id="orbBtn" title="أدوات النجاح — اضغط لفتح الأدوات · اسحب للتحريك · اضغط مرتين للرجوع للمنصة">
+      <button type="button" class="orb-btn" id="orbBtn" aria-label="أدوات النجاح العائمة">
         <span class="orb-halo"></span>
 
         <svg class="orb-rings" viewBox="0 0 64 64" aria-hidden="true">
@@ -265,10 +378,6 @@
           </g>
         </svg>
 
-        <svg class="orb-sparkle" viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="#fde047" d="M12 1l2.2 7.8L22 11l-7.8 2.2L12 21l-2.2-7.8L2 11l7.8-2.2z" />
-        </svg>
-
         <img class="orb-logo" id="orbLogo" src="./logo-transparent.png" alt="النجاح" draggable="false" />
 
         <svg class="update-arc" viewBox="0 0 68 68" aria-hidden="true">
@@ -287,7 +396,6 @@
       const radialLayer = document.getElementById('radialLayer');
       const progressArc = document.getElementById('progressArc');
 
-      // Fallback if transparent cutout ever missing
       orbLogo.addEventListener('error', () => {
         if (!orbLogo.dataset.fallback) {
           orbLogo.dataset.fallback = '1';
@@ -295,19 +403,31 @@
         }
       });
 
+      const ICONS = {
+        pen: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+        highlighter: '<svg viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>',
+        laser: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="m4.9 4.9 2.2 2.2"/><path d="m16.9 16.9 2.2 2.2"/></svg>',
+        magnifier: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>',
+        whiteboard: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg>',
+        stars: '<svg viewBox="0 0 24 24"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg>',
+        wheel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v6.5"/><path d="M12 14.5V21"/><path d="M3 12h6.5"/><path d="M14.5 12H21"/></svg>',
+        home: '<svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg>',
+        hide: '<svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+      };
+
       const TOOLS = [
-        { id: 'pen',         emoji: '🖊️', label: 'قلم',    cls: 't-pen',         type: 'overlay' },
-        { id: 'highlighter', emoji: '🖍️', label: 'تمييز',  cls: 't-highlighter', type: 'overlay' },
-        { id: 'laser',       emoji: '🔴', label: 'ليزر',   cls: 't-laser',       type: 'overlay' },
-        { id: 'magnifier',   emoji: '🔍', label: 'عدسة',   cls: 't-magnifier',   type: 'overlay' },
-        { id: 'whiteboard',  emoji: '⬜', label: 'سبورة',  cls: 't-whiteboard',  type: 'overlay' },
-        { id: 'stars',       emoji: '⭐', label: 'نجوم',   cls: 't-stars',       type: 'action', action: 'open_quick_stars' },
-        { id: 'wheel',       emoji: '🎡', label: 'عجلة',   cls: 't-wheel',       type: 'action', action: 'open_fortune_wheel' },
-        { id: 'home',        emoji: '🏠', label: 'المنصة', cls: 't-home',        type: 'home' },
-        { id: 'hide',        emoji: '✕',  label: 'إخفاء',  cls: 't-hide',        type: 'hide' }
+        { id: 'pen',         label: 'قلم شرح',     cls: 't-pen',         type: 'overlay' },
+        { id: 'highlighter', label: 'قلم تمييز',   cls: 't-highlighter', type: 'overlay' },
+        { id: 'laser',       label: 'مؤشر ليزر',   cls: 't-laser',       type: 'overlay' },
+        { id: 'magnifier',   label: 'عدسة مكبرة',  cls: 't-magnifier',   type: 'overlay' },
+        { id: 'whiteboard',  label: 'سبورة فورية', cls: 't-whiteboard',  type: 'overlay' },
+        { id: 'stars',       label: 'منح نجوم',    cls: 't-stars',       type: 'action', action: 'open_quick_stars' },
+        { id: 'wheel',       label: 'عجلة الحظ',   cls: 't-wheel',       type: 'action', action: 'open_fortune_wheel' },
+        { id: 'home',        label: 'فتح المنصة',  cls: 't-home',        type: 'home' },
+        { id: 'hide',        label: 'إخفاء الزر',  cls: 't-hide',        type: 'hide' }
       ];
 
-      const RADIUS = 104;
+      const RADIUS = 82;
       let isExpanded = false;
       let activeMode = 'none';
 
@@ -315,15 +435,27 @@
         const angle = (-Math.PI / 2) + (idx * (2 * Math.PI) / TOOLS.length);
         const tx = Math.round(Math.cos(angle) * RADIUS);
         const ty = Math.round(Math.sin(angle) * RADIUS);
+
+        const wrap = document.createElement('div');
+        wrap.className = `tool-wrap ${t.cls}`;
+        wrap.style.setProperty('--tx', `${tx}px`);
+        wrap.style.setProperty('--ty', `${ty}px`);
+        wrap.style.transitionDelay = `${idx * 16}ms`;
+
+        const aura = document.createElement('span');
+        aura.className = 'tool-aura';
+
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `tool-btn ${t.cls}`;
+        btn.className = 'tool-btn';
         btn.dataset.toolId = t.id;
-        btn.title = t.label;
-        btn.style.setProperty('--tx', `${tx}px`);
-        btn.style.setProperty('--ty', `${ty}px`);
-        btn.style.transitionDelay = `${idx * 18}ms`;
-        btn.innerHTML = `<span>${t.emoji}</span><span class="tool-label">${t.label}</span>`;
+        btn.setAttribute('aria-label', t.label);
+        btn.innerHTML = ICONS[t.id] || '';
+
+        const tip = document.createElement('span');
+        tip.className = 'tool-tip';
+        tip.textContent = t.label;
+
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
           if (t.type === 'overlay') {
@@ -346,7 +478,11 @@
             desk?.hideBubble?.();
           }
         });
-        radialLayer.appendChild(btn);
+
+        wrap.appendChild(aura);
+        wrap.appendChild(btn);
+        wrap.appendChild(tip);
+        radialLayer.appendChild(wrap);
         return btn;
       });
 
@@ -372,14 +508,12 @@
         }
       }
 
-      // Close radial menu if clicking outside on empty transparent canvas
       document.getElementById('stage').addEventListener('click', (e) => {
         if (e.target === e.currentTarget && isExpanded) {
           setExpanded(false);
         }
       });
 
-      // Drag orb smoothly OR click to toggle radial menu (or cancel active overlay tool)
       let dragging = false;
       let moved = false;
       let startX = 0;
@@ -411,7 +545,6 @@
         dragging = false;
         if (!moved) {
           if (activeMode !== 'none' && !isExpanded) {
-            // Single click while a tool is running quickly closes the tool
             activeMode = 'none';
             syncActiveVisuals();
             desk?.setOverlayMode?.('none');
@@ -429,7 +562,6 @@
         }
       });
 
-      // Escape closes radial menu
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && isExpanded) setExpanded(false);
       });

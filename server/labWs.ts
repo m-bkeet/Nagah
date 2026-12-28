@@ -434,9 +434,16 @@ function broadcastRevisionState() {
   });
 }
 
+function getRescuePointsForQuestionType(qType?: string): number {
+  const t = String(qType || '').trim().toLowerCase();
+  if (t === 'true_false' || t === 'tf') return 1;
+  if (t === 'complete' || t === 'fill_blanks' || t === 'fill_blank' || t === 'short_answer') return 7;
+  return 5;
+}
+
 function startRevisionRescueCountdown(seconds: number) {
   clearRevisionCountdownTimer();
-  const clamped = Math.max(3, Math.min(15, Math.round(seconds || 5)));
+  const clamped = Math.max(3, Math.min(15, Math.round(seconds || 3)));
   revisionRoom.stage = 'rescue_countdown';
   revisionRoom.rescueCountdownSec = clamped;
   revisionRoom.rescueEndsAt = Date.now() + clamped * 1000;
@@ -768,14 +775,9 @@ export function applyRevisionStudentAction(
       revisionRoom.stage = 'spotlight_correct';
       broadcastRevisionState();
     } else {
-      // Wrong answer: immediately lock spotlight student (without leaking choice!) & open rescue for all classmates at once!
-      clearRevisionCountdownTimer();
-      revisionRoom.stage = 'rescue_open';
-      revisionRoom.rescueCountdownSec = 0;
-      revisionRoom.rescueEndsAt = 0;
-      revisionRoom.rescueAnswers = {};
-      revisionRoom.helpersAwarded = false;
-      broadcastRevisionState();
+      // Wrong answer: show sad face + 3-second "فكّر!" countdown, then auto-unlock choices for classmates with type-based rescue points (1/5/7)
+      revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
+      startRevisionRescueCountdown(3);
     }
     return sanitizeRevisionStateForRole('student');
   }
@@ -1503,7 +1505,9 @@ function sendToStudentByCode(studentCode: string, event: string, data: any) {
 let stateProvider: (() => {
   quickQuestion: any;
   externalActivity: any;
+  externalActivityCancel?: any;
   activeCeremony: any;
+  activeWheel?: any;
   labStatus: any;
 }) | null = null;
 
@@ -2153,7 +2157,14 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
   };
 }
 
-function broadcastNagahHootState() {
+export type NagahHootStateChangeHook = (snapshot: any, reason: string) => void;
+let nagahHootStateChangeHook: NagahHootStateChangeHook | null = null;
+
+export function registerNagahHootStateChangeHook(hook: NagahHootStateChangeHook | null) {
+  nagahHootStateChangeHook = hook;
+}
+
+function broadcastNagahHootState(reason = 'state_change', syncCloud = true) {
   const trainerPayload = JSON.stringify({ event: 'nagahhoot:state', data: sanitizeNagahHootState('trainer'), ts: Date.now() });
   const studentPayload = JSON.stringify({ event: 'nagahhoot:state', data: sanitizeNagahHootState('student'), ts: Date.now() });
   clients.forEach((c) => {
@@ -2162,6 +2173,11 @@ function broadcastNagahHootState() {
       c.ws.send(c.role === 'trainer' ? trainerPayload : studentPayload);
     } catch {}
   });
+  if (syncCloud && nagahHootStateChangeHook) {
+    try {
+      nagahHootStateChangeHook(exportNagahHootSnapshot(), reason);
+    } catch {}
+  }
 }
 
 function finalizeMatchCupStandingsIfNeeded() {
@@ -3124,7 +3140,7 @@ export function importNagahHootSnapshot(snap: any): boolean {
       nagahHootRoom.stageStartedAt = 0;
       nagahHootRoom.updatedAt = remoteUpdated || Date.now();
       if (wasActive) {
-        broadcastNagahHootState();
+        broadcastNagahHootState('cloud_close', false);
       }
       return true;
     }
@@ -3231,7 +3247,7 @@ export function importNagahHootSnapshot(snap: any): boolean {
     questionsPlayed: Number(snap.questionsPlayed || 0),
     updatedAt: remoteUpdated
   };
-  broadcastNagahHootState();
+  broadcastNagahHootState('cloud_import', false);
   return true;
 }
 
@@ -4160,6 +4176,31 @@ export function clearLabConnectedStudents(branchId?: string) {
   broadcastLabStatsByBranch();
 }
 
+export function evictLabStudentByCode(studentCode: string, reason = 'seat_replaced') {
+  const targetUpper = String(studentCode || '').trim().toUpperCase();
+  if (!targetUpper) return;
+  let removedAny = false;
+  clients.forEach((c) => {
+    if (c.role !== 'student') return;
+    const cCode = String(c.studentCode || '').trim().toUpperCase();
+    if (cCode === targetUpper) {
+      try {
+        safeSend(c.ws, {
+          event: 'lab:hourly_reset',
+          data: { manualReset: true, replaced: true, reason, ts: Date.now() },
+          ts: Date.now()
+        });
+      } catch {}
+      c.studentCode = undefined;
+      c.studentName = undefined;
+      removedAny = true;
+    }
+  });
+  if (removedAny) {
+    broadcastLabStatsByBranch();
+  }
+}
+
 export function getLabWsStats(branchId?: string) {
   let trainers = 0;
   let students = 0;
@@ -4469,6 +4510,7 @@ export function setLabScreenState(state: Partial<LabScreenState>) {
     ...currentScreenState,
     ...state,
     allowUnassignedLab: state.allowUnassignedLab !== undefined ? state.allowUnassignedLab : true,
+    broadcastToAllLab: state.broadcastToAllLab !== undefined ? state.broadcastToAllLab : true,
     updatedAt: Date.now()
   };
   if (!currentScreenState.isSharing) {
@@ -4484,6 +4526,8 @@ export function setLabScreenStateSilent(state: Partial<LabScreenState>) {
   currentScreenState = {
     ...currentScreenState,
     ...state,
+    allowUnassignedLab: state.allowUnassignedLab !== undefined ? state.allowUnassignedLab : true,
+    broadcastToAllLab: state.broadcastToAllLab !== undefined ? state.broadcastToAllLab : true,
     updatedAt: state.updatedAt || Date.now()
   };
   if (!currentScreenState.isSharing) {
@@ -4671,6 +4715,14 @@ export function initLabWebSocket(server: HttpServer) {
         ? snapshot.externalActivity
         : null;
 
+    const scopedActiveWheel =
+      meta.role === 'trainer' ||
+      !snapshot.activeWheel ||
+      snapshot.activeWheel.broadcastToAllLab !== false ||
+      doesBroadcastTargetMatchStudent(snapshot.activeWheel, meta)
+        ? (snapshot.activeWheel || null)
+        : null;
+
     safeSend(ws, {
       event: 'lab:init',
       data: {
@@ -4684,6 +4736,7 @@ export function initLabWebSocket(server: HttpServer) {
         quickQuestion: safeQuestion,
         externalActivity: scopedExternalActivity,
         activeCeremony: snapshot.activeCeremony,
+        activeWheel: scopedActiveWheel,
         labStatus: snapshot.labStatus,
         nagahhootState: sanitizeNagahHootState(meta.role),
         revisionState: sanitizeRevisionStateForRole(meta.role),

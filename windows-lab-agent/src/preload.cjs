@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('nagahLabAgent', {
   setLockPause: (payload) => ipcRenderer.invoke('nagah-agent:set-lock-pause', payload),
   minimizeToBubble: (opts) => ipcRenderer.invoke('nagah-agent:minimize-to-bubble', opts),
   toggleMaximize: () => ipcRenderer.invoke('nagah-agent:toggle-maximize'),
+  closeWindow: () => ipcRenderer.invoke('nagah-agent:close-window'),
   hideBubble: () => ipcRenderer.invoke('nagah-agent:hide-bubble'),
   restoreFromBubble: () => ipcRenderer.invoke('nagah-agent:restore-from-bubble'),
   setBubbleExpanded: (expanded) => ipcRenderer.invoke('nagah-agent:set-bubble-expanded', Boolean(expanded)),

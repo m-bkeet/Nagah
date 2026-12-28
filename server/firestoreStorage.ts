@@ -3681,6 +3681,13 @@ export interface LabCloudState {
   assignmentsUpdatedAt?: number;
   labStatus: Record<string, any>;
   activeCeremony: any | null;
+  lastPointsAwarded?: {
+    traineeIds: string[];
+    studentCodes?: string[];
+    points: number;
+    reason: string;
+    timestamp: number;
+  } | null;
   activeWheel?: {
     id: string;
     phase: 'open' | 'spinning' | 'winner' | 'closed';
@@ -3783,8 +3790,8 @@ export interface LabCloudState {
 }
 
 const LAB_CLOUD_DOC_ID = 'devices';
-const LAB_CLOUD_READ_CACHE_MS = 10000;
-const LAB_CLOUD_PREWRITE_REFRESH_MS = 5000;
+const LAB_CLOUD_READ_CACHE_MS = 2000;
+const LAB_CLOUD_PREWRITE_REFRESH_MS = 1500;
 const LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1000;
 const LAB_RECENT_PULSE_TTL_MS = 180 * 1000;
 const LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1000;
@@ -4526,6 +4533,7 @@ export async function patchLabCloudState(
 // Vercel Serverless Lambdas & Desktop server restarts while keeping pure LAN 0-quota.
 // =========================================================================
 export interface LabAgentsHubCloudSnapshot {
+  hubSigningSecret?: string;
   devices: Record<string, any>;
   commands: any[];
   policy: any | null;
@@ -4587,6 +4595,7 @@ export async function loadLabAgentsHubCloud(force = false): Promise<LabAgentsHub
     lastLabAgentsHubReadAt = Date.now();
     if (res.status === 'ok' && res.data && typeof res.data === 'object') {
       const snap: LabAgentsHubCloudSnapshot = {
+        hubSigningSecret: typeof res.data.hubSigningSecret === 'string' && res.data.hubSigningSecret.length >= 24 ? res.data.hubSigningSecret : undefined,
         devices: res.data.devices && typeof res.data.devices === 'object' ? res.data.devices : {},
         commands: Array.isArray(res.data.commands) ? res.data.commands : [],
         policy: res.data.policy && typeof res.data.policy === 'object' ? res.data.policy : null,
@@ -4596,7 +4605,7 @@ export async function loadLabAgentsHubCloud(force = false): Promise<LabAgentsHub
       return snap;
     }
     if (res.status === 'not_found') {
-      cachedLabAgentsHubCloud = { devices: {}, commands: [], policy: null, updatedAt: 0 };
+      cachedLabAgentsHubCloud = { hubSigningSecret: undefined, devices: {}, commands: [], policy: null, updatedAt: 0 };
       return cachedLabAgentsHubCloud;
     }
     return cachedLabAgentsHubCloud;
@@ -4606,7 +4615,15 @@ export async function loadLabAgentsHubCloud(force = false): Promise<LabAgentsHub
 }
 
 export async function saveLabAgentsHubCloud(
-  payload: Record<string, any> | { devices: Record<string, any>; commands?: any[]; policy?: any },
+  payload:
+    | Record<string, any>
+    | {
+        hubSigningSecret?: string;
+        devices: Record<string, any>;
+        commands?: any[];
+        policy?: any;
+        deletedDeviceIds?: string[];
+      },
   force = false
 ): Promise<boolean> {
   if (!shouldSyncLabToCloud()) return false;
@@ -4622,6 +4639,15 @@ export async function saveLabAgentsHubCloud(
   const rawDevices: Record<string, any> = isStructured ? (payload as any).devices : (payload as Record<string, any>);
   const rawCommands: any[] = isStructured && Array.isArray((payload as any).commands) ? (payload as any).commands : [];
   const rawPolicy: any = isStructured ? (payload as any).policy : null;
+  const rawHubSecret: string | undefined =
+    isStructured && typeof (payload as any).hubSigningSecret === 'string' && (payload as any).hubSigningSecret.length >= 24
+      ? (payload as any).hubSigningSecret
+      : undefined;
+  const deletedSet = new Set<string>(
+    isStructured && Array.isArray((payload as any).deletedDeviceIds)
+      ? (payload as any).deletedDeviceIds.map((x: any) => String(x || '').trim()).filter(Boolean)
+      : []
+  );
 
   // On cold serverless instance or forced write, merge fresh cloud devices & commands before writing
   // so two Lambdas never erase each other's enrolled devices or queued commands.
@@ -4633,7 +4659,7 @@ export async function saveLabAgentsHubCloud(
 
   const compactDevices: Record<string, any> = {};
   const addCompactDevice = (id: string, d: any) => {
-    if (!id || !d || typeof d !== 'object') return;
+    if (!id || !d || typeof d !== 'object' || deletedSet.has(id)) return;
     compactDevices[id] = {
       deviceId: d.deviceId || id,
       machineName: d.machineName || id,
@@ -4665,6 +4691,7 @@ export async function saveLabAgentsHubCloud(
       stagedVersion: d.stagedVersion || undefined,
       updateMessage: d.updateMessage || '',
       deviceTokenHash: d.deviceTokenHash || '',
+      commandSigningSecret: typeof d.commandSigningSecret === 'string' && d.commandSigningSecret.length >= 24 ? d.commandSigningSecret : undefined,
       revokedAt: d.revokedAt || undefined,
       alerts: Array.isArray(d.alerts) ? d.alerts.slice(0, 5) : []
     };
@@ -4672,15 +4699,15 @@ export async function saveLabAgentsHubCloud(
 
   if (existingCloud?.devices) {
     for (const [id, cd] of Object.entries(existingCloud.devices)) {
-      addCompactDevice(id, cd);
+      if (!deletedSet.has(id)) addCompactDevice(id, cd);
     }
   }
   for (const [id, ld] of Object.entries(rawDevices || {})) {
-    if (!id || !ld || typeof ld !== 'object') continue;
+    if (!id || !ld || typeof ld !== 'object' || deletedSet.has(id)) continue;
     const prev = compactDevices[id];
     const lHb = Date.parse(String(ld.lastHeartbeatAt || '0')) || 0;
     const pHb = prev ? Date.parse(String(prev.lastHeartbeatAt || '0')) || 0 : -1;
-    if (!prev || lHb >= pHb || ld.status === 'revoked') {
+    if (!prev || lHb >= pHb || ld.status === 'revoked' || (ld.commandSigningSecret && !prev.commandSigningSecret)) {
       addCompactDevice(id, { ...(prev || {}), ...ld });
     }
   }
@@ -4709,6 +4736,13 @@ export async function saveLabAgentsHubCloud(
       ? rawPolicy
       : existingCloud?.policy || rawPolicy || null;
 
+  const mergedHubSecret =
+    existingCloud?.hubSigningSecret && existingCloud.hubSigningSecret.length >= 24
+      ? existingCloud.hubSigningSecret
+      : rawHubSecret;
+
+  const filteredMergedCommands = mergedCommands.filter((c) => !deletedSet.has(String(c.deviceId || '')));
+
   // Hash ignores minor heartbeat timestamp jitter unless force=true or >35s elapsed
   const structuralDevices = Object.fromEntries(
     Object.entries(compactDevices).map(([k, v]) => [
@@ -4717,8 +4751,9 @@ export async function saveLabAgentsHubCloud(
     ])
   );
   const nextHash = hashPayload({
+    secret: mergedHubSecret ? mergedHubSecret.slice(0, 8) : '',
     devices: structuralDevices,
-    commands: mergedCommands.map((c) => ({ id: c.commandId, s: c.status })),
+    commands: filteredMergedCommands.map((c) => ({ id: c.commandId, s: c.status })),
     pv: mergedPolicy?.policyVersion || 0
   });
   if (!force && nextHash === lastLabAgentsHubWriteHash) {
@@ -4729,8 +4764,9 @@ export async function saveLabAgentsHubCloud(
   }
 
   const nextSnap: LabAgentsHubCloudSnapshot = {
+    hubSigningSecret: mergedHubSecret,
     devices: compactDevices,
-    commands: mergedCommands,
+    commands: filteredMergedCommands,
     policy: mergedPolicy,
     updatedAt: now
   };

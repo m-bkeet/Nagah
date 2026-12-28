@@ -1079,7 +1079,20 @@ export const LectureRecapManager: React.FC<LectureRecapManagerProps> = ({
     () => (hasEffectiveGroup ? recaps.filter(isRecapMatchingEffectiveGrade).length : recaps.length),
     [recaps, hasEffectiveGroup, effectiveGroupId, effectiveGroupName, effectiveCourseId, effectiveCourseName, currentGradeLevel]
   );
-  const visibleRecaps = recaps.filter(isMatchingTarget);
+  const visibleRecaps = useMemo(() => {
+    const filtered = recaps.filter(isMatchingTarget);
+    const isSeededDemo = (r: LectureRecap) =>
+      String(r.id || '').startsWith('recap-std-') ||
+      String(r.title || '').includes('مكونات الكيسة الخمسة');
+    return [...filtered].sort((a, b) => {
+      const aDemo = isSeededDemo(a) ? 1 : 0;
+      const bDemo = isSeededDemo(b) ? 1 : 0;
+      if (aDemo !== bDemo) return aDemo - bDemo;
+      const aTime = new Date(a.lectureDate || a.createdAt || 0).getTime() || 0;
+      const bTime = new Date(b.lectureDate || b.createdAt || 0).getTime() || 0;
+      return bTime - aTime;
+    });
+  }, [recaps, trainerRecapScope, trainerGradeFilter, effectiveGroupId, effectiveGroupName, effectiveCourseId, effectiveCourseName, currentGradeLevel, studentGradeLevel, studentGroupId, studentGroupName, studentCourseId]);
   const activeRecap = visibleRecaps.find(r => r.id === selectedRecapId) || visibleRecaps[0] || null;
 
   // Toggle specific curriculum concept

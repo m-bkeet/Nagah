@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   openExternal: (url) => ipcRenderer.invoke('nagah:open-external', url),
   openStudentKiosk: () => ipcRenderer.invoke('nagah:open-student-kiosk'),
   openSettings: () => ipcRenderer.invoke('nagah:open-settings'),
+  openLanFirewall: () => ipcRenderer.invoke('nagah:open-lan-firewall'),
   showFloatingToolbar: () => ipcRenderer.invoke('nagah:show-bubble'),
   minimizeToFloatingToolbar: () => ipcRenderer.invoke('nagah:minimize-to-floating'),
   setBubblePinned: (pinned) => ipcRenderer.invoke('nagah:set-bubble-pinned', pinned),

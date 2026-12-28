@@ -106,6 +106,7 @@ interface LabPresentationStudioProps {
   trainerName?: string;
   branchId?: string;
   presentCount?: number;
+  onlineDevicesCount?: number;
   students?: StudioStudentItem[];
   hideFloatingDock?: boolean;
   wheelResetSignal?: number;
@@ -181,6 +182,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   gradeLabel,
   trainerName = 'المحاضر',
   branchId = 'global',
+  onlineDevicesCount = 0,
   students = [],
   hideFloatingDock = false,
   wheelResetSignal = 0,
@@ -988,11 +990,36 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     }
   }, [pdfDoc, pageNumber, studioMode, isSlideshowFullscreen, isNativePdfView, pdfZoom, renderPdfPage]);
 
+  const encodeCloudSafeCanvas = (sourceCanvas: HTMLCanvasElement, initialQuality = 0.62, maxChars = 240_000): string => {
+    try {
+      let frame = sourceCanvas.toDataURL('image/jpeg', initialQuality);
+      if (frame.length <= maxChars) return frame;
+      for (const q of [0.5, 0.4, 0.32, 0.25]) {
+        if (q >= initialQuality) continue;
+        frame = sourceCanvas.toDataURL('image/jpeg', q);
+        if (frame.length <= maxChars) return frame;
+      }
+      // If still oversized (dense text/photo slide), downscale smoothly to 800px width
+      const scaled = document.createElement('canvas');
+      const ratio = sourceCanvas.width > 800 ? 800 / sourceCanvas.width : 0.78;
+      scaled.width = Math.max(1, Math.floor(sourceCanvas.width * ratio));
+      scaled.height = Math.max(1, Math.floor(sourceCanvas.height * ratio));
+      const sctx = scaled.getContext('2d');
+      if (sctx) {
+        sctx.drawImage(sourceCanvas, 0, 0, scaled.width, scaled.height);
+        return scaled.toDataURL('image/jpeg', 0.42);
+      }
+      return frame;
+    } catch {
+      return '';
+    }
+  };
+
   const composeAnnotatedCanvasDataUrl = (
     baseCanvas: HTMLCanvasElement,
     penCanvas: HTMLCanvasElement | null,
     highlighterCanvas: HTMLCanvasElement | null,
-    quality = 0.65
+    quality = 0.62
   ): string => {
     try {
       const out = document.createElement('canvas');
@@ -1012,7 +1039,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       if (penCanvas && penCanvas.width > 0 && penCanvas.height > 0) {
         ctx.drawImage(penCanvas, 0, 0, out.width, out.height);
       }
-      return out.toDataURL('image/jpeg', quality);
+      return encodeCloudSafeCanvas(out, quality);
     } catch {
       return '';
     }
@@ -1121,7 +1148,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         if (overlay && overlay.width > 0 && overlay.height > 0) {
           ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
         }
-        const frame = canvas.toDataURL('image/jpeg', 0.62);
+        const frame = encodeCloudSafeCanvas(canvas, 0.58);
         relayScreenFrameToAll('frame', {
           sourceType: source,
           title: source === 'powerpoint' ? 'عرض باوربوينت مباشر' : 'شاشة المدرب المباشرة',
@@ -2338,20 +2365,33 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
 
         {/* Live Status & Instant Actions */}
         <div className="flex items-center gap-2 flex-wrap">
-          <span
-            className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border ${
-              wsConnected
-                ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
-            }`}
-          >
-            <Radio className={`w-3 h-3 ${wsConnected ? 'animate-pulse' : ''}`} />
-            <span>{wsConnected ? 'بث لحظي' : 'اتصال...'}</span>
-          </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-            <Users className="w-3.5 h-3.5" />
-            <span>{onlineStudents}</span>
-          </span>
+          {(() => {
+            const effectiveConnectedCount = Math.max(
+              onlineStudents,
+              Number(onlineDevicesCount || 0),
+              students.filter((s) => s.isOnlineInLab).length
+            );
+            return (
+              <>
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-black px-2.5 py-1 rounded-full border ${
+                    wsConnected || effectiveConnectedCount > 0
+                      ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                      : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                  }`}
+                >
+                  <Radio className={`w-3 h-3 ${wsConnected || effectiveConnectedCount > 0 ? 'animate-pulse' : ''}`} />
+                  <span>
+                    {wsConnected ? 'بث لحظي' : 'متصل'} · {effectiveConnectedCount} جهاز متصل
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-300" title="إجمالي الأجهزة والطلاب المتصلين بالمعمل الآن">
+                  <Users className="w-3.5 h-3.5" />
+                  <span className="tabular-nums">{effectiveConnectedCount}</span>
+                </span>
+              </>
+            );
+          })()}
           <button
             type="button"
             onClick={() => setIsWhiteboardOpen(true)}
@@ -3267,17 +3307,46 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 {isNativePdfView ? (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       if (pdfDoc) {
                         setIsNativePdfView(false);
-                        onShowToast('تم التبديل لوضع القلم والليزر — اضغط «بث للطلاب» الآن!', 'info');
-                      } else {
-                        setStudioMode('screen');
-                        onShowToast('استخدم زر «بث نافذة الشاشة» لمشاركة الملف بالليزر والرسم مباشرة', 'warning');
+                        setTimeout(() => togglePdfBroadcast(), 120);
+                        return;
                       }
+                      if (pdfBlobUrl && activeFileMeta) {
+                        try {
+                          setIsPdfLoading(true);
+                          const resp = await fetch(pdfBlobUrl);
+                          const blob = await resp.blob();
+                          const buf = await blob.arrayBuffer();
+                          const doc = await pdfjsLib.getDocument({
+                            data: new Uint8Array(buf),
+                            cMapUrl: '/pdfjs/cmaps/',
+                            cMapPacked: true,
+                            standardFontDataUrl: '/pdfjs/standard_fonts/',
+                            useSystemFonts: true,
+                            isEvalSupported: false
+                          } as any).promise;
+                          setPdfDoc(doc);
+                          setTotalPages(doc.numPages);
+                          setPageNumber(1);
+                          setIsNativePdfView(false);
+                          setTimeout(() => togglePdfBroadcast(), 220);
+                          onShowToast('تم تفعيل وضع القلم والليزر وبدء البث للطلاب ✅', 'success');
+                        } catch {
+                          onShowToast('تم إرسال ملف PDF مباشرة للطلاب — يمكنك الشرح والمتابعة من هذه النافذة', 'info');
+                          if (activeFileMeta) {
+                            void handlePushActiveCoursePdf(activeFileMeta);
+                          }
+                        } finally {
+                          setIsPdfLoading(false);
+                        }
+                        return;
+                      }
+                      onShowToast('اختر ملف PDF أولاً ثم اضغط «بث بالرسم والليزر»', 'warning');
                     }}
                     className="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
-                    title="الانتقال إلى وضع القلم والليزر وبث الشريحة للطلاب"
+                    title="تفعيل القلم والليزر وبث ملف PDF مباشرة إلى شاشات الطلاب"
                   >
                     <Radio className="w-3.5 h-3.5" />
                     <span>بث بالرسم والليزر</span>

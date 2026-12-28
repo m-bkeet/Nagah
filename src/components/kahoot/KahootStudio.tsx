@@ -829,6 +829,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     const incomingMastery = Number(s.masteryRoundCount ?? currentMasteryRef.current);
     const incomingEpoch = Number(s.questionEpoch ?? currentEpochRef.current);
     const incomingQIdx = Number(s.currentQuestionIndex ?? currentQIndexRef.current);
+    const stageRank: Record<string, number> = {
+      lobby: 0,
+      get_ready: 1,
+      read_question: 2,
+      read_options: 3,
+      question: 4,
+      reveal_answer: 5,
+      leaderboard: 6,
+      podium: 7
+    };
     if (
       s.isActive &&
       incomingRoomId &&
@@ -842,8 +852,15 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       if (
         incomingMastery === currentMasteryRef.current &&
         incomingEpoch === currentEpochRef.current &&
-        incomingQIdx < currentQIndexRef.current &&
-        s.stage !== 'lobby'
+        incomingQIdx < currentQIndexRef.current
+      ) {
+        return;
+      }
+      if (
+        incomingMastery === currentMasteryRef.current &&
+        incomingEpoch === currentEpochRef.current &&
+        incomingQIdx === currentQIndexRef.current &&
+        (stageRank[String(s.stage || 'lobby')] ?? 0) < (stageRank[String(prevStageRef.current || 'lobby')] ?? 0)
       ) {
         return;
       }
@@ -853,8 +870,15 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
         roomId: incomingRoomId || lastNhAppliedRef.current.roomId,
         updatedAt: Math.max(incomingUpdatedAt, lastNhAppliedRef.current.updatedAt)
       };
-    } else if (incomingUpdatedAt === 0 || incomingUpdatedAt >= lastNhAppliedRef.current.updatedAt) {
-      lastNhAppliedRef.current = { roomId: '', updatedAt: incomingUpdatedAt };
+    } else if (
+      s.closedByHost === true ||
+      !lastNhAppliedRef.current.roomId ||
+      (incomingUpdatedAt > 0 && incomingUpdatedAt >= lastNhAppliedRef.current.updatedAt)
+    ) {
+      lastNhAppliedRef.current = { roomId: '', updatedAt: Math.max(incomingUpdatedAt, lastNhAppliedRef.current.updatedAt) };
+    } else {
+      // Ignore cold/stale Lambda returning { isActive: false, updatedAt: 0 } while trainer room is live!
+      return;
     }
     setRoomActiveOnServer(Boolean(s.isActive));
     if (!s.isActive) {

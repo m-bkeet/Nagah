@@ -746,12 +746,23 @@ export const SmartFortuneWheelModal: React.FC<SmartFortuneWheelModalProps> = ({
             rotationDeg: extra?.rotationDeg,
             durationMs: extra?.durationMs,
             title: 'عجلة الحظ المباشرة',
+            allowUnassignedLab: true,
             broadcastToAllLab: true
           })
-        }).catch(() => {});
+        })
+          .then((res) => {
+            if (!res.ok && phase !== 'closed') {
+              showToast('تعذّر بث عجلة الحظ لشاشات المعمل، تأكد من اتصال السيرفر', 'warning');
+            }
+          })
+          .catch(() => {
+            if (phase !== 'closed') {
+              showToast('انقطع الاتصال بالسيرفر أثناء بث عجلة الحظ', 'warning');
+            }
+          });
       } catch {}
     },
-    [activeWheelItems, activeTheme.colors]
+    [activeWheelItems, activeTheme.colors, showToast]
   );
 
   useEffect(() => {

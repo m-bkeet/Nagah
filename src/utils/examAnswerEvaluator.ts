@@ -12,6 +12,9 @@ export interface EvaluatableQuestion {
   id?: string;
   questionType?: string;
   questionText?: string;
+  options?: string[];
+  optionsAr?: string[];
+  optionsEn?: string[];
   correctAnswer?: string;
   keywords?: string[];
   marks?: number;
@@ -388,9 +391,67 @@ export function evaluateAnswerByKeywords(
   }
 
   if (qType === 'mcq') {
-    const ok =
-      normalizeCompactText(studentAns) === normalizeCompactText(correctAns) &&
+    const stripOptPrefix = (s: string) =>
+      String(s || '')
+        .trim()
+        .replace(/^\s*(?:\(?[A-Da-d1-4أابجدهـ]\)?[\)\].:\-–—\s]+)/u, '')
+        .trim();
+    const resolveOptIdx = (val: string, list: string[]): number => {
+      if (!Array.isArray(list) || list.length === 0) return -1;
+      const trimmed = String(val || '').trim();
+      if (!trimmed) return -1;
+      const cleanCompact = normalizeCompactText(trimmed);
+      const strippedCompact = normalizeCompactText(stripOptPrefix(trimmed));
+      // Direct match against option text (with or without leading "A) " / "أ- ")
+      const directIdx = list.findIndex((o) => {
+        const oc = normalizeCompactText(String(o || ''));
+        const os = normalizeCompactText(stripOptPrefix(String(o || '')));
+        return (cleanCompact && (oc === cleanCompact || os === cleanCompact)) ||
+          (strippedCompact && (oc === strippedCompact || os === strippedCompact));
+      });
+      if (directIdx >= 0) return directIdx;
+      // Letter key ("A"-"D", "أ"-"د")
+      const letterMap: Record<string, number> = {
+        a: 0, b: 1, c: 2, d: 3, e: 4, f: 5,
+        'أ': 0, 'ا': 0, 'ب': 1, 'ج': 2, 'د': 3, 'ه': 4, 'هـ': 4
+      };
+      const lower = trimmed.replace(/[().:\-\s]/g, '').toLowerCase();
+      if (lower in letterMap && letterMap[lower] < list.length) {
+        return letterMap[lower];
+      }
+      // Numeric index ("0"-"3" or 1-based "1"-"4" when matching length)
+      if (/^\d+$/.test(lower)) {
+        const num = Number(lower);
+        if (num >= 0 && num < list.length) return num;
+        if (num >= 1 && num <= list.length) return num - 1;
+      }
+      return -1;
+    };
+
+    const opts = Array.isArray(q.options) ? q.options : [];
+    const optsAr = Array.isArray(q.optionsAr) ? q.optionsAr : [];
+    const optsEn = Array.isArray(q.optionsEn) ? q.optionsEn : [];
+    let ok =
+      (normalizeCompactText(studentAns) === normalizeCompactText(correctAns) ||
+        normalizeCompactText(stripOptPrefix(studentAns)) === normalizeCompactText(stripOptPrefix(correctAns))) &&
       normalizeCompactText(studentAns).length > 0;
+    if (!ok && (opts.length > 0 || optsAr.length > 0 || optsEn.length > 0)) {
+      const stuIdx =
+        resolveOptIdx(studentAns, opts) >= 0
+          ? resolveOptIdx(studentAns, opts)
+          : resolveOptIdx(studentAns, optsAr) >= 0
+          ? resolveOptIdx(studentAns, optsAr)
+          : resolveOptIdx(studentAns, optsEn);
+      const keyIdx =
+        resolveOptIdx(correctAns, opts) >= 0
+          ? resolveOptIdx(correctAns, opts)
+          : resolveOptIdx(correctAns, optsAr) >= 0
+          ? resolveOptIdx(correctAns, optsAr)
+          : resolveOptIdx(correctAns, optsEn);
+      if (stuIdx >= 0 && keyIdx >= 0 && stuIdx === keyIdx) {
+        ok = true;
+      }
+    }
     return {
       isCorrect: ok,
       marksEarned: ok ? qMarks : 0,

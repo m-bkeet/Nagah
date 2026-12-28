@@ -65,6 +65,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
   const [giftedThisRound, setGiftedThisRound] = useState<boolean>(false);
   const [showRescueBalloons, setShowRescueBalloons] = useState<boolean>(false);
   const [localDisplayLang, setLocalDisplayLang] = useState<'en' | 'ar' | null>(null);
+  const [showHintBox, setShowHintBox] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const lastAutoReadKeyRef = useRef<string>('');
   const lastReadPulseRef = useRef<number>(0);
@@ -105,6 +106,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
     setGiftedThisRound(false);
     setShowRescueBalloons(false);
     setLocalDisplayLang(null);
+    setShowHintBox(false);
   }, [qId, spotlightCode]);
 
   useEffect(() => {
@@ -176,15 +178,28 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
     });
   };
 
+  const qTypeNorm = String(question?.type || '').trim().toLowerCase();
+  const rescuePointsValue = Number(
+    arenaState?.rescuePoints ||
+      (qTypeNorm === 'true_false' || qTypeNorm === 'tf'
+        ? 1
+        : qTypeNorm === 'complete' || qTypeNorm === 'fill_blanks' || qTypeNorm === 'fill_blank' || qTypeNorm === 'short_answer'
+        ? 7
+        : 5)
+  );
+  const spotlightPointsValue = Number(arenaState?.spotlightPoints || 10);
+  const rescueCountdownSec = Number(arenaState?.rescueCountdownSec || 0);
+  const isRescueCountdown = phase === 'rescue_countdown' && rescueCountdownSec > 0;
+
   const canAnswerNow =
     (phase === 'question_spotlight' && isMeSpotlight) ||
-    ((phase === 'rescue_open' || phase === 'rescue_countdown') && !isMeSpotlight && !myRescueEntry);
+    (phase === 'rescue_open' && !isMeSpotlight && !myRescueEntry);
 
   const handleOptionClick = (canonicalOpt: string) => {
     if (!canAnswerNow) return;
     if (phase === 'question_spotlight' && isMeSpotlight) {
       onSubmitSpotlightAnswer(canonicalOpt);
-    } else if ((phase === 'rescue_open' || phase === 'rescue_countdown') && !isMeSpotlight) {
+    } else if (phase === 'rescue_open' && !isMeSpotlight) {
       onSubmitPeerRescueAnswer(canonicalOpt);
     }
   };
@@ -260,8 +275,31 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
             </div>
           </div>
 
-          <div className="px-3 py-1 rounded-xl bg-white/15 text-xs font-black text-amber-200">
-            نقاطك: {myAvailablePoints} ⭐
+          <div className="flex items-center gap-2.5">
+            {/* Compact Shrunken Mini 3D Wheel Docked at Top During Question Phase */}
+            {!isWheelPhase && wheelStudents.length > 0 && (
+              <div className="relative w-11 h-11 shrink-0 select-none" title="عجلة الأبطال (مصغّرة)">
+                <svg viewBox="0 0 240 240" className="w-full h-full drop-shadow" style={{ transform: `rotate(${wheelRotation}deg)` }}>
+                  <circle cx="120" cy="120" r="116" fill="#f59e0b" />
+                  {wheelStudents.map((st, idx) => {
+                    const slice = 360 / Math.max(1, wheelStudents.length);
+                    return (
+                      <path
+                        key={`mini-${st.code}-${idx}`}
+                        d={describeSlice(120, 120, 108, idx * slice, (idx + 1) * slice)}
+                        fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
+                        stroke="#fff"
+                        strokeWidth="2"
+                      />
+                    );
+                  })}
+                  <circle cx="120" cy="120" r="26" fill="#fff" stroke="#f59e0b" strokeWidth="5" />
+                </svg>
+              </div>
+            )}
+            <div className="px-3 py-1 rounded-xl bg-white/15 text-xs font-black text-amber-200">
+              نقاطك: {myAvailablePoints} ⭐
+            </div>
           </div>
         </div>
 
@@ -274,7 +312,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                 <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[13px] border-l-transparent border-r-[13px] border-r-transparent border-t-[24px] border-t-amber-500 drop-shadow-md" />
                 <svg
                   viewBox="0 0 240 240"
-                  className="w-full h-full drop-shadow-xl"
+                  className="w-full h-full drop-shadow-[0_18px_28px_rgba(15,23,42,0.4)]"
                   style={{
                     transform: `rotate(${wheelRotation}deg)`,
                     transition:
@@ -283,11 +321,25 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                         : 'transform 300ms ease-out'
                   }}
                 >
+                  <defs>
+                    <linearGradient id="stuRimGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#fde68a" />
+                      <stop offset="45%" stopColor="#f59e0b" />
+                      <stop offset="100%" stopColor="#b45309" />
+                    </linearGradient>
+                    <radialGradient id="stuHub3d" cx="35%" cy="30%" r="70%">
+                      <stop offset="0%" stopColor="#ffffff" />
+                      <stop offset="70%" stopColor="#e0e7ff" />
+                      <stop offset="100%" stopColor="#c7d2fe" />
+                    </radialGradient>
+                  </defs>
+                  <circle cx="120" cy="120" r="118" fill="url(#stuRimGold)" />
+                  <circle cx="120" cy="120" r="110" fill="#0f172a" />
                   {wheelStudents.length === 0 ? (
-                    <circle cx="120" cy="120" r="112" fill="#e2e8f0" />
+                    <circle cx="120" cy="120" r="108" fill="#e2e8f0" />
                   ) : wheelStudents.length === 1 ? (
                     <>
-                      <circle cx="120" cy="120" r="112" fill="#2563eb" />
+                      <circle cx="120" cy="120" r="108" fill="#2563eb" />
                       <text x="120" y="124" textAnchor="middle" fill="#ffffff" fontSize="14" fontWeight="900">
                         {shortFirstName(wheelStudents[0].name)}
                       </text>
@@ -299,35 +351,42 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       const end = start + slice;
                       const mid = start + slice / 2;
                       const rad = ((mid - 90) * Math.PI) / 180;
-                      const tx = 120 + 70 * Math.cos(rad);
-                      const ty = 120 + 70 * Math.sin(rad);
+                      const tx = 120 + 67 * Math.cos(rad);
+                      const ty = 120 + 67 * Math.sin(rad);
+                      const radialAngle = mid > 180 ? mid - 270 : mid - 90;
+                      const pegRad = ((start - 90) * Math.PI) / 180;
+                      const px = 120 + 113.5 * Math.cos(pegRad);
+                      const py = 120 + 113.5 * Math.sin(pegRad);
                       const isMine = String(st.code || '').toUpperCase() === myUpper;
                       return (
                         <g key={`${st.code}-${idx}`}>
                           <path
-                            d={describeSlice(120, 120, 112, start, end)}
+                            d={describeSlice(120, 120, 108, start, end)}
                             fill={WHEEL_COLORS[idx % WHEEL_COLORS.length]}
-                            stroke={isMine ? '#fde047' : '#ffffff'}
-                            strokeWidth={isMine ? '3.5' : '2'}
+                            stroke={isMine ? '#fde047' : 'rgba(255,255,255,0.85)'}
+                            strokeWidth={isMine ? '3.5' : '1.6'}
                           />
                           <text
                             x={tx}
                             y={ty}
                             fill="#ffffff"
-                            fontSize={wheelStudents.length > 10 ? '9' : '11.5'}
+                            fontSize={wheelStudents.length > 12 ? '8.2' : wheelStudents.length > 8 ? '9.6' : '11.2'}
                             fontWeight="900"
                             textAnchor="middle"
                             dominantBaseline="middle"
-                            transform={`rotate(${mid}, ${tx}, ${ty})`}
+                            style={{ paintOrder: 'stroke', stroke: 'rgba(15,23,42,0.58)', strokeWidth: '2.2px' }}
+                            transform={`rotate(${radialAngle}, ${tx}, ${ty})`}
                           >
                             {isMine ? `★ ${shortFirstName(st.name)}` : shortFirstName(st.name)}
                           </text>
+                          <circle cx={px} cy={py} r="2.6" fill="#fef9c3" stroke="#92400e" strokeWidth="0.8" />
                         </g>
                       );
                     })
                   )}
-                  <circle cx="120" cy="120" r="24" fill="#ffffff" stroke="#f59e0b" strokeWidth="4" />
-                  <text x="120" y="125" textAnchor="middle" fill="#4f46e5" fontSize="11" fontWeight="900">
+                  <circle cx="120" cy="120" r="108" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.5" />
+                  <circle cx="120" cy="120" r="24" fill="url(#stuHub3d)" stroke="url(#stuRimGold)" strokeWidth="4.5" />
+                  <text x="120" y="125" textAnchor="middle" fill="#312e81" fontSize="11.5" fontWeight="900">
                     {phase === 'spinning' ? '🎯' : 'GO'}
                   </text>
                 </svg>
@@ -340,7 +399,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                     : `عجلة الأبطال جاهزة (${wheelStudents.length} طالب مشارك)`}
                 </div>
                 <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
-                  شاهد العجلة مباشرة — البطل المختار يجيب (+10 نقاط) والزملاء يمكنهم التشجيع والإنقاذ (+5 نقاط)!
+                  البطل المختار يجيب (+{spotlightPointsValue} نقاط) · والزملاء في الإنقاذ (+1 صح وخطأ · +5 اختيار · +7 أكمل)!
                 </p>
               </div>
             </div>
@@ -449,11 +508,13 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                 </div>
               )}
 
-              {/* Rescue Open Active Banner */}
+              {/* Rescue Countdown (Sad Face + 3s "فكّر!") OR Rescue Open Active Banner */}
               {(phase === 'rescue_open' || phase === 'rescue_countdown') && (
                 <div
-                  className={`p-4 rounded-2xl text-white flex flex-wrap items-center justify-between gap-2 shadow-md ${
-                    isMeSpotlight
+                  className={`p-4 rounded-2xl text-white flex flex-wrap items-center justify-between gap-3 shadow-md ${
+                    isRescueCountdown
+                      ? 'bg-amber-600 border-2 border-amber-300'
+                      : isMeSpotlight
                       ? 'bg-slate-800 border border-slate-600'
                       : myRescueEntry
                       ? myRescueEntry.isCorrect
@@ -462,15 +523,36 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       : 'bg-violet-600'
                   }`}
                 >
-                  <div className="text-sm sm:text-base font-black">
-                    {isMeSpotlight
-                      ? '🔒 أُغلقت محاولتك على هذا السؤال — أصدقاؤك يحاولون الآن دون كشف اختيارك، وسنكمل السؤال التالي معاً!'
-                      : myRescueEntry
-                      ? myRescueEntry.isCorrect
-                        ? '🎈 برافو يا بطل! إجابة صحيحة — حصلت على +5 نقاط تلقائياً!'
-                        : '💡 إجابة غير صحيحة — تم تسجيل محاولتك، انتظر عرض المدرب للشرح.'
-                      : `⚡ أخطأ زميلك ${spotlightName} — الأزرار مفتوحة الآن! اختر الإجابة الصحيحة لتحصل على +5 نقاط فوراً!`}
-                  </div>
+                  {isRescueCountdown ? (
+                    <div className="w-full flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span className="text-3xl sm:text-4xl animate-bounce" aria-hidden="true">😢</span>
+                        <div>
+                          <div className="text-sm sm:text-base font-black">
+                            {isMeSpotlight
+                              ? 'للأسف إجابة غير صحيحة — لا بأس يا بطل، ستعوضها في السؤال القادم!'
+                              : `فكّر بسرعة يا بطل! أخطأ زميلك ${spotlightName} وستُفتح الإجابات للجميع بعد:`}
+                          </div>
+                          <div className="text-xs font-bold text-amber-100">
+                            مكافأة الإجابة الصحيحة في الإنقاذ: +{rescuePointsValue} {rescuePointsValue === 1 ? 'نقطة' : 'نقاط'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="w-12 h-12 rounded-2xl bg-slate-950/40 border-2 border-amber-200 flex items-center justify-center text-2xl font-black tabular-nums shrink-0">
+                        {rescueCountdownSec}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-sm sm:text-base font-black">
+                      {isMeSpotlight
+                        ? '🔒 أُغلقت محاولتك على هذا السؤال — أصدقاؤك يحاولون الآن دون كشف اختيارك، وسنكمل السؤال التالي معاً!'
+                        : myRescueEntry
+                        ? myRescueEntry.isCorrect
+                          ? `🎈 برافو يا بطل! إجابة صحيحة — حصلت على +${rescuePointsValue} ${rescuePointsValue === 1 ? 'نقطة' : 'نقاط'} تلقائياً!`
+                          : '💡 إجابة غير صحيحة — تم تسجيل محاولتك، انتظر عرض المدرب للشرح.'
+                        : `⚡ الأزرار مفتوحة الآن! اختر الإجابة الصحيحة لتحصل على +${rescuePointsValue} ${rescuePointsValue === 1 ? 'نقطة' : 'نقاط'} فوراً!`}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -489,7 +571,18 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                         className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
                       >
                         <HelpCircle className="w-3.5 h-3.5" />
-                        <span>{activeLang === 'ar' ? 'عرض بالإنجليزية' : 'عرض بالعربية'}</span>
+                        <span>{activeLang === 'ar' ? 'النص بالإنجليزية' : 'الترجمة بالعربية'}</span>
+                      </button>
+                    )}
+
+                    {(question.hintAr || question.explanationAr) && (
+                      <button
+                        type="button"
+                        onClick={() => setShowHintBox((v) => !v)}
+                        className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{showHintBox ? 'إخفاء التلميح' : 'تلميح'}</span>
                       </button>
                     )}
                   </div>
@@ -508,12 +601,18 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
 
                 <h3
                   dir={activeLang === 'ar' ? 'rtl' : 'ltr'}
-                  className={`text-base sm:text-xl font-black text-slate-900 dark:text-white leading-relaxed ${
+                  className={`text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-relaxed ${
                     activeLang === 'ar' ? 'text-right' : 'text-left'
                   }`}
                 >
                   {promptText}
                 </h3>
+
+                {showHintBox && (question.hintAr || question.explanationAr) && (
+                  <div className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-xs sm:text-sm font-bold text-sky-900 dark:text-sky-200">
+                    💡 {question.hintAr || (question.textAr ? `تلميح: ${question.textAr}` : 'فكّر في الكلمة المفتاحية في السؤال!')}
+                  </div>
+                )}
               </div>
 
               {/* Lock Notice for Classmates While Spotlight Answers */}

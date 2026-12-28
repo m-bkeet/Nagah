@@ -236,8 +236,25 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       if (
         nextMastery === lastAppliedNhRef.current.masteryRoundCount &&
         nextEpoch === lastAppliedNhRef.current.questionEpoch &&
-        nextQIdx < lastAppliedNhRef.current.questionIndex &&
-        next.stage !== 'lobby'
+        nextQIdx < lastAppliedNhRef.current.questionIndex
+      ) {
+        return;
+      }
+      const stageRank: Record<string, number> = {
+        lobby: 0,
+        get_ready: 1,
+        read_question: 2,
+        read_options: 3,
+        question: 4,
+        reveal_answer: 5,
+        leaderboard: 6,
+        podium: 7
+      };
+      if (
+        nextMastery === lastAppliedNhRef.current.masteryRoundCount &&
+        nextEpoch === lastAppliedNhRef.current.questionEpoch &&
+        nextQIdx === lastAppliedNhRef.current.questionIndex &&
+        (stageRank[String(next.stage || 'lobby')] ?? 0) < (stageRank[String(stageRef.current || 'lobby')] ?? 0)
       ) {
         return;
       }
