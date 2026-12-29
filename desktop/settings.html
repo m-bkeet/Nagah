@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>Nagah - الإعدادات</title>
+  <style>
+    * { box-sizing: border-box; font-family: "Segoe UI", "Cairo", Tahoma, system-ui, sans-serif; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      color: #0f172a;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(245, 158, 11, 0.09) 0%, transparent 45%),
+        radial-gradient(circle at 85% 18%, rgba(124, 58, 237, 0.08) 0%, transparent 48%),
+        linear-gradient(160deg, #ffffff 0%, #faf8ff 52%, #f1f5f9 100%);
+    }
+    body { padding: 18px; }
+    .card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(226, 232, 240, 0.95);
+      border-radius: 22px;
+      padding: 18px;
+      margin-bottom: 14px;
+      box-shadow:
+        0 16px 40px -12px rgba(15, 23, 42, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+    h1 { font-size: 18px; font-weight: 900; margin: 0 0 6px; color: #0f172a; }
+    p { font-size: 12px; color: #475569; margin: 0 0 12px; line-height: 1.6; }
+    label { display: block; font-size: 12px; font-weight: 800; margin-bottom: 6px; color: #1e293b; }
+    input, select {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 11px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus, select:focus {
+      border-color: #f59e0b;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
+    }
+    .row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 8px;
+      align-items: stretch;
+    }
+    button {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      font-weight: 800;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .primary {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #ffffff;
+      border-color: rgba(217, 119, 6, 0.4);
+      box-shadow: 0 6px 16px -4px rgba(217, 119, 6, 0.35);
+    }
+    .primary:hover { filter: brightness(1.04); }
+    .success {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+      box-shadow: 0 6px 16px -4px rgba(16, 185, 129, 0.3);
+    }
+    .secondary {
+      background: #f8fafc;
+      border-color: #cbd5e1;
+      color: #334155;
+    }
+    .secondary:hover { background: #f1f5f9; border-color: #94a3b8; }
+    .url-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: 700;
+      direction: ltr;
+      text-align: left;
+      word-break: break-all;
+      margin-bottom: 6px;
+      color: #0284c7;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      background: #d1fae5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .toast { font-size: 12px; font-weight: 700; color: #059669; margin-top: 8px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card" id="pinGate" style="display:none;text-align:center;padding:30px 20px;">
+    <h1>🔒 الإعدادات محمية برمز سري</h1>
+    <p>أدخل رمز المدير للوصول إلى إعدادات الصلاحية ووضع التشغيل.</p>
+    <input id="pinAttempt" type="password" placeholder="أدخل الرمز السري" style="text-align:center;font-size:16px;letter-spacing:4px;" />
+    <div class="row">
+      <button class="primary" id="unlockBtn">فتح الإعدادات</button>
+    </div>
+    <div class="toast" id="pinErr" style="color:#fb7185;"></div>
+  </div>
+
+  <div id="settingsBody">
+  <div class="card">
+    <h1>النجاح للتدريب والاستشارات</h1>
+    <p>اختر <strong>الوضع المزدوج</strong> لتشغيل المعمل محلياً للطلاب على شبكة السنتر (LAN بدون استهلاك كوتة) مع مزامنة تلقائية مع السحابة وVercel للواجبات وأولياء الأمور عن بُعد.</p>
+
+    <label for="defaultView">بوابة الفتح الافتراضية على هذا الجهاز</label>
+    <select id="defaultView">
+      <option value="admin">المنصة الكاملة (المدير والإدارة)</option>
+      <option value="trainer_portal">بوابة المدربين فقط (صلاحيات مدرب)</option>
+      <option value="kiosk">واجهة جهاز الطالب بالمعمل (اختياري)</option>
+    </select>
+
+    <label for="mode">وضع التشغيل</label>
+    <select id="mode">
+      <option value="hybrid">⚡ الوضع المزدوج (محلي LAN للمعمل + مزامنة سحابية Cloud معاً — موصى به)</option>
+      <option value="local">LAN فقط (محلي داخل المعمل بدون إنترنت)</option>
+      <option value="cloud">Cloud فقط (فتح رابط Vercel السحابي مباشرة)</option>
+    </select>
+
+    <label for="cloudUrl">رابط المنصة على Vercel (للمزامنة والوصول عن بُعد)</label>
+    <input id="cloudUrl" type="url" placeholder="https://ngah.vercel.app" />
+
+    <label for="port">منفذ السيرفر المحلي (الافتراضي 3000)</label>
+    <input id="port" type="number" min="1024" max="65535" value="3000" />
+
+    <label for="settingsPin">رمز حماية هذه النافذة (اختياري — اتركه فارغاً للإبقاء على الرمز الحالي)</label>
+    <input id="settingsPin" type="password" placeholder="مثال: 2026 — الاختصار المخفي: Ctrl + Shift + Alt + S" />
+
+    <div class="row">
+      <button class="primary" id="saveBtn">حفظ وتطبيق</button>
+      <button class="secondary" id="clearCacheBtn">مسح الكاش والتحديث</button>
+      <button class="secondary" id="openCloudBtn">فتح Vercel السحابي</button>
+      <button class="secondary" id="updateBtn">التحقق من التحديثات</button>
+    </div>
+    <div class="toast" id="statusMsg"></div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:13px;">روابط أجهزة الطلاب بالمعمل (LAN — صفر استهلاك كوتة)</strong>
+      <span class="badge" id="serverBadge">جاري الفحص...</span>
+    </div>
+    <p>أجهزة الطلاب بالمعمل تتصل بهذا الرابط المحلي مباشرة عبر شبكة الراوتر بدون إنترنت وبدون استهلاك كوتة Vercel.</p>
+    <div id="studentUrls"></div>
+    <div class="row" style="margin-top:8px;">
+      <button class="success" id="copyBtn">نسخ رابط المعمل للطلاب</button>
+      <button class="primary" id="firewallBtn">🛡️ فتح منفذ المعمل في Firewall</button>
+      <button class="secondary" id="restartBtn">إعادة تشغيل السيرفر</button>
+    </div>
+    <p style="margin-top:10px;font-size:11px;color:#94a3b8;" id="metaInfo"></p>
+  </div>
+  </div>
+
+  <script>
+    const api = window.nagahDesktop;
+    const pinGate = document.getElementById('pinGate');
+    const settingsBody = document.getElementById('settingsBody');
+    const pinAttemptEl = document.getElementById('pinAttempt');
+    const pinErrEl = document.getElementById('pinErr');
+    const defaultViewEl = document.getElementById('defaultView');
+    const modeEl = document.getElementById('mode');
+    const cloudUrlEl = document.getElementById('cloudUrl');
+    const portEl = document.getElementById('port');
+    const settingsPinEl = document.getElementById('settingsPin');
+    const statusMsg = document.getElementById('statusMsg');
+    const studentUrlsEl = document.getElementById('studentUrls');
+    const serverBadge = document.getElementById('serverBadge');
+    const metaInfo = document.getElementById('metaInfo');
+    let firstStudentUrl = '';
+    let hasPinSet = false;
+
+    const normalizeDigits = (v) =>
+      String(v || '')
+        .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .trim();
+    pinAttemptEl.addEventListener('input', () => {
+      const cleaned = normalizeDigits(pinAttemptEl.value);
+      if (pinAttemptEl.value !== cleaned) pinAttemptEl.value = cleaned;
+    });
+    settingsPinEl.addEventListener('input', () => {
+      const cleaned = normalizeDigits(settingsPinEl.value);
+      if (settingsPinEl.value !== cleaned) settingsPinEl.value = cleaned;
+    });
+
+    async function tryUnlock() {
+      const ok = await api.verifyPin(normalizeDigits(pinAttemptEl.value));
+      if (ok) {
+        pinGate.style.display = 'none';
+        settingsBody.style.display = 'block';
+        pinErrEl.textContent = '';
+      } else {
+        pinErrEl.textContent = 'الرمز غير صحيح، حاول مرة أخرى.';
+      }
+    }
+    document.getElementById('unlockBtn').onclick = tryUnlock;
+    pinAttemptEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+
+    async function refresh(checkLock = false) {
+      const cfg = await api.getConfig();
+      const net = await api.getNetworkInfo();
+      hasPinSet = Boolean(cfg.hasPin);
+      if (checkLock && hasPinSet) {
+        pinGate.style.display = 'block';
+        settingsBody.style.display = 'none';
+      } else if (checkLock) {
+        pinGate.style.display = 'none';
+        settingsBody.style.display = 'block';
+      }
+      defaultViewEl.value = cfg.defaultView || 'admin';
+      modeEl.value = cfg.mode || 'hybrid';
+      cloudUrlEl.value = cfg.cloudUrl || 'https://ngah.vercel.app';
+      portEl.value = cfg.port || 3000;
+      settingsPinEl.value = '';
+      settingsPinEl.placeholder = hasPinSet
+        ? 'تم تعيين رمز حماية (أدخل رمزاً جديداً للتغيير)'
+        : 'مثال: 2026 — الاختصار المخفي: Ctrl + Shift + Alt + S';
+      if (net.serverReady) {
+        serverBadge.textContent = (cfg.mode || 'hybrid') === 'hybrid'
+          ? '⚡ مزدوج: المحلي + السحابة يعملان ✓'
+          : 'السيرفر المحلي (LAN) يعمل ✓';
+        serverBadge.style.background = '#d1fae5';
+        serverBadge.style.color = '#065f46';
+      } else {
+        serverBadge.textContent = cfg.mode === 'cloud' ? 'سحابي (جاري تجهيز المحلي...)' : 'جاري التشغيل...';
+        serverBadge.style.background = '#fef3c7';
+        serverBadge.style.color = '#92400e';
+      }
+      firstStudentUrl = (net.studentUrls && net.studentUrls[0]) || `http://127.0.0.1:${net.port}/lab`;
+      const list = (net.studentUrls && net.studentUrls.length ? net.studentUrls : [firstStudentUrl]);
+      studentUrlsEl.innerHTML = list.map((u) => `<div class="url-box">${u}</div>`).join('');
+      metaInfo.textContent = `الإصدار: ${net.version} | مجلد البيانات المحلية: ${net.dataDir}`;
+    }
+
+    document.getElementById('saveBtn').onclick = async () => {
+      const defaultView = defaultViewEl.value;
+      const mode = modeEl.value;
+      const cloudUrl = cloudUrlEl.value.trim() || 'https://ngah.vercel.app';
+      const port = Number(portEl.value) || 3000;
+      const newPin = normalizeDigits(settingsPinEl.value);
+      const payload = { defaultView, mode, cloudUrl, port };
+      if (newPin) payload.settingsPin = newPin;
+      await api.saveConfig(payload);
+      statusMsg.textContent = 'تم الحفظ وجاري تطبيق الإعدادات...';
+      await api.switchMode(mode);
+      statusMsg.textContent = 'تم الحفظ والتبديل بنجاح ✓';
+      setTimeout(() => refresh(false), 800);
+    };
+
+    document.getElementById('openCloudBtn').onclick = async () => {
+      const target = cloudUrlEl.value.trim() || 'https://ngah.vercel.app';
+      await api.openExternal(target);
+    };
+
+    document.getElementById('copyBtn').onclick = async () => {
+      await api.copyText(firstStudentUrl);
+      statusMsg.textContent = 'تم نسخ رابط المعمل (LAN) إلى الحافظة ✓';
+    };
+
+    document.getElementById('firewallBtn').onclick = async () => {
+      statusMsg.textContent = 'جاري فتح منافذ المعمل في Windows Firewall (اضغط "نعم" في نافذة الصلاحية)...';
+      const res = await api.openLanFirewall();
+      statusMsg.textContent = res.ok ? res.message : (res.error || 'تعذر فتح المنفذ');
+    };
+
+    document.getElementById('restartBtn').onclick = async () => {
+      statusMsg.textContent = 'جاري إعادة تشغيل السيرفر المحلي...';
+      const res = await api.restartLocalServer();
+      statusMsg.textContent = res.ok ? 'تم التشغيل بنجاح ✓' : (res.error || 'تعذر التشغيل');
+      refresh(false);
+    };
+
+    document.getElementById('clearCacheBtn').onclick = async () => {
+      statusMsg.textContent = 'جاري مسح الكاش المؤقت وإعادة التحميل (مع الاحتفاظ ببياناتك وتسجيل الدخول)...';
+      await api.clearCache();
+      statusMsg.textContent = 'تم مسح الكاش وإعادة تحميل أحدث نسخة ✓';
+    };
+
+    document.getElementById('updateBtn').onclick = () => api.checkForUpdates();
+
+    refresh(true);
+  </script>
+</body>
+</html>

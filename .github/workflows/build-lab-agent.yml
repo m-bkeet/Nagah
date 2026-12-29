@@ -1,0 +1,128 @@
+name: Build Standalone Nagah Lab Agent (Manual Dispatch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Release Channel (stable or testing)'
+        required: true
+        default: 'stable'
+        type: choice
+        options:
+          - stable
+          - testing
+      publish_release:
+        description: 'Publish Installer & SHA-256 Manifest to GitHub Releases?'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-lab-agent:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Windows Lab Agent dependencies
+        working-directory: windows-lab-agent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          npm install --no-audit --no-fund
+
+      - name: Sync version & build NSIS Windows Installer (.exe)
+        working-directory: windows-lab-agent
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          if ("${{ github.ref }}" -like "refs/tags/lab-agent-v*") {
+            $pkg.version = "${{ github.ref_name }}".Replace("lab-agent-v", "")
+          }
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content "package.json" -Encoding UTF8
+          Write-Host "Building Nagah Windows Lab Agent v$($pkg.version)..."
+          npx electron-builder --win nsis --x64 --publish never
+
+      - name: Generate Release Manifest & Real SHA-256 Checksum
+        working-directory: windows-lab-agent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $exe = Get-ChildItem -Path "release" -Filter "Nagah-Lab-Agent-Setup-*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Installer .exe was not produced!" }
+          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          $channel = if ("${{ github.event.inputs.channel }}" -eq "testing") { "testing" } else { "stable" }
+          $tag = "lab-agent-v$($pkg.version)"
+          $manifest = [ordered]@{
+            product = "Nagah Windows Lab Agent"
+            channel = $channel
+            version = $pkg.version
+            minCompatibleVersion = "1.0.0"
+            packageType = "nsis-exe"
+            fileName = $exe.Name
+            downloadUrl = "https://github.com/m-bkeet/Nagah/releases/download/$tag/$($exe.Name)"
+            releasePageUrl = "https://github.com/m-bkeet/Nagah/releases/tag/$tag"
+            sha256 = $hash
+            sizeBytes = $exe.Length
+            signatureAlgorithm = "SHA-256"
+            signatureStatus = "github-actions-verified"
+            releasedAt = (Get-Date).ToUniversalTime().ToString("o")
+            notesAr = @(
+              "وكيل معمل Windows مستقل مع خدمة خلفية وواجهة طالب بهوية منصة النجاح",
+              "دعم كامل لأوضاع الاتصال Local / Cloud / Dual مع أولوية الشبكة المحلية",
+              "تنفيذ فعلي وموقّع لأوامر المعمل مع تأكيد النتيجة وسجل تدقيق وتحديث صامت مع Rollback"
+            )
+            notesEn = @(
+              "Standalone Windows Lab Agent with background service and Nagah branded Student UI",
+              "Full Local / Cloud / Dual connection policy with LAN priority",
+              "HMAC-signed OS command execution, real ACK audit trail, and silent SHA-256 verified updates"
+            )
+            components = @(
+              "NagahLabService (Windows Background Task/Service)",
+              "NagahLabStudentUI (Electron Desktop Student Portal)",
+              "NagahUpdateManager (SHA-256 + Silent + Rollback)"
+            )
+          }
+          $manifest | ConvertTo-Json -Depth 10 | Set-Content "release/nagah-lab-agent-manifest.json" -Encoding UTF8
+          "$hash  $($exe.Name)" | Set-Content "release/SHA256SUMS.txt" -Encoding UTF8
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "RELEASE_VERSION=$($pkg.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "SHA256: $hash  ($($exe.Name), $($exe.Length) bytes)"
+
+      - name: Publish to GitHub Releases
+        if: ${{ github.event.inputs.publish_release != 'false' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Nagah Windows Lab Agent v${{ env.RELEASE_VERSION }}
+          prerelease: ${{ github.event.inputs.channel == 'testing' }}
+          files: |
+            windows-lab-agent/release/Nagah-Lab-Agent-Setup-*.exe
+            windows-lab-agent/release/nagah-lab-agent-manifest.json
+            windows-lab-agent/release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nagah-Windows-Lab-Agent-Release
+          path: |
+            windows-lab-agent/release/Nagah-Lab-Agent-Setup-*.exe
+            windows-lab-agent/release/nagah-lab-agent-manifest.json
+            windows-lab-agent/release/SHA256SUMS.txt
+          retention-days: 30

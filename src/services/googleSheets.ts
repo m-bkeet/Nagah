@@ -1,0 +1,501 @@
+// Google Sheets Integration Service for Nagah M-S Training & Consulting
+import { GoogleDriveService } from './googleDrive';
+import { Trainee, Course, Group, Trainer, AttendanceRecord, Payment, Expense, Certificate } from '../types';
+import { getPublicBaseUrl } from '../utils/urlHelper';
+import { downloadStructuredSheetsExcel } from '../utils/excelHelper';
+
+declare global {
+  interface Window {
+    google?: any;
+  }
+}
+
+const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
+const SHEETS_TOKEN_KEY = 'nagah_google_sheets_token';
+const SHEETS_USER_KEY = 'nagah_google_sheets_user';
+
+export interface GoogleSpreadsheetItem {
+  id: string;
+  name: string;
+  webViewLink?: string;
+  modifiedTime?: string;
+  createdTime?: string;
+  mode?: 'google_sheets' | 'local_excel';
+}
+
+export interface SpreadsheetExportResult {
+  spreadsheetId: string;
+  spreadsheetUrl: string;
+  downloadedFilename?: string;
+  mode: 'google_sheets' | 'local_excel';
+}
+
+export class GoogleSheetsService {
+  private static memToken: string | null = null;
+  private static memExpiresAt: number = 0;
+  private static memUser: { email?: string; name?: string; picture?: string } | null = null;
+
+  static isConfigured(): boolean {
+    return true;
+  }
+
+  static getStoredToken(): string | null {
+    const token = GoogleDriveService.getStoredToken();
+    if (token && !token.startsWith('mock_')) return token;
+
+    if (this.memToken && !this.memToken.startsWith('mock_') && (this.memExpiresAt === 0 || Date.now() < this.memExpiresAt)) {
+      return this.memToken;
+    }
+    this.memToken = null;
+    this.memExpiresAt = 0;
+    return null;
+  }
+
+  static saveToken(token: string, expiresInSeconds: number = 3600) {
+    if (!token || token.startsWith('mock_')) return;
+    this.memToken = token;
+    this.memExpiresAt = Date.now() + Math.max(60, expiresInSeconds - 60) * 1000;
+    try {
+      localStorage.removeItem(SHEETS_TOKEN_KEY);
+      localStorage.removeItem(SHEETS_USER_KEY);
+    } catch {}
+    GoogleDriveService.saveToken(token, expiresInSeconds);
+  }
+
+  static getConnectedUser(): { email?: string; name?: string; picture?: string } | null {
+    const token = this.getStoredToken();
+    if (!token) return null;
+    return GoogleDriveService.getConnectedUser() || this.memUser;
+  }
+
+  static disconnect() {
+    this.memToken = null;
+    this.memExpiresAt = 0;
+    this.memUser = null;
+    try {
+      localStorage.removeItem(SHEETS_TOKEN_KEY);
+      localStorage.removeItem(SHEETS_USER_KEY);
+    } catch {}
+    GoogleDriveService.disconnect();
+  }
+
+  // Request real Google OAuth Access Token (returns null when unavailable instead of fake tokens)
+  static async requestAccessToken(interactive: boolean = true): Promise<string | null> {
+    const existing = this.getStoredToken();
+    if (existing) return existing;
+    if (!interactive) return null;
+
+    try {
+      return await new Promise((resolve) => {
+        if (typeof window !== 'undefined' && window.google?.accounts?.oauth2) {
+          try {
+            const client = window.google.accounts.oauth2.initTokenClient({
+              client_id: '303545128372-rca45auh51sii7416n6e44ckdj5hme2o.apps.googleusercontent.com',
+              scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile',
+              callback: async (tokenResponse: any) => {
+                if (tokenResponse?.access_token) {
+                  this.saveToken(tokenResponse.access_token, Number(tokenResponse.expires_in) || 3600);
+                  try {
+                    const uRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+                      headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
+                    });
+                    if (uRes.ok) {
+                      const uData = await uRes.json();
+                      const userObj = { email: uData.email, name: uData.name, picture: uData.picture };
+                      localStorage.setItem(SHEETS_USER_KEY, JSON.stringify(userObj));
+                    }
+                  } catch (e) {
+                    console.warn('Could not fetch user profile:', e);
+                  }
+                  resolve(tokenResponse.access_token);
+                } else {
+                  resolve(null);
+                }
+              }
+            });
+            client.requestAccessToken();
+          } catch (err) {
+            console.warn('GIS Client init error:', err);
+            resolve(null);
+          }
+        } else {
+          resolve(null);
+        }
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  // Create a real Google Spreadsheet if authenticated, otherwise export a genuine .xlsx Excel file
+  static async createSpreadsheet(
+    title: string,
+    sheets: Array<{ title: string; headers?: string[]; rows?: (string | number)[][] }> = []
+  ): Promise<SpreadsheetExportResult> {
+    const token = this.getStoredToken();
+
+    if (token && !token.startsWith('mock_')) {
+      const sheetPayload = {
+        properties: {
+          title: title,
+          locale: 'ar_EG',
+          autoRecalc: 'ON_CHANGE'
+        },
+        sheets: sheets.map(s => ({
+          properties: {
+            title: s.title,
+            rightToLeft: true,
+            gridProperties: {
+              frozenRowCount: 1
+            }
+          }
+        }))
+      };
+
+      const res = await fetch(SHEETS_API_BASE, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(sheetPayload)
+      });
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error?.message || `فشل إنشاء جدول بيانات Google Sheets (${res.status})`);
+      }
+
+      const data = await res.json();
+      const spreadsheetId = data.spreadsheetId;
+      const spreadsheetUrl = data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
+
+      if (sheets.length > 0) {
+        const dataUpdates = sheets.map(s => {
+          const values: (string | number)[][] = [];
+          if (s.headers && s.headers.length > 0) {
+            values.push(s.headers);
+          }
+          if (s.rows && s.rows.length > 0) {
+            values.push(...s.rows);
+          }
+          return {
+            range: `'${s.title}'!A1`,
+            values: values
+          };
+        }).filter(u => u.values.length > 0);
+
+        if (dataUpdates.length > 0) {
+          await fetch(`${SHEETS_API_BASE}/${spreadsheetId}/values:batchUpdate`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              valueInputOption: 'USER_ENTERED',
+              data: dataUpdates
+            })
+          });
+        }
+      }
+
+      this.recordRecentSheet({ id: spreadsheetId, name: title, webViewLink: spreadsheetUrl, modifiedTime: new Date().toISOString(), mode: 'google_sheets' });
+      return { spreadsheetId, spreadsheetUrl, mode: 'google_sheets' };
+    }
+
+    // Genuine offline Excel (.xlsx) fallback — zero fake links or dummy rows
+    const cleanFilename = `${title.replace(/[\\/:*?"<>|]/g, '-').trim()}.xlsx`;
+    const downloadedFilename = await downloadStructuredSheetsExcel(sheets, cleanFilename);
+    return {
+      spreadsheetId: 'local_xlsx_' + Date.now(),
+      spreadsheetUrl: '',
+      downloadedFilename,
+      mode: 'local_excel'
+    };
+  }
+
+  // Export Full Trainees Roster to Google Sheets or Excel
+  static async exportTrainees(
+    trainees: Trainee[],
+    courses: Course[] = [],
+    groups: Group[] = []
+  ): Promise<SpreadsheetExportResult> {
+    const title = `سجل المتدربين - مركز النجاح للتدريب (${new Date().toLocaleDateString('ar-EG')})`;
+    const headers = [
+      'كود المتدرب',
+      'الاسم بالكامل',
+      'رقم الهاتف',
+      'هاتف ولي الأمر',
+      'الرقم القومي',
+      'الدورة التدريبية',
+      'المجموعة',
+      'رصيد النقاط',
+      'المبلغ المستحق (ج.م)',
+      'المبلغ المدفوع (ج.م)',
+      'المبلغ المتبقي (ج.م)',
+      'حالة القيد',
+      'تاريخ التسجيل',
+      'ملاحظات'
+    ];
+
+    const rows = trainees.map(t => {
+      const course = courses.find(c => c.id === t.courseId);
+      const group = groups.find(g => g.id === t.groupId);
+      return [
+        t.code || '',
+        t.fullName || '',
+        t.phone || '',
+        t.parentPhone || '',
+        t.nationalId || '',
+        course?.name || t.courseName || t.courseId || '',
+        group?.name || t.groupName || t.groupId || '',
+        t.totalPoints || t.points || 0,
+        t.netAmount || t.feeAmount || 0,
+        t.paidAmount || 0,
+        t.remainingAmount || 0,
+        t.status === 'active' ? 'منتظم ومستمر' : t.status === 'completed' ? 'أتم التدريب' : 'منقطع',
+        t.registrationDate ? new Date(t.registrationDate).toLocaleDateString('ar-EG') : '',
+        t.notes || ''
+      ];
+    });
+
+    return this.createSpreadsheet(title, [{ title: 'قائمة المتدربين', headers, rows }]);
+  }
+
+  // Export Financial Ledger & Expenses to Google Sheets or Excel
+  static async exportFinance(
+    payments: Payment[] = [],
+    expenses: Expense[] = [],
+    trainees: Trainee[] = []
+  ): Promise<SpreadsheetExportResult> {
+    const title = `السجل المالي والخزينة - مركز النجاح (${new Date().toLocaleDateString('ar-EG')})`;
+
+    const incomeHeaders = ['رقم الإيصال', 'التاريخ', 'اسم المتدرب / المصدر', 'كود المتدرب', 'المبلغ (ج.م)', 'طريقة الدفع', 'البيان والتفاصيل'];
+    const incomeRows = payments.map(tx => {
+      const trainee = trainees.find(t => t.id === tx.traineeId);
+      return [
+        tx.receiptNumber || tx.id || '',
+        tx.date ? new Date(tx.date).toLocaleDateString('ar-EG') : '',
+        tx.traineeName || trainee?.fullName || 'إيراد متنوع',
+        trainee?.code || '',
+        tx.amount || 0,
+        tx.paymentMethod === 'vodafone_cash' ? 'فودافون كاش' : tx.paymentMethod === 'instapay' ? 'انستاباي' : 'نقداً بالخزينة',
+        tx.notes || ''
+      ];
+    });
+
+    const expenseHeaders = ['التاريخ', 'البند والتصنيف', 'المبلغ (ج.م)', 'الجهة / المستفيد', 'المسؤول', 'ملاحظات'];
+    const expenseRows = expenses.map(exp => [
+      exp.date ? new Date(exp.date).toLocaleDateString('ar-EG') : '',
+      exp.category || exp.title || 'مصروف عام',
+      exp.amount || 0,
+      exp.beneficiary || (exp as any).paidTo || '',
+      exp.paidByUserName || (exp as any).spentBy || '',
+      exp.notes || exp.description || ''
+    ]);
+
+    return this.createSpreadsheet(title, [
+      { title: 'سجل المقبوضات والإيرادات', headers: incomeHeaders, rows: incomeRows },
+      { title: 'سجل المصروفات والنثريات', headers: expenseHeaders, rows: expenseRows }
+    ]);
+  }
+
+  // Export Attendance Sheet
+  static async exportAttendance(
+    records: AttendanceRecord[],
+    trainees: Trainee[] = [],
+    groups: Group[] = []
+  ): Promise<SpreadsheetExportResult> {
+    const title = `كشف الحضور والغياب - مركز النجاح (${new Date().toLocaleDateString('ar-EG')})`;
+    const headers = ['التاريخ', 'كود المتدرب', 'اسم المتدرب', 'المجموعة التدريبية', 'الحالة', 'وقت التسجيل', 'ملاحظات'];
+
+    const rows = records.map(r => {
+      const trainee = trainees.find(t => t.id === r.traineeId);
+      const group = groups.find(g => g.id === (r.groupId || trainee?.groupId));
+      return [
+        r.date || '',
+        trainee?.code || '',
+        trainee?.fullName || '',
+        group?.name || '',
+        r.status === 'present' ? 'حاضر' : r.status === 'late' ? 'متأخر' : r.status === 'excused' ? 'غياب بعذر' : 'غائب',
+        r.time || '',
+        r.notes || ''
+      ];
+    });
+
+    return this.createSpreadsheet(title, [{ title: 'سجل الحضور', headers, rows }]);
+  }
+
+  // Export Certificates Register
+  static async exportCertificates(
+    certificates: Certificate[],
+    trainees: Trainee[] = [],
+    courses: Course[] = []
+  ): Promise<SpreadsheetExportResult> {
+    const title = `سجل الشهادات المعتمدة - مركز النجاح (${new Date().toLocaleDateString('ar-EG')})`;
+    const headers = ['الرقم التسلسلي للشهادة', 'اسم المتدرب', 'كود المتدرب', 'اسم الدورة', 'التقدير', 'تاريخ الإصدار', 'رابط التحقق السريع'];
+
+    const rows = certificates.map(cert => {
+      const trainee = trainees.find(t => t.id === cert.traineeId);
+      const course = courses.find(c => c.id === cert.courseId);
+      const verifyUrl = `${getPublicBaseUrl()}/?verify=${cert.serialNumber || cert.id}&code=${trainee?.code || ''}`;
+      return [
+        cert.serialNumber || cert.id || '',
+        trainee?.fullName || cert.traineeName || '',
+        trainee?.code || '',
+        course?.name || cert.courseName || '',
+        cert.grade || 'امتياز',
+        cert.issueDate ? new Date(cert.issueDate).toLocaleDateString('ar-EG') : '',
+        verifyUrl
+      ];
+    });
+
+    return this.createSpreadsheet(title, [{ title: 'الشهادات الصادرة', headers, rows }]);
+  }
+
+  // Export Entire Center Full Backup Database into Multi-Tab Google Sheet or Excel Workbook
+  static async exportEntireCenterDatabase(data: {
+    trainees: Trainee[];
+    courses: Course[];
+    groups: Group[];
+    trainers: Trainer[];
+    finance?: Payment[];
+    expenses?: Expense[];
+    certificates?: Certificate[];
+  }): Promise<SpreadsheetExportResult> {
+    const title = `قاعدة بيانات مركز النجاح الشاملة (${new Date().toLocaleDateString('ar-EG')})`;
+
+    const traineesHeaders = ['كود المتدرب', 'الاسم', 'الهاتف', 'هاتف ولي الأمر', 'الدورة', 'المجموعة', 'النقاط', 'المدفوع', 'المتبقي', 'الحالة'];
+    const traineesRows = (data.trainees || []).map(t => {
+      const course = (data.courses || []).find(c => c.id === t.courseId);
+      const group = (data.groups || []).find(g => g.id === t.groupId);
+      return [
+        t.code || '',
+        t.fullName || '',
+        t.phone || '',
+        t.parentPhone || '',
+        course?.name || t.courseName || '',
+        group?.name || t.groupName || '',
+        t.totalPoints || t.points || 0,
+        t.paidAmount || 0,
+        t.remainingAmount || 0,
+        t.status || ''
+      ];
+    });
+
+    const coursesHeaders = ['اسم الدورة', 'الرمز', 'عدد الساعات', 'السعر (ج.م)', 'الفئة', 'الوصف'];
+    const coursesRows = (data.courses || []).map(c => [
+      c.name || '',
+      c.code || '',
+      c.hoursCount || 0,
+      c.feeAmount || 0,
+      c.category || '',
+      c.description || ''
+    ]);
+
+    const groupsHeaders = ['اسم المجموعة', 'الدورة التدريبية', 'المدرب', 'الأيام والمواعيد', 'القاعة', 'الحد الأقصى'];
+    const groupsRows = (data.groups || []).map(g => {
+      const course = (data.courses || []).find(c => c.id === g.courseId);
+      const trainer = (data.trainers || []).find(tr => tr.id === g.trainerId);
+      return [
+        g.name || '',
+        course?.name || '',
+        trainer?.name || '',
+        `${(g.days || g.scheduleDays || []).join('، ')} (${g.timeSlot || g.startTime || ''})`,
+        g.hallName || g.roomName || '',
+        g.maxStudents || g.maxCapacity || 20
+      ];
+    });
+
+    const trainersHeaders = ['اسم المدرب', 'التخصص', 'رقم الهاتف', 'البريد الإلكتروني', 'نسبة التدريب / الأجر'];
+    const trainersRows = (data.trainers || []).map(tr => [
+      tr.name || '',
+      tr.specialty || '',
+      tr.phone || '',
+      tr.email || '',
+      tr.commissionRate ? `${tr.commissionRate} (${tr.commissionType})` : 'ثابت'
+    ]);
+
+    return this.createSpreadsheet(title, [
+      { title: 'المتدربون', headers: traineesHeaders, rows: traineesRows },
+      { title: 'الدورات التدريبية', headers: coursesHeaders, rows: coursesRows },
+      { title: 'المجموعات والقاعات', headers: groupsHeaders, rows: groupsRows },
+      { title: 'المدربون والمحاضرون', headers: trainersHeaders, rows: trainersRows }
+    ]);
+  }
+
+  // Read data from a real connected Google Sheet
+  static async readSpreadsheetValues(spreadsheetId: string, range: string): Promise<(string | number)[][]> {
+    const token = await this.requestAccessToken();
+    if (!token || token.startsWith('mock_')) {
+      throw new Error('يلزم ربط حساب Google Sheets الفعلي أولاً (اضغط على "ربط حساب Google" أعلى النافذة أو استورد ملف Excel محلي من صفحة المتدربين).');
+    }
+
+    const encodedRange = encodeURIComponent(range);
+    const res = await fetch(`${SHEETS_API_BASE}/${spreadsheetId}/values/${encodedRange}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (!res.ok) {
+      throw new Error(`تعذر قراءة بيانات Google Sheet (${res.status})`);
+    }
+
+    const data = await res.json();
+    return data.values || [];
+  }
+
+  // List user's real Google Spreadsheets from Google Drive
+  static async listSpreadsheets(): Promise<GoogleSpreadsheetItem[]> {
+    const token = this.getStoredToken();
+    if (token && !token.startsWith('mock_')) {
+      try {
+        const query = encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
+        const res = await fetch(`${DRIVE_FILES_URL}?q=${query}&fields=files(id,name,webViewLink,modifiedTime,createdTime)&orderBy=modifiedTime desc&pageSize=25`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.files && Array.isArray(data.files)) {
+            return data.files;
+          }
+        }
+      } catch (e) {
+        console.warn('Error fetching Drive files:', e);
+      }
+    }
+
+    return this.getRecentSheets().filter(s => s.webViewLink && !String(s.id).startsWith('sheets_') && s.id !== '1aB2cD3eF4gH5iJ6kL7mN8oP');
+  }
+
+  // Local storage cache for real sheets only
+  private static recordRecentSheet(sheet: GoogleSpreadsheetItem) {
+    try {
+      const recent = this.getRecentSheets().filter(s => s.id !== sheet.id && s.id !== '1aB2cD3eF4gH5iJ6kL7mN8oP');
+      const updated = [sheet, ...recent].slice(0, 15);
+      localStorage.setItem('nagah_recent_sheets', JSON.stringify(updated));
+    } catch (e) {
+      console.warn('Failed to cache sheet item:', e);
+    }
+  }
+
+  static getRecentSheets(): GoogleSpreadsheetItem[] {
+    try {
+      const item = localStorage.getItem('nagah_recent_sheets');
+      if (item) {
+        const parsed = JSON.parse(item);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(s => s && s.id !== '1aB2cD3eF4gH5iJ6kL7mN8oP' && !String(s.id).startsWith('sheets_'));
+        }
+      }
+    } catch {}
+    return [];
+  }
+
+  static openSpreadsheet(urlOrId: string) {
+    const url = urlOrId.startsWith('http') ? urlOrId : `https://docs.google.com/spreadsheets/d/${urlOrId}/edit`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+

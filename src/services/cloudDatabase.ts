@@ -1,0 +1,266 @@
+import { Trainee, Trainer, Course, Group, Branch } from '../types';
+import { request } from './api';
+import { quotaOptimizer } from './firestoreQuotaOptimizer';
+
+export type Unsubscribe = () => void;
+
+export const cloudDb = {
+  // --- Trainees / Students ---
+  async syncTrainee(trainee: Trainee): Promise<void> {
+    try {
+      if (!trainee.id) return;
+      await request('/trainees', {
+        method: 'POST',
+        body: JSON.stringify(trainee)
+      });
+    } catch (err) {
+      console.warn('[CloudDb] syncTrainee error:', err);
+    }
+  },
+
+  async deleteTrainee(traineeId: string): Promise<void> {
+    try {
+      if (!traineeId) return;
+      await request(`/trainees/${traineeId}`, { method: 'DELETE' });
+    } catch (err) {
+      console.warn('[CloudDb] deleteTrainee error:', err);
+    }
+  },
+
+  async getAllTrainees(): Promise<Trainee[]> {
+    try {
+      return await request<Trainee[]>('/trainees');
+    } catch (err) {
+      console.warn('[CloudDb] getAllTrainees error:', err);
+      return [];
+    }
+  },
+
+  listenToTrainees(callback: (trainees: Trainee[]) => void): Unsubscribe {
+    // Smart quota controlled listener
+    return quotaOptimizer.listenWithQuotaControl<Trainee>('trainees', (list) => {
+      if (Array.isArray(list)) callback(list);
+    }, 50);
+  },
+
+  // --- Trainers ---
+  async syncTrainer(trainer: Trainer): Promise<void> {
+    try {
+      if (!trainer.id) return;
+      await request('/trainers', {
+        method: 'POST',
+        body: JSON.stringify(trainer)
+      });
+    } catch (err) {
+      console.warn('[CloudDb] syncTrainer error:', err);
+    }
+  },
+
+  async getAllTrainers(): Promise<Trainer[]> {
+    return quotaOptimizer.getStaticReferenceData<Trainer>('trainers_list', async () => {
+      try {
+        return await request<Trainer[]>('/trainers');
+      } catch (err) {
+        console.warn('[CloudDb] getAllTrainers error:', err);
+        return [];
+      }
+    });
+  },
+
+  // --- Courses & Groups & Branches ---
+  async syncCourse(course: Course): Promise<void> {
+    try {
+      if (!course.id) return;
+      quotaOptimizer.invalidateCache('courses_list');
+      await request('/courses', {
+        method: 'POST',
+        body: JSON.stringify(course)
+      });
+    } catch (err) {
+      console.warn('[CloudDb] syncCourse error:', err);
+    }
+  },
+
+  async deleteCourse(courseId: string): Promise<void> {
+    try {
+      if (!courseId) return;
+      quotaOptimizer.invalidateCache('courses_list');
+      await request(`/courses/${courseId}`, { method: 'DELETE' });
+    } catch (err) {
+      console.warn('[CloudDb] deleteCourse error:', err);
+    }
+  },
+
+  async getAllCourses(): Promise<Course[]> {
+    return quotaOptimizer.getStaticReferenceData<Course>('courses_list', async () => {
+      try {
+        return await request<Course[]>('/courses');
+      } catch (err) {
+        console.warn('[CloudDb] getAllCourses error:', err);
+        return [];
+      }
+    });
+  },
+
+  async syncGroup(group: Group): Promise<void> {
+    try {
+      if (!group.id) return;
+      quotaOptimizer.invalidateCache('groups_list');
+      await request('/groups', {
+        method: 'POST',
+        body: JSON.stringify(group)
+      });
+    } catch (err) {
+      console.warn('[CloudDb] syncGroup error:', err);
+    }
+  },
+
+  async deleteGroup(groupId: string): Promise<void> {
+    try {
+      if (!groupId) return;
+      quotaOptimizer.invalidateCache('groups_list');
+      await request(`/groups/${groupId}`, { method: 'DELETE' });
+    } catch (err) {
+      console.warn('[CloudDb] deleteGroup error:', err);
+    }
+  },
+
+  async getAllGroups(): Promise<Group[]> {
+    return quotaOptimizer.getStaticReferenceData<Group>('groups_list', async () => {
+      try {
+        return await request<Group[]>('/groups');
+      } catch (err) {
+        console.warn('[CloudDb] getAllGroups error:', err);
+        return [];
+      }
+    });
+  },
+
+  async syncBranch(branch: Branch): Promise<void> {
+    try {
+      if (!branch.id) return;
+      quotaOptimizer.invalidateCache('branches_list');
+      await request('/branches', {
+        method: 'POST',
+        body: JSON.stringify(branch)
+      });
+    } catch (err) {
+      console.warn('[CloudDb] syncBranch error:', err);
+    }
+  },
+
+  async getAllBranches(): Promise<Branch[]> {
+    return quotaOptimizer.getStaticReferenceData<Branch>('branches_list', async () => {
+      try {
+        return await request<Branch[]>('/branches');
+      } catch (err) {
+        console.warn('[CloudDb] getAllBranches error:', err);
+        return [];
+      }
+    });
+  },
+
+  async syncFullCenterToCloud(_data?: {
+    trainees?: Trainee[];
+    trainers?: Trainer[];
+    courses?: Course[];
+    groups?: Group[];
+    branches?: Branch[];
+  }): Promise<{ success: boolean; syncedCount: number }> {
+    try {
+      const res = await request<{ success: boolean; syncedCount?: number }>('/system/cloud-sync', {
+        method: 'POST'
+      });
+      return { success: !!res?.success, syncedCount: Number(res?.syncedCount || 0) };
+    } catch (err) {
+      console.warn('[CloudDb] syncFullCenterToCloud error:', err);
+      return { success: false, syncedCount: 0 };
+    }
+  },
+
+  listenToCollection<T>(collectionName: string, callback: (items: T[]) => void): Unsubscribe {
+    return quotaOptimizer.listenWithQuotaControl<T>(collectionName, callback, 30);
+  },
+
+  /**
+   * 🎯 Rule 1 & 2: Direct Attendance Recording using arrayUnion directly on student document path
+   * Updates attendance without loading the entire trainee profile or collection (1 Write, 0 Reads)
+   */
+  async recordStudentAttendanceDirect(
+    traineeId: string,
+    attendanceData: {
+      date?: string;
+      status: string;
+      notes?: string;
+      groupId?: string;
+      courseId?: string;
+      trainerId?: string;
+    }
+  ): Promise<{ success: boolean; record: any }> {
+    try {
+      const today = attendanceData.date || new Date().toISOString().split('T')[0];
+      const record = {
+        id: `att-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        date: today,
+        time: new Date().toLocaleTimeString('ar-EG'),
+        traineeId,
+        status: attendanceData.status || 'present',
+        notes: attendanceData.notes || '',
+        groupId: attendanceData.groupId || '',
+        courseId: attendanceData.courseId || '',
+        createdAt: new Date().toISOString()
+      };
+
+      // Synchronize via backend API (which safely manages local persistence and background cloud sync)
+      const apiRes = await request<any>('/attendance', {
+        method: 'POST',
+        body: JSON.stringify({
+          traineeId,
+          ...attendanceData
+        })
+      });
+
+      return { success: true, record: apiRes?.record || record };
+    } catch (err: any) {
+      console.error('[CloudDb] recordStudentAttendanceDirect error:', err);
+      return { success: false, record: null };
+    }
+  },
+
+  /**
+   * 🎯 Rule 3, 4 & 5: One-Time Fetching with conditional query (where) and zero onSnapshot listeners
+   * Fetches grade reports and attendance for the specific student only (No full scans, No continuous listening)
+   */
+  async getStudentGradesAndAttendanceReport(traineeId: string): Promise<{
+    trainee: any;
+    attendance: any[];
+    exams: any[];
+    homeworks: any[];
+    certificates: any[];
+  }> {
+    try {
+      // Single one-time fetch from backend local store (0 Firestore reads)
+      const details = await request<any>(`/trainees/${traineeId}`);
+      if (details && details.trainee) {
+        return {
+          trainee: details.trainee,
+          attendance: details.attendance || [],
+          exams: details.exams || [],
+          homeworks: details.homeworks || [],
+          certificates: details.certificates || []
+        };
+      }
+
+      return {
+        trainee: null,
+        attendance: [],
+        exams: [],
+        homeworks: [],
+        certificates: []
+      };
+    } catch (err) {
+      console.warn('[CloudDb] getStudentGradesAndAttendanceReport error:', err);
+      return { trainee: null, attendance: [], exams: [], homeworks: [], certificates: [] };
+    }
+  }
+};

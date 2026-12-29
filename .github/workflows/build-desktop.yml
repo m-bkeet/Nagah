@@ -1,0 +1,111 @@
+name: Build Nagah Admin Only (Manual Dispatch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish release to GitHub Releases for Auto-Update? (نشر التحديث كإصدار)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install root dependencies (Windows-native)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
+          npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build web frontend & Express server (Windows-safe)
+        shell: pwsh
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          $ErrorActionPreference = "Stop"
+          npx vite build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Force "dist/server.cjs" "server.cjs"
+          New-Item -ItemType Directory -Force -Path "api" | Out-Null
+          npx esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare slim isolated server runtime for Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          node desktop/prepare-runtime.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location desktop/server-runtime
+          npm install --omit=dev --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Pop-Location
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
+          npm install --no-audit --no-fund
+
+      - name: Synchronize version for Auto-Update
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkgPath = "package.json"
+          $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $tagVer = "${{ github.ref_name }}".TrimStart('v')
+            $pkg.version = $tagVer
+          } elseif ("${{ github.ref_name }}" -eq "main" -or "${{ github.event_name }}" -eq "workflow_dispatch") {
+            $parts = $pkg.version.Split('.')
+            $baseVer = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+            $pkg.version = $baseVer
+          }
+          Write-Host "Nagah installer target version: $($pkg.version)"
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content $pkgPath -Encoding UTF8
+
+      - name: Build Nagah Windows installer (.exe)
+        working-directory: desktop
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shouldPublish = ("${{ github.ref }}" -like "refs/tags/v*") -or ("${{ github.ref_name }}" -eq "main") -or ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ github.event.inputs.publish_release }}" -ne "false")
+          if ($shouldPublish) {
+            Write-Host "Publishing to GitHub Releases for auto-update..."
+            npx electron-builder --win nsis --publish always
+          } else {
+            Write-Host "Building locally without publishing..."
+            npx electron-builder --win nsis --publish never
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem -Path "release" -Filter "*.exe"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nagah-Windows-Installer
+          path: desktop/release/*.exe
+          retention-days: 14

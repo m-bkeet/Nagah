@@ -1,0 +1,149 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Single database-scope admin helper (minimizes CEL scope complexity)
+    function isAdmin() {
+      return request.auth != null &&
+        request.auth.token.email_verified == true &&
+        (
+          request.auth.token.email == 'm_bkeet@yahoo.com' ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    // Admin Registry (Protected)
+    match /admins/{adminUid} {
+      allow get: if adminUid is string && adminUid.size() > 0 && adminUid.size() <= 128 && adminUid.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if adminUid is string && adminUid.size() > 0 && adminUid.size() <= 128 && adminUid.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+      allow delete: if adminUid is string && adminUid.size() > 0 && adminUid.size() <= 128 && adminUid.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+    }
+
+    // Core Domain Collections — Strictly Admin-Gated
+    match /branches/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /users/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /trainers/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /courses/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /programs/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /groups/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /trainees/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /attendance/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /payments/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /expenses/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /trainerSettlements/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /pointTransactions/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /exams/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /questions/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /examResults/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /interactiveSessions/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /certificates/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /assignments/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    match /settings/{id} {
+      allow get, delete: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$') && isAdmin() && request.resource.data.keys().size() <= 80;
+    }
+
+    // Backend compact sync store: strictly locked to server-side Service Account IAM (firebase-admin) ONLY.
+    // Zero public or client-SDK read/write access is permitted on nagah_store/*.
+    match /nagah_store/{collectionName} {
+      allow read, write: if false;
+    }
+  }
+}

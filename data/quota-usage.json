@@ -1,0 +1,161 @@
+{
+  "policy": {
+    "studentDailyBudget": {
+      "read": 450,
+      "write": 120,
+      "upload": 15,
+      "download": 40,
+      "ai": 12
+    },
+    "studentMonthlyBudget": {
+      "read": 9000,
+      "write": 2500,
+      "upload": 250,
+      "download": 750,
+      "ai": 180
+    },
+    "groupDailyBudget": {
+      "read": 6000,
+      "write": 1800,
+      "upload": 180,
+      "download": 500,
+      "ai": 120
+    },
+    "branchDailyBudget": {
+      "read": 18000,
+      "write": 5000,
+      "upload": 400,
+      "download": 1200,
+      "ai": 350
+    },
+    "projectDailyBudget": {
+      "read": 40000,
+      "write": 30000,
+      "upload": 1000,
+      "download": 3000,
+      "ai": 800
+    },
+    "warningThresholdPct": 80,
+    "deferNonCriticalAtPct": 100,
+    "essentialOperationsProtected": true,
+    "updatedAt": "2026-12-25T13:24:24.625Z"
+  },
+  "dailyStudent": {
+    "2026-12-25": {
+      "AUDIT": {
+        "read": 4,
+        "write": 0,
+        "upload": 0,
+        "download": 0,
+        "ai": 0
+      }
+    }
+  },
+  "monthlyStudent": {
+    "2026-12": {
+      "AUDIT": {
+        "read": 4,
+        "write": 0,
+        "upload": 0,
+        "download": 0,
+        "ai": 0
+      }
+    }
+  },
+  "dailyGroup": {},
+  "dailyBranch": {
+    "2026-12-25": {
+      "all": {
+        "read": 4,
+        "write": 0,
+        "upload": 0,
+        "download": 0,
+        "ai": 0
+      }
+    }
+  },
+  "dailyProject": {
+    "2026-12-25": {
+      "read": 4,
+      "write": 0,
+      "upload": 0,
+      "download": 0,
+      "ai": 0
+    },
+    "2026-12-26": {
+      "read": 0,
+      "write": 0,
+      "upload": 0,
+      "download": 0,
+      "ai": 6
+    }
+  },
+  "recentEvents": [
+    {
+      "id": "q-1798285202844-h128",
+      "timestamp": "2026-12-26T11:40:02.844Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798285670929-tqcd",
+      "timestamp": "2026-12-26T11:47:50.929Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798293804445-m4y2",
+      "timestamp": "2026-12-26T14:03:24.445Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798300271180-tozc",
+      "timestamp": "2026-12-26T15:51:11.180Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798300718773-dd9x",
+      "timestamp": "2026-12-26T15:58:38.772Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    },
+    {
+      "id": "q-1798300849047-3c4v",
+      "timestamp": "2026-12-26T16:00:49.047Z",
+      "dateKey": "2026-12-26",
+      "monthKey": "2026-12",
+      "source": "home",
+      "operation": "ai",
+      "units": 1,
+      "critical": false,
+      "endpoint": "/api/exams/explain-question"
+    }
+  ]
+}

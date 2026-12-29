@@ -1,0 +1,98 @@
+{
+  "name": "nagah",
+  "version": "1.4.0",
+  "description": "Nagah - منصة النجاح بالكامل (المدير + بوابة المدربين + وضع المعمل المحلي LAN والسحابي Vercel)",
+  "main": "main.cjs",
+  "author": "Nagah Training Center",
+  "license": "PRIVATE",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis",
+    "dist:win:publish": "electron-builder --win nsis --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^35.2.1",
+    "electron-builder": "^25.1.8",
+    "rcedit": "^4.0.1"
+  },
+  "build": {
+    "appId": "com.nagah.app",
+    "productName": "Nagah",
+    "asar": true,
+    "asarUnpack": [
+      "icon.ico",
+      "icon.png"
+    ],
+    "afterPack": "./afterPack.cjs",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "googleOAuthLoopback.cjs",
+      "installer.nsh",
+      "settings.html",
+      "floating-toolbar.html",
+      "screen-overlay.html",
+      "icon.png",
+      "icon.ico",
+      "logo-transparent.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "server-runtime",
+        "to": "server-runtime",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "win": {
+      "icon": "icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Nagah-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "differentialPackage": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "النجاح للتدريب والاستشارات",
+      "include": "installer.nsh",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "installerHeaderIcon": "icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "m-bkeet",
+        "repo": "Nagah",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

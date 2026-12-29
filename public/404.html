@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <title>النجاح للتدريب والاستشارات</title>
+    <script>
+      (function () {
+        var l = window.location;
+        var target = l.pathname + l.search + l.hash;
+        try {
+          sessionStorage.setItem('nagah_spa_redirect', target);
+        } catch (e) {}
+        l.replace('/?spa_path=' + encodeURIComponent(target));
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

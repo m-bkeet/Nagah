@@ -1,0 +1,50 @@
+[
+  {
+    "title": "Test Live (إنهاء مبكر)",
+    "groupId": "general",
+    "groupName": "المجموعة النشطة",
+    "courseName": "تكنولوجيا المعلومات ICT",
+    "grade": "عام",
+    "track": "languages",
+    "questionsCount": 1,
+    "playersCount": 2,
+    "totalTeamPoints": 1920,
+    "avgScorePct": 100,
+    "topPlayerName": "أغابي",
+    "topPlayerScore": 1000,
+    "id": "nh-match-1798461030642-xmjf",
+    "createdAt": "2026-12-28T12:30:30.642Z"
+  },
+  {
+    "title": "تأكد الدرجات (إنهاء مبكر)",
+    "groupId": "general",
+    "groupName": "المجموعة النشطة",
+    "courseName": "تكنولوجيا المعلومات ICT",
+    "grade": "عام",
+    "track": "languages",
+    "questionsCount": 1,
+    "playersCount": 1,
+    "totalTeamPoints": 1000,
+    "avgScorePct": 100,
+    "topPlayerName": "طالب",
+    "topPlayerScore": 1000,
+    "id": "nh-match-1798153759805-zarn",
+    "createdAt": "2026-12-24T23:09:19.805Z"
+  },
+  {
+    "title": "اختبار التحقق المباشر (إنهاء مبكر)",
+    "groupId": "general",
+    "groupName": "المجموعة النشطة",
+    "courseName": "تكنولوجيا المعلومات ICT",
+    "grade": "عام",
+    "track": "languages",
+    "questionsCount": 1,
+    "playersCount": 1,
+    "totalTeamPoints": 1000,
+    "avgScorePct": 100,
+    "topPlayerName": "طالب اختبار",
+    "topPlayerScore": 1000,
+    "id": "nh-match-1798153750944-csq7",
+    "createdAt": "2026-12-24T23:09:10.944Z"
+  }
+]
