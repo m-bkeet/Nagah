@@ -123,7 +123,18 @@
         pointer-events: none;
         transition: opacity 0.2s;
       }
-      .orb-btn.updating .update-arc { opacity: 1; }
+      .orb-btn.updating .update-arc {
+        opacity: 1;
+        animation: spinArc 1.3s linear infinite;
+      }
+      .orb-btn.update-done .update-arc {
+        opacity: 1;
+        animation: none;
+      }
+      @keyframes spinArc {
+        from { transform: rotate(-90deg); }
+        to { transform: rotate(270deg); }
+      }
 
       .active-dot {
         position: absolute;
@@ -660,11 +671,26 @@
       });
 
       const CIRC = 2 * Math.PI * 31;
+      function resolveArcColor(phase, pct) {
+        if (phase === 'installed') return '#10b981';
+        if (phase === 'verifying' || pct < 20) return '#ef4444';
+        if (pct < 55) return '#f59e0b';
+        if (pct < 85) return '#0ea5e9';
+        return '#10b981';
+      }
       desk?.onUpdateProgress?.((p) => {
-        const pct = Math.max(0, Math.min(100, Number(p?.progressPercent) || 0));
-        const active = p?.updatePhase === 'downloading' || p?.updatePhase === 'checking' || p?.updatePhase === 'installing';
+        const rawPct = Number(p?.downloadProgressPct ?? p?.progressPercent ?? 0);
+        const pct = Math.max(0, Math.min(100, Number.isFinite(rawPct) ? rawPct : 0));
+        const phase = String(p?.updatePhase || 'idle');
+        const active = phase === 'downloading' || phase === 'verifying' || phase === 'checking' || phase === 'installing';
+        const done = phase === 'installed';
         orbBtn.classList.toggle('updating', active);
-        progressArc.style.strokeDashoffset = String(CIRC * (1 - pct / 100));
+        orbBtn.classList.toggle('update-done', done);
+        const color = resolveArcColor(phase, pct);
+        progressArc.setAttribute('stroke', color);
+        const shownPct = done ? 100 : active ? Math.max(12, pct) : 0;
+        progressArc.style.strokeDashoffset = String(CIRC * (1 - shownPct / 100));
+        if (p?.tooltipText) orbBtn.title = p.tooltipText;
       });
     </script>
   </body>

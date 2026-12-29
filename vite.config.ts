@@ -44,6 +44,9 @@ export default defineConfig(() => {
               if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
               if (id.includes('html2canvas') || id.includes('html-to-image') || id.includes('jszip')) return 'vendor-export';
             }
+            if (id.includes('src/utils/smartDrawEngine') || id.includes('src/utils/smartLaserEngine')) {
+              return 'teaching-draw-engines';
+            }
           },
         },
       },

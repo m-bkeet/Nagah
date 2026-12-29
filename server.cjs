@@ -4616,12 +4616,29 @@ function resolveCanonicalEntityCode(collection, record) {
     record.id
   ) || `${collection}:delta`;
 }
+var MAX_CLOCK_SKEW_MS = 5 * 60 * 1e3;
+function normalizeClockSkewSafeIso(candidateIso, previousIso) {
+  const serverNow = Date.now();
+  const prevMs = previousIso ? Date.parse(String(previousIso)) || 0 : 0;
+  const candMs = candidateIso ? Date.parse(String(candidateIso)) || 0 : serverNow;
+  let clockSkewDetected = false;
+  let safeMs = candMs > 0 ? candMs : serverNow;
+  if (safeMs - serverNow > MAX_CLOCK_SKEW_MS) {
+    clockSkewDetected = true;
+    safeMs = serverNow;
+  }
+  if (prevMs > 0 && safeMs <= prevMs && prevMs - serverNow <= MAX_CLOCK_SKEW_MS) {
+    safeMs = prevMs + 1;
+  }
+  return { iso: new Date(safeMs).toISOString(), clockSkewDetected };
+}
 function stampConflictMetadata(record, previous) {
   if (!record || typeof record !== "object") return record;
   const prevVer = Number(previous?.version ?? record.version ?? 0);
   const nextVer = Number.isFinite(prevVer) && prevVer >= 0 ? Math.floor(prevVer) + 1 : 1;
+  const { iso } = normalizeClockSkewSafeIso(void 0, previous?.updatedAt || record.updatedAt);
   record.version = nextVer;
-  record.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  record.updatedAt = iso;
   return record;
 }
 function inferMutatedCollectionsFromRoute(routePath) {
@@ -4806,12 +4823,13 @@ var LocalFirstSyncEngine = class {
   }
   enqueueMutation(params) {
     this.ensureLoaded();
-    const nowIso = params.updatedAt || (/* @__PURE__ */ new Date()).toISOString();
     const entityId = String(params.entityId || `${params.collection}:delta`);
     const canonicalCode = String(params.canonicalCode || entityId);
     const existingIdx = this.outbox.findIndex(
       (e) => e.status !== "synced" && e.collection === params.collection && (e.entityId === entityId || canonicalCode && e.canonicalCode === canonicalCode)
     );
+    const prevIso = existingIdx >= 0 ? this.outbox[existingIdx].updatedAt : void 0;
+    const { iso: nowIso, clockSkewDetected } = normalizeClockSkewSafeIso(params.updatedAt, prevIso);
     if (existingIdx >= 0) {
       const existing = this.outbox[existingIdx];
       const nextVersion = Math.max(
@@ -4823,6 +4841,8 @@ var LocalFirstSyncEngine = class {
       if (params.incomingVersion !== void 0 && Number.isFinite(params.incomingVersion) && params.incomingVersion < existing.version) {
         status = "conflict";
         conflictDetails = `Stale incoming version (${params.incomingVersion}) < local version (${existing.version})`;
+      } else if (clockSkewDetected) {
+        conflictDetails = `Clock skew (>5m future drift) clamped to monotonic server time (${nowIso})`;
       }
       const updated = {
         ...existing,
@@ -5061,12 +5081,16 @@ var LocalFirstSyncEngine = class {
   pickFreshestRecord(candidates) {
     const valid = candidates.filter((c) => c && c.record && typeof c.record === "object");
     if (valid.length === 0) return null;
+    const maxSafeTs = Date.now() + MAX_CLOCK_SKEW_MS;
     valid.sort((a, b) => {
-      const timeA = Date.parse(String(a.record.updatedAt || a.record.submittedAt || a.record.createdAt || "")) || 0;
-      const timeB = Date.parse(String(b.record.updatedAt || b.record.submittedAt || b.record.createdAt || "")) || 0;
-      if (timeA !== timeB && timeA > 0 && timeB > 0) return timeB - timeA;
       const verA = Number(a.record.version || 0);
       const verB = Number(b.record.version || 0);
+      const rawA = Date.parse(String(a.record.updatedAt || a.record.submittedAt || a.record.createdAt || "")) || 0;
+      const rawB = Date.parse(String(b.record.updatedAt || b.record.submittedAt || b.record.createdAt || "")) || 0;
+      const timeA = rawA > maxSafeTs ? maxSafeTs : rawA;
+      const timeB = rawB > maxSafeTs ? maxSafeTs : rawB;
+      if (verA > 0 && verB > 0 && verA !== verB) return verB - verA;
+      if (timeA !== timeB && timeA > 0 && timeB > 0) return timeB - timeA;
       return verB - verA;
     });
     return valid[0];

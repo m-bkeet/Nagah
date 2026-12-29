@@ -866,7 +866,52 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (Array.isArray(traineesRes)) {
         setTrainees(prev => {
           const serverList = traineesRes;
-          const merged = [...serverList];
+          // Zero-count flash & local-first truth guard:
+          // Never wipe a populated local trainee roster if a transient/empty response arrives!
+          if (serverList.length === 0 && prev.length > 0) {
+            return prev;
+          }
+
+          // Preserve local optimistic points/stars/paidAmount when local state has active outbox items or newer updatedAt
+          const hasPendingPointsOutbox = (() => {
+            try {
+              return offlineSyncQueue
+                .getQueue()
+                .some((op) => op.status !== 'synced' && (op.entityType === 'points' || op.entityType === 'trainee' || op.entityType === 'grade'));
+            } catch {
+              return false;
+            }
+          })();
+
+          const prevById = new Map<string, Trainee>();
+          const prevByCode = new Map<string, Trainee>();
+          for (const p of prev) {
+            if (p?.id) prevById.set(p.id, p);
+            if (p?.code) prevByCode.set(String(p.code).trim().toUpperCase(), p);
+          }
+
+          const merged = serverList.map((srv) => {
+            const localMatch =
+              (srv.id ? prevById.get(srv.id) : undefined) ||
+              (srv.code ? prevByCode.get(String(srv.code).trim().toUpperCase()) : undefined);
+            if (!localMatch) return srv;
+
+            const localTs = Date.parse(String((localMatch as any).updatedAt || '')) || 0;
+            const srvTs = Date.parse(String((srv as any).updatedAt || '')) || 0;
+            const localPts = Number(localMatch.totalPoints !== undefined ? localMatch.totalPoints : (localMatch.points || 0));
+            const srvPts = Number(srv.totalPoints !== undefined ? srv.totalPoints : (srv.points || 0));
+
+            if ((hasPendingPointsOutbox && localPts !== srvPts) || (localTs > srvTs && localPts > srvPts)) {
+              const bestStars = Math.max(Number(srv.starsCount || 0), Math.floor(localPts / 10));
+              return {
+                ...srv,
+                totalPoints: localPts,
+                points: localPts,
+                starsCount: bestStars
+              };
+            }
+            return srv;
+          });
 
           // Apply pending optimistic updates if user modified any trainee locally
           pendingUpdatesRef.current.forEach((tId) => {

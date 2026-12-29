@@ -240,14 +240,41 @@ export function resolveCanonicalEntityCode(collection: string, record: any): str
 }
 
 /**
- * Stamps monotonic `version` and ISO `updatedAt` onto an entity record before local persistence.
+ * Clock-skew safe timestamp clamp: rejects drifted client clocks > 5 minutes into the future
+ * and ensures monotonic progression relative to previous record timestamp.
+ */
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+export function normalizeClockSkewSafeIso(candidateIso?: string, previousIso?: string): {
+  iso: string;
+  clockSkewDetected: boolean;
+} {
+  const serverNow = Date.now();
+  const prevMs = previousIso ? Date.parse(String(previousIso)) || 0 : 0;
+  const candMs = candidateIso ? Date.parse(String(candidateIso)) || 0 : serverNow;
+
+  let clockSkewDetected = false;
+  let safeMs = candMs > 0 ? candMs : serverNow;
+  if (safeMs - serverNow > MAX_CLOCK_SKEW_MS) {
+    clockSkewDetected = true;
+    safeMs = serverNow;
+  }
+  if (prevMs > 0 && safeMs <= prevMs && prevMs - serverNow <= MAX_CLOCK_SKEW_MS) {
+    safeMs = prevMs + 1;
+  }
+  return { iso: new Date(safeMs).toISOString(), clockSkewDetected };
+}
+
+/**
+ * Stamps monotonic `version` and clock-skew-safe ISO `updatedAt` onto an entity record before local persistence.
  */
 export function stampConflictMetadata<T extends Record<string, any>>(record: T, previous?: any): T {
   if (!record || typeof record !== 'object') return record;
   const prevVer = Number(previous?.version ?? record.version ?? 0);
   const nextVer = Number.isFinite(prevVer) && prevVer >= 0 ? Math.floor(prevVer) + 1 : 1;
+  const { iso } = normalizeClockSkewSafeIso(undefined, previous?.updatedAt || (record as any).updatedAt);
   (record as any).version = nextVer;
-  (record as any).updatedAt = new Date().toISOString();
+  (record as any).updatedAt = iso;
   return record;
 }
 
@@ -464,7 +491,6 @@ class LocalFirstSyncEngine {
     incomingVersion?: number;
   }): SyncOutboxEntry {
     this.ensureLoaded();
-    const nowIso = params.updatedAt || new Date().toISOString();
     const entityId = String(params.entityId || `${params.collection}:delta`);
     const canonicalCode = String(params.canonicalCode || entityId);
 
@@ -474,6 +500,9 @@ class LocalFirstSyncEngine {
         e.collection === params.collection &&
         (e.entityId === entityId || (canonicalCode && e.canonicalCode === canonicalCode))
     );
+
+    const prevIso = existingIdx >= 0 ? this.outbox[existingIdx].updatedAt : undefined;
+    const { iso: nowIso, clockSkewDetected } = normalizeClockSkewSafeIso(params.updatedAt, prevIso);
 
     if (existingIdx >= 0) {
       const existing = this.outbox[existingIdx];
@@ -491,6 +520,8 @@ class LocalFirstSyncEngine {
       ) {
         status = 'conflict';
         conflictDetails = `Stale incoming version (${params.incomingVersion}) < local version (${existing.version})`;
+      } else if (clockSkewDetected) {
+        conflictDetails = `Clock skew (>5m future drift) clamped to monotonic server time (${nowIso})`;
       }
 
       const updated: SyncOutboxEntry = {
@@ -768,12 +799,18 @@ class LocalFirstSyncEngine {
   public pickFreshestRecord(candidates: Array<{ source: string; record: any }>): { source: string; record: any } | null {
     const valid = candidates.filter((c) => c && c.record && typeof c.record === 'object');
     if (valid.length === 0) return null;
+    const maxSafeTs = Date.now() + MAX_CLOCK_SKEW_MS;
     valid.sort((a, b) => {
-      const timeA = Date.parse(String(a.record.updatedAt || a.record.submittedAt || a.record.createdAt || '')) || 0;
-      const timeB = Date.parse(String(b.record.updatedAt || b.record.submittedAt || b.record.createdAt || '')) || 0;
-      if (timeA !== timeB && timeA > 0 && timeB > 0) return timeB - timeA;
+      // Monotonic version takes precedence when both carry explicit conflict versions;
+      // timestamps are clamped against future clock-skew so drifted client clocks cannot overwrite newer versions!
       const verA = Number(a.record.version || 0);
       const verB = Number(b.record.version || 0);
+      const rawA = Date.parse(String(a.record.updatedAt || a.record.submittedAt || a.record.createdAt || '')) || 0;
+      const rawB = Date.parse(String(b.record.updatedAt || b.record.submittedAt || b.record.createdAt || '')) || 0;
+      const timeA = rawA > maxSafeTs ? maxSafeTs : rawA;
+      const timeB = rawB > maxSafeTs ? maxSafeTs : rawB;
+      if (verA > 0 && verB > 0 && verA !== verB) return verB - verA;
+      if (timeA !== timeB && timeA > 0 && timeB > 0) return timeB - timeA;
       return verB - verA;
     });
     return valid[0];

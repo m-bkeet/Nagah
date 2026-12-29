@@ -27,17 +27,27 @@ interface LogoUpdateProgressRingProps {
   className?: string;
 }
 
+export function getUpdateRingColorByPct(pct: number): string {
+  if (pct < 20) return '#EF4444'; // Red early (<20%)
+  if (pct < 55) return '#F59E0B'; // Amber / Yellow (20% - 54%)
+  if (pct < 85) return '#0EA5E9'; // Sky Blue (55% - 84%)
+  return '#10B981';               // Emerald Complete (85% - 100%)
+}
+
 export function getUpdateRingVisuals(info?: UpdateProgressInfo | null) {
   const phase: UpdateRingPhase = info?.updatePhase || 'idle';
-  const pct = Math.max(0, Math.min(100, Number(info?.downloadProgressPct) || 0));
+  const rawPct = Number(
+    info?.downloadProgressPct ?? (info as any)?.progressPercent ?? 0
+  );
+  const pct = Math.max(0, Math.min(100, Math.round(Number.isFinite(rawPct) ? rawPct : 0)));
 
   let strokeColor = 'transparent';
-  if (phase === 'available') {
-    strokeColor = '#38BDF8';
+  if (phase === 'verifying') {
+    strokeColor = '#EF4444';
+  } else if (phase === 'available') {
+    strokeColor = '#F59E0B';
   } else if (phase === 'downloading') {
-    strokeColor = pct < 35 ? '#F87171' : pct < 75 ? '#F59E0B' : '#38BDF8';
-  } else if (phase === 'verifying') {
-    strokeColor = '#6366F1';
+    strokeColor = getUpdateRingColorByPct(pct);
   } else if (phase === 'installing') {
     strokeColor = '#10B981';
   } else if (phase === 'installed') {
@@ -269,18 +279,18 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
             height={size}
             viewBox={`0 0 ${size} ${size}`}
             className="absolute inset-0 pointer-events-none animate-spin motion-reduce:animate-none"
-            style={{ animationDuration: '1.35s' }}
+            style={{ animationDuration: '1.25s' }}
           >
             <circle
               cx={size / 2}
               cy={size / 2}
               r={radius}
               fill="none"
-              stroke="#FFFFFF"
-              strokeOpacity={0.8}
-              strokeWidth={Math.max(1.8, strokeWidth - 0.5)}
+              stroke={strokeColor}
+              strokeOpacity={0.95}
+              strokeWidth={Math.max(2, strokeWidth - 0.3)}
               strokeLinecap="round"
-              strokeDasharray={`${Math.max(8, circumference * 0.2)} ${circumference}`}
+              strokeDasharray={`${Math.max(10, circumference * 0.24)} ${circumference}`}
             />
           </svg>
         )}
@@ -289,9 +299,12 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
           {children}
         </div>
 
-        {isUpdatingNow && (
-          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-[1px] rounded-full bg-amber-500 text-slate-950 font-mono text-[9px] font-black leading-tight shadow border border-white pointer-events-none">
-            {phase === 'downloading' ? `${pct}%` : 'تثبيت'}
+        {(isUpdatingNow || phase === 'installed') && (
+          <span
+            className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-[1px] rounded-full text-white font-mono text-[9px] font-black leading-tight shadow border border-white pointer-events-none transition-colors duration-300"
+            style={{ backgroundColor: strokeColor }}
+          >
+            {phase === 'installed' ? '✓ محدّث' : phase === 'downloading' ? `${pct}%` : 'تحديث'}
           </span>
         )}
 

@@ -82,6 +82,10 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
           setTimeout(() => {
             passwordInputRef.current?.focus();
           }, 60);
+        } else {
+          // Fingerprint recovery path: if hardware changed or cache cleared, owner unlocks via 5-tap + passcode
+          // and checking `enrollOwnerDevice` re-binds the updated hardware fingerprint upon `super_admin` sign-in!
+          setEnrollOwnerDevice(false);
         }
       })
       .catch(() => {});
@@ -365,7 +369,7 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
                         className="w-3.5 h-3.5 rounded text-amber-500 focus:ring-amber-500 border-slate-300"
                       />
                       <span className="text-[10.5px] text-slate-700 dark:text-slate-300 font-bold">
-                        اعتماد هذا الجهاز كجهاز مالك رئيسي موثوق (دخول مباشر بدون الممر السري)
+                        اعتماد / استعادة بصمة هذا الجهاز كجهاز مالك موثوق (دخول مباشر بدون الممر السري)
                       </span>
                     </label>
                   )}

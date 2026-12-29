@@ -2242,7 +2242,43 @@ function stopLanDiscoveryResponder() {
   }
 }
 
+function ensureHealthyDesktopShortcut() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  try {
+    const exePath = process.execPath;
+    if (!exePath || !fs.existsSync(exePath)) return;
+    const exeDir = path.dirname(exePath);
+    const userDesktop = app.getPath('desktop');
+    const shortcutPath = path.join(userDesktop, 'النجاح للتدريب والاستشارات.lnk');
+    const iconCandidate = fs.existsSync(path.join(exeDir, 'resources', 'icon.ico'))
+      ? path.join(exeDir, 'resources', 'icon.ico')
+      : exePath;
+
+    let needsRepair = !fs.existsSync(shortcutPath);
+    if (!needsRepair && typeof shell.readShortcutLink === 'function') {
+      try {
+        const existing = shell.readShortcutLink(shortcutPath);
+        if (!existing?.target || !fs.existsSync(existing.target) || existing.target.toLowerCase().includes('msedge_proxy')) {
+          needsRepair = true;
+        }
+      } catch {
+        needsRepair = true;
+      }
+    }
+    if (needsRepair && typeof shell.writeShortcutLink === 'function') {
+      shell.writeShortcutLink(shortcutPath, 'create', {
+        target: exePath,
+        cwd: exeDir,
+        icon: iconCandidate,
+        iconIndex: 0,
+        description: 'النجاح للتدريب والاستشارات - Nagah Desktop'
+      });
+    }
+  } catch {}
+}
+
 app.whenReady().then(async () => {
+  ensureHealthyDesktopShortcut();
   const currentCfg = readConfig();
   const appVer = app.getVersion();
   if (currentCfg.lastAppVersion !== appVer) {

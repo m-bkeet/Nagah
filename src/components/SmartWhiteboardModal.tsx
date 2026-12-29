@@ -167,6 +167,11 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   const topDockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bottomDockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Drawing runtime state — declared at top of component before all hooks to eliminate any Temporal Dead Zone (TDZ)
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [startPoint, setStartPoint] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [snapshotData, setSnapshotData] = useState<ImageData | null>(null);
+
   // Voice Dictation (Speech-to-Text onto Whiteboard right where the pen/cursor sits!)
   const [isListeningVoice, setIsListeningVoice] = useState<boolean>(false);
   const [isTranslatingVoice, setIsTranslatingVoice] = useState<boolean>(false);
@@ -353,11 +358,6 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
     fetchBranchStudentsForBoard();
   }, [isOpen, activeBranchId]);
-
-  // Drawing runtime state
-  const [isDrawing, setIsDrawing] = useState(false);
-  const [startPoint, setStartPoint] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [snapshotData, setSnapshotData] = useState<ImageData | null>(null);
 
   // Setup BroadcastChannel for Realtime Sync
   useEffect(() => {
@@ -1432,7 +1432,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
         )}
 
         {/* ========================================================= */}
-        {/* FLOATING AUTO-HIDE PEARL TOP TOOLBAR */}
+        {/* FLOATING AUTO-HIDE PEARL TOP TOOLBAR — Responsive Single-Row Strip */}
         {/* ========================================================= */}
         <div
           onMouseEnter={() => {
@@ -1443,7 +1443,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
           onMouseLeave={() => {
             topDockHoverRef.current = false;
           }}
-          className={`fixed top-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[96vw] px-3 sm:px-4 py-2 rounded-2xl bg-white/94 backdrop-blur-xl border border-slate-200/95 shadow-[0_16px_40px_-10px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-wrap items-center justify-center gap-2 transition-all duration-200 ${
+          className={`fixed top-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[96vw] overflow-x-auto no-scrollbar px-3 sm:px-4 py-2 rounded-2xl bg-white/94 backdrop-blur-xl border border-slate-200/95 shadow-[0_16px_40px_-10px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-nowrap items-center gap-2 transition-all duration-200 ${
             topVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 -translate-y-6 pointer-events-none'
           }`}
         >
@@ -1494,8 +1494,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
             </button>
           </div>
 
-          {/* Responsive Non-Overlapping Action Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Responsive Non-Overlapping Single-Row Action Buttons */}
+          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleScreenCapture}
@@ -1800,7 +1800,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
               </button>
             )}
 
-            {/* FLOATING AUTO-HIDE PEARL BOTTOM TOOLS DOCK */}
+            {/* FLOATING AUTO-HIDE PEARL BOTTOM TOOLS DOCK — Responsive Single-Row Strip */}
             <div
               onMouseEnter={() => {
                 bottomDockHoverRef.current = true;
@@ -1810,13 +1810,13 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
               onMouseLeave={() => {
                 bottomDockHoverRef.current = false;
               }}
-              className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-20 bg-white/95 backdrop-blur-xl p-2 sm:p-2.5 rounded-2xl border border-slate-200/95 shadow-[0_18px_42px_-10px_rgba(15,23,42,0.15),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-wrap items-center justify-center gap-2 w-max max-w-[96vw] transition-all duration-200 ${
+              className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-20 bg-white/95 backdrop-blur-xl p-2 sm:p-2.5 rounded-2xl border border-slate-200/95 shadow-[0_18px_42px_-10px_rgba(15,23,42,0.15),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-nowrap items-center gap-2 w-max max-w-[96vw] overflow-x-auto no-scrollbar transition-all duration-200 ${
                 bottomVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-8 pointer-events-none'
               }`}
             >
               
               {/* Primary Tools Group */}
-              <div className="flex flex-wrap items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80">
+              <div className="flex flex-nowrap items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 shrink-0">
                 <button
                   type="button"
                   onClick={() => setActiveTool('pen')}
