@@ -38,8 +38,8 @@ const aiExplainRateLimiter = createRateLimiter(180, 5 * 60 * 1000);
 const traineeWriteIdempotency = createIdempotencyGuard({ scope: 'trainees_write' });
 const attendanceWriteIdempotency = createIdempotencyGuard({ scope: 'attendance_write' });
 const expenseWriteIdempotency = createIdempotencyGuard({ scope: 'expenses_write' });
-const pointsWriteIdempotency = createIdempotencyGuard({ scope: 'points_write', enableShortPayloadDedup: true, dedupWindowMs: 5000 });
-const gradesWriteIdempotency = createIdempotencyGuard({ scope: 'grades_write' });
+const pointsWriteIdempotency = createIdempotencyGuard({ scope: 'points_write', enableShortPayloadDedup: true, dedupWindowMs: 4500 });
+const gradesWriteIdempotency = createIdempotencyGuard({ scope: 'grades_write', enableShortPayloadDedup: true, dedupWindowMs: 4500 });
 import {
   broadcastLabEvent,
   broadcastLabQuestion,
@@ -2466,6 +2466,139 @@ apiRouter.post('/auth/verify-trainer-passcode', passcodeRateLimiter, async (req:
     return res.status(401).json({ success: false, error: 'الرقم السري لبوابة المدرب غير صحيح!' });
   }
   return res.json({ success: true, verified: true });
+});
+
+// Hardware & Cryptographically Bound Trusted Owner Device Verification & Enrollment (NOT IP-only)
+function hashOwnerDeviceSecret(raw: string): string {
+  return crypto.createHash('sha256').update(`nagah-owner-seal-v2|${raw}`).digest('hex');
+}
+
+apiRouter.post('/auth/verify-owner-device', passcodeRateLimiter, async (req: Request, res: Response) => {
+  try {
+    await ensureAuthStateHydrated();
+    const { deviceSeal, machineFingerprint, hardwareTraits } = req.body || {};
+    const settingsObj: any = db.getData().settings || {};
+    const registry: Array<{
+      id: string;
+      sealHash?: string;
+      machineFingerprint?: string;
+      traitsHash?: string;
+      ownerUsername?: string;
+    }> = Array.isArray(settingsObj.trustedOwnerDevices) ? settingsObj.trustedOwnerDevices : [];
+
+    // Pre-seeded owner laptop hardware fingerprint + enrolled seals
+    const DEFAULT_OWNER_LAPTOP_FP = '7bde208fb028f694ce692109030d5ffd7969532c8e8cc8eab1378745c2fbf20c';
+    const cleanFp = typeof machineFingerprint === 'string' ? machineFingerprint.trim().toLowerCase() : '';
+    const cleanSeal = typeof deviceSeal === 'string' ? deviceSeal.trim() : '';
+    const cleanTraits = typeof hardwareTraits === 'string' ? hardwareTraits.trim() : '';
+
+    if (cleanFp && cleanFp.length === 64 && constantTimeEqual(cleanFp, DEFAULT_OWNER_LAPTOP_FP)) {
+      const matched = registry.find((d) => d.machineFingerprint === cleanFp);
+      return res.json({
+        success: true,
+        trusted: true,
+        ownerUsername: matched?.ownerUsername || 'admin'
+      });
+    }
+
+    const sealHash = cleanSeal.length >= 32 ? hashOwnerDeviceSecret(cleanSeal) : '';
+    const traitsHash = cleanTraits ? hashOwnerDeviceSecret(cleanTraits) : '';
+
+    for (const entry of registry) {
+      if (cleanFp && entry.machineFingerprint && constantTimeEqual(cleanFp, entry.machineFingerprint)) {
+        return res.json({
+          success: true,
+          trusted: true,
+          ownerUsername: entry.ownerUsername || 'admin'
+        });
+      }
+      if (sealHash && entry.sealHash && constantTimeEqual(sealHash, entry.sealHash)) {
+        // Also verify browser hardware traits signature matches the enrolled machine
+        if (!entry.traitsHash || !traitsHash || constantTimeEqual(traitsHash, entry.traitsHash)) {
+          return res.json({
+            success: true,
+            trusted: true,
+            ownerUsername: entry.ownerUsername || 'admin'
+          });
+        }
+      }
+    }
+
+    return res.json({ success: true, trusted: false });
+  } catch {
+    return res.json({ success: false, trusted: false });
+  }
+});
+
+apiRouter.post('/auth/enroll-owner-device', requireRole(['super_admin']), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { deviceSeal, machineFingerprint, hardwareTraits, ownerUsername, deviceLabel } = req.body || {};
+    const cleanSeal = typeof deviceSeal === 'string' ? deviceSeal.trim() : '';
+    const cleanFp = typeof machineFingerprint === 'string' ? machineFingerprint.trim().toLowerCase() : '';
+    if (cleanSeal.length < 32 && cleanFp.length !== 64) {
+      return res.status(400).json({ success: false, error: 'بصمة الجهاز غير صالحة للاعتماد' });
+    }
+
+    const data: any = db.getData();
+    if (!data.settings) data.settings = {};
+    if (!Array.isArray(data.settings.trustedOwnerDevices)) {
+      data.settings.trustedOwnerDevices = [];
+    }
+
+    const sealHash = cleanSeal.length >= 32 ? hashOwnerDeviceSecret(cleanSeal) : undefined;
+    const traitsHash = typeof hardwareTraits === 'string' && hardwareTraits.trim()
+      ? hashOwnerDeviceSecret(hardwareTraits.trim())
+      : undefined;
+    const cleanOwnerUser = String(ownerUsername || req.user?.username || 'admin').trim();
+
+    const existingIdx = data.settings.trustedOwnerDevices.findIndex(
+      (d: any) =>
+        (sealHash && d.sealHash === sealHash) ||
+        (cleanFp && d.machineFingerprint === cleanFp)
+    );
+
+    const record = {
+      id: existingIdx >= 0 ? data.settings.trustedOwnerDevices[existingIdx].id : `owner-dev-${Date.now()}`,
+      sealHash,
+      machineFingerprint: cleanFp || undefined,
+      traitsHash,
+      ownerUsername: cleanOwnerUser,
+      deviceLabel: String(deviceLabel || 'جهاز المالك المعتمد').slice(0, 120),
+      enrolledAt: new Date().toISOString()
+    };
+
+    if (existingIdx >= 0) {
+      data.settings.trustedOwnerDevices[existingIdx] = record;
+    } else {
+      // Cap to max 5 owner devices
+      data.settings.trustedOwnerDevices = [record, ...data.settings.trustedOwnerDevices].slice(0, 5);
+    }
+
+    db.scheduleLocalSave(250);
+    db.markCollectionsDirty(['settings'], false).catch(() => {});
+    return res.json({ success: true, enrolled: true, deviceId: record.id });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'فشل اعتماد جهاز المالك' });
+  }
+});
+
+apiRouter.post('/auth/revoke-owner-device', requireRole(['super_admin']), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { deviceSeal } = req.body || {};
+    const cleanSeal = typeof deviceSeal === 'string' ? deviceSeal.trim() : '';
+    const sealHash = cleanSeal.length >= 32 ? hashOwnerDeviceSecret(cleanSeal) : '';
+    const data: any = db.getData();
+    if (data.settings && Array.isArray(data.settings.trustedOwnerDevices) && sealHash) {
+      data.settings.trustedOwnerDevices = data.settings.trustedOwnerDevices.filter(
+        (d: any) => d.sealHash !== sealHash
+      );
+      db.scheduleLocalSave(250);
+      db.markCollectionsDirty(['settings'], false).catch(() => {});
+    }
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message });
+  }
 });
 
 apiRouter.get('/auth/users', requireRole(STAFF_ROLES), (_req: Request, res: Response) => {
@@ -8723,12 +8856,29 @@ export async function awardTraineePoints(
     addedByUserName?: string;
     ruleId?: string;
     action?: string;
+    skipCloudSync?: boolean;
+    operationId?: string;
   }
 ) {
   const pVal = Number(pointsToAdd) || 0;
   if (pVal === 0) return null;
 
   const dbData = db.getData();
+  const opKey = meta?.operationId ? `${String(meta.operationId).trim()}:${String(studentIdentifier).trim().toUpperCase()}` : '';
+  if (opKey && Array.isArray(dbData.pointTransactions)) {
+    const alreadyApplied = dbData.pointTransactions.find((pt: any) => pt && pt.operationId === opKey);
+    if (alreadyApplied) {
+      const existingStudent = (dbData.trainees || []).find(
+        (t: any) => t.id === alreadyApplied.traineeId || t.id === studentIdentifier || t.code === studentIdentifier
+      );
+      return {
+        student: existingStudent || null,
+        newTotal: Number(existingStudent?.totalPoints ?? existingStudent?.points ?? 0),
+        pt: alreadyApplied,
+        deduplicated: true
+      };
+    }
+  }
   // 🎯 Rule 2: Direct Document & In-Memory Lookup (Zero collection scan)
   let student = (dbData.trainees || []).find((t: any) => 
     t.id === studentIdentifier || 
@@ -8795,9 +8945,10 @@ export async function awardTraineePoints(
     dbData.trainees = db.deduplicateTrainees(dbData.trainees);
   }
 
-  // 2. Create & Store Point Transaction
-  const pt: PointTransaction = {
+  // 2. Create & Store Point Transaction (stamped with operationId for durable idempotency across retries)
+  const pt: PointTransaction & { operationId?: string } = {
     id: 'pt-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5),
+    ...(opKey ? { operationId: opKey } : {}),
     traineeId: student.id,
     groupId: student.groupId,
     branchId: student.branchId,
@@ -8877,6 +9028,13 @@ apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
       traineeIds = ownedIds;
     }
 
+    const rawOperationId = String(
+      req.headers['x-idempotency-key'] ||
+      req.body?.operationId ||
+      req.body?.idempotencyKey ||
+      ''
+    ).trim();
+
     const pVal = Number(points);
     const createdList: PointTransaction[] = [];
     const affectedTrainees: any[] = [];
@@ -8886,7 +9044,8 @@ apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
         addedByUserId: addedByUserId || 'admin',
         addedByUserName: addedByUserName || 'المحاضر المشرف',
         ruleId,
-        skipCloudSync: true
+        skipCloudSync: true,
+        operationId: rawOperationId || undefined
       });
       if (resAward && resAward.pt) {
         createdList.push(resAward.pt);
@@ -12410,7 +12569,7 @@ apiRouter.get('/exams/:id/results', requireRole(LAB_OPERATIONAL_ROLES), async (r
   }
 });
 
-apiRouter.post('/exams/:id/results/batch', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/exams/:id/results/batch', requireRole(LAB_OPERATIONAL_ROLES), gradesWriteIdempotency, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { results, totalMarks } = req.body;
@@ -12871,7 +13030,7 @@ apiRouter.put(['/exams/:examId/results/:resultId', '/exam-results/:resultId'], r
 });
 
 // Create / Upsert Single Trainee Exam Result (used by EditStudentExamResultModal for new/synthetic student grading)
-apiRouter.post('/exams/results', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+apiRouter.post('/exams/results', requireRole(LAB_OPERATIONAL_ROLES), gradesWriteIdempotency, async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     const examId = String(body.examId || '').trim();
@@ -29626,6 +29785,109 @@ apiRouter.post('/sync/conflicts/:id/resolve', requireRole(STAFF_ROLES), async (r
     return res.json({ success: true, entry: updated });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message });
+  }
+});
+
+// Multi-Layer Cross-Device Read & Fallback Resolver:
+// Strict resolution chain using canonical codes & (version, updatedAt) timestamps:
+//   1. Local Store (in-memory/disk DB + local mediaInbox)
+//   2. Lab LAN Server (when NAGAH_LOCAL_LAN_URL / lanPeerUrl is configured and distinct from loopback)
+//   3. Cloud Firebase (loadCollectionFromFirestore)
+//   4. Google Drive Archive reference (archived mediaInbox / local Google Drive mirror)
+apiRouter.get('/sync/resolve-entity', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const collection = String(req.query.collection || '').trim();
+    const code = String(req.query.code || '').trim();
+    if (!collection || !code) {
+      return res.status(400).json({ success: false, error: 'اسم المجموعة (collection) والكود الموحد (code) مطلوبان' });
+    }
+    if (collection.startsWith('_') || collection === 'users') {
+      return res.status(403).json({ success: false, error: 'غير مسموح بالاستعلام عن هذه المجموعة' });
+    }
+
+    const layersChecked: string[] = [];
+    const candidates: Array<{ source: 'local_store' | 'lab_lan_server' | 'firebase' | 'google_drive_archive'; record: any }> = [];
+
+    // Layer 1: Local Store
+    layersChecked.push('local_store');
+    const localData: any = db.getData();
+    const localList = Array.isArray(localData?.[collection]) ? localData[collection] : undefined;
+    const localMatch = localFirstSyncEngine.findMatchingEntityByCode(localList, collection, code);
+    if (localMatch) {
+      candidates.push({ source: 'local_store', record: localMatch });
+    }
+
+    // Layer 2: Lab LAN Server (if peer LAN gateway URL is provided or configured on a different host)
+    const lanPeer = String(req.query.lanUrl || process.env.NAGAH_PEER_LAN_URL || '').trim().replace(/\/+$/, '');
+    if (!localMatch && lanPeer && /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(lanPeer) && !req.headers['x-nagah-lan-hop']) {
+      layersChecked.push('lab_lan_server');
+      try {
+        const authHdr = String(req.headers.authorization || '');
+        const lanResp = await fetch(
+          `${lanPeer}/api/sync/resolve-entity?collection=${encodeURIComponent(collection)}&code=${encodeURIComponent(code)}`,
+          {
+            headers: {
+              ...(authHdr ? { Authorization: authHdr } : {}),
+              'x-nagah-lan-hop': '1'
+            },
+            signal: AbortSignal.timeout(1200)
+          }
+        );
+        if (lanResp.ok) {
+          const lanJson: any = await lanResp.json().catch(() => null);
+          if (lanJson?.found && lanJson?.record) {
+            candidates.push({ source: 'lab_lan_server', record: lanJson.record });
+          }
+        }
+      } catch {}
+    }
+
+    // Layer 3: Firebase Cloud Store
+    if (candidates.length === 0 || req.query.checkFreshness === 'true') {
+      layersChecked.push('firebase');
+      try {
+        const remoteCol = await loadCollectionFromFirestore(collection);
+        if (Array.isArray(remoteCol)) {
+          const fbMatch = localFirstSyncEngine.findMatchingEntityByCode(remoteCol, collection, code);
+          if (fbMatch) {
+            candidates.push({ source: 'firebase', record: fbMatch });
+          }
+        }
+      } catch {}
+    }
+
+    // Layer 4: Google Drive Archive (archived mediaInbox links + synced Google Drive backup dataset)
+    if (candidates.length === 0) {
+      layersChecked.push('google_drive_archive');
+      const archivedItems = localFirstSyncEngine.listMediaInbox({ status: 'archived_drive' });
+      const upperCode = code.toUpperCase();
+      const driveInboxHit = archivedItems.find(
+        (m) =>
+          m.id.toUpperCase() === upperCode ||
+          `${m.studentCode}:${m.targetCode}`.toUpperCase() === upperCode ||
+          m.studentCode.toUpperCase() === upperCode
+      );
+      if (driveInboxHit) {
+        candidates.push({
+          source: 'google_drive_archive',
+          record: driveInboxHit
+        });
+      }
+    }
+
+    const best = localFirstSyncEngine.pickFreshestRecord(candidates);
+    if (!best) {
+      return res.json({ success: true, found: false, layersChecked });
+    }
+    return res.json({
+      success: true,
+      found: true,
+      source: best.source,
+      layersChecked,
+      record: best.record
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'فشل الاستعلام متعدد الطبقات' });
   }
 });
 

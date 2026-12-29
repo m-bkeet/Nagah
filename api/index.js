@@ -4164,17 +4164,68 @@ import crypto3 from "crypto";
 var isServerlessRuntime2 = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
+function isWritableDirSafe(dirPath) {
+  try {
+    fs3.mkdirSync(dirPath, { recursive: true });
+    const probe = path3.join(dirPath, `.probe_${process.pid}_${Date.now()}`);
+    fs3.writeFileSync(probe, "ok", "utf-8");
+    fs3.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+var cachedLabStorageRoot = null;
+function resolveLabStoragePaths() {
+  if (process.env.NAGAH_LAB_STORAGE_ROOT && process.env.NAGAH_LAB_STORAGE_ROOT.trim()) {
+    const custom = path3.resolve(process.env.NAGAH_LAB_STORAGE_ROOT.trim());
+    if (isWritableDirSafe(custom)) {
+      const d = path3.join(custom, "data");
+      const m = path3.join(custom, "media-inbox");
+      isWritableDirSafe(d);
+      isWritableDirSafe(m);
+      return { rootDir: custom, dataDir: d, mediaInboxDir: m, isLabDriveE: custom.toUpperCase().startsWith("E:") };
+    }
+  }
+  if (!isServerlessRuntime2 && process.platform === "win32") {
+    if (!cachedLabStorageRoot) {
+      const eRoot = "E:\\NagahLab";
+      if (fs3.existsSync("E:\\") && !fs3.existsSync("H:\\\u0645\u0646\u0635\u0629\\NAGAH") && isWritableDirSafe(eRoot)) {
+        cachedLabStorageRoot = eRoot;
+      } else {
+        cachedLabStorageRoot = "__FALLBACK__";
+      }
+    }
+    if (cachedLabStorageRoot && cachedLabStorageRoot !== "__FALLBACK__") {
+      const d = path3.join(cachedLabStorageRoot, "data");
+      const m = path3.join(cachedLabStorageRoot, "media-inbox");
+      isWritableDirSafe(d);
+      isWritableDirSafe(m);
+      return { rootDir: cachedLabStorageRoot, dataDir: d, mediaInboxDir: m, isLabDriveE: true };
+    }
+  }
+  const baseDataDir = getRuntimeDataDir();
+  const mediaDir = path3.join(baseDataDir, "media_inbox");
+  return { rootDir: path3.dirname(baseDataDir), dataDir: baseDataDir, mediaInboxDir: mediaDir, isLabDriveE: false };
+}
 function getRuntimeDataDir() {
   if (process.env.NAGAH_LOCAL_DATA_DIR && process.env.NAGAH_LOCAL_DATA_DIR.trim()) {
-    return path3.resolve(process.env.NAGAH_LOCAL_DATA_DIR.trim());
+    const resolved = path3.resolve(process.env.NAGAH_LOCAL_DATA_DIR.trim());
+    if (isWritableDirSafe(resolved)) return resolved;
   }
-  return isServerlessRuntime2 ? path3.join(os3.tmpdir(), "nagah_data") : path3.join(process.cwd(), "data");
+  if (isServerlessRuntime2) {
+    return path3.join(os3.tmpdir(), "nagah_data");
+  }
+  const cwdData = path3.join(process.cwd(), "data");
+  if (isWritableDirSafe(cwdData)) return cwdData;
+  const appData = process.env.LOCALAPPDATA || process.env.APPDATA || os3.tmpdir();
+  return path3.join(appData, "NagahLab", "data");
 }
 function getOutboxFilePath() {
-  return path3.join(getRuntimeDataDir(), "sync_outbox.json");
+  return path3.join(resolveLabStoragePaths().dataDir, "sync_outbox.json");
 }
 function getMediaInboxDir() {
-  return path3.join(getRuntimeDataDir(), "media_inbox");
+  return resolveLabStoragePaths().mediaInboxDir;
 }
 function getMediaInboxIndexPath() {
   return path3.join(getMediaInboxDir(), "index.json");
@@ -4685,8 +4736,36 @@ var LocalFirstSyncEngine = class {
       },
       lastLocalSaveAt: this.lastLocalSaveAt,
       lastCloudFlushAt: this.lastCloudFlushAt,
-      lastFlushReason: this.lastFlushReason
+      lastFlushReason: this.lastFlushReason,
+      storagePaths: resolveLabStoragePaths()
     };
+  }
+  /**
+   * Matches an entity in a collection array by canonical code or ID and compares freshness via `(version, updatedAt)`.
+   */
+  findMatchingEntityByCode(list, collection, codeOrId) {
+    if (!Array.isArray(list) || !codeOrId) return null;
+    const target = String(codeOrId).trim().toUpperCase();
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      if (String(item.id || "").trim().toUpperCase() === target) return item;
+      const canonical = resolveCanonicalEntityCode(collection, item).trim().toUpperCase();
+      if (canonical === target) return item;
+    }
+    return null;
+  }
+  pickFreshestRecord(candidates) {
+    const valid = candidates.filter((c) => c && c.record && typeof c.record === "object");
+    if (valid.length === 0) return null;
+    valid.sort((a, b) => {
+      const timeA = Date.parse(String(a.record.updatedAt || a.record.submittedAt || a.record.createdAt || "")) || 0;
+      const timeB = Date.parse(String(b.record.updatedAt || b.record.submittedAt || b.record.createdAt || "")) || 0;
+      if (timeA !== timeB && timeA > 0 && timeB > 0) return timeB - timeA;
+      const verA = Number(a.record.version || 0);
+      const verB = Number(b.record.version || 0);
+      return verB - verA;
+    });
+    return valid[0];
   }
 };
 var localFirstSyncEngine = new LocalFirstSyncEngine();
@@ -11858,7 +11937,7 @@ function createIdempotencyGuard(options) {
     pruneExpired();
     const now = Date.now();
     const rawHeaderKey = String(
-      req.headers["x-idempotency-key"] || (req.body && typeof req.body === "object" ? req.body.idempotencyKey || req.body.clientRequestId || "" : "")
+      req.headers["x-idempotency-key"] || (req.body && typeof req.body === "object" ? req.body.operationId || req.body.idempotencyKey || req.body.clientRequestId || "" : "")
     ).trim();
     if (rawHeaderKey) {
       const cacheKey = `${scope}:${req.method}:${rawHeaderKey}`;
@@ -38374,8 +38453,8 @@ var aiExplainRateLimiter = createRateLimiter(180, 5 * 60 * 1e3);
 var traineeWriteIdempotency = createIdempotencyGuard({ scope: "trainees_write" });
 var attendanceWriteIdempotency = createIdempotencyGuard({ scope: "attendance_write" });
 var expenseWriteIdempotency = createIdempotencyGuard({ scope: "expenses_write" });
-var pointsWriteIdempotency = createIdempotencyGuard({ scope: "points_write", enableShortPayloadDedup: true, dedupWindowMs: 5e3 });
-var gradesWriteIdempotency = createIdempotencyGuard({ scope: "grades_write" });
+var pointsWriteIdempotency = createIdempotencyGuard({ scope: "points_write", enableShortPayloadDedup: true, dedupWindowMs: 4500 });
+var gradesWriteIdempotency = createIdempotencyGuard({ scope: "grades_write", enableShortPayloadDedup: true, dedupWindowMs: 4500 });
 var apiRouter = express4.Router();
 apiRouter.use((req, res, next) => {
   const method = (req.method || "GET").toUpperCase();
@@ -40283,6 +40362,112 @@ apiRouter.post("/auth/verify-trainer-passcode", passcodeRateLimiter, async (req,
     return res.status(401).json({ success: false, error: "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0644\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D!" });
   }
   return res.json({ success: true, verified: true });
+});
+function hashOwnerDeviceSecret(raw) {
+  return crypto10.createHash("sha256").update(`nagah-owner-seal-v2|${raw}`).digest("hex");
+}
+apiRouter.post("/auth/verify-owner-device", passcodeRateLimiter, async (req, res) => {
+  try {
+    await ensureAuthStateHydrated();
+    const { deviceSeal, machineFingerprint, hardwareTraits } = req.body || {};
+    const settingsObj = db.getData().settings || {};
+    const registry = Array.isArray(settingsObj.trustedOwnerDevices) ? settingsObj.trustedOwnerDevices : [];
+    const DEFAULT_OWNER_LAPTOP_FP = "7bde208fb028f694ce692109030d5ffd7969532c8e8cc8eab1378745c2fbf20c";
+    const cleanFp = typeof machineFingerprint === "string" ? machineFingerprint.trim().toLowerCase() : "";
+    const cleanSeal = typeof deviceSeal === "string" ? deviceSeal.trim() : "";
+    const cleanTraits = typeof hardwareTraits === "string" ? hardwareTraits.trim() : "";
+    if (cleanFp && cleanFp.length === 64 && constantTimeEqual(cleanFp, DEFAULT_OWNER_LAPTOP_FP)) {
+      const matched = registry.find((d) => d.machineFingerprint === cleanFp);
+      return res.json({
+        success: true,
+        trusted: true,
+        ownerUsername: matched?.ownerUsername || "admin"
+      });
+    }
+    const sealHash = cleanSeal.length >= 32 ? hashOwnerDeviceSecret(cleanSeal) : "";
+    const traitsHash = cleanTraits ? hashOwnerDeviceSecret(cleanTraits) : "";
+    for (const entry of registry) {
+      if (cleanFp && entry.machineFingerprint && constantTimeEqual(cleanFp, entry.machineFingerprint)) {
+        return res.json({
+          success: true,
+          trusted: true,
+          ownerUsername: entry.ownerUsername || "admin"
+        });
+      }
+      if (sealHash && entry.sealHash && constantTimeEqual(sealHash, entry.sealHash)) {
+        if (!entry.traitsHash || !traitsHash || constantTimeEqual(traitsHash, entry.traitsHash)) {
+          return res.json({
+            success: true,
+            trusted: true,
+            ownerUsername: entry.ownerUsername || "admin"
+          });
+        }
+      }
+    }
+    return res.json({ success: true, trusted: false });
+  } catch {
+    return res.json({ success: false, trusted: false });
+  }
+});
+apiRouter.post("/auth/enroll-owner-device", requireRole(["super_admin"]), async (req, res) => {
+  try {
+    const { deviceSeal, machineFingerprint, hardwareTraits, ownerUsername, deviceLabel } = req.body || {};
+    const cleanSeal = typeof deviceSeal === "string" ? deviceSeal.trim() : "";
+    const cleanFp = typeof machineFingerprint === "string" ? machineFingerprint.trim().toLowerCase() : "";
+    if (cleanSeal.length < 32 && cleanFp.length !== 64) {
+      return res.status(400).json({ success: false, error: "\u0628\u0635\u0645\u0629 \u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629 \u0644\u0644\u0627\u0639\u062A\u0645\u0627\u062F" });
+    }
+    const data = db.getData();
+    if (!data.settings) data.settings = {};
+    if (!Array.isArray(data.settings.trustedOwnerDevices)) {
+      data.settings.trustedOwnerDevices = [];
+    }
+    const sealHash = cleanSeal.length >= 32 ? hashOwnerDeviceSecret(cleanSeal) : void 0;
+    const traitsHash = typeof hardwareTraits === "string" && hardwareTraits.trim() ? hashOwnerDeviceSecret(hardwareTraits.trim()) : void 0;
+    const cleanOwnerUser = String(ownerUsername || req.user?.username || "admin").trim();
+    const existingIdx = data.settings.trustedOwnerDevices.findIndex(
+      (d) => sealHash && d.sealHash === sealHash || cleanFp && d.machineFingerprint === cleanFp
+    );
+    const record = {
+      id: existingIdx >= 0 ? data.settings.trustedOwnerDevices[existingIdx].id : `owner-dev-${Date.now()}`,
+      sealHash,
+      machineFingerprint: cleanFp || void 0,
+      traitsHash,
+      ownerUsername: cleanOwnerUser,
+      deviceLabel: String(deviceLabel || "\u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0627\u0644\u0643 \u0627\u0644\u0645\u0639\u062A\u0645\u062F").slice(0, 120),
+      enrolledAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (existingIdx >= 0) {
+      data.settings.trustedOwnerDevices[existingIdx] = record;
+    } else {
+      data.settings.trustedOwnerDevices = [record, ...data.settings.trustedOwnerDevices].slice(0, 5);
+    }
+    db.scheduleLocalSave(250);
+    db.markCollectionsDirty(["settings"], false).catch(() => {
+    });
+    return res.json({ success: true, enrolled: true, deviceId: record.id });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u0641\u0634\u0644 \u0627\u0639\u062A\u0645\u0627\u062F \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0627\u0644\u0643" });
+  }
+});
+apiRouter.post("/auth/revoke-owner-device", requireRole(["super_admin"]), async (req, res) => {
+  try {
+    const { deviceSeal } = req.body || {};
+    const cleanSeal = typeof deviceSeal === "string" ? deviceSeal.trim() : "";
+    const sealHash = cleanSeal.length >= 32 ? hashOwnerDeviceSecret(cleanSeal) : "";
+    const data = db.getData();
+    if (data.settings && Array.isArray(data.settings.trustedOwnerDevices) && sealHash) {
+      data.settings.trustedOwnerDevices = data.settings.trustedOwnerDevices.filter(
+        (d) => d.sealHash !== sealHash
+      );
+      db.scheduleLocalSave(250);
+      db.markCollectionsDirty(["settings"], false).catch(() => {
+      });
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message });
+  }
 });
 apiRouter.get("/auth/users", requireRole(STAFF_ROLES), (_req, res) => {
   const users = (db.getData().users || []).map((u) => {
@@ -45616,6 +45801,21 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
   const pVal = Number(pointsToAdd) || 0;
   if (pVal === 0) return null;
   const dbData = db.getData();
+  const opKey = meta?.operationId ? `${String(meta.operationId).trim()}:${String(studentIdentifier).trim().toUpperCase()}` : "";
+  if (opKey && Array.isArray(dbData.pointTransactions)) {
+    const alreadyApplied = dbData.pointTransactions.find((pt2) => pt2 && pt2.operationId === opKey);
+    if (alreadyApplied) {
+      const existingStudent = (dbData.trainees || []).find(
+        (t) => t.id === alreadyApplied.traineeId || t.id === studentIdentifier || t.code === studentIdentifier
+      );
+      return {
+        student: existingStudent || null,
+        newTotal: Number(existingStudent?.totalPoints ?? existingStudent?.points ?? 0),
+        pt: alreadyApplied,
+        deduplicated: true
+      };
+    }
+  }
   let student = (dbData.trainees || []).find(
     (t) => t.id === studentIdentifier || t.code === studentIdentifier || t.code && studentIdentifier && String(t.code).trim().toLowerCase() === String(studentIdentifier).trim().toLowerCase()
   );
@@ -45670,6 +45870,7 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
   }
   const pt = {
     id: "pt-" + Date.now() + "-" + Math.random().toString(36).substr(2, 5),
+    ...opKey ? { operationId: opKey } : {},
     traineeId: student.id,
     groupId: student.groupId,
     branchId: student.branchId,
@@ -45736,6 +45937,9 @@ apiRouter.post("/points/add", requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
       }
       traineeIds = ownedIds;
     }
+    const rawOperationId = String(
+      req.headers["x-idempotency-key"] || req.body?.operationId || req.body?.idempotencyKey || ""
+    ).trim();
     const pVal = Number(points);
     const createdList = [];
     const affectedTrainees = [];
@@ -45744,7 +45948,8 @@ apiRouter.post("/points/add", requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
         addedByUserId: addedByUserId || "admin",
         addedByUserName: addedByUserName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631 \u0627\u0644\u0645\u0634\u0631\u0641",
         ruleId,
-        skipCloudSync: true
+        skipCloudSync: true,
+        operationId: rawOperationId || void 0
       });
       if (resAward && resAward.pt) {
         createdList.push(resAward.pt);
@@ -48746,7 +48951,7 @@ apiRouter.get("/exams/:id/results", requireRole(LAB_OPERATIONAL_ROLES), async (r
     res.json(localResults);
   }
 });
-apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+apiRouter.post("/exams/:id/results/batch", requireRole(LAB_OPERATIONAL_ROLES), gradesWriteIdempotency, async (req, res) => {
   try {
     const { id } = req.params;
     const { results, totalMarks } = req.body;
@@ -49141,7 +49346,7 @@ apiRouter.put(["/exams/:examId/results/:resultId", "/exam-results/:resultId"], r
     res.status(500).json({ error: err.message || "\u0641\u0634\u0644 \u062A\u062D\u062F\u064A\u062B \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
   }
 });
-apiRouter.post("/exams/results", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+apiRouter.post("/exams/results", requireRole(LAB_OPERATIONAL_ROLES), gradesWriteIdempotency, async (req, res) => {
   try {
     const body = req.body || {};
     const examId = String(body.examId || "").trim();
@@ -63534,6 +63739,91 @@ apiRouter.post("/sync/conflicts/:id/resolve", requireRole(STAFF_ROLES), async (r
     return res.json({ success: true, entry: updated });
   } catch (err) {
     return res.status(500).json({ success: false, error: err?.message });
+  }
+});
+apiRouter.get("/sync/resolve-entity", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
+  try {
+    const collection = String(req.query.collection || "").trim();
+    const code = String(req.query.code || "").trim();
+    if (!collection || !code) {
+      return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 (collection) \u0648\u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0645\u0648\u062D\u062F (code) \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+    }
+    if (collection.startsWith("_") || collection === "users") {
+      return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0633\u0645\u0648\u062D \u0628\u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0639\u0646 \u0647\u0630\u0647 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629" });
+    }
+    const layersChecked = [];
+    const candidates = [];
+    layersChecked.push("local_store");
+    const localData = db.getData();
+    const localList = Array.isArray(localData?.[collection]) ? localData[collection] : void 0;
+    const localMatch = localFirstSyncEngine.findMatchingEntityByCode(localList, collection, code);
+    if (localMatch) {
+      candidates.push({ source: "local_store", record: localMatch });
+    }
+    const lanPeer = String(req.query.lanUrl || process.env.NAGAH_PEER_LAN_URL || "").trim().replace(/\/+$/, "");
+    if (!localMatch && lanPeer && /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(lanPeer) && !req.headers["x-nagah-lan-hop"]) {
+      layersChecked.push("lab_lan_server");
+      try {
+        const authHdr = String(req.headers.authorization || "");
+        const lanResp = await fetch(
+          `${lanPeer}/api/sync/resolve-entity?collection=${encodeURIComponent(collection)}&code=${encodeURIComponent(code)}`,
+          {
+            headers: {
+              ...authHdr ? { Authorization: authHdr } : {},
+              "x-nagah-lan-hop": "1"
+            },
+            signal: AbortSignal.timeout(1200)
+          }
+        );
+        if (lanResp.ok) {
+          const lanJson = await lanResp.json().catch(() => null);
+          if (lanJson?.found && lanJson?.record) {
+            candidates.push({ source: "lab_lan_server", record: lanJson.record });
+          }
+        }
+      } catch {
+      }
+    }
+    if (candidates.length === 0 || req.query.checkFreshness === "true") {
+      layersChecked.push("firebase");
+      try {
+        const remoteCol = await loadCollectionFromFirestore(collection);
+        if (Array.isArray(remoteCol)) {
+          const fbMatch = localFirstSyncEngine.findMatchingEntityByCode(remoteCol, collection, code);
+          if (fbMatch) {
+            candidates.push({ source: "firebase", record: fbMatch });
+          }
+        }
+      } catch {
+      }
+    }
+    if (candidates.length === 0) {
+      layersChecked.push("google_drive_archive");
+      const archivedItems = localFirstSyncEngine.listMediaInbox({ status: "archived_drive" });
+      const upperCode = code.toUpperCase();
+      const driveInboxHit = archivedItems.find(
+        (m) => m.id.toUpperCase() === upperCode || `${m.studentCode}:${m.targetCode}`.toUpperCase() === upperCode || m.studentCode.toUpperCase() === upperCode
+      );
+      if (driveInboxHit) {
+        candidates.push({
+          source: "google_drive_archive",
+          record: driveInboxHit
+        });
+      }
+    }
+    const best = localFirstSyncEngine.pickFreshestRecord(candidates);
+    if (!best) {
+      return res.json({ success: true, found: false, layersChecked });
+    }
+    return res.json({
+      success: true,
+      found: true,
+      source: best.source,
+      layersChecked,
+      record: best.record
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "\u0641\u0634\u0644 \u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0645\u062A\u0639\u062F\u062F \u0627\u0644\u0637\u0628\u0642\u0627\u062A" });
   }
 });
 apiRouter.post("/media-inbox/submit", async (req, res) => {

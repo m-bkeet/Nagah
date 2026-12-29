@@ -41,7 +41,9 @@ export function createIdempotencyGuard(options?: {
     const now = Date.now();
     const rawHeaderKey = String(
       req.headers['x-idempotency-key'] ||
-        (req.body && typeof req.body === 'object' ? (req.body.idempotencyKey || req.body.clientRequestId || '') : '')
+        (req.body && typeof req.body === 'object'
+          ? req.body.operationId || req.body.idempotencyKey || req.body.clientRequestId || ''
+          : '')
     ).trim();
 
     if (rawHeaderKey) {

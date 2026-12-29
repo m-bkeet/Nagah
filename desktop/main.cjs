@@ -5,8 +5,50 @@ const os = require('os');
 const http = require('http');
 const https = require('https');
 const dgram = require('dgram');
-const { spawn } = require('child_process');
+const crypto = require('crypto');
+const { spawn, execSync } = require('child_process');
 const { runGoogleOAuthLoopback, isLoopbackOAuthConfigured } = require('./googleOAuthLoopback.cjs');
+
+let cachedMachineFingerprint = null;
+function computeHardwareFingerprint() {
+  if (cachedMachineFingerprint) return cachedMachineFingerprint;
+  let machineGuid = '';
+  if (process.platform === 'win32') {
+    try {
+      const regOut = execSync('reg query HKLM\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid', {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 1500,
+        windowsHide: true
+      });
+      const m = regOut.match(/MachineGuid\s+REG_SZ\s+([^\r\n]+)/i);
+      if (m && m[1]) machineGuid = m[1].trim();
+    } catch {}
+  }
+  let userStr = '';
+  try {
+    userStr = os.userInfo().username || '';
+  } catch {}
+  const cpuModel = ((os.cpus() && os.cpus()[0] && os.cpus()[0].model) || '').trim();
+  const raw = [
+    os.platform(),
+    os.arch(),
+    (os.hostname() || '').toLowerCase(),
+    userStr.toLowerCase(),
+    cpuModel.toLowerCase(),
+    machineGuid.toLowerCase()
+  ].join('|');
+  cachedMachineFingerprint = crypto.createHash('sha256').update(`nagah-owner-hw-v1|${raw}`).digest('hex');
+  return cachedMachineFingerprint;
+}
+
+function isCurrentMachineTrustedOwner() {
+  const cfg = readConfig();
+  if (cfg.defaultView === 'kiosk' || cfg.defaultView === 'trainer_portal') return false;
+  const list = Array.isArray(cfg.trustedOwnerFingerprints) ? cfg.trustedOwnerFingerprints : [];
+  const fp = computeHardwareFingerprint();
+  return Boolean(fp && list.includes(fp));
+}
 
 let autoUpdater = null;
 try {
@@ -869,127 +911,18 @@ function buildAppMenu() {
 }
 
 function injectAutoHideHoverBar() {
+  // White/translucent top strip explicitly retired so the Main Window stays 100% clean.
+  // Ensure any stale injected strip from cached sessions is removed cleanly.
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const logoUri = getLogoDataUri();
-
-  const script = `
+  const cleanupScript = `
   (function() {
-    if (document.getElementById('nagah-desktop-hover-host')) return;
-    if (!window.nagahDesktop) return;
-
-    const host = document.createElement('div');
-    host.id = 'nagah-desktop-hover-host';
-    host.style.cssText = 'position:fixed;top:0;left:0;right:0;height:6px;z-index:2147483647;pointer-events:auto;background:transparent;';
-
-    const bar = document.createElement('div');
-    bar.id = 'nagah-desktop-hover-bar';
-    bar.setAttribute('dir', 'rtl');
-    bar.style.cssText = [
-      'position:fixed',
-      'top:0',
-      'left:16px',
-      'transform:translateY(-115%)',
-      'opacity:0',
-      'transition:transform 220ms cubic-bezier(0.22,1,0.36,1), opacity 180ms ease, background-color 180ms ease, border-color 180ms ease',
-      'z-index:2147483647',
-      'display:flex',
-      'align-items:center',
-      'gap:6px',
-      'padding:5px 10px',
-      'border-radius:0 0 16px 16px',
-      'background:rgba(255, 255, 255, 0.78)',
-      'backdrop-filter:blur(18px) saturate(165%)',
-      '-webkit-backdrop-filter:blur(18px) saturate(165%)',
-      'border:1px solid rgba(255, 255, 255, 0.72)',
-      'border-top:none',
-      'box-shadow:0 12px 30px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.75)',
-      'color:#0f172a',
-      'font-family:"Segoe UI",Tahoma,sans-serif',
-      'font-size:11px',
-      'font-weight:700',
-      'user-select:none',
-      'pointer-events:auto'
-    ].join(';');
-
-    const winBtnStyle = 'border:none;color:#ffffff;width:27px;height:25px;border-radius:9px;cursor:pointer;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transition:transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;-webkit-app-region:no-drag;box-shadow:inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 6px rgba(15,23,42,0.22);';
-
-    const brand = document.createElement('div');
-    brand.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:0 5px;-webkit-app-region:drag;cursor:grab;';
-    brand.innerHTML = ${JSON.stringify(logoUri ? `<img src="${logoUri}" style="width:20px;height:20px;border-radius:50%;background:#fff;padding:1.5px;object-fit:contain;box-shadow:0 2px 6px rgba(15,23,42,0.2), inset 0 1px 0 rgba(255,255,255,0.9);" />` : '')} + '<span id="nagah-hover-bar-label" style="color:#0f172a;font-size:11px;font-weight:800;">النجاح</span>';
-    bar.appendChild(brand);
-
-    const applyBarThemeColors = () => {
-      const isDark = document.documentElement.classList.contains('dark') || document.body?.classList.contains('dark');
-      const labelEl = bar.querySelector('#nagah-hover-bar-label');
-      if (isDark) {
-        bar.style.background = 'rgba(15, 23, 42, 0.78)';
-        bar.style.borderColor = 'rgba(255, 255, 255, 0.16)';
-        bar.style.boxShadow = '0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14)';
-        bar.style.color = '#f8fafc';
-        if (labelEl) labelEl.style.color = '#fde68a';
-      } else {
-        bar.style.background = 'rgba(255, 255, 255, 0.80)';
-        bar.style.borderColor = 'rgba(148, 163, 184, 0.38)';
-        bar.style.boxShadow = '0 12px 30px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.88)';
-        bar.style.color = '#0f172a';
-        if (labelEl) labelEl.style.color = '#0f172a';
-      }
-    };
-
-    const makeBtn = (label, title, onClick, gradBg, hoverGradBg) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = label;
-      b.title = title;
-      b.style.cssText = winBtnStyle + 'background:' + gradBg + ';';
-      b.onmouseenter = () => { b.style.background = hoverGradBg; b.style.transform = 'translateY(-1px)'; };
-      b.onmouseleave = () => { b.style.background = gradBg; b.style.transform = 'translateY(0)'; };
-      b.onclick = (e) => { e.stopPropagation(); onClick(); };
-      return b;
-    };
-
-    // Settings, mode, portal/permissions & update controls are intentionally hidden from this bar
-    // Admin shortcut: Ctrl + Shift + Alt + S
-    bar.appendChild(makeBtn('🔄', 'إعادة تحميل الصفحة', () => window.nagahDesktop.reloadWindow(), 'linear-gradient(145deg,#14b8a6,#0f766e)', 'linear-gradient(145deg,#2dd4bf,#0d9488)'));
-    bar.appendChild(makeBtn('—', 'تصغير النافذة', () => window.nagahDesktop.minimizeWindow(), 'linear-gradient(145deg,#64748b,#475569)', 'linear-gradient(145deg,#94a3b8,#475569)'));
-    bar.appendChild(makeBtn('▢', 'تكبير / استعادة', () => window.nagahDesktop.toggleMaximizeWindow(), 'linear-gradient(145deg,#3b82f6,#1d4ed8)', 'linear-gradient(145deg,#60a5fa,#2563eb)'));
-    bar.appendChild(makeBtn('✕', 'إغلاق التطبيق', () => window.nagahDesktop.closeWindow(), 'linear-gradient(145deg,#f43f5e,#be123c)', 'linear-gradient(145deg,#fb7185,#e11d48)'));
-
-    applyBarThemeColors();
-    try {
-      const themeObserver = new MutationObserver(applyBarThemeColors);
-      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    } catch {}
-
-    let hideTimer = null;
-    const show = () => {
-      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
-      applyBarThemeColors();
-      bar.style.transform = 'translateY(0)';
-      bar.style.opacity = '1';
-    };
-    const scheduleHide = () => {
-      if (hideTimer) clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => {
-        bar.style.transform = 'translateY(-115%)';
-        bar.style.opacity = '0';
-      }, 420);
-    };
-
-    host.addEventListener('mouseenter', show);
-    bar.addEventListener('mouseenter', show);
-    host.addEventListener('mouseleave', scheduleHide);
-    bar.addEventListener('mouseleave', scheduleHide);
-
-    document.addEventListener('mousemove', (e) => {
-      if (e.clientY <= 4 && e.clientX <= 220) show();
-    }, { passive: true });
-
-    document.documentElement.appendChild(host);
-    document.documentElement.appendChild(bar);
+    var h = document.getElementById('nagah-desktop-hover-host');
+    if (h && h.parentNode) h.parentNode.removeChild(h);
+    var b = document.getElementById('nagah-desktop-hover-bar');
+    if (b && b.parentNode) b.parentNode.removeChild(b);
   })();
   `;
-  mainWindow.webContents.executeJavaScript(script).catch(() => {});
+  mainWindow.webContents.executeJavaScript(cleanupScript).catch(() => {});
 }
 
 function saveRollbackSnapshot(reason = 'pre-update') {
@@ -1073,8 +1006,12 @@ async function fetchFallbackManifestStatus() {
   }
 }
 
+let manualUpdateCheckRequested = false;
+
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
+  const cfg = readConfig();
+  if (cfg.autoCheckUpdates === false) return;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.disableDifferentialDownload = false; // Fast blockmap delta updates (only changed bytes!)
@@ -1085,8 +1022,8 @@ function setupAutoUpdater() {
     emitUpdateProgress({
       updatePhase: 'verifying',
       downloadProgressPct: 8,
-      tooltipText: 'جارٍ التحقق من وجود تحديث تفاضلي سريع...',
-      bannerVisible: true
+      tooltipText: 'جارٍ التحقق الصامت من التحديثات...',
+      bannerVisible: false
     });
   });
 
@@ -1096,12 +1033,13 @@ function setupAutoUpdater() {
       updatePhase: 'downloading',
       downloadProgressPct: 12,
       stagedVersion: info?.version || null,
-      tooltipText: `جارٍ تنزيل التحديث التفاضلي السريع (${info?.version || 'جديد'})...`,
-      bannerVisible: true
+      tooltipText: `جارٍ تنزيل التحديث بالخلفية (${info?.version || 'جديد'})...`,
+      bannerVisible: false
     });
   });
 
   autoUpdater.on('update-not-available', () => {
+    manualUpdateCheckRequested = false;
     emitUpdateProgress({
       updatePhase: 'idle',
       downloadProgressPct: 100,
@@ -1118,35 +1056,42 @@ function setupAutoUpdater() {
     emitUpdateProgress({
       updatePhase: 'downloading',
       downloadProgressPct: pct,
-      tooltipText: `تحديث تفاضلي سريع ${pct}%${speedSuffix}`,
-      bannerVisible: true
+      tooltipText: `تنزيل صامت بالخلفية ${pct}%${speedSuffix}`,
+      bannerVisible: false
     });
   });
 
   autoUpdater.on('update-downloaded', async (info) => {
     saveRollbackSnapshot('before-install');
+    autoUpdater.autoInstallOnAppQuit = true;
     emitUpdateProgress({
       updatePhase: 'installed',
       downloadProgressPct: 100,
       stagedVersion: info?.version || null,
-      tooltipText: `اكتمل التحديث (${info?.version || ''}) — جاهز لإعادة التشغيل`,
-      bannerVisible: true
+      tooltipText: `تم تجهيز التحديث (${info?.version || ''}) صامتاً — يُطبّق تلقائياً بدون مقاطعة`,
+      bannerVisible: false
     });
-    const res = await dialog.showMessageBox({
-      type: 'info',
-      title: 'التحديث جاهز للتثبيت',
-      message: `تم تنزيل الإصدار الجديد (${info?.version || ''}) بنجاح.`,
-      detail: 'اختر إعادة التشغيل الآن لتثبيت التحديث، أو استمر في العمل وسيتم التثبيت تلقائياً عند إغلاق التطبيق.',
-      buttons: ['إعادة التشغيل الآن', 'لاحقاً (عند الإغلاق)'],
-      defaultId: 0
-    });
-    if (res.response === 0) {
-      stopLocalServer();
-      autoUpdater.quitAndInstall(true, true);
+    // Silent background staging after initial approval (autoCheckUpdates !== false):
+    // Zero interrupting confirmation dialogs during sessions; only prompt if user explicitly clicked manual Check for Updates!
+    if (manualUpdateCheckRequested) {
+      manualUpdateCheckRequested = false;
+      const res = await dialog.showMessageBox({
+        type: 'info',
+        title: 'التحديث جاهز للتطبيق الفوري',
+        message: `تم تنزيل الإصدار (${info?.version || ''}) بالخلفية.`,
+        detail: 'سيُطبّق تلقائياً صامتاً عند إغلاق التطبيق، أو اضغط للتطبيق الآن.',
+        buttons: ['تطبيق الآن', 'تلقائياً بالخلفية عند الإغلاق'],
+        defaultId: 0
+      });
+      if (res.response === 0) {
+        stopLocalServer();
+        autoUpdater.quitAndInstall(true, true);
+      }
     }
   });
 
   autoUpdater.on('error', (err) => {
+    manualUpdateCheckRequested = false;
     const msg = String(err?.message || err);
     console.warn('[AutoUpdater]', msg);
     emitUpdateProgress({
@@ -1159,6 +1104,11 @@ function setupAutoUpdater() {
 }
 
 async function triggerUpdateCheck(manual = false) {
+  const cfg = readConfig();
+  if (!manual && cfg.autoCheckUpdates === false) {
+    return { ok: true, currentVersion: app.getVersion(), latestVersion: app.getVersion(), updateAvailable: false };
+  }
+  if (manual) manualUpdateCheckRequested = true;
   const currentVersion = app.getVersion();
   // Zero-cloud-quota policy: silent startup checks talk ONLY to GitHub Releases via electron-updater (0% Vercel/Firestore quota).
   if (!manual && (!autoUpdater || !app.isPackaged)) {
@@ -1396,6 +1346,42 @@ function registerIpc() {
   ipcMain.handle('nagah:flush-sync', async (_e, reason) => {
     const ok = await flushLocalServerSync(String(reason || 'ipc_manual'), 3000);
     return { ok };
+  });
+  ipcMain.handle('nagah:get-device-trust', (e) => {
+    if (!mainWindow || e.sender !== mainWindow.webContents) {
+      return { machineFingerprint: '', isTrustedOwnerDevice: false };
+    }
+    return {
+      machineFingerprint: computeHardwareFingerprint(),
+      isTrustedOwnerDevice: isCurrentMachineTrustedOwner()
+    };
+  });
+  ipcMain.handle('nagah:enroll-owner-device', (e, payload) => {
+    if (!mainWindow || e.sender !== mainWindow.webContents) {
+      return { ok: false };
+    }
+    const cfg = readConfig();
+    const fp = computeHardwareFingerprint();
+    const existing = Array.isArray(cfg.trustedOwnerFingerprints) ? cfg.trustedOwnerFingerprints : [];
+    const nextList = Array.from(new Set([...existing, fp])).filter(Boolean);
+    const ownerUsername = String(payload?.ownerUsername || cfg.trustedOwnerUsername || 'admin').trim();
+    writeConfig({
+      trustedOwnerFingerprints: nextList,
+      trustedOwnerUsername: ownerUsername
+    });
+    return { ok: true, machineFingerprint: fp, isTrustedOwnerDevice: true };
+  });
+  ipcMain.handle('nagah:revoke-owner-device', (e) => {
+    if (!mainWindow || e.sender !== mainWindow.webContents) {
+      return { ok: false };
+    }
+    const cfg = readConfig();
+    const fp = computeHardwareFingerprint();
+    const existing = Array.isArray(cfg.trustedOwnerFingerprints) ? cfg.trustedOwnerFingerprints : [];
+    writeConfig({
+      trustedOwnerFingerprints: existing.filter((item) => item !== fp)
+    });
+    return { ok: true };
   });
   // Optional Google Drive loopback OAuth (Desktop client). Opt-in: needs NAGAH_DESKTOP_GOOGLE_CLIENT_ID or config.googleDesktopClientId.
   const resolveDesktopGoogleClient = () => {
@@ -1740,6 +1726,66 @@ function registerIpc() {
       return { ok: false, error: err?.message || 'فشل تنزيل الملف' };
     }
   });
+function getBubbleBottomLeftDockBounds(targetSize = 64) {
+  const refDisplay =
+    (bubbleWindow && !bubbleWindow.isDestroyed() ? screen.getDisplayMatching(bubbleWindow.getBounds()) : null) ||
+    screen.getPrimaryDisplay();
+  const area = refDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
+  return {
+    x: area.x + 18,
+    y: Math.max(area.y + 18, area.y + area.height - targetSize - 18),
+    width: targetSize,
+    height: targetSize,
+    area
+  };
+}
+
+  ipcMain.handle('nagah:get-bubble-quadrant', () => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed()) {
+      return { zone: 'bottom-left', isNearLeft: true, isNearRight: false, isNearTop: false, isNearBottom: true };
+    }
+    const b = bubbleWindow.getBounds();
+    const display = screen.getDisplayMatching(b) || screen.getPrimaryDisplay();
+    const area = display?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
+    const cx = b.x + Math.round(b.width / 2);
+    const cy = b.y + Math.round(b.height / 2);
+    const isNearLeft = cx - area.x < 175;
+    const isNearRight = area.x + area.width - cx < 175;
+    const isNearTop = cy - area.y < 175;
+    const isNearBottom = area.y + area.height - cy < 175;
+    return { isNearLeft, isNearRight, isNearTop, isNearBottom };
+  });
+
+  ipcMain.handle('nagah:dock-bubble-bottom-left', () => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed()) return { ok: false };
+    try {
+      const dock = getBubbleBottomLeftDockBounds(64);
+      bubbleWindow.setBounds({ x: dock.x, y: dock.y, width: 64, height: 64 }, false);
+      return { ok: true, x: dock.x, y: dock.y };
+    } catch {
+      return { ok: false };
+    }
+  });
+
+  ipcMain.handle('nagah:capture-page-snapshot', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { ok: false, dataUrl: '' };
+    }
+    try {
+      const bounds = mainWindow.getContentBounds();
+      const img = await mainWindow.webContents.capturePage();
+      if (!img || img.isEmpty()) return { ok: false, dataUrl: '' };
+      return {
+        ok: true,
+        dataUrl: img.toDataURL(),
+        width: Math.max(1, bounds.width),
+        height: Math.max(1, bounds.height)
+      };
+    } catch (err) {
+      return { ok: false, dataUrl: '', error: err?.message || 'page_capture_failed' };
+    }
+  });
+
   ipcMain.handle('nagah:capture-screen-snapshot', async () => {
     return await captureCleanDesktopSnapshot();
   });
@@ -1771,39 +1817,60 @@ function stopLaserTracking() {
 
 async function captureCleanDesktopSnapshot() {
   try {
-    const primaryDisplay = screen.getPrimaryDisplay();
-    const { width, height } = primaryDisplay.bounds;
-    const scale = primaryDisplay.scaleFactor || 1;
-    const wasVisible = overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible();
-    if (wasVisible) {
-      overlayWindow.setOpacity(0);
-      await new Promise((r) => setTimeout(r, 60));
+    const cursorPt = screen.getCursorScreenPoint();
+    const activeDisplay = screen.getDisplayNearestPoint(cursorPt) || screen.getPrimaryDisplay();
+    const { width, height } = activeDisplay.bounds;
+    const scale = activeDisplay.scaleFactor || 1;
+    const wasOverlayVisible = overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible();
+    const wasBubbleVisible = bubbleWindow && !bubbleWindow.isDestroyed() && bubbleWindow.isVisible();
+    if (wasOverlayVisible) overlayWindow.setOpacity(0);
+    if (wasBubbleVisible) bubbleWindow.setOpacity(0);
+    if (wasOverlayVisible || wasBubbleVisible) {
+      await new Promise((r) => setTimeout(r, 42));
     }
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
       thumbnailSize: {
-        width: Math.min(2560, Math.round(width * scale)),
-        height: Math.min(1440, Math.round(height * scale))
+        width: Math.min(3840, Math.round(width * scale)),
+        height: Math.min(2160, Math.round(height * scale))
       }
     });
-    if (wasVisible && overlayWindow && !overlayWindow.isDestroyed()) {
+    if (wasOverlayVisible && overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.setOpacity(1);
     }
-    const primarySource =
-      sources.find((s) => String(s.display_id) === String(primaryDisplay.id)) || sources[0];
-    if (!primarySource) return { ok: false, dataUrl: '' };
-    return { ok: true, dataUrl: primarySource.thumbnail.toDataURL() };
+    if (wasBubbleVisible && bubbleWindow && !bubbleWindow.isDestroyed()) {
+      bubbleWindow.setOpacity(1);
+    }
+    const matchedSource =
+      sources.find((s) => String(s.display_id) === String(activeDisplay.id)) || sources[0];
+    if (!matchedSource) return { ok: false, dataUrl: '' };
+    return {
+      ok: true,
+      dataUrl: matchedSource.thumbnail.toDataURL(),
+      width,
+      height,
+      scaleFactor: scale,
+      displayBounds: activeDisplay.bounds
+    };
   } catch (err) {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      try { overlayWindow.setOpacity(1); } catch {}
+    }
+    if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+      try { bubbleWindow.setOpacity(1); } catch {}
+    }
     return { ok: false, dataUrl: '', error: err?.message || 'capture_failed' };
   }
 }
 
 function createScreenOverlayWindow() {
+  const cursorPt = screen.getCursorScreenPoint();
+  const activeDisplay = screen.getDisplayNearestPoint(cursorPt) || screen.getPrimaryDisplay();
+  const bounds = activeDisplay?.bounds || { x: 0, y: 0, width: 1366, height: 768 };
   if (overlayWindow && !overlayWindow.isDestroyed()) {
+    try { overlayWindow.setBounds(bounds, false); } catch {}
     return overlayWindow;
   }
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const bounds = primaryDisplay?.bounds || { x: 0, y: 0, width: 1366, height: 768 };
   overlayWindow = new BrowserWindow({
     x: bounds.x,
     y: bounds.y,
@@ -1853,16 +1920,21 @@ async function setDesktopOverlayMode(mode) {
   }
 
   let snapshotDataUrl = '';
+  let snapshotWidth = 0;
+  let snapshotHeight = 0;
   if (next === 'magnifier') {
     const snap = await captureCleanDesktopSnapshot();
     snapshotDataUrl = snap?.dataUrl || '';
+    snapshotWidth = snap?.width || 0;
+    snapshotHeight = snap?.height || 0;
   }
 
   const win = createScreenOverlayWindow();
   const sendPayload = () => {
     if (!win || win.isDestroyed()) return;
     const pt = screen.getCursorScreenPoint();
-    const bounds = screen.getPrimaryDisplay().bounds;
+    const activeDisplay = screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay();
+    const bounds = activeDisplay.bounds;
     const relX = pt.x - bounds.x;
     const relY = pt.y - bounds.y;
     if (next === 'laser') {
@@ -1892,6 +1964,8 @@ async function setDesktopOverlayMode(mode) {
       win.webContents.send('nagah:overlay-mode-changed', {
         mode: next,
         snapshotDataUrl,
+        snapshotWidth: snapshotWidth || bounds.width,
+        snapshotHeight: snapshotHeight || bounds.height,
         x: relX,
         y: relY
       });
@@ -1939,15 +2013,14 @@ function createFloatingBubbleWindow(showImmediately = false) {
   if (bubbleWindow && !bubbleWindow.isDestroyed()) {
     return bubbleWindow;
   }
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const area = primaryDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
   const bubbleSize = 64;
+  const dock = getBubbleBottomLeftDockBounds(bubbleSize);
 
   bubbleWindow = new BrowserWindow({
     width: bubbleSize,
     height: bubbleSize,
-    x: area.x + 28,
-    y: area.y + Math.max(100, Math.round(area.height * 0.62)),
+    x: dock.x,
+    y: dock.y,
     title: '',
     frame: false,
     thickFrame: false,

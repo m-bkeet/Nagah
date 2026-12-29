@@ -431,16 +431,77 @@
       let isExpanded = false;
       let activeMode = 'none';
 
-      const toolNodes = TOOLS.map((t, idx) => {
-        const angle = (-Math.PI / 2) + (idx * (2 * Math.PI) / TOOLS.length);
-        const tx = Math.round(Math.cos(angle) * RADIUS);
-        const ty = Math.round(Math.sin(angle) * RADIUS);
+      function computeToolOffsets(quad) {
+        const q = quad || { isNearLeft: true, isNearRight: false, isNearTop: false, isNearBottom: true };
+        let startDeg = -90;
+        let sweepDeg = 360;
 
+        if (q.isNearLeft && q.isNearBottom) {
+          startDeg = -88;
+          sweepDeg = 92;
+        } else if (q.isNearRight && q.isNearBottom) {
+          startDeg = -184;
+          sweepDeg = 92;
+        } else if (q.isNearLeft && q.isNearTop) {
+          startDeg = 2;
+          sweepDeg = 92;
+        } else if (q.isNearRight && q.isNearTop) {
+          startDeg = 88;
+          sweepDeg = 92;
+        } else if (q.isNearLeft) {
+          startDeg = -78;
+          sweepDeg = 156;
+        } else if (q.isNearRight) {
+          startDeg = 102;
+          sweepDeg = 156;
+        } else if (q.isNearTop) {
+          startDeg = 12;
+          sweepDeg = 156;
+        } else if (q.isNearBottom) {
+          startDeg = -168;
+          sweepDeg = 156;
+        }
+
+        const total = TOOLS.length;
+        if (sweepDeg === 360) {
+          return TOOLS.map((_, idx) => {
+            const angle = ((startDeg + idx * (360 / total)) * Math.PI) / 180;
+            return {
+              tx: Math.round(Math.cos(angle) * RADIUS),
+              ty: Math.round(Math.sin(angle) * RADIUS)
+            };
+          });
+        }
+
+        // Dual concentric clamped arcs near corners/edges so 9 tools never clip or overlap
+        const innerCount = Math.min(4, total);
+        const outerCount = Math.max(0, total - innerCount);
+        const rInner = 70;
+        const rOuter = 114;
+
+        return TOOLS.map((_, idx) => {
+          const isOuter = idx >= innerCount;
+          const ringIdx = isOuter ? idx - innerCount : idx;
+          const ringTotal = isOuter ? outerCount : innerCount;
+          const r = isOuter ? rOuter : rInner;
+          const step = ringTotal > 1 ? sweepDeg / (ringTotal - 1) : 0;
+          const deg = startDeg + ringIdx * step;
+          const rad = (deg * Math.PI) / 180;
+          return {
+            tx: Math.max(-118, Math.min(118, Math.round(Math.cos(rad) * r))),
+            ty: Math.max(-118, Math.min(118, Math.round(Math.sin(rad) * r)))
+          };
+        });
+      }
+
+      const toolWraps = [];
+      const toolNodes = TOOLS.map((t, idx) => {
         const wrap = document.createElement('div');
         wrap.className = `tool-wrap ${t.cls}`;
-        wrap.style.setProperty('--tx', `${tx}px`);
-        wrap.style.setProperty('--ty', `${ty}px`);
+        wrap.style.setProperty('--tx', `0px`);
+        wrap.style.setProperty('--ty', `0px`);
         wrap.style.transitionDelay = `${idx * 16}ms`;
+        toolWraps.push(wrap);
 
         const aura = document.createElement('span');
         aura.className = 'tool-aura';
@@ -462,18 +523,18 @@
             const next = activeMode === t.id ? 'none' : t.id;
             activeMode = next;
             syncActiveVisuals();
-            await setExpanded(false);
+            await setExpanded(false, next === 'none');
             await desk?.setOverlayMode?.(next);
           } else if (t.type === 'action') {
-            await setExpanded(false);
+            await setExpanded(false, true);
             desk?.triggerTrainerAction?.(t.action);
           } else if (t.type === 'home') {
-            await setExpanded(false);
+            await setExpanded(false, true);
             desk?.restoreMainWindow?.();
           } else if (t.type === 'hide') {
             activeMode = 'none';
             syncActiveVisuals();
-            await setExpanded(false);
+            await setExpanded(false, false);
             desk?.setOverlayMode?.('none');
             desk?.hideBubble?.();
           }
@@ -486,6 +547,19 @@
         return btn;
       });
 
+      async function refreshRadialLayout() {
+        let quad = null;
+        try {
+          quad = await desk?.getBubbleQuadrant?.();
+        } catch {}
+        const offsets = computeToolOffsets(quad);
+        toolWraps.forEach((wrap, i) => {
+          const off = offsets[i] || { tx: 0, ty: 0 };
+          wrap.style.setProperty('--tx', `${off.tx}px`);
+          wrap.style.setProperty('--ty', `${off.ty}px`);
+        });
+      }
+
       function syncActiveVisuals() {
         const hasTool = activeMode && activeMode !== 'none';
         orbBtn.classList.toggle('has-tool', hasTool);
@@ -494,16 +568,22 @@
         });
       }
 
-      async function setExpanded(next) {
+      async function setExpanded(next, dockOnCollapse = true) {
         if (isExpanded === next) return;
         isExpanded = next;
         if (next) {
+          await refreshRadialLayout();
           await desk?.setBubbleExpanded?.(true);
           requestAnimationFrame(() => document.body.classList.add('expanded'));
         } else {
           document.body.classList.remove('expanded');
-          setTimeout(() => {
-            if (!isExpanded) desk?.setBubbleExpanded?.(false);
+          setTimeout(async () => {
+            if (!isExpanded) {
+              await desk?.setBubbleExpanded?.(false);
+              if (dockOnCollapse && activeMode === 'none') {
+                await desk?.dockBubbleBottomLeft?.();
+              }
+            }
           }, 190);
         }
       }
@@ -543,13 +623,17 @@
       window.addEventListener('mouseup', () => {
         if (!dragging) return;
         dragging = false;
+        if (moved && isExpanded) {
+          refreshRadialLayout();
+        }
         if (!moved) {
           if (activeMode !== 'none' && !isExpanded) {
             activeMode = 'none';
             syncActiveVisuals();
             desk?.setOverlayMode?.('none');
+            desk?.dockBubbleBottomLeft?.();
           } else {
-            setExpanded(!isExpanded);
+            setExpanded(!isExpanded, true);
           }
         }
       });
@@ -567,8 +651,12 @@
       });
 
       desk?.onOverlayModeChanged?.((payload) => {
+        const prev = activeMode;
         activeMode = payload?.mode || 'none';
         syncActiveVisuals();
+        if (prev !== 'none' && activeMode === 'none' && !isExpanded) {
+          desk?.dockBubbleBottomLeft?.();
+        }
       });
 
       const CIRC = 2 * Math.PI * 31;

@@ -13,7 +13,7 @@
       font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
     }
 
-    /* Full Whiteboard Backdrop */
+    /* Full Whiteboard Backdrop — Pearl/Daylight Luminous Identity */
     #whiteboardBg {
       position: fixed;
       left: 0;
@@ -23,15 +23,18 @@
       display: none;
       background-color: #ffffff;
       background-image:
-        linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
-      background-size: 36px 36px;
+        radial-gradient(circle at 18% 18%, rgba(245, 158, 11, 0.05) 0%, transparent 45%),
+        radial-gradient(circle at 82% 20%, rgba(124, 58, 237, 0.05) 0%, transparent 48%),
+        linear-gradient(to right, rgba(148, 163, 184, 0.13) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.13) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
     }
-    #whiteboardBg.dark {
-      background-color: #0f172a;
+    #whiteboardBg.pearlGrid {
+      background-color: #faf8ff;
       background-image:
-        linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+        linear-gradient(to right, rgba(124, 58, 237, 0.11) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(124, 58, 237, 0.11) 1px, transparent 1px);
+      background-size: 28px 28px;
     }
 
     #drawCanvas {
@@ -130,64 +133,93 @@
       transform: translateX(-50%);
       padding: 2px 10px;
       border-radius: 999px;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid rgba(251, 191, 36, 0.7);
-      color: #fde68a;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1.5px solid rgba(245, 158, 11, 0.75);
+      color: #92400e;
       font-size: 12px;
       font-weight: 800;
       direction: ltr;
       white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
     }
 
     #miniControlBar {
       position: fixed;
-      bottom: 18px;
+      bottom: 16px;
       left: 50%;
-      transform: translateX(-50%);
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
       display: none;
       align-items: center;
-      gap: 7px;
-      padding: 7px 14px;
-      border-radius: 999px;
-      background: rgba(15, 23, 42, 0.94);
-      border: 1.5px solid rgba(251, 191, 36, 0.65);
-      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.6);
-      color: #f8fafc;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1.5px solid rgba(226, 232, 240, 0.95);
+      box-shadow:
+        0 18px 42px -8px rgba(15, 23, 42, 0.16),
+        0 4px 12px rgba(124, 58, 237, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      color: #0f172a;
       font-size: 12px;
       font-weight: 700;
       z-index: 9999;
-      flex-wrap: nowrap;
-      max-width: 96vw;
+      flex-wrap: wrap;
+      max-width: min(96vw, 980px);
+    }
+    #miniControlBar.auto-hidden {
+      transform: translateX(-50%) translateY(calc(100% + 22px));
+      opacity: 0;
+      pointer-events: none;
+    }
+    #dockProximityHint {
+      position: fixed;
+      bottom: 5px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 68px;
+      height: 5px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.55), rgba(124, 58, 237, 0.45));
+      display: none;
+      z-index: 9998;
+      pointer-events: none;
     }
     .swatch {
       width: 22px;
       height: 22px;
       border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.4);
+      border: 2px solid rgba(148, 163, 184, 0.55);
       cursor: pointer;
       transition: transform 0.12s ease;
       flex-shrink: 0;
     }
     .swatch.active {
-      transform: scale(1.22);
-      border-color: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+      transform: scale(1.2);
+      border-color: #d97706;
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
     }
     .ctrl-btn {
-      padding: 5px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      background: rgba(30, 41, 59, 0.95);
-      color: #f8fafc;
+      border: 1px solid rgba(203, 213, 225, 0.95);
+      background: #f8fafc;
+      color: #0f172a;
       font-size: 11px;
       font-weight: 800;
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
+      transition: all 0.15s ease;
     }
-    .ctrl-btn:hover { background: rgba(51, 65, 85, 1); border-color: #fbbf24; }
-    .ctrl-btn.active { background: #f59e0b; color: #0f172a; border-color: #fef08a; }
-    .ctrl-btn.danger { background: #dc2626; border-color: #fca5a5; }
+    .ctrl-btn:hover { background: #fef3c7; border-color: #f59e0b; color: #78350f; }
+    .ctrl-btn.active { background: linear-gradient(135deg, #f59e0b, #d97706); color: #ffffff; border-color: #d97706; }
+    .ctrl-btn.danger { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    .ctrl-btn.danger:hover { background: #dc2626; color: #ffffff; border-color: #dc2626; }
     .size-dot {
       display: inline-flex;
       align-items: center;
@@ -195,14 +227,14 @@
       width: 24px;
       height: 24px;
       border-radius: 50%;
-      border: 1px solid rgba(148, 163, 184, 0.4);
-      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid rgba(203, 213, 225, 0.95);
+      background: #f8fafc;
       cursor: pointer;
       flex-shrink: 0;
     }
-    .size-dot.active { border-color: #fbbf24; background: rgba(245, 158, 11, 0.25); }
-    .size-dot span { border-radius: 50%; background: #f8fafc; display: block; }
-    .hint-text { color: #cbd5e1; font-size: 11px; padding: 0 4px; white-space: nowrap; }
+    .size-dot.active { border-color: #d97706; background: #fef3c7; }
+    .size-dot span { border-radius: 50%; background: #0f172a; display: block; }
+    .hint-text { color: #64748b; font-size: 11px; padding: 0 4px; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -220,8 +252,9 @@
     </div>
   </div>
 
+  <div id="dockProximityHint"></div>
   <div id="miniControlBar">
-    <span id="modeTitle" style="color:#fbbf24;white-space:nowrap;"></span>
+    <span id="modeTitle" style="color:#b45309;font-weight:900;white-space:nowrap;"></span>
     <div id="wbTools" style="display:none;align-items:center;gap:5px;">
       <button class="ctrl-btn active" id="wbPenBtn" title="قلم">🖊️ قلم</button>
       <button class="ctrl-btn" id="wbHlBtn" title="تمييز">🖍️ تمييز</button>
@@ -263,25 +296,32 @@
     const modeHint = document.getElementById('modeHint');
     const exitBtn = document.getElementById('exitBtn');
 
+    const dockHint = document.getElementById('dockProximityHint');
     let currentMode = 'none';
     let wbSubTool = 'pen'; // 'pen' | 'highlighter' | 'eraser'
     let wbDark = false;
-    let strokeColor = '#ef4444';
+    let strokeColor = '#0f172a';
     let brushSize = 4;
     let isDrawing = false;
     let overlayStrokes = [];
     let wbStrokes = [];
     let activeStroke = null;
     let trailNodes = [];
+    let barHovering = false;
+    let barHideTimer = null;
 
-    // Magnifier state
+    // Magnifier state (logical CSS/DIP dimensions from active display for zero DPI offset)
     let snapDataUrl = '';
+    let snapLogicalW = 0;
+    let snapLogicalH = 0;
+    let snapRefreshTimer = null;
+    let snapInFlight = false;
     let lensZoom = 2.4;
     let lensSize = 290;
     let cursorX = Math.round(window.innerWidth / 2);
     let cursorY = Math.round(window.innerHeight / 2);
 
-    const PEN_COLORS = ['#0f172a', '#ef4444', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#ffffff'];
+    const PEN_COLORS = ['#0f172a', '#dc2626', '#2563eb', '#059669', '#d97706', '#7c3aed'];
     const HL_COLORS = ['rgba(250, 204, 21, 0.42)', 'rgba(74, 222, 128, 0.42)', 'rgba(56, 189, 248, 0.42)', 'rgba(244, 114, 182, 0.42)'];
     const BRUSH_SIZES = [3, 6, 11];
 
@@ -385,10 +425,8 @@
     wbThemeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       wbDark = !wbDark;
-      whiteboardBg.classList.toggle('dark', wbDark);
-      wbThemeBtn.textContent = wbDark ? '☀️' : '🌙';
-      if (wbDark && strokeColor === '#0f172a') strokeColor = '#ffffff';
-      if (!wbDark && strokeColor === '#ffffff') strokeColor = '#0f172a';
+      whiteboardBg.classList.toggle('pearlGrid', wbDark);
+      wbThemeBtn.textContent = wbDark ? '⬜ لؤلؤي' : '📐 شبكي';
       renderSwatches(wbSubTool === 'highlighter' ? HL_COLORS : PEN_COLORS);
     });
     wbSaveBtn.addEventListener('click', (e) => {
@@ -398,7 +436,7 @@
         out.width = canvas.width;
         out.height = canvas.height;
         const octx = out.getContext('2d');
-        octx.fillStyle = wbDark ? '#0f172a' : '#ffffff';
+        octx.fillStyle = wbDark ? '#faf8ff' : '#ffffff';
         octx.fillRect(0, 0, out.width, out.height);
         octx.drawImage(canvas, 0, 0);
         const a = document.createElement('a');
@@ -408,16 +446,43 @@
       } catch {}
     });
 
+    function showDockTemporarily(stickyMs = 2200) {
+      if (currentMode === 'none' || currentMode === 'laser') return;
+      miniBar.classList.remove('auto-hidden');
+      if (barHideTimer) clearTimeout(barHideTimer);
+      if (currentMode === 'whiteboard' && !barHovering) {
+        barHideTimer = setTimeout(() => {
+          if (!barHovering && currentMode === 'whiteboard') {
+            miniBar.classList.add('auto-hidden');
+          }
+        }, stickyMs);
+      }
+    }
+
+    miniBar.addEventListener('mouseenter', () => {
+      barHovering = true;
+      if (barHideTimer) clearTimeout(barHideTimer);
+      miniBar.classList.remove('auto-hidden');
+    });
+    miniBar.addEventListener('mouseleave', () => {
+      barHovering = false;
+      if (currentMode === 'whiteboard') {
+        showDockTemporarily(900);
+      }
+    });
+
     function updateLensPosition() {
       const half = lensSize / 2;
-      const clampedX = Math.max(0, Math.min(window.innerWidth, cursorX));
-      const clampedY = Math.max(0, Math.min(window.innerHeight, cursorY));
+      const logicalW = snapLogicalW > 0 ? snapLogicalW : window.innerWidth;
+      const logicalH = snapLogicalH > 0 ? snapLogicalH : window.innerHeight;
+      const clampedX = Math.max(0, Math.min(logicalW, cursorX));
+      const clampedY = Math.max(0, Math.min(logicalH, cursorY));
       lensGlass.style.width = lensSize + 'px';
       lensGlass.style.height = lensSize + 'px';
       lensGlass.style.transform = `translate3d(${Math.round(clampedX - half)}px, ${Math.round(clampedY - half)}px, 0)`;
       if (snapDataUrl) {
-        const bgW = Math.round(window.innerWidth * lensZoom);
-        const bgH = Math.round(window.innerHeight * lensZoom);
+        const bgW = Math.round(logicalW * lensZoom);
+        const bgH = Math.round(logicalH * lensZoom);
         const bgX = Math.round(half - clampedX * lensZoom);
         const bgY = Math.round(half - clampedY * lensZoom);
         lensGlass.style.backgroundImage = `url("${snapDataUrl}")`;
@@ -428,13 +493,28 @@
     }
 
     async function refreshMagnifierSnapshot() {
+      if (snapInFlight || currentMode !== 'magnifier') return;
+      snapInFlight = true;
       try {
         const res = await window.nagahDesktop?.captureScreenSnapshot?.();
         if (res && res.dataUrl) {
           snapDataUrl = res.dataUrl;
+          if (Number(res.width) > 0) snapLogicalW = Number(res.width);
+          if (Number(res.height) > 0) snapLogicalH = Number(res.height);
           updateLensPosition();
         }
-      } catch {}
+      } catch {
+      } finally {
+        snapInFlight = false;
+      }
+    }
+
+    function scheduleLiveMagnifierRefresh(delayMs = 170) {
+      if (currentMode !== 'magnifier') return;
+      if (snapRefreshTimer) clearTimeout(snapRefreshTimer);
+      snapRefreshTimer = setTimeout(() => {
+        refreshMagnifierSnapshot();
+      }, delayMs);
     }
 
     function applyMode(payload) {
@@ -455,11 +535,14 @@
 
       if (mode === 'laser') {
         laserLayer.style.display = 'block';
+        dockHint.style.display = 'none';
       } else if (mode === 'whiteboard') {
         whiteboardBg.style.display = 'block';
-        whiteboardBg.classList.toggle('dark', wbDark);
+        whiteboardBg.classList.toggle('pearlGrid', wbDark);
+        wbThemeBtn.textContent = wbDark ? '⬜ لؤلؤي' : '📐 شبكي';
         canvas.style.display = 'block';
         canvas.style.cursor = 'crosshair';
+        dockHint.style.display = 'block';
         miniBar.style.display = 'flex';
         wbTools.style.display = 'flex';
         colorSwatches.style.display = 'flex';
@@ -467,12 +550,15 @@
         undoBtn.style.display = 'inline-block';
         clearBtn.style.display = 'inline-block';
         modeTitle.textContent = '⬜ سبورة النجاح';
-        strokeColor = wbDark ? '#ffffff' : '#0f172a';
+        strokeColor = '#0f172a';
         setWbSubTool('pen');
         renderSizes();
         redrawAll();
+        showDockTemporarily(2400);
       } else if (mode === 'pen') {
-        strokeColor = '#ef4444';
+        dockHint.style.display = 'none';
+        miniBar.classList.remove('auto-hidden');
+        strokeColor = '#dc2626';
         canvas.style.display = 'block';
         canvas.style.cursor = 'crosshair';
         miniBar.style.display = 'flex';
@@ -486,6 +572,8 @@
         renderSizes();
         redrawAll();
       } else if (mode === 'highlighter') {
+        dockHint.style.display = 'none';
+        miniBar.classList.remove('auto-hidden');
         strokeColor = HL_COLORS[0];
         canvas.style.display = 'block';
         canvas.style.cursor = 'crosshair';
@@ -498,9 +586,13 @@
         renderSwatches(HL_COLORS);
         redrawAll();
       } else if (mode === 'magnifier') {
+        dockHint.style.display = 'none';
+        miniBar.classList.remove('auto-hidden');
         if (payload?.snapshotDataUrl) {
           snapDataUrl = payload.snapshotDataUrl;
         }
+        if (Number(payload?.snapshotWidth) > 0) snapLogicalW = Number(payload.snapshotWidth);
+        if (Number(payload?.snapshotHeight) > 0) snapLogicalH = Number(payload.snapshotHeight);
         if (typeof payload?.x === 'number') cursorX = payload.x;
         if (typeof payload?.y === 'number') cursorY = payload.y;
         lensZoom = 2.4;
@@ -512,6 +604,8 @@
         modeHint.textContent = 'بكرة الماوس أو ضغطتين للتكبير • كليك يمين أو Esc للإغلاق';
         updateLensPosition();
         if (!snapDataUrl) refreshMagnifierSnapshot();
+      } else {
+        dockHint.style.display = 'none';
       }
     }
 
@@ -539,7 +633,18 @@
         cursorX = e.clientX;
         cursorY = e.clientY;
         updateLensPosition();
+        scheduleLiveMagnifierRefresh(260);
         return;
+      }
+      if (currentMode === 'whiteboard') {
+        if (!isDrawing && e.clientY >= window.innerHeight - 92) {
+          miniBar.classList.remove('auto-hidden');
+          if (barHideTimer) clearTimeout(barHideTimer);
+        } else if (isDrawing || (!barHovering && e.clientY < window.innerHeight - 130)) {
+          if (!miniBar.classList.contains('auto-hidden')) {
+            showDockTemporarily(isDrawing ? 180 : 650);
+          }
+        }
       }
       if (!isDrawing || !activeStroke) return;
       activeStroke.points.push({ x: e.clientX, y: e.clientY });
@@ -558,6 +663,7 @@
       const next = steps.find((z) => z > lensZoom + 0.15) || steps[0];
       lensZoom = next;
       updateLensPosition();
+      scheduleLiveMagnifierRefresh(140);
     });
 
     magnifierLayer.addEventListener('wheel', (e) => {
@@ -569,6 +675,7 @@
         lensZoom = Math.min(6.5, Math.max(1.4, Number((lensZoom + delta).toFixed(2))));
       }
       updateLensPosition();
+      scheduleLiveMagnifierRefresh(150);
     }, { passive: false });
 
     magnifierLayer.addEventListener('contextmenu', (e) => {

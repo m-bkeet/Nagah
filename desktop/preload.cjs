@@ -35,8 +35,11 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   setBubbleCollapsed: (collapsed) => ipcRenderer.invoke('nagah:set-bubble-collapsed', collapsed),
   setBubbleExpanded: (expanded) => ipcRenderer.invoke('nagah:set-bubble-expanded', expanded),
   setBubbleMode: (mode) => ipcRenderer.invoke('nagah:set-bubble-mode', mode),
+  getBubbleQuadrant: () => ipcRenderer.invoke('nagah:get-bubble-quadrant'),
+  dockBubbleBottomLeft: () => ipcRenderer.invoke('nagah:dock-bubble-bottom-left'),
   setOverlayMode: (mode) => ipcRenderer.invoke('nagah:set-overlay-mode', mode),
   captureScreenSnapshot: () => ipcRenderer.invoke('nagah:capture-screen-snapshot'),
+  capturePageSnapshot: () => ipcRenderer.invoke('nagah:capture-page-snapshot'),
   onOverlayModeChanged: (cb) => {
     const handler = (_event, payload) => {
       if (typeof cb === 'function') cb(payload);
@@ -62,6 +65,9 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   googleOAuthAvailable: () => ipcRenderer.invoke('nagah:google-oauth-available'),
   googleOAuthLoopback: (scopes) => ipcRenderer.invoke('nagah:google-oauth-loopback', scopes),
   flushSyncNow: (reason) => ipcRenderer.invoke('nagah:flush-sync', reason),
+  getDeviceTrustInfo: () => ipcRenderer.invoke('nagah:get-device-trust'),
+  enrollTrustedOwnerDevice: (payload) => ipcRenderer.invoke('nagah:enroll-owner-device', payload),
+  revokeTrustedOwnerDevice: () => ipcRenderer.invoke('nagah:revoke-owner-device'),
   downloadFile: (opts) => ipcRenderer.invoke('nagah:download-file', opts),
   onDownloadProgress: (cb) => {
     const handler = (_event, payload) => {

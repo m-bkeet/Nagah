@@ -23,44 +23,79 @@ function isForbiddenSystemWorkspacePath(candidatePath) {
   return blockedFragments.some((frag) => norm.includes(frag));
 }
 
+function isWritableDirectory(dirPath) {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true });
+    const probe = path.join(dirPath, `.write_probe_${process.pid}_${Date.now()}`);
+    fs.writeFileSync(probe, 'ok', 'utf8');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ensureLabSubdirs(baseRoot) {
+  try {
+    fs.mkdirSync(path.join(baseRoot, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(baseRoot, 'media-inbox'), { recursive: true });
+  } catch {}
+}
+
 function detectWorkspaceRoot(customRoot) {
   if (customRoot && typeof customRoot === 'string' && path.isAbsolute(customRoot)) {
     if (isForbiddenSystemWorkspacePath(customRoot)) {
       throw new Error('مسار النظام غير مسموح كمجلد عمل لطالب المعمل.');
     }
-    return path.resolve(customRoot);
+    const resolvedCustom = path.resolve(customRoot);
+    if (isWritableDirectory(resolvedCustom)) {
+      ensureLabSubdirs(resolvedCustom);
+      return resolvedCustom;
+    }
   }
   const cfg = readJsonSafe('workspace-config.json', {});
   if (cfg.rootPath && typeof cfg.rootPath === 'string' && !isForbiddenSystemWorkspacePath(cfg.rootPath)) {
-    return cfg.rootPath;
+    if (isWritableDirectory(cfg.rootPath)) {
+      ensureLabSubdirs(cfg.rootPath);
+      return cfg.rootPath;
+    }
   }
-  if (process.env.NAGAH_WORKSPACE_ROOT) {
+  if (process.env.NAGAH_WORKSPACE_ROOT && isWritableDirectory(process.env.NAGAH_WORKSPACE_ROOT)) {
+    ensureLabSubdirs(process.env.NAGAH_WORKSPACE_ROOT);
     return process.env.NAGAH_WORKSPACE_ROOT;
   }
 
-  // On Windows, prefer D:\نجاح or E:\نجاح ONLY if those fixed drives actually exist & are writable;
-  // otherwise safely place inside user Documents or Home\نجاح (strictly separate from Program Files / AppData exe).
+  // Student Lab PCs default to E:\NagahLab (data + media-inbox) after one-time setup,
+  // with safe automatic fallback to AppData/userData if E: is missing or read-only.
   if (process.platform === 'win32') {
-    for (const letter of ['D', 'E', 'F']) {
-      const candidateDrive = `${letter}:\\`;
-      try {
-        if (fs.existsSync(candidateDrive)) {
-          const nagahDir = `${candidateDrive}نجاح`;
-          fs.mkdirSync(nagahDir, { recursive: true });
-          return nagahDir;
-        }
-      } catch {}
-    }
-    const docsDir = path.join(os.homedir(), 'Documents', 'نجاح');
+    const primaryLabDrive = 'E:\\';
+    const primaryLabRoot = 'E:\\NagahLab';
     try {
-      fs.mkdirSync(docsDir, { recursive: true });
-      return docsDir;
+      if (fs.existsSync(primaryLabDrive) && isWritableDirectory(primaryLabRoot)) {
+        ensureLabSubdirs(primaryLabRoot);
+        writeJsonAtomic('workspace-config.json', {
+          rootPath: primaryLabRoot,
+          dataDir: path.join(primaryLabRoot, 'data'),
+          mediaInboxDir: path.join(primaryLabRoot, 'media-inbox'),
+          updatedAt: new Date().toISOString()
+        });
+        return primaryLabRoot;
+      }
     } catch {}
+
+    // Safe fallback to AppData/userData (%LOCALAPPDATA%\NagahLab or %APPDATA%\NagahLab) when E: is missing or read-only
+    const appDataBase = process.env.LOCALAPPDATA || process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const appDataFallback = path.join(appDataBase, 'NagahLab');
+    if (isWritableDirectory(appDataFallback)) {
+      ensureLabSubdirs(appDataFallback);
+      return appDataFallback;
+    }
   }
 
-  const fallback = path.join(os.homedir(), 'نجاح');
+  const fallback = path.join(os.homedir(), 'NagahLab');
   try {
     fs.mkdirSync(fallback, { recursive: true });
+    ensureLabSubdirs(fallback);
   } catch {}
   return fallback;
 }

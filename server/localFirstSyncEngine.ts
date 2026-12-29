@@ -63,19 +63,76 @@ const isServerlessRuntime = Boolean(
   process.cwd() === '/'
 );
 
+function isWritableDirSafe(dirPath: string): boolean {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true });
+    const probe = path.join(dirPath, `.probe_${process.pid}_${Date.now()}`);
+    fs.writeFileSync(probe, 'ok', 'utf-8');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let cachedLabStorageRoot: string | null = null;
+export function resolveLabStoragePaths(): { rootDir: string; dataDir: string; mediaInboxDir: string; isLabDriveE: boolean } {
+  if (process.env.NAGAH_LAB_STORAGE_ROOT && process.env.NAGAH_LAB_STORAGE_ROOT.trim()) {
+    const custom = path.resolve(process.env.NAGAH_LAB_STORAGE_ROOT.trim());
+    if (isWritableDirSafe(custom)) {
+      const d = path.join(custom, 'data');
+      const m = path.join(custom, 'media-inbox');
+      isWritableDirSafe(d);
+      isWritableDirSafe(m);
+      return { rootDir: custom, dataDir: d, mediaInboxDir: m, isLabDriveE: custom.toUpperCase().startsWith('E:') };
+    }
+  }
+
+  // On Windows student/trainer lab machines, prefer E:\NagahLab (data + media-inbox) if E:\ exists & is writable;
+  // otherwise safely fall back to configured NAGAH_LOCAL_DATA_DIR or AppData/userData.
+  if (!isServerlessRuntime && process.platform === 'win32') {
+    if (!cachedLabStorageRoot) {
+      const eRoot = 'E:\\NagahLab';
+      if (fs.existsSync('E:\\') && !fs.existsSync('H:\\منصة\\NAGAH') && isWritableDirSafe(eRoot)) {
+        cachedLabStorageRoot = eRoot;
+      } else {
+        cachedLabStorageRoot = '__FALLBACK__';
+      }
+    }
+    if (cachedLabStorageRoot && cachedLabStorageRoot !== '__FALLBACK__') {
+      const d = path.join(cachedLabStorageRoot, 'data');
+      const m = path.join(cachedLabStorageRoot, 'media-inbox');
+      isWritableDirSafe(d);
+      isWritableDirSafe(m);
+      return { rootDir: cachedLabStorageRoot, dataDir: d, mediaInboxDir: m, isLabDriveE: true };
+    }
+  }
+
+  const baseDataDir = getRuntimeDataDir();
+  const mediaDir = path.join(baseDataDir, 'media_inbox');
+  return { rootDir: path.dirname(baseDataDir), dataDir: baseDataDir, mediaInboxDir: mediaDir, isLabDriveE: false };
+}
+
 function getRuntimeDataDir(): string {
   if (process.env.NAGAH_LOCAL_DATA_DIR && process.env.NAGAH_LOCAL_DATA_DIR.trim()) {
-    return path.resolve(process.env.NAGAH_LOCAL_DATA_DIR.trim());
+    const resolved = path.resolve(process.env.NAGAH_LOCAL_DATA_DIR.trim());
+    if (isWritableDirSafe(resolved)) return resolved;
   }
-  return isServerlessRuntime ? path.join(os.tmpdir(), 'nagah_data') : path.join(process.cwd(), 'data');
+  if (isServerlessRuntime) {
+    return path.join(os.tmpdir(), 'nagah_data');
+  }
+  const cwdData = path.join(process.cwd(), 'data');
+  if (isWritableDirSafe(cwdData)) return cwdData;
+  const appData = process.env.LOCALAPPDATA || process.env.APPDATA || os.tmpdir();
+  return path.join(appData, 'NagahLab', 'data');
 }
 
 function getOutboxFilePath(): string {
-  return path.join(getRuntimeDataDir(), 'sync_outbox.json');
+  return path.join(resolveLabStoragePaths().dataDir, 'sync_outbox.json');
 }
 
 function getMediaInboxDir(): string {
-  return path.join(getRuntimeDataDir(), 'media_inbox');
+  return resolveLabStoragePaths().mediaInboxDir;
 }
 
 function getMediaInboxIndexPath(): string {
@@ -688,8 +745,38 @@ class LocalFirstSyncEngine {
       },
       lastLocalSaveAt: this.lastLocalSaveAt,
       lastCloudFlushAt: this.lastCloudFlushAt,
-      lastFlushReason: this.lastFlushReason
+      lastFlushReason: this.lastFlushReason,
+      storagePaths: resolveLabStoragePaths()
     };
+  }
+
+  /**
+   * Matches an entity in a collection array by canonical code or ID and compares freshness via `(version, updatedAt)`.
+   */
+  public findMatchingEntityByCode(list: any[] | undefined, collection: string, codeOrId: string): any | null {
+    if (!Array.isArray(list) || !codeOrId) return null;
+    const target = String(codeOrId).trim().toUpperCase();
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      if (String(item.id || '').trim().toUpperCase() === target) return item;
+      const canonical = resolveCanonicalEntityCode(collection, item).trim().toUpperCase();
+      if (canonical === target) return item;
+    }
+    return null;
+  }
+
+  public pickFreshestRecord(candidates: Array<{ source: string; record: any }>): { source: string; record: any } | null {
+    const valid = candidates.filter((c) => c && c.record && typeof c.record === 'object');
+    if (valid.length === 0) return null;
+    valid.sort((a, b) => {
+      const timeA = Date.parse(String(a.record.updatedAt || a.record.submittedAt || a.record.createdAt || '')) || 0;
+      const timeB = Date.parse(String(b.record.updatedAt || b.record.submittedAt || b.record.createdAt || '')) || 0;
+      if (timeA !== timeB && timeA > 0 && timeB > 0) return timeB - timeA;
+      const verA = Number(a.record.version || 0);
+      const verB = Number(b.record.version || 0);
+      return verB - verA;
+    });
+    return valid[0];
   }
 }
 

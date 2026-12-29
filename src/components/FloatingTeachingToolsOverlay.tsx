@@ -146,7 +146,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 }) => {
   const isStudentMode = portalMode === 'student';
   const posStorageKey = isStudentMode ? 'nagah_student_orb_pos' : 'nagah_teaching_orb_pos';
-  const { activeBranchId, branches, courses, showToast, refreshKey } = useCenter();
+  const { activeBranchId, branches, courses, showToast, refreshKey, addPointsOptimistic } = useCenter();
 
   // Smart Speaker & Teacher Lab Hub Modal State
   const [isSmartSpeakerOpen, setIsSmartSpeakerOpen] = useState(false);
@@ -192,31 +192,45 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       window.removeEventListener('storage', readBadge);
     };
   }, [isStudentMode]);
+  const getBottomLeftDockPosition = useCallback(() => {
+    if (typeof window === 'undefined') return { x: 18, y: 640 };
+    return {
+      x: 18,
+      y: Math.max(72, window.innerHeight - 86)
+    };
+  }, []);
+
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
-    try {
-      const saved = localStorage.getItem(posStorageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
-          return {
-            x: Math.max(8, Math.min(window.innerWidth - 60, parsed.x)),
-            y: Math.max(72, Math.min(window.innerHeight - 80, parsed.y))
-          };
-        }
-      }
-    } catch (e) {}
     if (typeof window !== 'undefined') {
-      return { x: Math.max(14, window.innerWidth - 76), y: Math.max(110, Math.round(window.innerHeight * 0.34)) };
+      return { x: 18, y: Math.max(72, window.innerHeight - 86) };
     }
-    return { x: 1100, y: 240 };
+    return { x: 18, y: 640 };
   });
   const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 20, posY: 100 });
+  const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 18, posY: 640 });
   const positionRef = useRef(position);
   positionRef.current = position;
 
   // Active Tool Mode
   const [activeTool, setActiveTool] = useState<string>('none');
+  const prevActiveToolRef = useRef<string>('none');
+  const prevIsOpenRef = useRef<boolean>(false);
+
+  // Return floating orb smoothly to bottom-left default dock when closing an active tool or collapsing radial menu (unless pinned)
+  useEffect(() => {
+    const wasToolActive = prevActiveToolRef.current !== 'none';
+    const wasMenuOpen = prevIsOpenRef.current;
+    prevActiveToolRef.current = activeTool;
+    prevIsOpenRef.current = isOpen;
+
+    if (!isPinned && activeTool === 'none' && !isOpen && (wasToolActive || wasMenuOpen)) {
+      const dock = getBottomLeftDockPosition();
+      setPosition(dock);
+      try {
+        localStorage.setItem(posStorageKey, JSON.stringify(dock));
+      } catch {}
+    }
+  }, [activeTool, isOpen, isPinned, getBottomLeftDockPosition, posStorageKey]);
 
   // Allow fullscreen PowerPoint / Lesson docks to trigger Floating Teaching Tools cleanly on top
   useEffect(() => {
@@ -878,25 +892,42 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     // Immediate capture on open
     refreshLensSnapshot();
 
-    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleRefresh = () => {
-      if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
+    let liveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = (delayMs = 150) => {
+      if (liveRefreshTimer) clearTimeout(liveRefreshTimer);
+      liveRefreshTimer = setTimeout(() => {
         refreshLensSnapshot();
-      }, 180);
+      }, delayMs);
     };
 
     const handleUnderlyingClick = (e: MouseEvent) => {
       const targetEl = e.target as HTMLElement | null;
       if (targetEl?.closest?.('[data-magnifier-ignore="true"]')) return;
-      scheduleRefresh();
+      scheduleRefresh(140);
     };
 
-    window.addEventListener('resize', scheduleRefresh);
+    const handleLiveScrollOrZoom = () => {
+      scheduleRefresh(140);
+    };
+
+    const handlePointerSettle = () => {
+      // Refresh raster bitmap smoothly after pointer drag/movement settles so dynamic/hovered UI is never stale
+      scheduleRefresh(240);
+    };
+
+    window.addEventListener('resize', handleLiveScrollOrZoom);
+    window.addEventListener('scroll', handleLiveScrollOrZoom, true);
+    window.addEventListener('wheel', handleLiveScrollOrZoom, { passive: true });
+    window.addEventListener('dblclick', handleLiveScrollOrZoom, true);
+    window.addEventListener('mousemove', handlePointerSettle, { passive: true });
     window.addEventListener('click', handleUnderlyingClick, true);
     return () => {
-      if (resizeTimer) clearTimeout(resizeTimer);
-      window.removeEventListener('resize', scheduleRefresh);
+      if (liveRefreshTimer) clearTimeout(liveRefreshTimer);
+      window.removeEventListener('resize', handleLiveScrollOrZoom);
+      window.removeEventListener('scroll', handleLiveScrollOrZoom, true);
+      window.removeEventListener('wheel', handleLiveScrollOrZoom);
+      window.removeEventListener('dblclick', handleLiveScrollOrZoom, true);
+      window.removeEventListener('mousemove', handlePointerSettle);
       window.removeEventListener('click', handleUnderlyingClick, true);
     };
   }, [activeTool, refreshLensSnapshot]);
@@ -1051,18 +1082,22 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     }
   };
 
-  // Instant 1-click Single Student Star Award (zero multi-select friction!)
+  // Instant 1-click Single Student Star Award (zero multi-select friction + strict idempotency!)
+  const awardInFlightRef = useRef<boolean>(false);
   const handleAwardSingleStudent = async (trainee: any) => {
-    if (!trainee) return;
+    if (!trainee || awardInFlightRef.current) return;
     const tid = String(trainee.id || trainee.code || '');
     if (!tid) return;
+    awardInFlightRef.current = true;
     setAwardingStudentId(tid);
+    const opId = `pts-single-${tid}-${pointsAmount}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     try {
-      await api.addPoints({
-        traineeIds: [tid],
-        points: pointsAmount,
-        reason: pointsReason || 'مشاركة متميزة وتفاعل بالمعمل'
-      });
+      const ok = await addPointsOptimistic(
+        [tid],
+        pointsAmount,
+        pointsReason || 'مشاركة متميزة وتفاعل بالمعمل',
+        { operationId: opId, idempotencyKey: opId }
+      );
 
       setRawTrainees((prev) =>
         prev.map((t) => {
@@ -1078,17 +1113,24 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         audioService.playBuzzerSound();
       }
 
-      const signText = pointsAmount >= 0 ? `+${pointsAmount}` : `${pointsAmount}`;
-      showToast(`تم منح ${signText} ⭐ للطالب ${trainee.fullName || trainee.code} فوراً!`, 'success');
+      if (ok) {
+        const signText = pointsAmount >= 0 ? `+${pointsAmount}` : `${pointsAmount}`;
+        showToast(`تم منح ${signText} ⭐ للطالب ${trainee.fullName || trainee.code} فوراً!`, 'success');
+      }
     } catch {
-      showToast('خطأ أثناء إسناد النقاط للطالب', 'error');
+      showToast('تم حفظ النقاط محلياً وسيتم مزامنتها تلقائياً', 'info');
     } finally {
       setAwardingStudentId(null);
+      setTimeout(() => {
+        awardInFlightRef.current = false;
+      }, 320);
     }
   };
 
-  // Quick Points Award (ClassPoint style)
+  // Quick Points Award (ClassPoint style — idempotent & non-destructive)
+  const [isBatchAwarding, setIsBatchAwarding] = useState<boolean>(false);
   const handleAwardPoints = async (toAllPresent: boolean = false) => {
+    if (isBatchAwarding || awardInFlightRef.current) return;
     try {
       const targetTrainees = toAllPresent
         ? rawTrainees.filter(t => t.attendanceStatus === 'present' || t.attendanceStatus === 'late' || t.isDeviceOnline)
@@ -1102,12 +1144,16 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         return;
       }
 
+      awardInFlightRef.current = true;
+      setIsBatchAwarding(true);
       const awardedIds = targetTrainees.map(t => t.id || t.code);
-      await api.addPoints({
-        traineeIds: awardedIds,
-        points: pointsAmount,
-        reason: pointsReason || 'مشاركة متميزة وتفاعل بالمعمل'
-      });
+      const opId = `pts-batch-${awardedIds.length}-${pointsAmount}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      await addPointsOptimistic(
+        awardedIds,
+        pointsAmount,
+        pointsReason || 'مشاركة متميزة وتفاعل بالمعمل',
+        { operationId: opId, idempotencyKey: opId }
+      );
 
       const awardedSet = new Set(awardedIds.map(String));
       setRawTrainees((prev) =>
@@ -1143,7 +1189,12 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       );
       setActiveTool('none');
     } catch (e) {
-      showToast('خطأ أثناء إسناد النقاط', 'error');
+      showToast('تم حفظ النقاط محلياً وسيتم مزامنتها تلقائياً', 'info');
+    } finally {
+      setIsBatchAwarding(false);
+      setTimeout(() => {
+        awardInFlightRef.current = false;
+      }, 320);
     }
   };
 

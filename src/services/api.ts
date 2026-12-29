@@ -136,6 +136,18 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
     ...((options.headers as Record<string, string>) || {})
   };
 
+  // Automatically propagate operationId / idempotencyKey from JSON body into X-Idempotency-Key header
+  // so retries across request() reuse the exact same idempotency token and never double-increment points/grades!
+  if (!headers['X-Idempotency-Key'] && !headers['x-idempotency-key'] && typeof options.body === 'string' && options.body.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(options.body);
+      const opKey = parsed?.operationId || parsed?.idempotencyKey || parsed?.clientRequestId;
+      if (opKey) {
+        headers['X-Idempotency-Key'] = String(opKey);
+      }
+    } catch {}
+  }
+
   const targetBase = BASE_URL;
 
   try {
@@ -251,7 +263,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
     const isOutboxEligible =
       isNetworkOffline &&
       (methodUpper === 'POST' || methodUpper === 'PUT' || methodUpper === 'PATCH') &&
-      /^\/(payments|expenses|trainees|attendance|grades|points|homeworks)/i.test(endpoint);
+      /^\/(payments|expenses|trainees|attendance|grades|sessions\/grades|exams|points|homeworks)/i.test(endpoint);
     if (isOutboxEligible) {
       try {
         const parsedBody = options.body ? JSON.parse(String(options.body)) : {};
@@ -977,9 +989,14 @@ export const api = {
     branchId?: string;
     addedByUserId?: string;
     addedByUserName?: string;
+    operationId?: string;
+    idempotencyKey?: string;
   }) => {
+    const opId = data.operationId || data.idempotencyKey || `pts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const payload = {
       ...data,
+      operationId: opId,
+      idempotencyKey: opId,
       traineeIds: data.traineeIds || (data.traineeId ? [data.traineeId] : [])
     };
     return request<{
@@ -988,19 +1005,24 @@ export const api = {
       updatedTrainees?: Array<{ id: string; code?: string; totalPoints: number; points: number; starsCount: number }>;
     }>('/points/add', {
       method: 'POST',
+      headers: { 'X-Idempotency-Key': opId },
       body: JSON.stringify(payload)
     });
   },
-  updateTraineePoints: (traineeId: string, points: number, reason: string = 'تحديث نقاط المتدرب') => {
+  updateTraineePoints: (traineeId: string, points: number, reason: string = 'تحديث نقاط المتدرب', operationId?: string) => {
+    const opId = operationId || `pts-upd-${traineeId}-${points}-${Date.now()}`;
     return request<{ success: boolean }>('/points/add', {
       method: 'POST',
-      body: JSON.stringify({ traineeId, traineeIds: [traineeId], points, reason })
+      headers: { 'X-Idempotency-Key': opId },
+      body: JSON.stringify({ traineeId, traineeIds: [traineeId], points, reason, operationId: opId, idempotencyKey: opId })
     });
   },
-  awardPoints: (traineeId: string, points: number, reason: string = 'مكافأة الجلسة التفاعلية') => {
+  awardPoints: (traineeId: string, points: number, reason: string = 'مكافأة الجلسة التفاعلية', operationId?: string) => {
+    const opId = operationId || `pts-awd-${traineeId}-${points}-${Date.now()}`;
     return request<{ success: boolean }>('/points/add', {
       method: 'POST',
-      body: JSON.stringify({ traineeId, traineeIds: [traineeId], points, reason })
+      headers: { 'X-Idempotency-Key': opId },
+      body: JSON.stringify({ traineeId, traineeIds: [traineeId], points, reason, operationId: opId, idempotencyKey: opId })
     });
   },
   getLeaderboard: (params?: Record<string, string>) => {
@@ -1142,16 +1164,22 @@ export const api = {
       body: JSON.stringify(qData)
     }),
   getExamResults: (examId: string) => request<ExamResult[]>(`/exams/${examId}/results`),
-  saveExamResultsBatch: (examId: string, data: { results: any[]; totalMarks: number }) =>
-    request<{ success: boolean; count: number }>(`/exams/${examId}/results/batch`, {
+  saveExamResultsBatch: (examId: string, data: { results: any[]; totalMarks: number; operationId?: string }) => {
+    const opId = data.operationId || `grd-batch-${examId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    return request<{ success: boolean; count: number }>(`/exams/${examId}/results/batch`, {
       method: 'POST',
-      body: JSON.stringify(data)
-    }),
-  submitExamResult: (resultData: Partial<ExamResult>) =>
-    request<{ success: boolean; result: ExamResult }>('/exams/results', {
+      headers: { 'X-Idempotency-Key': opId },
+      body: JSON.stringify({ ...data, operationId: opId })
+    });
+  },
+  submitExamResult: (resultData: Partial<ExamResult> & { operationId?: string }) => {
+    const opId = resultData.operationId || `grd-single-${resultData.examId || 'ex'}-${resultData.traineeId || 'st'}-${Date.now()}`;
+    return request<{ success: boolean; result: ExamResult }>('/exams/results', {
       method: 'POST',
-      body: JSON.stringify(resultData)
-    }),
+      headers: { 'X-Idempotency-Key': opId },
+      body: JSON.stringify({ ...resultData, operationId: opId })
+    });
+  },
   updateExam: (id: string, examData: Partial<Exam>) =>
     request<{ success: boolean; exam: Exam }>(`/exams/${id}`, {
       method: 'PUT',
@@ -2337,14 +2365,18 @@ export const api = {
       updatedBy?: string;
       conductedByTrainerId?: string;
       conductedByTrainerName?: string;
+      operationId?: string;
     },
     options?: { keepalive?: boolean }
-  ) =>
-    request<{ success: boolean; count: number; grades: any[]; cloudSynced?: boolean }>('/sessions/grades/batch', {
+  ) => {
+    const opId = data.operationId || `ses-grd-${data.groupId}-${data.date}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    return request<{ success: boolean; count: number; grades: any[]; cloudSynced?: boolean }>('/sessions/grades/batch', {
       method: 'POST',
-      body: JSON.stringify(data),
+      headers: { 'X-Idempotency-Key': opId },
+      body: JSON.stringify({ ...data, operationId: opId }),
       ...(options?.keepalive ? { keepalive: true } : {})
-    }),
+    });
+  },
 
   flushPendingSync: (keepalive = false) =>
     request<{ success: boolean; flushed: string[]; failed: string[]; totalWrites: number }>('/system/flush-pending-sync', {
@@ -2454,7 +2486,77 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
       ...(options?.keepalive ? { keepalive: true } : {})
-    })
+    }),
+
+  /**
+   * 4-Layer Cross-Device Read & Fallback Chain (Local store -> Lab LAN server -> Firebase -> Google Drive archive)
+   * Keyed strictly by canonical entity code + `(version, updatedAt)` freshness.
+   */
+  resolveEntityMultiLayer: async <T = any>(params: {
+    collection: string;
+    code: string;
+    localStorageKey?: string;
+    lanServerUrl?: string;
+    checkFreshness?: boolean;
+  }): Promise<{ found: boolean; source?: string; record?: T }> => {
+    const cleanCode = String(params.code || '').trim().toUpperCase();
+    if (!cleanCode || !params.collection) return { found: false };
+
+    // Layer 1 (Browser/Client Local Store fast-path when offline or cached)
+    let clientLocalCandidate: any = null;
+    if (typeof localStorage !== 'undefined') {
+      const storageKey = params.localStorageKey || `nagah_${params.collection}`;
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            clientLocalCandidate = parsed.find(
+              (item: any) =>
+                item &&
+                (String(item.code || item.serialNumber || item.receiptNumber || item.id || '')
+                  .trim()
+                  .toUpperCase() === cleanCode)
+            );
+          }
+        }
+      } catch {}
+    }
+
+    // Layers 1 -> 2 -> 3 -> 4 via server multi-layer resolver (Local Disk DB -> Lab LAN -> Firebase -> Google Drive Archive)
+    try {
+      const qs = new URLSearchParams({
+        collection: params.collection,
+        code: params.code,
+        ...(params.lanServerUrl ? { lanUrl: params.lanServerUrl } : {}),
+        ...(params.checkFreshness ? { checkFreshness: 'true' } : {})
+      });
+      const res = await request<{
+        success: boolean;
+        found: boolean;
+        source?: string;
+        record?: T;
+      }>(`/sync/resolve-entity?${qs.toString()}`);
+
+      if (res?.found && res.record) {
+        if (clientLocalCandidate) {
+          const localTs = Date.parse(String(clientLocalCandidate.updatedAt || '')) || 0;
+          const remoteTs = Date.parse(String((res.record as any).updatedAt || '')) || 0;
+          if (localTs > remoteTs) {
+            return { found: true, source: 'client_local_store', record: clientLocalCandidate as T };
+          }
+        }
+        return { found: true, source: res.source, record: res.record };
+      }
+    } catch {
+      // Fall back to client local store if offline
+    }
+
+    if (clientLocalCandidate) {
+      return { found: true, source: 'client_local_store', record: clientLocalCandidate as T };
+    }
+    return { found: false };
+  }
 };
 
 

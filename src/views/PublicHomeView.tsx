@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { normalizeSecretDigits } from '../utils/normalizeDigits';
+import {
+  clearExplicitOwnerSignOut,
+  isTrustedOwnerDeviceSync,
+  verifyTrustedOwnerDeviceLive
+} from '../utils/trustedOwnerDevice';
 import { 
   GraduationCap, 
   Users, 
@@ -41,6 +46,23 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const [showIssueModal, setShowIssueModal] = useState<boolean>(false);
   const [showMobileShortcutModal, setShowMobileShortcutModal] = useState<boolean>(false);
   const [wallSearchQuery, setWallSearchQuery] = useState<string>('');
+  const [isTrustedOwnerDevice, setIsTrustedOwnerDevice] = useState<boolean>(() => isTrustedOwnerDeviceSync());
+
+  useEffect(() => {
+    let active = true;
+    verifyTrustedOwnerDeviceLive()
+      .then((res) => {
+        if (!active) return;
+        setIsTrustedOwnerDevice(res.isTrustedOwnerDevice);
+        if (res.isTrustedOwnerDevice && !res.explicitLoggedOut) {
+          onNavigate('login');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [onNavigate]);
 
   // Visitor quick sign-in state
   const [visitorName, setVisitorName] = useState<string>('');
@@ -122,6 +144,11 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   const tapTimerRef = React.useRef<NodeJS.Timeout | null>(null);
 
   const openUnifiedSecretGate = () => {
+    if (isTrustedOwnerDevice) {
+      clearExplicitOwnerSignOut();
+      onNavigate('login');
+      return;
+    }
     setSecretPin('');
     setSecretPinError('');
     setShowSecretGateModal(true);
@@ -142,7 +169,6 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.verified && data?.target === 'admin') {
         sessionStorage.setItem('nagah_admin_passcode_unlocked', 'true');
-        localStorage.setItem('nagah_admin_trusted_device', 'true');
         setShowSecretGateModal(false);
         setSecretPin('');
         const tok = sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token');
@@ -209,6 +235,11 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   const handleLogoTap = () => {
     if (showSecretGateModal || showMobileShortcutModal) return;
+    if (isTrustedOwnerDevice) {
+      clearExplicitOwnerSignOut();
+      onNavigate('login');
+      return;
+    }
     if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
     const next = logoTaps + 1;
     if (next >= homeSecretTapsRequired) {

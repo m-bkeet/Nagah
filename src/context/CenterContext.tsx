@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext';
 import { isTrainerSessionActive, setTrainerLabSessionState } from '../utils/labSecurity';
 import { normalizeArabicFull } from '../utils/arabicUtils';
 import { markRemoteSyncSeenNow } from '../services/localCourseVaultService';
+import { offlineSyncQueue } from '../services/offlineSyncQueue';
 
 export interface ToastMessage {
   id: string;
@@ -551,18 +552,18 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pendingUpdatesRef.current.delete(traineeId);
       return true;
     } catch (err: any) {
-      console.warn('[Optimistic] Trainee update sync failed, rolling back:', err);
-      setTrainees(previousSnapshot);
+      console.warn('[Optimistic] Trainee update cloud sync deferred — retaining local value in syncOutbox:', err);
       try {
-        localStorage.setItem('nagah_trainees', JSON.stringify(previousSnapshot));
+        offlineSyncQueue.enqueue(`/trainees/${traineeId}`, 'PUT', normalizedUpdates);
       } catch {}
       pendingUpdatesRef.current.delete(traineeId);
-      showToast('تعذر حفظ التعديل في السحابة، تمت استعادة البيانات السابقة', 'error');
-      return false;
+      showToast('تم حفظ التعديل محلياً وجدولته للمزامنة التلقائية', 'info');
+      return true;
     }
   }, [showToast]);
 
-  // 2. Optimistic Points Award / Deduction (Instant calculation + Firebase Background)
+  // 2. Optimistic Points Award / Deduction (Idempotent + Non-Destructive Local-First Sync)
+  const recentPointGestureRef = useRef<{ signature: string; ts: number }>({ signature: '', ts: 0 });
   const addPointsOptimistic = useCallback(async (
     traineeIds: string[],
     points: number,
@@ -571,35 +572,57 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   ): Promise<boolean> => {
     if (!traineeIds || traineeIds.length === 0 || isNaN(points)) return false;
     const pVal = Number(points);
+    const cleanReason = reason || 'نشاط تدريبي وتفاعل متميز';
+
+    // Double-click / rapid duplicate gesture guard (within 900ms for identical targets & value unless explicit distinct operationId)
+    const gestureSig = `${[...traineeIds].sort().join(',')}|${pVal}|${cleanReason}`;
+    const nowMs = Date.now();
+    if (
+      !meta?.allowRapidRepeat &&
+      recentPointGestureRef.current.signature === gestureSig &&
+      nowMs - recentPointGestureRef.current.ts < 900
+    ) {
+      return true;
+    }
+    recentPointGestureRef.current = { signature: gestureSig, ts: nowMs };
+
+    const operationId = String(
+      meta?.operationId ||
+      meta?.idempotencyKey ||
+      `pts-${nowMs}-${Math.random().toString(36).slice(2, 7)}`
+    );
     const idSet = new Set(traineeIds);
 
     traineeIds.forEach(id => pendingUpdatesRef.current.add(id));
 
-    let previousSnapshot: Trainee[] = [];
     setTrainees(prev => {
-      previousSnapshot = [...prev];
       const updatedList = prev.map(t => {
         if (idSet.has(t.id) || (t.code && idSet.has(t.code))) {
           const current = Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0));
           const nextTotal = Math.max(0, current + pVal);
-          return { ...t, totalPoints: nextTotal, points: nextTotal };
+          const nextStars = Math.max(0, Math.floor(nextTotal / 10));
+          return { ...t, totalPoints: nextTotal, points: nextTotal, starsCount: nextStars };
         }
         return t;
       });
       try { localStorage.setItem('nagah_trainees', JSON.stringify(updatedList)); } catch {}
-      window.dispatchEvent(new CustomEvent('nagah_points_mutated', { detail: { traineeIds, points: pVal, reason } }));
+      window.dispatchEvent(new CustomEvent('nagah_points_mutated', { detail: { traineeIds, points: pVal, reason: cleanReason, operationId } }));
       return updatedList;
     });
 
     showToast(pVal > 0 ? `تمت إضافة ${pVal} نقطة بنجاح! 🌟` : `تم خصم ${Math.abs(pVal)} نقطة بنجاح`, 'success');
 
+    const payload = {
+      traineeIds,
+      points: pVal,
+      reason: cleanReason,
+      ...meta,
+      operationId,
+      idempotencyKey: operationId
+    };
+
     try {
-      const result = await api.addPoints({
-        traineeIds,
-        points: pVal,
-        reason: reason || 'نشاط تدريبي وتفاعل متميز',
-        ...meta
-      });
+      const result = await api.addPoints(payload);
       if (Array.isArray(result?.updatedTrainees) && result.updatedTrainees.length > 0) {
         const byId = new Map<string, { totalPoints: number; points: number; starsCount: number }>();
         const byCode = new Map<string, { totalPoints: number; points: number; starsCount: number }>();
@@ -625,12 +648,17 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       traineeIds.forEach(id => pendingUpdatesRef.current.delete(id));
       return true;
     } catch (err: any) {
-      console.warn('[Optimistic] Points award sync failed, rolling back:', err);
-      setTrainees(previousSnapshot);
-      try { localStorage.setItem('nagah_trainees', JSON.stringify(previousSnapshot)); } catch {}
+      // Non-destructive local-first guarantee: NEVER roll back visible points to a stale snapshot!
+      // Retain the local points as source of truth and persist the idempotent operation in syncOutbox.
+      console.warn('[Optimistic] Cloud sync failed — retaining local points & queueing idempotent outbox op:', err);
+      try {
+        offlineSyncQueue.enqueue('/points/add', 'POST', payload, {
+          idempotencyKey: `POST:/points/add:${operationId}`,
+          entityType: 'points'
+        });
+      } catch {}
       traineeIds.forEach(id => pendingUpdatesRef.current.delete(id));
-      showToast('فشلت مزامنة النقاط مع السحابة، تمت الاستعادة تلقائياً', 'error');
-      return false;
+      return true;
     }
   }, [showToast]);
 

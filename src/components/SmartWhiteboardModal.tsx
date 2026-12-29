@@ -156,10 +156,16 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
   const [brushSize, setBrushSize] = useState<number>(3);
   const [boardBg, setBoardBg] = useState<'white' | 'grid' | 'black'>('white');
   const [autoShapeEnabled, setAutoShapeEnabled] = useState<boolean>(true);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(defaultFullscreen);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(true);
   const [isBroadcasting, setIsBroadcasting] = useState<boolean>(autoBroadcast);
   const [showStudentsPanel, setShowStudentsPanel] = useState<boolean>(false);
   const [showAlgoPicker, setShowAlgoPicker] = useState<boolean>(false);
+  const [showTopDock, setShowTopDock] = useState<boolean>(true);
+  const [showBottomDock, setShowBottomDock] = useState<boolean>(true);
+  const topDockHoverRef = useRef<boolean>(false);
+  const bottomDockHoverRef = useRef<boolean>(false);
+  const topDockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bottomDockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Voice Dictation (Speech-to-Text onto Whiteboard right where the pen/cursor sits!)
   const [isListeningVoice, setIsListeningVoice] = useState<boolean>(false);
@@ -198,20 +204,69 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
   const selectedHighlighter = HIGHLIGHTER_COLORS.find(h => h.id === highlighterColorId) || HIGHLIGHTER_COLORS[0];
 
-  // Sync defaultFullscreen / autoBroadcast when modal opens inside Presentation Studio
+  // Sync defaultFullscreen / autoBroadcast + initial auto-hide timer for floating Pearl toolbars
   useEffect(() => {
     if (isOpen) {
-      if (defaultFullscreen) setIsFullscreen(true);
+      setIsFullscreen(true);
       setIsBroadcasting(Boolean(autoBroadcast));
+      setShowTopDock(true);
+      setShowBottomDock(true);
+      if (topDockTimerRef.current) clearTimeout(topDockTimerRef.current);
+      if (bottomDockTimerRef.current) clearTimeout(bottomDockTimerRef.current);
+      topDockTimerRef.current = setTimeout(() => {
+        if (!topDockHoverRef.current) setShowTopDock(false);
+      }, 2400);
+      bottomDockTimerRef.current = setTimeout(() => {
+        if (!bottomDockHoverRef.current) setShowBottomDock(false);
+      }, 2600);
     } else {
       if (hwConvertTimerRef.current) {
         clearTimeout(hwConvertTimerRef.current);
         hwConvertTimerRef.current = null;
       }
+      if (topDockTimerRef.current) clearTimeout(topDockTimerRef.current);
+      if (bottomDockTimerRef.current) clearTimeout(bottomDockTimerRef.current);
       hwStrokesRef.current = [];
       setSmartWordAnchor(null);
     }
   }, [isOpen, defaultFullscreen, autoBroadcast]);
+
+  // Proximity-based auto-show / auto-hide for top & bottom floating Pearl toolbars across 100vw × 100dvh viewport
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleViewportProximity = (e: MouseEvent) => {
+      const vh = window.innerHeight || 768;
+      if (!isDrawing && e.clientY <= 68) {
+        if (topDockTimerRef.current) clearTimeout(topDockTimerRef.current);
+        setShowTopDock(true);
+      } else if (!topDockHoverRef.current && !showAlgoPicker && !showStudentsPanel && e.clientY > 118) {
+        if (!topDockTimerRef.current) {
+          topDockTimerRef.current = setTimeout(() => {
+            topDockTimerRef.current = null;
+            if (!topDockHoverRef.current && !showAlgoPicker && !showStudentsPanel) {
+              setShowTopDock(false);
+            }
+          }, isDrawing ? 150 : 520);
+        }
+      }
+
+      if (!isDrawing && e.clientY >= vh - 86) {
+        if (bottomDockTimerRef.current) clearTimeout(bottomDockTimerRef.current);
+        setShowBottomDock(true);
+      } else if (!bottomDockHoverRef.current && e.clientY < vh - 128) {
+        if (!bottomDockTimerRef.current) {
+          bottomDockTimerRef.current = setTimeout(() => {
+            bottomDockTimerRef.current = null;
+            if (!bottomDockHoverRef.current) {
+              setShowBottomDock(false);
+            }
+          }, isDrawing ? 150 : 580);
+        }
+      }
+    };
+    window.addEventListener('mousemove', handleViewportProximity, { passive: true });
+    return () => window.removeEventListener('mousemove', handleViewportProximity);
+  }, [isOpen, isDrawing, showAlgoPicker, showStudentsPanel]);
 
   const handleSafeClose = React.useCallback(() => {
     if (isBroadcasting && !autoBroadcast && !onBroadcastFrame && !studentMode) {
@@ -1235,13 +1290,13 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
     const expCtx = exportCanvas.getContext('2d');
     if (!expCtx) return;
 
-    // Fill Solid Background
-    expCtx.fillStyle = boardBg === 'white' ? '#f8fafc' : '#020617';
+    // Fill Solid Pearl/Daylight Background
+    expCtx.fillStyle = boardBg === 'grid' ? '#faf8ff' : boardBg === 'black' ? '#f1f5f9' : '#ffffff';
     expCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
     expCtx.drawImage(canvas, 0, 0);
 
     // Add Nagah Center Official Watermark
-    expCtx.fillStyle = boardBg === 'white' ? 'rgba(15, 23, 42, 0.4)' : 'rgba(255, 255, 255, 0.4)';
+    expCtx.fillStyle = 'rgba(15, 23, 42, 0.42)';
     expCtx.font = "bold 20px 'Cairo', sans-serif";
     expCtx.fillText('مركز النجاح للتدريب واللغات - السبورة التفاعلية الذكية V7', 40, exportCanvas.height - 30);
 
@@ -1272,11 +1327,11 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
     const expCtx = exportCanvas.getContext('2d');
     if (!expCtx) return;
 
-    expCtx.fillStyle = boardBg === 'white' ? '#f8fafc' : '#020617';
+    expCtx.fillStyle = boardBg === 'grid' ? '#faf8ff' : boardBg === 'black' ? '#f1f5f9' : '#ffffff';
     expCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
     expCtx.drawImage(canvas, 0, 0);
 
-    expCtx.fillStyle = boardBg === 'white' ? 'rgba(15, 23, 42, 0.4)' : 'rgba(255, 255, 255, 0.4)';
+    expCtx.fillStyle = 'rgba(15, 23, 42, 0.42)';
     expCtx.font = "bold 20px 'Cairo', sans-serif";
     expCtx.fillText('مركز النجاح - السبورة التفاعلية لدرس اليوم', 40, exportCanvas.height - 30);
 
@@ -1355,143 +1410,181 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
   if (!isOpen) return null;
 
+  const topVisible = showTopDock || showAlgoPicker || showStudentsPanel;
+  const bottomVisible = showBottomDock || Boolean(textInputPos) || Boolean(smartWordAnchor);
+
   const modalContent = (
-    <div data-no-autofit="true" className={`fixed inset-0 z-[100018] flex flex-col dir-rtl select-none ${isFullscreen ? 'p-0' : 'p-0 sm:p-2'}`}>
-      {/* Container Card */}
-      <div className={`w-full h-full bg-slate-950/98 border-slate-800 shadow-2xl flex flex-col overflow-hidden ${isFullscreen ? 'rounded-none border-0' : 'rounded-none sm:rounded-2xl border-0 sm:border'}`}>
-        
+    <div data-no-autofit="true" className="fixed inset-0 z-[100018] w-screen h-[100dvh] p-0 m-0 flex flex-col dir-rtl select-none overflow-hidden bg-white">
+      {/* Full-Viewport Pearl/Daylight Interactive Whiteboard Stage (zero dark/black permanent bars) */}
+      <div className="relative w-full h-full flex-1 overflow-hidden bg-white">
+
+        {/* Subtle Top Edge Proximity Indicator Pill */}
+        {!topVisible && (
+          <button
+            type="button"
+            onMouseEnter={() => setShowTopDock(true)}
+            onClick={() => setShowTopDock(true)}
+            className="fixed top-1.5 left-1/2 -translate-x-1/2 z-30 px-4 py-1 rounded-full bg-white/85 backdrop-blur-md border border-slate-200/90 shadow-sm flex items-center gap-1.5 text-[10px] font-bold text-slate-500 hover:text-amber-700 cursor-pointer transition-opacity"
+            title="إظهار شريط السبورة العلوي"
+          >
+            <span className="w-8 h-1 rounded-full bg-gradient-to-r from-amber-400 to-violet-400" />
+          </button>
+        )}
+
         {/* ========================================================= */}
-        {/* TOP HEADER TOOLBAR */}
+        {/* FLOATING AUTO-HIDE PEARL TOP TOOLBAR */}
         {/* ========================================================= */}
-        <div className="p-3 sm:p-4 bg-slate-900/90 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
-          {/* Logo & Title */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white font-black shadow-lg shadow-blue-500/20">
-              <Layers className="w-5 h-5" />
+        <div
+          onMouseEnter={() => {
+            topDockHoverRef.current = true;
+            if (topDockTimerRef.current) clearTimeout(topDockTimerRef.current);
+            setShowTopDock(true);
+          }}
+          onMouseLeave={() => {
+            topDockHoverRef.current = false;
+          }}
+          className={`fixed top-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[96vw] px-3 sm:px-4 py-2 rounded-2xl bg-white/94 backdrop-blur-xl border border-slate-200/95 shadow-[0_16px_40px_-10px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-wrap items-center justify-center gap-2 transition-all duration-200 ${
+            topVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 -translate-y-6 pointer-events-none'
+          }`}
+        >
+          {/* Brand Title */}
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-400 flex items-center justify-center text-white font-black shadow-sm">
+              <Layers className="w-4 h-4" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-white">السبورة البيضاء الذكية (Smart Whiteboard)</h2>
-                {isBroadcasting && (
-                  <span className="px-2 py-0.5 bg-red-500/20 border border-red-500/40 text-red-400 text-[10px] font-bold rounded-full flex items-center gap-1 animate-pulse">
-                    <Radio className="w-3 h-3" />
-                    بث مباشر
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400 hidden sm:block">تعديل تلقائي للأشكال · إكمال تلقائي للكلمات · إملاء صوتي · هايلايتر شفاف</p>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-xs sm:text-sm font-black text-slate-900 whitespace-nowrap">سبورة النجاح الذكية</h2>
+              {isBroadcasting && (
+                <span className="px-2 py-0.5 bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold rounded-full flex items-center gap-1 animate-pulse">
+                  <Radio className="w-3 h-3" />
+                  بث مباشر
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Canvas Background Theme Selector */}
-          <div className="flex items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+          {/* Pearl Surface Style Selector (zero black/navy blocks) */}
+          <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80">
             <button
-              onClick={() => setBoardBg('black')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                boardBg === 'black' ? 'bg-slate-800 text-amber-400 shadow-sm' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              ⬛ داكنة
-            </button>
-            <button
+              type="button"
               onClick={() => setBoardBg('white')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                boardBg === 'white' ? 'bg-slate-100 text-slate-900 shadow-sm' : 'text-slate-400 hover:text-white'
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                boardBg === 'white' ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              ⬜ بيضاء
+              ⬜ ناصعة
             </button>
             <button
+              type="button"
               onClick={() => setBoardBg('grid')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                boardBg === 'grid' ? 'bg-indigo-900/80 text-indigo-300 border border-indigo-500/30' : 'text-slate-400 hover:text-white'
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                boardBg === 'grid' ? 'bg-violet-50 text-violet-800 border border-violet-200 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               📐 شبكية
             </button>
+            <button
+              type="button"
+              onClick={() => setBoardBg('black')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                boardBg === 'black' ? 'bg-amber-50 text-amber-900 border border-amber-200 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              ✨ لؤلؤية هادئة
+            </button>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Screen Capture */}
+          {/* Responsive Non-Overlapping Action Buttons */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
+              type="button"
               onClick={handleScreenCapture}
-              className="p-2 sm:px-3 sm:py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-700 transition-all"
+              className="px-2.5 py-1.5 bg-slate-50 hover:bg-sky-50 text-slate-800 hover:text-sky-800 rounded-xl text-[11px] font-extrabold flex items-center gap-1.5 border border-slate-200 hover:border-sky-200 transition-all cursor-pointer"
               title="التقاط شاشة المحاضر ووضعها على السبورة"
             >
-              <Camera className="w-4 h-4 text-sky-400" />
+              <Camera className="w-3.5 h-3.5 text-sky-600" />
               <span className="hidden md:inline">لقطة شاشة</span>
             </button>
 
-            {/* Algorithm Templates Picker Toggle */}
             <button
+              type="button"
               onClick={() => setShowAlgoPicker(!showAlgoPicker)}
-              className="p-2 sm:px-3 sm:py-2 bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white rounded-xl text-xs font-bold flex items-center gap-1.5 border border-indigo-500/40 transition-all"
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                showAlgoPicker
+                  ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                  : 'bg-violet-50/80 hover:bg-violet-100 text-violet-800 border-violet-200'
+              }`}
               title="إدراج قوالب ومخططات برمجية جاهزة"
             >
-              <Code className="w-4 h-4 text-indigo-400" />
+              <Code className="w-3.5 h-3.5" />
               <span className="hidden md:inline">قوالب الأكواد</span>
             </button>
 
-            {/* Students Collaboration Panel & Lab Broadcast (Trainer/Admin only) */}
             {!studentMode && (
               <>
                 <button
+                  type="button"
                   onClick={() => setShowStudentsPanel(!showStudentsPanel)}
-                  className={`p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all ${
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
                     showStudentsPanel
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-lg'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                      ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                      : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200'
                   }`}
                 >
-                  <Users className="w-4 h-4" />
+                  <Users className="w-3.5 h-3.5" />
                   <span className="hidden md:inline">الطلاب ({students.filter(s => s.isOnline).length})</span>
                 </button>
 
-                {/* Broadcast to Students Button */}
                 <button
+                  type="button"
                   onClick={handleBroadcastToStudents}
-                  className="px-3 sm:px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
+                  className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-xl text-[11px] font-black flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
                 >
-                  <Share2 className="w-4 h-4" />
+                  <Share2 className="w-3.5 h-3.5" />
                   <span>بث للطلاب</span>
                 </button>
 
-                {/* Publish Whiteboard to Lab Wall Button */}
                 <button
+                  type="button"
                   onClick={handlePublishToLabWall}
-                  className="px-3 sm:px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-purple-600/20 transition-all active:scale-95"
-                  title="نشر لقطة السبورة على حائط المعمل المباشر لشاشات وأجهزة الطلاب بالفرع"
+                  className="px-3 py-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white rounded-xl text-[11px] font-black flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
+                  title="نشر لقطة السبورة على حائط المعمل المباشر"
                 >
-                  <Share2 className="w-4 h-4 text-purple-200" />
-                  <span>نشر على حائط المعمل 📌</span>
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">حائط المعمل 📌</span>
                 </button>
               </>
             )}
 
-            {/* Download Snapshot */}
             <button
+              type="button"
               onClick={handleDownloadBoard}
-              className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl border border-slate-700 transition-all"
+              className="p-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl border border-slate-200 transition-all cursor-pointer"
               title="تصدير وحفظ كصورة عالية الدقة"
             >
               <Download className="w-4 h-4" />
             </button>
 
-            {/* Maximize / Fullscreen Toggle */}
             <button
-              onClick={() => setIsFullscreen(!isFullscreen)}
-              className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl border border-slate-700 transition-all"
-              title={isFullscreen ? 'تصغير الحجم' : 'شاشة كاملة'}
+              type="button"
+              onClick={() => {
+                if (!document.fullscreenElement) {
+                  document.documentElement.requestFullscreen?.().catch(() => {});
+                } else {
+                  document.exitFullscreen?.().catch(() => {});
+                }
+                setIsFullscreen(!isFullscreen);
+              }}
+              className="p-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl border border-slate-200 transition-all cursor-pointer"
+              title="ملء الشاشة الكامل"
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
 
-            {/* Close Modal */}
             <button
               type="button"
               onClick={handleSafeClose}
-              className="p-2 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded-xl border border-red-500/30 transition-all cursor-pointer"
+              className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-xl border border-rose-200 hover:border-rose-600 transition-all cursor-pointer"
               title="إغلاق السبورة (Esc)"
             >
               <X className="w-4 h-4" />
@@ -1500,19 +1593,19 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
         </div>
 
         {/* ========================================================= */}
-        {/* MAIN STAGE (CANVAS + COLLABORATION PANELS) */}
+        {/* MAIN FULL-SCREEN STAGE (100% USABLE VIEWPORT) */}
         {/* ========================================================= */}
-        <div className="flex-1 relative flex overflow-hidden">
+        <div className="w-full h-full relative flex overflow-hidden">
           
           {/* Main Drawing Stage Container */}
           <div
             ref={containerRef}
             className={`flex-1 relative w-full h-full touch-none overflow-hidden ${
-              boardBg === 'black'
-                ? 'bg-slate-950'
-                : boardBg === 'white'
-                ? 'bg-slate-50'
-                : 'bg-slate-900'
+              boardBg === 'grid'
+                ? 'bg-[#faf8ff]'
+                : boardBg === 'black'
+                ? 'bg-[#f4f6fb]'
+                : 'bg-white'
             }`}
           >
             <canvas
@@ -1528,22 +1621,22 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
               style={{ touchAction: 'none' }}
             />
 
-            {/* Smart Handwriting Recognition Live Prediction Strip Anchored Directly Under Pen Coordinates! */}
+            {/* Smart Handwriting Recognition Live Prediction Strip (Pearl Theme) */}
             {smartWordAnchor && (
               <div
-                className="absolute z-30 bg-slate-900/95 border border-indigo-400/70 rounded-xl p-2 shadow-2xl backdrop-blur-md space-y-1.5 max-w-[90vw]"
+                className="absolute z-30 bg-white/95 border border-violet-300 rounded-xl p-2 shadow-xl backdrop-blur-md space-y-1.5 max-w-[90vw]"
                 style={{
                   left: `${Math.max(12, Math.min(smartWordAnchor.x, (containerRef.current?.clientWidth || 640) - 340))}px`,
                   top: `${Math.max(12, Math.min(smartWordAnchor.popupY, (containerRef.current?.clientHeight || 420) - 110))}px`
                 }}
               >
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-mono font-black text-amber-300 px-1.5 py-0.5 rounded bg-white/10">
+                  <span className="text-[11px] font-mono font-black text-amber-800 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200">
                     {smartWordAnchor.text}
                   </span>
                   {smartWordAnchor.alternatives.length > 0 && (
                     <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400">تبديل الحرف:</span>
+                      <span className="text-[10px] text-slate-500">تبديل الحرف:</span>
                       {smartWordAnchor.alternatives.slice(0, 3).map((alt) => (
                         <button
                           key={alt}
@@ -1559,7 +1652,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                             );
                             setSmartWordAnchor(prev => (prev ? { ...prev, text: updatedText } : null));
                           }}
-                          className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-indigo-600 text-white font-mono text-[11px] font-bold cursor-pointer"
+                          className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-violet-600 text-slate-800 hover:text-white font-mono text-[11px] font-bold cursor-pointer"
                         >
                           {alt}
                         </button>
@@ -1570,7 +1663,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                     type="button"
                     onClick={toggleVoiceDictation}
                     className={`p-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
-                      isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-800 hover:bg-slate-700 text-sky-300'
+                      isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200'
                     }`}
                     title="أملِ الكلمة بالصوت ليتم وضعها في نفس مكان القلم"
                   >
@@ -1588,7 +1681,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                 </div>
 
                 {smartWordSuggestions.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-1 border-t border-white/10">
+                  <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-200">
                     {smartWordSuggestions.map((word) => (
                       <button
                         key={word}
@@ -1604,7 +1697,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                           setSmartWordAnchor(null);
                           audioService.playChime([720, 960]);
                         }}
-                        className="px-2 py-0.5 rounded-md bg-indigo-600/30 hover:bg-indigo-500 text-indigo-100 hover:text-white text-[11px] font-bold border border-indigo-400/40 cursor-pointer transition-colors"
+                        className="px-2 py-0.5 rounded-md bg-violet-50 hover:bg-violet-600 text-violet-800 hover:text-white text-[11px] font-bold border border-violet-200 cursor-pointer transition-colors"
                       >
                         {word}
                       </button>
@@ -1616,7 +1709,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
 
             {/* Live English Voice Translation Indicator */}
             {isTranslatingVoice && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-indigo-600 text-white text-xs font-black shadow-xl flex items-center gap-2 animate-pulse">
+              <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-violet-600 text-white text-xs font-black shadow-lg flex items-center gap-2 animate-pulse">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>جاري التحويل والكتابة بالإنجليزية...</span>
               </div>
@@ -1625,7 +1718,7 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
             {/* Interactive Text Input Overlay Box with Fast 2-Letter Autocomplete & Voice */}
             {textInputPos && (
               <div
-                className="absolute z-30 p-2.5 bg-white dark:bg-slate-900 border-2 border-blue-500 rounded-xl shadow-2xl space-y-2 max-w-[92vw]"
+                className="absolute z-30 p-2.5 bg-white border-2 border-amber-400 rounded-2xl shadow-2xl space-y-2 max-w-[92vw]"
                 style={{
                   left: `${Math.min(textInputPos.x, Math.max(12, (containerRef.current?.clientWidth || 600) - 340))}px`,
                   top: `${Math.min(textInputPos.y, Math.max(12, (containerRef.current?.clientHeight || 400) - 135))}px`
@@ -1648,12 +1741,12 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                       if (e.key === 'Enter') handleCommitText();
                       if (e.key === 'Escape') setTextInputPos(null);
                     }}
-                    className="bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white px-3 py-1.5 rounded-lg text-xs w-56 sm:w-64 font-bold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="bg-slate-50 border border-slate-300 text-slate-900 px-3 py-1.5 rounded-lg text-xs w-56 sm:w-64 font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                   <button
                     type="button"
                     onClick={toggleVoiceDictation}
-                    className={`p-1.5 rounded-lg cursor-pointer ${isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'}`}
+                    className={`p-1.5 rounded-lg cursor-pointer ${isListeningVoice ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
                     title={voiceLang === 'en-US' ? 'إملاء بالصوت (يتحول للإنجليزية تلقائياً)' : 'إملاء صوتي في نفس المكان'}
                   >
                     {isListeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1667,15 +1760,14 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                   </button>
                   <button
                     onClick={() => setTextInputPos(null)}
-                    className="p-1.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-lg cursor-pointer"
+                    className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                {/* Fast 2-Letter Auto-complete Word Suggestions Strip */}
                 {wordSuggestions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-slate-200">
                     {wordSuggestions.map((s, idx) => (
                       <button
                         key={s}
@@ -1683,8 +1775,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                         onClick={() => setTextInputValue(applySuggestionToText(textInputValue, s))}
                         className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors cursor-pointer ${
                           idx === 0
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                            : 'bg-blue-50 hover:bg-blue-600 hover:text-white dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                            ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                            : 'bg-amber-50 hover:bg-amber-500 hover:text-white text-amber-900 border-amber-200'
                         }`}
                       >
                         {s}
@@ -1695,15 +1787,41 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
               </div>
             )}
 
-            {/* Bottom Floating Control Dock */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 backdrop-blur-md p-2 sm:p-2.5 rounded-2xl border border-slate-700/80 shadow-2xl flex flex-wrap items-center justify-center gap-2 max-w-[96vw]">
+            {/* Subtle Bottom Edge Proximity Indicator Pill */}
+            {!bottomVisible && (
+              <button
+                type="button"
+                onMouseEnter={() => setShowBottomDock(true)}
+                onClick={() => setShowBottomDock(true)}
+                className="fixed bottom-1.5 left-1/2 -translate-x-1/2 z-20 px-5 py-1 rounded-full bg-white/85 backdrop-blur-md border border-slate-200/90 shadow-sm flex items-center gap-1.5 text-[10px] font-bold text-slate-500 hover:text-amber-700 cursor-pointer"
+                title="إظهار أدوات الرسم"
+              >
+                <span className="w-10 h-1 rounded-full bg-gradient-to-r from-amber-400 to-violet-400" />
+              </button>
+            )}
+
+            {/* FLOATING AUTO-HIDE PEARL BOTTOM TOOLS DOCK */}
+            <div
+              onMouseEnter={() => {
+                bottomDockHoverRef.current = true;
+                if (bottomDockTimerRef.current) clearTimeout(bottomDockTimerRef.current);
+                setShowBottomDock(true);
+              }}
+              onMouseLeave={() => {
+                bottomDockHoverRef.current = false;
+              }}
+              className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-20 bg-white/95 backdrop-blur-xl p-2 sm:p-2.5 rounded-2xl border border-slate-200/95 shadow-[0_18px_42px_-10px_rgba(15,23,42,0.15),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-wrap items-center justify-center gap-2 w-max max-w-[96vw] transition-all duration-200 ${
+                bottomVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-8 pointer-events-none'
+              }`}
+            >
               
               {/* Primary Tools Group */}
-              <div className="flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80">
                 <button
+                  type="button"
                   onClick={() => setActiveTool('pen')}
-                  className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'pen' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                    activeTool === 'pen' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="القلم الحر"
                 >
@@ -1716,8 +1834,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                     setActiveTool(prev => (prev === 'handwriting' ? 'pen' : 'handwriting'));
                     showToast('اكتب أي حرف بخط يدك على السبورة وسيتحول تلقائياً لنص منسق مع اقتراح الكلمات', 'info');
                   }}
-                  className={`px-2 py-1.5 rounded-lg text-[10px] font-black flex items-center gap-1 transition-all ${
-                    activeTool === 'handwriting' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  className={`px-2 py-1.5 rounded-lg text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer ${
+                    activeTool === 'handwriting' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="تحويل خط اليد إلى نص تلقائياً في نفس موضع القلم + توقعات الكلمات"
                 >
@@ -1726,9 +1844,10 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setActiveTool('highlighter')}
-                  className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'highlighter' ? 'bg-amber-400 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'
+                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                    activeTool === 'highlighter' ? 'bg-amber-400 text-slate-950 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="هايلايتر شفاف (لا يخفي الكلام)"
                 >
@@ -1736,9 +1855,10 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setActiveTool('eraser')}
-                  className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'eraser' ? 'bg-pink-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                    activeTool === 'eraser' ? 'bg-rose-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="الممحاة"
                 >
@@ -1746,9 +1866,10 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setActiveTool('text')}
-                  className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'text' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                    activeTool === 'text' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="كتابة نص في موضع الضغط (مع اقتراح الكلمات)"
                 >
@@ -1759,13 +1880,12 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                   type="button"
                   disabled={!canUndo}
                   onClick={handleUndo}
-                  className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-30 transition-all"
+                  className="p-2 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-white disabled:opacity-30 transition-all cursor-pointer"
                   title="تراجع عن آخر خطوة"
                 >
                   <Undo2 className="w-4 h-4" />
                 </button>
 
-                {/* Auto-Shape Snap Toggle */}
                 <button
                   type="button"
                   onClick={() => {
@@ -1775,8 +1895,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                       return next;
                     });
                   }}
-                  className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all ${
-                    autoShapeEnabled ? 'bg-violet-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                  className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                    autoShapeEnabled ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="تصحيح الدائرة والخط المستقيم والمثلث والمربع تلقائياً"
                 >
@@ -1784,18 +1904,12 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                   <span className="hidden sm:inline">أشكال ذكية</span>
                 </button>
 
-                {/* Voice Dictation Button + Language Switch */}
                 <button
                   type="button"
                   onClick={toggleVoiceDictation}
                   className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
-                    isListeningVoice ? 'bg-rose-600 text-white animate-pulse shadow-md' : 'text-slate-300 hover:bg-slate-800'
+                    isListeningVoice ? 'bg-rose-600 text-white animate-pulse shadow-xs' : 'text-slate-700 hover:bg-white'
                   }`}
-                  title={
-                    voiceLang === 'en-US'
-                      ? 'وضع الإنجليزية: تكلّم عربي أو إنجليزي وسيُترجم ويُكتب إنجليزي على السبورة'
-                      : 'الكتابة بالصوت مباشرة على السبورة في موضع القلم'
-                  }
                 >
                   {isListeningVoice ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                   <span className="hidden sm:inline">
@@ -1822,38 +1936,40 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                   className={`px-1.5 py-1 rounded text-[9px] font-mono font-black cursor-pointer ${
                     voiceLang === 'en-US'
                       ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-800 hover:bg-slate-700 text-amber-300'
+                      : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-200'
                   }`}
-                  title="تبديل لغة الإملاء الصوتي (EN يترجم كلامك العربي والإنجليزي إلى إنجليزي)"
                 >
                   {voiceLang === 'ar-EG' ? 'AR' : 'EN'}
                 </button>
               </div>
 
               {/* Geometric Shapes Group */}
-              <div className="flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
+              <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80">
                 <button
+                  type="button"
                   onClick={() => setActiveTool('line')}
-                  className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'line' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                    activeTool === 'line' ? 'bg-violet-600 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="خط مستقيم"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActiveTool('rect')}
-                  className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'rect' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                    activeTool === 'rect' ? 'bg-violet-600 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="مستطيل"
                 >
                   <Square className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActiveTool('circle')}
-                  className={`p-2 rounded-lg transition-all ${
-                    activeTool === 'circle' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`p-2 rounded-lg transition-all cursor-pointer ${
+                    activeTool === 'circle' ? 'bg-violet-600 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
                   title="دائرة"
                 >
@@ -1861,23 +1977,23 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                 </button>
               </div>
 
-              {/* Color Palette — switches to true translucent highlighter swatches when Highlighter is active! */}
-              <div className="flex items-center gap-1.5 border-r border-slate-800 pr-2">
+              {/* Color Palette */}
+              <div className="flex items-center gap-1.5 border-r border-slate-200 pr-2">
                 {activeTool === 'highlighter' ? (
                   HIGHLIGHTER_COLORS.map(h => (
                     <button
                       key={h.id}
                       type="button"
                       onClick={() => setHighlighterColorId(h.id)}
-                      className={`w-6 h-6 rounded-full border-2 transition-all hover:scale-125 ${
-                        highlighterColorId === h.id ? 'scale-125 border-white ring-2 ring-amber-300' : 'border-slate-600'
+                      className={`w-6 h-6 rounded-full border-2 transition-all hover:scale-120 cursor-pointer ${
+                        highlighterColorId === h.id ? 'scale-120 border-amber-600 ring-2 ring-amber-300' : 'border-slate-300'
                       }`}
                       style={{ backgroundColor: h.hex }}
                       title={`هايلايتر ${h.label} شفاف`}
                     />
                   ))
                 ) : (
-                  ['#0f172a', '#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#ec4899', '#ffffff'].map(color => (
+                  ['#0f172a', '#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#ec4899'].map(color => (
                     <button
                       key={color}
                       type="button"
@@ -1885,8 +2001,8 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                         setBrushColor(color);
                         if (activeTool === 'eraser') setActiveTool('pen');
                       }}
-                      className={`w-6 h-6 rounded-full border-2 transition-all hover:scale-125 ${
-                        brushColor === color ? 'scale-125 border-white ring-2 ring-blue-500' : 'border-slate-600'
+                      className={`w-6 h-6 rounded-full border-2 transition-all hover:scale-120 cursor-pointer ${
+                        brushColor === color ? 'scale-120 border-amber-500 ring-2 ring-amber-300' : 'border-slate-300'
                       }`}
                       style={{ backgroundColor: color }}
                       title={color}
@@ -1903,15 +2019,16 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                   max="20"
                   value={brushSize}
                   onChange={e => setBrushSize(Number(e.target.value))}
-                  className="w-14 sm:w-18 accent-blue-500 cursor-pointer"
+                  className="w-14 sm:w-18 accent-amber-500 cursor-pointer"
                   title="السمك"
                 />
               </div>
 
               {/* Clear Canvas */}
               <button
+                type="button"
                 onClick={handleClearBoard}
-                className="px-2.5 py-1.5 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded-xl text-xs font-bold flex items-center gap-1 border border-red-500/30 transition-all"
+                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-xl text-xs font-extrabold flex items-center gap-1 border border-rose-200 hover:border-rose-600 transition-all cursor-pointer"
                 title="مسح وتنظيف السبورة بالكامل"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1921,16 +2038,16 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
           </div>
 
           {/* ========================================================= */}
-          {/* POPUP: ALGORITHM STAMP PICKER */}
+          {/* POPUP: ALGORITHM STAMP PICKER (Pearl/Daylight) */}
           {/* ========================================================= */}
           {showAlgoPicker && (
-            <div className="absolute top-4 left-4 z-40 w-80 bg-slate-900/95 border border-indigo-500/40 rounded-2xl shadow-2xl p-4 backdrop-blur-xl animate-in fade-in slide-in-from-top-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+            <div className="absolute top-16 left-4 z-40 w-80 max-w-[92vw] bg-white/96 border border-slate-200 rounded-2xl shadow-2xl p-4 backdrop-blur-xl animate-in fade-in slide-in-from-top-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-3">
                 <div className="flex items-center gap-2">
-                  <FileCode2 className="w-5 h-5 text-indigo-400" />
-                  <h3 className="text-sm font-bold text-white">قوالب الأكواد الجاهزة</h3>
+                  <FileCode2 className="w-5 h-5 text-violet-600" />
+                  <h3 className="text-sm font-black text-slate-900">قوالب الأكواد الجاهزة</h3>
                 </div>
-                <button onClick={() => setShowAlgoPicker(false)} className="text-slate-400 hover:text-white">
+                <button onClick={() => setShowAlgoPicker(false)} className="text-slate-400 hover:text-slate-800 cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -1940,13 +2057,13 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                   <div
                     key={item.id}
                     onClick={() => handleStampAlgorithm(item)}
-                    className="p-2.5 bg-slate-800/80 hover:bg-indigo-950/60 border border-slate-700/80 hover:border-indigo-500/60 rounded-xl cursor-pointer transition-all group"
+                    className="p-2.5 bg-slate-50 hover:bg-violet-50 border border-slate-200 hover:border-violet-300 rounded-xl cursor-pointer transition-all group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-slate-200 group-hover:text-indigo-300">{item.title}</span>
-                      <span className="text-[9px] bg-slate-900 text-indigo-400 px-1.5 py-0.5 rounded font-mono">{item.category}</span>
+                      <span className="text-xs font-extrabold text-slate-800 group-hover:text-violet-800">{item.title}</span>
+                      <span className="text-[9px] bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded font-mono font-bold">{item.category}</span>
                     </div>
-                    <pre className="text-[10px] text-slate-400 font-mono bg-slate-950/80 p-1.5 rounded truncate">
+                    <pre className="text-[10px] text-slate-600 font-mono bg-white border border-slate-200/80 p-1.5 rounded truncate">
                       {item.code.slice(0, 50)}...
                     </pre>
                   </div>
@@ -1956,33 +2073,33 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
           )}
 
           {/* ========================================================= */}
-          {/* SIDEBAR: STUDENT COLLABORATION & PERMISSION CONTROL */}
+          {/* SIDEBAR: STUDENT COLLABORATION & PERMISSION CONTROL (Pearl/Daylight) */}
           {/* ========================================================= */}
           {showStudentsPanel && (
-            <div className="w-72 sm:w-80 bg-slate-900/95 border-r border-slate-800 flex flex-col p-4 z-30 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-right-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div className="absolute top-16 right-4 bottom-20 w-72 sm:w-80 max-w-[92vw] bg-white/96 border border-slate-200 rounded-2xl flex flex-col p-4 z-30 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-right-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div className="flex items-center gap-2">
-                  <Users className="w-5 h-5 text-amber-400" />
+                  <Users className="w-5 h-5 text-amber-600" />
                   <div>
-                    <h3 className="text-sm font-bold text-white">تفاعل وحضور الطلاب</h3>
-                    <p className="text-[10px] text-slate-400">التحكم في صلاحيات الرسم والتكريم الفوري</p>
+                    <h3 className="text-sm font-black text-slate-900">تفاعل وحضور الطلاب</h3>
+                    <p className="text-[10px] text-slate-500 font-semibold">التحكم في صلاحيات الرسم والتكريم الفوري</p>
                   </div>
                 </div>
-                <button onClick={() => setShowStudentsPanel(false)} className="text-slate-400 hover:text-white">
+                <button onClick={() => setShowStudentsPanel(false)} className="text-slate-400 hover:text-slate-800 cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Bulk Controls */}
-              <div className="py-3 flex items-center justify-between border-b border-slate-800/80 gap-2">
+              <div className="py-3 flex items-center justify-between border-b border-slate-200 gap-2">
                 <button
                   onClick={() => {
                     setStudents(prev => prev.map(s => ({ ...s, canDraw: true })));
                     showToast('تم السماح لجميع الطلاب بالكتابة والرسم على السبورة 🔓', 'info');
                   }}
-                  className="flex-1 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 border border-slate-700"
+                  className="flex-1 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 border border-emerald-200 cursor-pointer"
                 >
-                  <Unlock className="w-3.5 h-3.5 text-emerald-400" />
+                  <Unlock className="w-3.5 h-3.5 text-emerald-600" />
                   <span>فتح للجميع</span>
                 </button>
 
@@ -1991,9 +2108,9 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                     setStudents(prev => prev.map(s => ({ ...s, canDraw: false })));
                     showToast('تم قفل صلاحية الرسم وتعيين السبورة للمحاضر فقط 🔒', 'info');
                   }}
-                  className="flex-1 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 border border-slate-700"
+                  className="flex-1 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-extrabold rounded-xl flex items-center justify-center gap-1 border border-rose-200 cursor-pointer"
                 >
-                  <Lock className="w-3.5 h-3.5 text-red-400" />
+                  <Lock className="w-3.5 h-3.5 text-rose-600" />
                   <span>قفل للجميع</span>
                 </button>
               </div>
@@ -2003,37 +2120,35 @@ export const SmartWhiteboardModal: React.FC<SmartWhiteboardModalProps> = ({
                 {students.map(student => (
                   <div
                     key={student.id}
-                    className="p-2.5 bg-slate-800/80 rounded-xl border border-slate-700/80 flex items-center justify-between gap-2"
+                    className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2"
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">{student.avatar}</span>
-                      <div>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xl shrink-0">{student.avatar}</span>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-200">{student.name}</span>
-                          <span className={`w-2 h-2 rounded-full ${student.isOnline ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                          <span className="text-xs font-extrabold text-slate-900 truncate">{student.name}</span>
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${student.isOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
                         </div>
-                        <span className="text-[10px] text-amber-400 font-bold">{student.score} نقطة تفوق ⭐</span>
+                        <span className="text-[10px] text-amber-700 font-bold">{student.score} نقطة تفوق ⭐</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {/* Toggle Draw Permission */}
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         onClick={() => toggleStudentPermission(student.id)}
-                        className={`p-1.5 rounded-lg text-xs font-bold transition-all ${
+                        className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                           student.canDraw
-                            ? 'bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600 hover:text-white border border-emerald-500/40'
-                            : 'bg-slate-700 text-slate-400 hover:text-slate-200'
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-600 hover:text-white border border-emerald-200'
+                            : 'bg-slate-200 text-slate-600 hover:text-slate-900'
                         }`}
                         title={student.canDraw ? 'سحب صلاحية الرسم' : 'منح صلاحية الرسم'}
                       >
                         {student.canDraw ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                       </button>
 
-                      {/* Instant +10 Points */}
                       <button
                         onClick={() => handleAwardStudentScore(student)}
-                        className="p-1.5 bg-amber-500/20 hover:bg-amber-500 text-amber-400 hover:text-slate-950 rounded-lg text-xs font-black transition-all border border-amber-500/40"
+                        className="p-1.5 bg-amber-100 hover:bg-amber-500 text-amber-800 hover:text-white rounded-lg text-xs font-black transition-all border border-amber-300 cursor-pointer"
                         title="منح 10 نقاط تميز فورية"
                       >
                         <Award className="w-3.5 h-3.5" />

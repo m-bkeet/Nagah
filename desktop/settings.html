@@ -4,21 +4,111 @@
   <meta charset="UTF-8" />
   <title>Nagah - الإعدادات</title>
   <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
-    body { margin: 0; padding: 20px; background: #0f172a; color: #f8fafc; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
-    h1 { font-size: 18px; margin: 0 0 6px; }
-    p { font-size: 12px; color: #cbd5e1; margin: 0 0 10px; line-height: 1.5; }
-    label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 6px; color: #e2e8f0; }
-    input, select { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 13px; margin-bottom: 10px; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; }
-    button { flex: 1; min-width: 120px; padding: 10px 12px; border: 0; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; }
-    .primary { background: #4f46e5; color: #fff; }
-    .success { background: #059669; color: #fff; }
-    .secondary { background: #334155; color: #e2e8f0; }
-    .url-box { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 8px 10px; font-family: monospace; font-size: 12px; direction: ltr; text-align: left; word-break: break-all; margin-bottom: 6px; color: #38bdf8; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #065f46; color: #d1fae5; }
-    .toast { font-size: 12px; color: #34d399; margin-top: 8px; min-height: 18px; }
+    * { box-sizing: border-box; font-family: "Segoe UI", "Cairo", Tahoma, system-ui, sans-serif; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      color: #0f172a;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(245, 158, 11, 0.09) 0%, transparent 45%),
+        radial-gradient(circle at 85% 18%, rgba(124, 58, 237, 0.08) 0%, transparent 48%),
+        linear-gradient(160deg, #ffffff 0%, #faf8ff 52%, #f1f5f9 100%);
+    }
+    body { padding: 18px; }
+    .card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(226, 232, 240, 0.95);
+      border-radius: 22px;
+      padding: 18px;
+      margin-bottom: 14px;
+      box-shadow:
+        0 16px 40px -12px rgba(15, 23, 42, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+    h1 { font-size: 18px; font-weight: 900; margin: 0 0 6px; color: #0f172a; }
+    p { font-size: 12px; color: #475569; margin: 0 0 12px; line-height: 1.6; }
+    label { display: block; font-size: 12px; font-weight: 800; margin-bottom: 6px; color: #1e293b; }
+    input, select {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 11px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus, select:focus {
+      border-color: #f59e0b;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
+    }
+    .row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 8px;
+      align-items: stretch;
+    }
+    button {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      font-weight: 800;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .primary {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #ffffff;
+      border-color: rgba(217, 119, 6, 0.4);
+      box-shadow: 0 6px 16px -4px rgba(217, 119, 6, 0.35);
+    }
+    .primary:hover { filter: brightness(1.04); }
+    .success {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+      box-shadow: 0 6px 16px -4px rgba(16, 185, 129, 0.3);
+    }
+    .secondary {
+      background: #f8fafc;
+      border-color: #cbd5e1;
+      color: #334155;
+    }
+    .secondary:hover { background: #f1f5f9; border-color: #94a3b8; }
+    .url-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: 700;
+      direction: ltr;
+      text-align: left;
+      word-break: break-all;
+      margin-bottom: 6px;
+      color: #0284c7;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      background: #d1fae5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .toast { font-size: 12px; font-weight: 700; color: #059669; margin-top: 8px; min-height: 18px; }
   </style>
 </head>
 <body>
@@ -154,10 +244,12 @@
         serverBadge.textContent = (cfg.mode || 'hybrid') === 'hybrid'
           ? '⚡ مزدوج: المحلي + السحابة يعملان ✓'
           : 'السيرفر المحلي (LAN) يعمل ✓';
-        serverBadge.style.background = '#065f46';
+        serverBadge.style.background = '#d1fae5';
+        serverBadge.style.color = '#065f46';
       } else {
         serverBadge.textContent = cfg.mode === 'cloud' ? 'سحابي (جاري تجهيز المحلي...)' : 'جاري التشغيل...';
-        serverBadge.style.background = '#475569';
+        serverBadge.style.background = '#fef3c7';
+        serverBadge.style.color = '#92400e';
       }
       firstStudentUrl = (net.studentUrls && net.studentUrls[0]) || `http://127.0.0.1:${net.port}/lab`;
       const list = (net.studentUrls && net.studentUrls.length ? net.studentUrls : [firstStudentUrl]);

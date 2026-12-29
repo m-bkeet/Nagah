@@ -9,7 +9,7 @@ interface AuthContextType {
   isLoading: boolean;
   alwaysRequireLogin: boolean;
   setAlwaysRequireLogin: (require: boolean) => void;
-  login: (username: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; message?: string }>;
+  login: (username: string, password: string, rememberMe?: boolean, enrollOwnerDevice?: boolean) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   canAccess: (allowedRoles: UserRole[]) => boolean;
   switchDemoUser: (role: UserRole) => Promise<void>;
@@ -17,6 +17,14 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+import {
+  clearExplicitOwnerSignOut,
+  enrollCurrentOwnerDevice,
+  markExplicitOwnerSignOut,
+  purgeLegacyUntrustedOwnerFlags,
+  saveTrustedOwnerUsername
+} from '../utils/trustedOwnerDevice';
 
 const STORAGE_KEY_USER = 'success_v7_user';
 const STORAGE_KEY_TOKEN = 'success_v7_token';
@@ -142,7 +150,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (
     username: string,
     password: string,
-    rememberMe: boolean = true
+    rememberMe: boolean = true,
+    enrollOwnerDevice: boolean = false
   ): Promise<{ success: boolean; message?: string }> => {
     const cleanU = username.trim().toLowerCase();
     const cleanP = password.trim();
@@ -154,23 +163,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await api.login({ username: cleanU, password: cleanP });
       if (res.success && res.user && res.token) {
+        clearExplicitOwnerSignOut();
         setUser(res.user);
         setToken(res.token);
+
+        // Remove legacy blanket flag so non-owner devices never bypass the 5-tap corridor
+        try {
+          localStorage.removeItem('nagah_admin_trusted_device');
+        } catch {}
+
+        if (enrollOwnerDevice && res.user.role === 'super_admin') {
+          await enrollCurrentOwnerDevice(res.token, username.trim()).catch(() => {});
+        }
+        saveTrustedOwnerUsername(username.trim());
 
         if (rememberMe && !alwaysRequireLogin) {
           localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.user));
           localStorage.setItem(STORAGE_KEY_TOKEN, res.token);
-          localStorage.setItem(STORAGE_KEY_SAVED_USERNAME, username);
-          localStorage.setItem('nagah_admin_trusted_device', 'true');
           localStorage.setItem(STORAGE_KEY_LAST_PORTAL, 'admin');
           sessionStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.user));
           sessionStorage.setItem(STORAGE_KEY_TOKEN, res.token);
         } else {
           sessionStorage.setItem(STORAGE_KEY_USER, JSON.stringify(res.user));
           sessionStorage.setItem(STORAGE_KEY_TOKEN, res.token);
-          if (rememberMe) {
-            localStorage.setItem(STORAGE_KEY_SAVED_USERNAME, username);
-          }
           localStorage.removeItem(STORAGE_KEY_USER);
           localStorage.removeItem(STORAGE_KEY_TOKEN);
         }
@@ -191,6 +206,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       window.dispatchEvent(new Event('nagah-before-logout'));
     } catch {}
+    markExplicitOwnerSignOut();
+    purgeLegacyUntrustedOwnerFlags();
     setUser(null);
     setToken(null);
     localStorage.removeItem(STORAGE_KEY_USER);
@@ -200,6 +217,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (localStorage.getItem(STORAGE_KEY_LAST_PORTAL) === 'admin') {
       localStorage.removeItem(STORAGE_KEY_LAST_PORTAL);
     }
+    try {
+      window.dispatchEvent(new CustomEvent('nagah-navigate', { detail: { view: 'public_home' } }));
+    } catch {}
   };
 
   const canAccess = (allowedRoles: UserRole[]): boolean => {

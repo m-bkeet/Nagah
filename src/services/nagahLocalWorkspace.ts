@@ -64,18 +64,27 @@ const STUDENT_SUBFOLDER_LABELS: Record<StudentSubfolder, string> = {
   Resources: 'المصادر'
 };
 
+export const DEFAULT_LAB_STORAGE_PATH = 'E:\\NagahLab';
+const TRAINER_STORAGE_APPROVED_KEY = 'nagah_trainer_storage_approved_v1';
+
 export function getConfiguredWorkspaceRoot(): string {
   if (typeof localStorage !== 'undefined') {
     const saved = localStorage.getItem(WORKSPACE_ROOT_KEY);
     if (saved && saved.trim()) return saved.trim();
   }
-  return 'نجاح';
+  return DEFAULT_LAB_STORAGE_PATH;
 }
 
 export function setConfiguredWorkspaceRoot(rootPath: string): void {
   if (typeof localStorage !== 'undefined' && rootPath.trim()) {
     localStorage.setItem(WORKSPACE_ROOT_KEY, rootPath.trim());
+    localStorage.setItem(TRAINER_STORAGE_APPROVED_KEY, '1');
   }
+}
+
+export function hasTrainerStorageOneTimeApproval(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  return localStorage.getItem(TRAINER_STORAGE_APPROVED_KEY) === '1';
 }
 
 export function buildStudentWorkspaceRelativePath(params: {

@@ -1,4 +1,10 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
+import {
+  isExplicitlySignedOut,
+  isTrustedOwnerDeviceSync,
+  purgeLegacyUntrustedOwnerFlags,
+  verifyTrustedOwnerDeviceLive
+} from './utils/trustedOwnerDevice';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CenterProvider, useCenter } from './context/CenterContext';
@@ -280,6 +286,13 @@ const AppContent: React.FC = () => {
         if (hasTrainerToken) return { tab: 'trainer_portal', taskId };
         if (hasStudentToken) return { tab: 'student_portal', taskId };
         if (hasParentToken) return { tab: 'parent_portal', taskId };
+
+        // Hardware/cryptographically verified Trusted Owner Device:
+        // Enter the main login flow directly (bypassing the 5-tap logo secret corridor & secret code)
+        // UNLESS the owner explicitly clicked Sign Out (which intentionally returns to the outer screen).
+        if (isTrustedOwnerDeviceSync() && !isExplicitlySignedOut()) {
+          return { tab: 'login', taskId };
+        }
       }
       return { tab: 'public_home', taskId };
     }
@@ -323,16 +336,34 @@ const AppContent: React.FC = () => {
     setNavState(prev => ({ ...prev, tab }));
   };
 
-  // Sync tab with URL search parameter & hash if present
+  // Sync tab with URL search parameter, hash, explicit sign-out navigation, & hardware-bound owner device verification
   useEffect(() => {
+    purgeLegacyUntrustedOwnerFlags();
     const handleUrlChange = () => {
       setNavState(parseNavigationState());
     };
+    const handleExplicitNav = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail?.view) {
+        setNavState((prev) => ({ ...prev, tab: String(detail.view) }));
+      }
+    };
     window.addEventListener('popstate', handleUrlChange);
     window.addEventListener('hashchange', handleUrlChange);
+    window.addEventListener('nagah-navigate', handleExplicitNav);
+
+    verifyTrustedOwnerDeviceLive()
+      .then((state) => {
+        if (state.isTrustedOwnerDevice && !state.explicitLoggedOut) {
+          setNavState((prev) => (prev.tab === 'public_home' ? { ...prev, tab: 'login' } : prev));
+        }
+      })
+      .catch(() => {});
+
     return () => {
       window.removeEventListener('popstate', handleUrlChange);
       window.removeEventListener('hashchange', handleUrlChange);
+      window.removeEventListener('nagah-navigate', handleExplicitNav);
     };
   }, []);
 

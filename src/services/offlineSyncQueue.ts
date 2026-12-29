@@ -70,7 +70,7 @@ function stableHash(input: string): string {
 
 export function buildIdempotencyKey(endpoint: string, method: string, body: any): string {
   if (body && typeof body === 'object') {
-    const explicit = body.idempotencyKey || body.clientRequestId || body.receiptNumber;
+    const explicit = body.operationId || body.idempotencyKey || body.clientRequestId || body.receiptNumber;
     if (explicit) {
       return `${method.toUpperCase()}:${endpoint}:${String(explicit)}`;
     }

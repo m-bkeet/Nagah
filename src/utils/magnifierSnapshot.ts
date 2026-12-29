@@ -21,13 +21,31 @@ export async function captureViewportForMagnifier(): Promise<MagnifierSnapshotRe
   const vw = Math.max(1, window.innerWidth);
   const vh = Math.max(1, window.innerHeight);
 
-  // 1. Prefer native Electron desktop screen capture when available (covers OS, PDFs, Office, Browser)
+  // 1. Prefer native Electron webContents.capturePage() for exact CSS-pixel & HiDPI alignment with zero monitor offset!
+  //    Temporarily hide [data-magnifier-ignore="true"] (lens & floating orb) for a single frame so the lens never captures itself.
   try {
     const desktopBridge = (window as any).nagahDesktop;
-    if (desktopBridge && typeof desktopBridge.captureScreenSnapshot === 'function') {
-      const res = await desktopBridge.captureScreenSnapshot();
+    if (desktopBridge && typeof desktopBridge.capturePageSnapshot === 'function') {
+      const ignoredNodes = Array.from(document.querySelectorAll('[data-magnifier-ignore="true"]')) as HTMLElement[];
+      const prevVis = ignoredNodes.map((el) => el.style.visibility);
+      ignoredNodes.forEach((el) => {
+        el.style.visibility = 'hidden';
+      });
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      let res: any = null;
+      try {
+        res = await desktopBridge.capturePageSnapshot();
+      } finally {
+        ignoredNodes.forEach((el, i) => {
+          el.style.visibility = prevVis[i] || '';
+        });
+      }
       if (res && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image/')) {
-        return { dataUrl: res.dataUrl, width: vw, height: vh };
+        return {
+          dataUrl: res.dataUrl,
+          width: vw,
+          height: vh
+        };
       }
     }
   } catch {

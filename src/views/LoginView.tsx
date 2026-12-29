@@ -1,5 +1,12 @@
-import React, { useRef, useState, Suspense, lazy } from 'react';
+import React, { useEffect, useRef, useState, Suspense, lazy } from 'react';
 import { useAuth } from '../context/AuthContext';
+import {
+  clearExplicitOwnerSignOut,
+  getSavedOwnerUsername,
+  isTrustedOwnerDeviceSync,
+  purgeLegacyUntrustedOwnerFlags,
+  verifyTrustedOwnerDeviceLive
+} from '../utils/trustedOwnerDevice';
 import { useTheme } from '../context/ThemeContext';
 import { useCenter } from '../context/CenterContext';
 import { 
@@ -44,16 +51,44 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
   
   const isDeviceUnlocked = () =>
     sessionStorage.getItem('nagah_admin_passcode_unlocked') === 'true' ||
-    localStorage.getItem('nagah_admin_trusted_device') === 'true';
+    isTrustedOwnerDeviceSync();
 
+  const [isTrustedOwnerDevice, setIsTrustedOwnerDevice] = useState<boolean>(() => isTrustedOwnerDeviceSync());
   const [isPasscodeUnlocked, setIsPasscodeUnlocked] = useState(isDeviceUnlocked);
   const [showPasscodeModal, setShowPasscodeModal] = useState(() => !isDeviceUnlocked());
 
-  // Admin form state
-  const [username, setUsername] = useState('');
+  // Admin form state — prefilled ONLY on verified Trusted Owner Devices (zero saved owner username on lab/trainer/external devices)
+  const [username, setUsername] = useState<string>(() => (isTrustedOwnerDeviceSync() ? getSavedOwnerUsername() : ''));
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [enrollOwnerDevice, setEnrollOwnerDevice] = useState<boolean>(() => isTrustedOwnerDeviceSync());
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    purgeLegacyUntrustedOwnerFlags();
+    let mounted = true;
+    verifyTrustedOwnerDeviceLive()
+      .then((trust) => {
+        if (!mounted) return;
+        setIsTrustedOwnerDevice(trust.isTrustedOwnerDevice);
+        if (trust.isTrustedOwnerDevice) {
+          setIsPasscodeUnlocked(true);
+          setShowPasscodeModal(false);
+          setEnrollOwnerDevice(true);
+          if (trust.savedOwnerUsername) {
+            setUsername((prev) => prev || trust.savedOwnerUsername);
+          }
+          setTimeout(() => {
+            passwordInputRef.current?.focus();
+          }, 60);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -88,7 +123,8 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
     setError('');
     setIsLoading(true);
     try {
-      const res = await login(username.trim(), password, rememberMe);
+      clearExplicitOwnerSignOut();
+      const res = await login(username.trim(), password, rememberMe, enrollOwnerDevice);
       if (!res.success) {
         setError(res.message || 'بيانات الدخول غير صحيحة، يرجى التحقق وإعادة المحاولة');
       }
@@ -239,14 +275,21 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleAdminSubmit} className="space-y-4">
+              <form name="nagah_owner_login" action="/login" method="post" onSubmit={handleAdminSubmit} className="space-y-4">
+                {isTrustedOwnerDevice && (
+                  <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                    <span>✅ جهاز مالك موثوق — تم تخطي الممر السري وتعبئة الحساب تلقائياً</span>
+                  </div>
+                )}
                 <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5 text-xs">
+                  <label htmlFor="nagah-login-username" className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5 text-xs">
                     اسم المستخدم أو كود الحساب
                   </label>
                   <div className="relative">
                     <User className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
                     <input
+                      id="nagah-login-username"
+                      name="username"
                       type="text"
                       required
                       value={username}
@@ -259,12 +302,15 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5 text-xs">
+                  <label htmlFor="nagah-login-password" className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5 text-xs">
                     كلمة المرور
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
                     <input
+                      ref={passwordInputRef}
+                      id="nagah-login-password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={password}
@@ -283,30 +329,46 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-0.5">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded text-amber-500 focus:ring-amber-500 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
-                    />
-                    <span className="text-[11px] text-slate-700 dark:text-slate-300 font-bold">
-                      تذكر الجلسة على هذا الجهاز
-                    </span>
-                  </label>
+                <div className="space-y-2 pt-0.5">
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => setRememberMe(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded text-amber-500 focus:ring-amber-500 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+                      />
+                      <span className="text-[11px] text-slate-700 dark:text-slate-300 font-bold">
+                        تذكر الجلسة على هذا الجهاز
+                      </span>
+                    </label>
 
-                  <button
-                    type="button"
-                    onClick={() => setAlwaysRequireLogin(!alwaysRequireLogin)}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition-colors ${
-                      alwaysRequireLogin
-                        ? 'text-amber-800 bg-amber-100'
-                        : 'text-slate-500 hover:text-slate-700'
-                    }`}
-                  >
-                    {alwaysRequireLogin ? '🔒 قفل أمني مفعل' : '🔓 قفل أمني عادي'}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setAlwaysRequireLogin(!alwaysRequireLogin)}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition-colors ${
+                        alwaysRequireLogin
+                          ? 'text-amber-800 bg-amber-100'
+                          : 'text-slate-500 hover:text-slate-700'
+                      }`}
+                    >
+                      {alwaysRequireLogin ? '🔒 قفل أمني مفعل' : '🔓 قفل أمني عادي'}
+                    </button>
+                  </div>
+
+                  {!isTrustedOwnerDevice && (
+                    <label className="flex items-center gap-2 cursor-pointer select-none bg-amber-50/70 dark:bg-slate-800/60 px-2.5 py-1.5 rounded-xl border border-amber-200/80 dark:border-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={enrollOwnerDevice}
+                        onChange={(e) => setEnrollOwnerDevice(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded text-amber-500 focus:ring-amber-500 border-slate-300"
+                      />
+                      <span className="text-[10.5px] text-slate-700 dark:text-slate-300 font-bold">
+                        اعتماد هذا الجهاز كجهاز مالك رئيسي موثوق (دخول مباشر بدون الممر السري)
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 <button
