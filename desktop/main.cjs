@@ -113,24 +113,253 @@ function getLogoDataUri() {
   return '';
 }
 
-function showSplashScreen(statusText = 'جاري تشغيل منصة النجاح للتدريب والاستشارات...') {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+function buildPearlSplashHtml({
+  statusText = 'جاري تشغيل منصة النجاح للتدريب والاستشارات...',
+  subStatusText = 'مزامنة محلية فورية (LAN) + سحابية ذكية',
+  port = DEFAULT_PORT,
+  targetLocalUrl = '',
+  fallbackCloudUrl = '',
+  showSkipImmediately = false
+} = {}) {
   const logoUri = getLogoDataUri();
-  const html = `<!doctype html>
+  const safeStatus = String(statusText || '').replace(/[<>]/g, '');
+  const safeSub = String(subStatusText || '').replace(/[<>]/g, '');
+  const safeLocalUrl = String(targetLocalUrl || '').replace(/['"<>\\]/g, '');
+  const safeCloudUrl = String(fallbackCloudUrl || '').replace(/['"<>\\]/g, '');
+
+  return `<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
-  body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center; font-family:"Segoe UI",Tahoma,sans-serif; background:radial-gradient(circle at top,#1e293b,#0b1120 70%); color:#f8fafc; overflow:hidden; }
-  .card { text-align:center; padding:36px 44px; border-radius:28px; background:rgba(15,23,42,0.85); border:1px solid rgba(245,158,11,0.35); box-shadow:0 24px 60px rgba(0,0,0,0.45); max-width:440px; }
-  .logo { width:112px; height:112px; border-radius:50%; background:#fff; padding:6px; border:3px solid #f59e0b; box-shadow:0 0 35px rgba(245,158,11,0.35); object-fit:contain; margin:0 auto 18px; display:block; }
-  h1 { margin:0 0 8px; font-size:21px; font-weight:800; color:#fef3c7; }
-  p { margin:0 0 20px; font-size:13px; color:#cbd5e1; }
-  .spin { width:34px; height:34px; border:3.5px solid rgba(245,158,11,0.2); border-top-color:#f59e0b; border-radius:50%; animation:sp .85s linear infinite; margin:0 auto; }
-  @keyframes sp { to { transform:rotate(360deg); } }
-</style></head><body><div class="card">
-  ${logoUri ? `<img class="logo" src="${logoUri}" alt="النجاح">` : ''}
-  <h1>النجاح للتدريب والاستشارات</h1>
-  <p>${statusText}</p>
-  <div class="spin"></div>
-</div></body></html>`;
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+    font-family: "Segoe UI", "Cairo", Tahoma, sans-serif;
+    color: #0f172a;
+    background:
+      radial-gradient(circle at 18% 18%, rgba(245, 158, 11, 0.10) 0%, rgba(245, 158, 11, 0) 46%),
+      radial-gradient(circle at 82% 20%, rgba(124, 58, 237, 0.09) 0%, rgba(124, 58, 237, 0) 48%),
+      radial-gradient(circle at 50% 85%, rgba(14, 165, 233, 0.07) 0%, rgba(14, 165, 233, 0) 50%),
+      linear-gradient(160deg, #ffffff 0%, #faf8ff 48%, #f1f5f9 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .pearl-card {
+    position: relative;
+    text-align: center;
+    padding: 38px 46px 32px;
+    border-radius: 30px;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(226, 232, 240, 0.95);
+    box-shadow:
+      0 24px 60px -12px rgba(15, 23, 42, 0.08),
+      0 8px 24px -6px rgba(124, 58, 237, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    max-width: 460px;
+    width: calc(100% - 36px);
+  }
+  .orbital-stage {
+    position: relative;
+    width: 146px;
+    height: 146px;
+    margin: 0 auto 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .orbit-ring-outer {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1.75px solid rgba(245, 158, 11, 0.20);
+    border-top-color: #d97706;
+    border-right-color: rgba(245, 158, 11, 0.55);
+    box-shadow: 0 0 24px rgba(245, 158, 11, 0.10);
+    animation: orbitCw 5.6s linear infinite;
+  }
+  .orbit-ring-outer::after {
+    content: "";
+    position: absolute;
+    top: 11px;
+    right: 17px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+  }
+  .orbit-ring-inner {
+    position: absolute;
+    inset: 13px;
+    border-radius: 50%;
+    border: 1.5px dashed rgba(124, 58, 237, 0.28);
+    border-bottom-color: #7c3aed;
+    border-left-color: rgba(124, 58, 237, 0.55);
+    animation: orbitCcw 4.2s linear infinite;
+  }
+  .orbit-ring-inner::after {
+    content: "";
+    position: absolute;
+    bottom: 8px;
+    left: 14px;
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 50%;
+    background: #7c3aed;
+    box-shadow: 0 0 8px rgba(124, 58, 237, 0.45);
+  }
+  .emblem-shell {
+    position: relative;
+    z-index: 2;
+    width: 98px;
+    height: 98px;
+    border-radius: 50%;
+    background: #ffffff;
+    padding: 6px;
+    border: 2px solid rgba(245, 158, 11, 0.42);
+    box-shadow:
+      0 10px 26px rgba(15, 23, 42, 0.08),
+      0 0 0 5px rgba(255, 251, 235, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .emblem-img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: contain;
+    display: block;
+  }
+  .emblem-fallback {
+    font-size: 26px;
+    font-weight: 900;
+    color: #d97706;
+  }
+  .badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(254, 243, 199, 0.75), rgba(243, 232, 255, 0.70));
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    color: #92400e;
+    font-size: 11px;
+    font-weight: 800;
+    margin-bottom: 10px;
+  }
+  .badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  }
+  h1 {
+    margin: 0 0 7px;
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: -0.2px;
+    color: #0f172a;
+  }
+  .status {
+    margin: 0 0 6px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #334155;
+    line-height: 1.55;
+  }
+  .sub {
+    margin: 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #64748b;
+  }
+  .actions {
+    margin-top: 18px;
+    display: ${showSkipImmediately ? 'flex' : 'none'};
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .actions.visible { display: flex; }
+  button {
+    border: 1px solid rgba(203, 213, 225, 0.9);
+    border-radius: 12px;
+    padding: 8px 16px;
+    font-family: inherit;
+    font-weight: 800;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    border-color: rgba(217, 119, 6, 0.4);
+    color: #ffffff;
+    box-shadow: 0 6px 16px -4px rgba(217, 119, 6, 0.35);
+  }
+  .btn-primary:hover { filter: brightness(1.04); }
+  .btn-ghost {
+    background: #ffffff;
+    color: #334155;
+  }
+  .btn-ghost:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
+  @keyframes orbitCw { to { transform: rotate(360deg); } }
+  @keyframes orbitCcw { to { transform: rotate(-360deg); } }
+</style></head><body>
+  <div class="pearl-card">
+    <div class="orbital-stage">
+      <div class="orbit-ring-outer"></div>
+      <div class="orbit-ring-inner"></div>
+      <div class="emblem-shell">
+        ${logoUri ? `<img class="emblem-img" src="${logoUri}" alt="النجاح">` : `<span class="emblem-fallback">ن</span>`}
+      </div>
+    </div>
+    <div class="badge-pill"><span class="badge-dot"></span><span>بيئة النجاح الذكية • LAN + Cloud</span></div>
+    <h1>النجاح للتدريب والاستشارات</h1>
+    <p class="status" id="splashStatus">${safeStatus}</p>
+    <p class="sub">${safeSub}</p>
+    <div class="actions" id="splashActions">
+      ${safeCloudUrl ? `<button class="btn-primary" onclick="window.location.replace('${safeCloudUrl}')">المتابعة فورا للمنصة ←</button>` : ''}
+      <button class="btn-ghost" onclick="window.nagahDesktop?.switchMode('hybrid')">تحديث الاتصال المحلي</button>
+    </div>
+  </div>
+  <script>
+    (function(){
+      var actionsEl = document.getElementById('splashActions');
+      ${!showSkipImmediately ? `setTimeout(function(){ if (actionsEl) actionsEl.classList.add('visible'); }, 2200);` : ''}
+      var localTarget = '${safeLocalUrl}';
+      var portNum = ${Number(port) || 3000};
+      if (localTarget) {
+        var poll = setInterval(function(){
+          fetch('http://127.0.0.1:' + portNum + '/api/health', { cache: 'no-store' })
+            .then(function(r){
+              if (r && r.ok) {
+                clearInterval(poll);
+                window.location.replace(localTarget);
+              }
+            })
+            .catch(function(){});
+        }, 450);
+      }
+    })();
+  </script>
+</body></html>`;
+}
+
+function showSplashScreen(statusText = 'جاري تهيئة منصة النجاح للتدريب والاستشارات...', opts = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const html = buildPearlSplashHtml({ statusText, ...(opts || {}) });
   mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {});
 }
 
@@ -311,14 +540,18 @@ function probeUrlHealth(baseUrl, timeoutMs = 2000) {
   });
 }
 
-function checkHealth(port) {
-  return probeUrlHealth(`http://127.0.0.1:${port}`, 1500);
+function checkHealth(port, timeoutMs = 650) {
+  return probeUrlHealth(`http://127.0.0.1:${port}`, timeoutMs);
 }
 
-async function discoverExistingLocalOrLanServer(port) {
+async function discoverExistingLocalOrLanServer(port, timeoutMs = 500) {
+  // Fast loopback short-circuit (<50ms when local server is already warm)
+  if (await probeUrlHealth(`http://127.0.0.1:${port}`, Math.min(380, timeoutMs))) {
+    return `http://127.0.0.1:${port}`;
+  }
   const hubState = readHubState();
   const candidates = [];
-  const seen = new Set();
+  const seen = new Set([`http://127.0.0.1:${port}`]);
   const add = (u) => {
     const clean = String(u || '').trim().replace(/\/+$/, '');
     if (!clean || seen.has(clean) || isDeadEphemeralUrl(clean)) return;
@@ -329,24 +562,24 @@ async function discoverExistingLocalOrLanServer(port) {
     add(hubState.lastWorkingServerUrl);
   }
   add(`http://localhost:${port}`);
-  add(`http://127.0.0.1:${port}`);
   for (const ip of getLanIps()) {
     add(`http://${ip}:${port}`);
   }
-  for (const url of candidates) {
-    if (await probeUrlHealth(url, 1200)) {
-      return url;
-    }
-  }
-  return null;
+  if (candidates.length === 0) return null;
+
+  // Probe remaining LAN candidates in parallel so multi-adapter PCs never stall startup
+  const results = await Promise.all(
+    candidates.map(async (url) => ((await probeUrlHealth(url, timeoutMs)) ? url : null))
+  );
+  return results.find(Boolean) || null;
 }
 
 async function waitForServer(port, timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    if (await checkHealth(port)) return true;
+    if (await checkHealth(port, 550)) return true;
     if (!serverProcess) return false;
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 120));
   }
   return false;
 }
@@ -423,7 +656,22 @@ async function startLocalServer(port) {
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
-  serverProcess.stdout?.on('data', (d) => console.log('[LocalServer]', d.toString().trim()));
+  let resolveStdoutReady = null;
+  const stdoutReadyPromise = new Promise((resolve) => {
+    resolveStdoutReady = resolve;
+  });
+
+  serverProcess.stdout?.on('data', (d) => {
+    const line = d.toString().trim();
+    console.log('[LocalServer]', line);
+    if (resolveStdoutReady && /running on port/i.test(line)) {
+      const fn = resolveStdoutReady;
+      resolveStdoutReady = null;
+      checkHealth(port, 450).then((healthy) => {
+        if (healthy) fn(true);
+      });
+    }
+  });
   serverProcess.stderr?.on('data', (d) => {
     const txt = d.toString().trim();
     if (txt) lastServerError = txt.slice(0, 300);
@@ -433,9 +681,14 @@ async function startLocalServer(port) {
     console.log(`[LocalServer] exited with code ${code}`);
     serverReady = false;
     serverProcess = null;
+    if (resolveStdoutReady) {
+      const fn = resolveStdoutReady;
+      resolveStdoutReady = null;
+      fn(false);
+    }
   });
 
-    const ok = await waitForServer(port, 60000);
+    const ok = await Promise.race([waitForServer(port, 60000), stdoutReadyPromise]);
     serverReady = ok;
     return ok
       ? { ok: true }
@@ -472,10 +725,19 @@ async function navigateToActiveMode() {
   const cloudTarget = isDeadEphemeralUrl(rawCloud) ? DEFAULT_CLOUD_URL : rawCloud;
   const port = cfg.port || DEFAULT_PORT;
 
+  const localBase = `http://127.0.0.1:${port}`;
+  const localViewUrl = buildViewUrl(localBase, cfg.defaultView);
+  const cloudViewUrl = buildViewUrl(cloudTarget || DEFAULT_CLOUD_URL, cfg.defaultView);
+
   if (cfg.mode === 'cloud') {
     // Start local LAN server silently in background so lab PCs on http://<LAN_IP>:3000/lab work zero-touch
     startLocalServer(port).catch(() => {});
-    showSplashScreen('جاري التحقق السريع من المنصة السحابية...');
+    showSplashScreen('جاري الاتصال السريع بالمنصة السحابية...', {
+      subStatusText: 'يتم تهيئة سيرفر المعمل المحلي في الخلفية تلقائياً',
+      port,
+      targetLocalUrl: '',
+      fallbackCloudUrl: cloudViewUrl
+    });
     const cloudCandidates = [];
     const seenCloud = new Set();
     const pushCloud = (u) => {
@@ -489,7 +751,7 @@ async function navigateToActiveMode() {
     }
     pushCloud(DEFAULT_CLOUD_URL);
     for (const candidate of cloudCandidates) {
-      const cloudReachable = await probeUrlHealth(candidate, 2200);
+      const cloudReachable = await probeUrlHealth(candidate, 1800);
       if (cloudReachable) {
         writeHubState({ lastWorkingServerUrl: candidate, lastWorkingChannel: 'cloud' });
         await mainWindow.loadURL(buildViewUrl(candidate, cfg.defaultView));
@@ -497,7 +759,7 @@ async function navigateToActiveMode() {
       }
     }
     // Silent fallback to local LAN server
-    const existingLan = await discoverExistingLocalOrLanServer(port);
+    const existingLan = await discoverExistingLocalOrLanServer(port, 500);
     if (existingLan) {
       serverReady = true;
       writeHubState({ lastWorkingServerUrl: existingLan, lastWorkingChannel: 'local' });
@@ -506,8 +768,8 @@ async function navigateToActiveMode() {
     }
   }
 
-  // If the local or LAN server is already healthy, navigate immediately without flicker or splash
-  const existingLocal = await discoverExistingLocalOrLanServer(port);
+  // Fast parallel check (<450ms): if the local or LAN server is already warm, enter immediately without splash delay
+  const existingLocal = await discoverExistingLocalOrLanServer(port, 450);
   if (existingLocal) {
     serverReady = true;
     writeHubState({ lastWorkingServerUrl: existingLocal, lastWorkingChannel: 'local' });
@@ -518,48 +780,59 @@ async function navigateToActiveMode() {
   const isHybrid = cfg.mode !== 'local';
   showSplashScreen(
     isHybrid
-      ? 'جاري تشغيل الوضع المزدوج (سيرفر المعمل المحلي LAN + المزامنة السحابية)...'
-      : 'جاري تشغيل السيرفر المحلي (LAN) داخل السنتر...'
+      ? 'جاري تشغيل الوضع المزدوج (LAN + المزامنة السحابية)...'
+      : 'جاري تشغيل السيرفر المحلي (LAN) داخل المركز...',
+    {
+      subStatusText: isHybrid
+        ? 'حفظ محلي فوري مع مزامنة تفاضلية تلقائية بالخلفية'
+        : 'تشغيل محلي فائق السرعة بدون استهلاك حصة السحابة',
+      port,
+      targetLocalUrl: localViewUrl,
+      fallbackCloudUrl: isHybrid ? cloudViewUrl : ''
+    }
   );
-  const res = await startLocalServer(port);
-  if (res.ok || (await checkHealth(port))) {
+
+  // Kick off local LAN server + sync non-blockingly with a crisp 3.8s fast-startup budget
+  const bootPromise = startLocalServer(port);
+  bootPromise.catch(() => {});
+  const fastBootResult = await Promise.race([
+    bootPromise,
+    new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), 3800))
+  ]);
+
+  if ((fastBootResult && fastBootResult.ok) || (await checkHealth(port, 450))) {
     serverReady = true;
-    const localBase = `http://127.0.0.1:${port}`;
     writeHubState({ lastWorkingServerUrl: localBase, lastWorkingChannel: 'local' });
-    await mainWindow.loadURL(buildViewUrl(localBase, cfg.defaultView));
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.loadURL(localViewUrl);
+    }
     return;
   }
 
-  // Never show an intrusive OS timeout popup dialog — render a clean inline retry view that auto-connects when ready
-  const logoUri = getLogoDataUri();
-  const safeErr = String(res.error || 'جاري إعادة محاولة تشغيل السيرفر المحلي...').replace(/[<>]/g, '');
-  const html = `<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
-  body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center; font-family:"Segoe UI",Tahoma,sans-serif; background:radial-gradient(circle at top,#1e293b,#0b1120 70%); color:#f8fafc; }
-  .card { text-align:center; padding:32px 38px; border-radius:24px; background:rgba(15,23,42,0.92); border:1px solid rgba(245,158,11,0.4); box-shadow:0 24px 60px rgba(0,0,0,0.45); max-width:440px; }
-  .logo { width:92px; height:92px; border-radius:50%; background:#fff; padding:4px; border:3px solid #f59e0b; margin:0 auto 14px; display:block; }
-  h1 { margin:0 0 8px; font-size:18px; font-weight:800; color:#fef3c7; }
-  p { margin:0 0 18px; font-size:12.5px; color:#cbd5e1; line-height:1.6; }
-  .btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-  button { border:none; border-radius:12px; padding:10px 18px; font-family:inherit; font-weight:700; font-size:13px; cursor:pointer; }
-  .p { background:#f59e0b; color:#0f172a; }
-  .s { background:rgba(255,255,255,0.12); color:#fff; }
-</style></head><body><div class="card">
-  ${logoUri ? `<img class="logo" src="${logoUri}" alt="النجاح">` : ''}
-  <h1>جاري تجهيز السيرفر المحلي (LAN)...</h1>
-  <p>${safeErr}</p>
-  <div class="btns">
-    <button class="p" onclick="window.nagahDesktop?.switchMode('hybrid')">إعادة المحاولة الآن</button>
-    <button class="s" onclick="window.nagahDesktop?.switchMode('cloud')">فتح الوضع السحابي مؤقتاً</button>
-  </div>
-</div><script>
-  setInterval(function(){
-    fetch('http://127.0.0.1:${port}/api/health').then(function(r){
-      if(r.ok) window.location.href = '${buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView)}';
-    }).catch(function(){});
-  }, 2000);
-</script></body></html>`;
-  mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {});
+  // If LAN cold-start is still warming up in background:
+  // In hybrid mode, enter the app immediately via Cloud URL if reachable so the user never waits,
+  // while local LAN server finishes starting silently in the background!
+  if (isHybrid && (await probeUrlHealth(cloudTarget || DEFAULT_CLOUD_URL, 1500))) {
+    const targetCloud = cloudTarget || DEFAULT_CLOUD_URL;
+    writeHubState({ lastWorkingServerUrl: targetCloud, lastWorkingChannel: 'cloud' });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.loadURL(buildViewUrl(targetCloud, cfg.defaultView));
+    }
+    return;
+  }
+
+  // Otherwise keep the luminous Pearl screen active with live 450ms health auto-redirect + instant skip controls
+  const safeErr =
+    fastBootResult && !fastBootResult.timedOut && fastBootResult.error
+      ? String(fastBootResult.error)
+      : 'يتم استكمال تهيئة السيرفر المحلي في الخلفية... سيدخل التطبيق تلقائياً فور الجاهزية.';
+  showSplashScreen(safeErr, {
+    subStatusText: 'يمكنك الانتظار ثواني للدخول التلقائي أو المتابعة عبر الخيارات بالأسفل',
+    port,
+    targetLocalUrl: localViewUrl,
+    fallbackCloudUrl: cloudViewUrl,
+    showSkipImmediately: true
+  });
 }
 
 function openSettingsWindow() {
