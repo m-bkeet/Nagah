@@ -59,6 +59,9 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
     ipcRenderer.on('nagah:trainer-action', handler);
     return () => ipcRenderer.removeListener('nagah:trainer-action', handler);
   },
+  googleOAuthAvailable: () => ipcRenderer.invoke('nagah:google-oauth-available'),
+  googleOAuthLoopback: (scopes) => ipcRenderer.invoke('nagah:google-oauth-loopback', scopes),
+  flushSyncNow: (reason) => ipcRenderer.invoke('nagah:flush-sync', reason),
   downloadFile: (opts) => ipcRenderer.invoke('nagah:download-file', opts),
   onDownloadProgress: (cb) => {
     const handler = (_event, payload) => {

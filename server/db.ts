@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import os from 'os';
 import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart, syncWallPostsBatchToFirestore, isFirestoreReadBlocked, isFirestoreWriteBlocked } from './firestoreStorage';
 import { optimizeEmbeddedMediaInObject } from './mediaStorage';
+import { localFirstSyncEngine } from './localFirstSyncEngine';
 import {
   buildGroupSessionCountsByTrainer,
   computePaymentTrainerAllocation
@@ -4519,6 +4520,7 @@ class DatabaseManager {
           (this.data.settings as any)._lastRemoteSyncMetaTime = this.lastRemoteSyncMetaTime;
         }
       }
+      localFirstSyncEngine.markCollectionsSynced(flushed, failed, 'dirty_flush');
 
       if (failed.length > 0 || this.dirtyCollections.size > 0 || this.pendingWallSync) {
         this.dirtyFlushRetryCount++;
@@ -5705,7 +5707,7 @@ class DatabaseManager {
     this.saveDataDirect(this.data);
   }
 
-  public scheduleLocalSave(delayMs = 500) {
+  public scheduleLocalSave(delayMs = 350) {
     this.lastLocalMutationTime = Date.now();
     if (this.saveTimeout) {
       clearTimeout(this.saveTimeout);
@@ -5714,6 +5716,68 @@ class DatabaseManager {
       this.saveTimeout = null;
       this.saveDataDirect(this.data, false, true).catch(() => {});
     }, delayMs);
+  }
+
+  public async flushLocalAndDeltaSync(options: {
+    reason?: string;
+    timeoutMs?: number;
+    syncCloud?: boolean;
+  } = {}): Promise<{
+    localSaved: boolean;
+    flushed: string[];
+    failed: string[];
+    timedOut: boolean;
+  }> {
+    const reason = options.reason || 'lifecycle_flush';
+    const timeoutMs = Math.max(500, Math.min(8000, Number(options.timeoutMs) || 2800));
+    let localSaved = false;
+    try {
+      await this.saveDataDirect(this.data, true, true);
+      localFirstSyncEngine.recordLocalSaveTimestamp();
+      localSaved = true;
+    } catch {}
+
+    if (options.syncCloud === false) {
+      return { localSaved, flushed: [], failed: [], timedOut: false };
+    }
+
+    // Re-queue any pending collections from persistent syncOutbox so crash-recovered deltas flush too
+    for (const col of localFirstSyncEngine.getPendingCollections()) {
+      if (col === 'wallPosts') {
+        this.pendingWallSync = true;
+      } else if (CORE_COLLECTION_SET.has(col)) {
+        this.dirtyCollections.add(col);
+      }
+    }
+
+    if (this.dirtyCollections.size === 0 && !this.pendingWallSync) {
+      return { localSaved, flushed: [], failed: [], timedOut: false };
+    }
+
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const result = await Promise.race([
+        this.flushDirtyCollectionsToCloud(),
+        new Promise<{ flushed: string[]; failed: string[]; totalWrites: number }>((resolve) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve({ flushed: [], failed: [], totalWrites: 0 });
+          }, timeoutMs);
+        })
+      ]);
+      if (result.flushed.length > 0 || result.failed.length > 0) {
+        localFirstSyncEngine.markCollectionsSynced(result.flushed, result.failed, reason);
+      }
+      return {
+        localSaved,
+        flushed: result.flushed,
+        failed: result.failed,
+        timedOut
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   public async save() {
@@ -5768,6 +5832,7 @@ class DatabaseManager {
       // Write atomic temp file then replace main
       fs.writeFileSync(tempFile, jsonStr, 'utf-8');
       fs.renameSync(tempFile, DB_FILE);
+      localFirstSyncEngine.recordLocalSaveTimestamp();
 
       // Save secondary backup cleanly (throttled every 30s unless immediate or missing to avoid doubling synchronous disk I/O)
       if (!isServerless) {

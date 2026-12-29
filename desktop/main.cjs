@@ -6,6 +6,7 @@ const http = require('http');
 const https = require('https');
 const dgram = require('dgram');
 const { spawn } = require('child_process');
+const { runGoogleOAuthLoopback, isLoopbackOAuthConfigured } = require('./googleOAuthLoopback.cjs');
 
 let autoUpdater = null;
 try {
@@ -142,6 +143,57 @@ let laserPollTimer = null;
 let serverProcess = null;
 let serverReady = false;
 let lastServerError = '';
+let lastBlurSyncFlushMs = 0;
+let isQuittingAfterSync = false;
+
+function flushLocalServerSync(reason = 'lifecycle', timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const cfg = readConfig();
+    const port = cfg.port || DEFAULT_PORT;
+    const payload = JSON.stringify({ reason, timeoutMs: Math.max(500, timeoutMs - 250) });
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), timeoutMs);
+    try {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: '/api/sync/flush',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload)
+          },
+          timeout: timeoutMs
+        },
+        (res) => {
+          res.resume();
+          clearTimeout(timer);
+          done(res.statusCode >= 200 && res.statusCode < 300);
+        }
+      );
+      req.on('error', () => {
+        clearTimeout(timer);
+        done(false);
+      });
+      req.on('timeout', () => {
+        req.destroy();
+        clearTimeout(timer);
+        done(false);
+      });
+      req.write(payload);
+      req.end();
+    } catch {
+      clearTimeout(timer);
+      done(false);
+    }
+  });
+}
 
 function readConfig() {
   try {
@@ -966,7 +1018,13 @@ async function triggerUpdateCheck(manual = false) {
 function registerIpc() {
   ipcMain.handle('nagah:get-config', () => {
     const cfg = readConfig();
-    return { ...cfg, hasPin: Boolean(cfg.settingsPin), settingsPin: undefined };
+    return {
+      ...cfg,
+      hasPin: Boolean(cfg.settingsPin),
+      settingsPin: undefined,
+      hasGoogleDesktopOAuth: Boolean(cfg.googleDesktopClientId),
+      googleDesktopClientSecret: undefined
+    };
   });
   ipcMain.handle('nagah:verify-pin', (_e, pin) => {
     const normalizeDigits = (v) =>
@@ -995,7 +1053,13 @@ function registerIpc() {
     }
     const updated = writeConfig(safePatch);
     buildAppMenu();
-    return { ...updated, hasPin: Boolean(updated.settingsPin), settingsPin: undefined };
+    return {
+      ...updated,
+      hasPin: Boolean(updated.settingsPin),
+      settingsPin: undefined,
+      hasGoogleDesktopOAuth: Boolean(updated.googleDesktopClientId),
+      googleDesktopClientSecret: undefined
+    };
   });
   ipcMain.handle('nagah:get-network-info', () => {
     const cfg = readConfig();
@@ -1055,6 +1119,49 @@ function registerIpc() {
     const safe = normalizeUrl(url);
     if (safe) shell.openExternal(safe);
     return true;
+  });
+  ipcMain.handle('nagah:flush-sync', async (_e, reason) => {
+    const ok = await flushLocalServerSync(String(reason || 'ipc_manual'), 3000);
+    return { ok };
+  });
+  // Optional Google Drive loopback OAuth (Desktop client). Opt-in: needs NAGAH_DESKTOP_GOOGLE_CLIENT_ID or config.googleDesktopClientId.
+  const resolveDesktopGoogleClient = () => {
+    const cfg = readConfig();
+    let localOverride = {};
+    try {
+      const localCfgPath = path.join(__dirname, '..', 'nagah-desktop-config.json');
+      if (fs.existsSync(localCfgPath)) {
+        localOverride = JSON.parse(fs.readFileSync(localCfgPath, 'utf8')) || {};
+      }
+    } catch {}
+    return {
+      clientId: String(
+        process.env.NAGAH_DESKTOP_GOOGLE_CLIENT_ID ||
+        cfg.googleDesktopClientId ||
+        localOverride.googleDesktopClientId ||
+        ''
+      ).trim(),
+      clientSecret: String(
+        process.env.NAGAH_DESKTOP_GOOGLE_CLIENT_SECRET ||
+        cfg.googleDesktopClientSecret ||
+        localOverride.googleDesktopClientSecret ||
+        ''
+      ).trim()
+    };
+  };
+  ipcMain.handle('nagah:google-oauth-available', (e) => {
+    if (!mainWindow || e.sender !== mainWindow.webContents) return false;
+    return isLoopbackOAuthConfigured(resolveDesktopGoogleClient().clientId);
+  });
+  ipcMain.handle('nagah:google-oauth-loopback', async (e, scopes) => {
+    if (!mainWindow || e.sender !== mainWindow.webContents) return { ok: false, error: 'forbidden_sender' };
+    const { clientId, clientSecret } = resolveDesktopGoogleClient();
+    return runGoogleOAuthLoopback({
+      clientId,
+      clientSecret,
+      scopes,
+      openExternal: (url) => shell.openExternal(url)
+    });
   });
   ipcMain.handle('nagah:open-student-kiosk', () => {
     const cfg = readConfig();
@@ -1684,8 +1791,14 @@ function createMainWindow() {
   });
 
   // When Admin/Trainer switches to another desktop app (PowerPoint, Chrome, Zoom, Word, PDF)
-  // keep the floating toolbar surfaced over Windows so teaching tools remain 1-click away!
+  // keep the floating toolbar surfaced over Windows so teaching tools remain 1-click away,
+  // and trigger a throttled non-blocking local + delta sync flush!
   mainWindow.on('blur', () => {
+    const now = Date.now();
+    if (serverReady && now - lastBlurSyncFlushMs > 15000) {
+      lastBlurSyncFlushMs = now;
+      flushLocalServerSync('window_blur', 2500).catch(() => {});
+    }
     setTimeout(() => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       if (mainWindow.isFocused()) return;
@@ -1805,13 +1918,26 @@ app.whenReady().then(async () => {
   }, 30 * 60 * 1000);
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (!isQuittingAfterSync && serverReady) {
+    event.preventDefault();
+    isQuittingAfterSync = true;
+    // Bounded 3s flush so pending local writes + Firebase deltas complete without ever hanging shutdown
+    flushLocalServerSync('before_quit', 3000)
+      .catch(() => {})
+      .finally(() => {
+        stopLanDiscoveryResponder();
+        stopLocalServer();
+        app.quit();
+      });
+    return;
+  }
   stopLanDiscoveryResponder();
   stopLocalServer();
 });
 
 app.on('window-all-closed', () => {
-  stopLanDiscoveryResponder();
-  stopLocalServer();
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
 });

@@ -244,8 +244,116 @@ import {
   getEffectiveMasterLease,
   renewMasterGatewayLease
 } from './portalControlStore';
+import {
+  localFirstSyncEngine,
+  inferMutatedCollectionsFromRoute,
+  resolveCanonicalEntityCode,
+  stampConflictMetadata
+} from './localFirstSyncEngine';
 
 export const apiRouter = express.Router();
+
+// Local-First Instant Auto-Save & Delta Outbox Capture Middleware
+// Automatically intercepts successful 2xx mutations across all discovered entity routes,
+// enqueues canonical-code entries in persistent syncOutbox, triggers fast local persistence,
+// and coalesces incremental Firebase delta sync for major academic/financial events.
+apiRouter.use((req: Request, res: Response, next) => {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return next();
+  }
+  const routePath = req.path || req.originalUrl || '';
+  const skipCapture =
+    routePath.startsWith('/auth/login') ||
+    routePath.startsWith('/login') ||
+    routePath.startsWith('/auth/verify') ||
+    routePath.startsWith('/auth/resolve') ||
+    routePath.startsWith('/sync/flush') ||
+    routePath.startsWith('/log-error') ||
+    routePath.startsWith('/kiosk/pulse') ||
+    routePath.startsWith('/agent/heartbeat');
+  if (skipCapture) {
+    return next();
+  }
+
+  let capturedEntity: any = null;
+  const origJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    if (body && typeof body === 'object') {
+      capturedEntity =
+        body.trainee ||
+        body.trainer ||
+        body.group ||
+        body.course ||
+        body.payment ||
+        body.expense ||
+        body.exam ||
+        body.result ||
+        body.certificate ||
+        body.assignment ||
+        body.submission ||
+        body.item ||
+        body.post ||
+        body.notification ||
+        body.entry ||
+        body;
+    }
+    return origJson(body);
+  }) as any;
+
+  res.on('finish', () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    try {
+      const { collections, isMajorEvent, triggerEvent } = inferMutatedCollectionsFromRoute(routePath);
+      if (collections.length === 0) return;
+
+      const op: 'upsert' | 'delete' = method === 'DELETE' ? 'delete' : 'upsert';
+      const bodyObj = req.body && typeof req.body === 'object' ? req.body : {};
+      const entityRef = capturedEntity || bodyObj;
+      const incomingVersion =
+        bodyObj?.version !== undefined && Number.isFinite(Number(bodyObj.version))
+          ? Number(bodyObj.version)
+          : undefined;
+
+      for (const col of collections) {
+        const canonicalCode = resolveCanonicalEntityCode(col, entityRef);
+        const entityId = String(
+          entityRef?.id ||
+            (req.params as any)?.id ||
+            bodyObj?.id ||
+            canonicalCode ||
+            `${col}:delta`
+        );
+        localFirstSyncEngine.enqueueMutation({
+          collection: col,
+          entityId,
+          canonicalCode,
+          operation: op,
+          version: Number(entityRef?.version) || undefined,
+          updatedAt: entityRef?.updatedAt || new Date().toISOString(),
+          triggerEvent,
+          incomingVersion
+        });
+      }
+
+      // Guarantee instant debounced local save (300ms) so abrupt PC shutdown preserves state
+      db.scheduleLocalSave(300);
+
+      // Coalesced incremental Firebase delta sync for major academic/financial events
+      if (isMajorEvent) {
+        const cloudCols = collections.filter((c) => c !== 'wallPosts');
+        if (cloudCols.length > 0) {
+          db.markCollectionsDirty(cloudCols, false).catch(() => {});
+        }
+        if (collections.includes('wallPosts') && typeof (db as any).markWallSyncPending === 'function') {
+          (db as any).markWallSyncPending();
+        }
+      }
+    } catch {}
+  });
+
+  return next();
+});
 
 const authRateLimiter = createRateLimiter(15, 5 * 60 * 1000);
 const passcodeRateLimiter = createRateLimiter(10, 5 * 60 * 1000);
@@ -29461,6 +29569,217 @@ apiRouter.get('/schedules', (_req: Request, res: Response) => {
     code: 200,
     requestId: 'req_' + Math.random().toString(36).slice(2, 9)
   });
+});
+
+// =========================================================================
+// Local-First Instant Auto-Save, Delta Sync Outbox & Student Media Inbox API
+// =========================================================================
+apiRouter.get('/sync/status', requireAuth, (_req: Request, res: Response) => {
+  try {
+    const snapshot = localFirstSyncEngine.getStatusSnapshot(db.getData());
+    return res.json({ success: true, ...snapshot });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'فشل قراءة حالة المزامنة' });
+  }
+});
+
+apiRouter.post('/sync/flush', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const remoteIp = String(req.ip || req.socket?.remoteAddress || '');
+    const isLoopback =
+      remoteIp === '127.0.0.1' ||
+      remoteIp === '::1' ||
+      remoteIp === '::ffff:127.0.0.1';
+    const isAuthorizedUser = Boolean(req.user && LAB_OPERATIONAL_ROLES.includes(req.user.role));
+    if (!isAuthorizedUser && !isLoopback) {
+      return res.status(401).json({ success: false, error: 'Unauthorized sync flush request' });
+    }
+
+    const reason = String(req.body?.reason || 'manual').slice(0, 60);
+    const timeoutMs = Math.max(500, Math.min(6000, Number(req.body?.timeoutMs) || 2800));
+    const syncCloud = req.body?.syncCloud !== false;
+    const result = await db.flushLocalAndDeltaSync({ reason, timeoutMs, syncCloud });
+    const status = localFirstSyncEngine.getStatusSnapshot(db.getData());
+    return res.json({
+      success: true,
+      reason,
+      ...result,
+      outbox: status.outbox,
+      lastLocalSaveAt: status.lastLocalSaveAt,
+      lastCloudFlushAt: status.lastCloudFlushAt
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'فشل تفريغ طابور المزامنة' });
+  }
+});
+
+apiRouter.post('/sync/conflicts/:id/resolve', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
+  try {
+    const resolution = req.body?.resolution === 'mark_synced' ? 'mark_synced' : 'keep_local';
+    const updated = localFirstSyncEngine.resolveConflict(req.params.id, resolution);
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'عنصر التعارض غير موجود' });
+    }
+    if (resolution === 'keep_local') {
+      db.markCollectionsDirty([updated.collection], false).catch(() => {});
+    }
+    return res.json({ success: true, entry: updated });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message });
+  }
+});
+
+// Student Submissions & Media Inbox (Keyed by studentCode + targetCode; heavy binaries staged locally & archived to Google Drive)
+apiRouter.post('/media-inbox/submit', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const {
+      studentCode,
+      studentName,
+      targetCode,
+      targetType,
+      fileName,
+      mimeType,
+      fileBase64,
+      driveFileId,
+      driveWebViewLink,
+      notes
+    } = req.body || {};
+
+    const cleanStudentCode = String(studentCode || (req.user as any)?.code || '').trim().toUpperCase();
+    const cleanTargetCode = String(targetCode || '').trim();
+    const cleanFileName = String(fileName || '').trim();
+    if (!cleanStudentCode || !cleanTargetCode || !cleanFileName) {
+      return res.status(400).json({
+        success: false,
+        error: 'كود الطالب وكود الاختبار/الواجب واسم الملف حقول مطلوبة'
+      });
+    }
+
+    let fileBuffer: Buffer | null = null;
+    let resolvedMime = String(mimeType || '').trim();
+    if (typeof fileBase64 === 'string' && fileBase64.trim()) {
+      const m = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(fileBase64.trim());
+      if (m) {
+        resolvedMime = resolvedMime || m[1];
+        fileBuffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+      } else {
+        fileBuffer = Buffer.from(fileBase64.replace(/\s+/g, ''), 'base64');
+      }
+      if (fileBuffer.length > 35 * 1024 * 1024) {
+        return res.status(413).json({ success: false, error: 'حجم الملف يتجاوز الحد الأقصى (35 ميجابايت)' });
+      }
+    }
+
+    const entry = localFirstSyncEngine.stageStudentMediaItem({
+      studentCode: cleanStudentCode,
+      studentName,
+      targetCode: cleanTargetCode,
+      targetType,
+      fileName: cleanFileName,
+      mimeType: resolvedMime || 'application/octet-stream',
+      fileBuffer,
+      driveFileId: typeof driveFileId === 'string' ? driveFileId.trim() : undefined,
+      driveWebViewLink: typeof driveWebViewLink === 'string' ? driveWebViewLink.trim() : undefined,
+      notes
+    });
+
+    // Store ONLY lightweight metadata reference in homeworkSubmissions (never binary blobs in Firestore)
+    if (entry.targetType === 'assignment' || entry.targetType === 'homework') {
+      const data: any = db.getData();
+      if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
+      const trainee = (data.trainees || []).find(
+        (t: any) => t && String(t.code || '').toUpperCase() === entry.studentCode
+      );
+      const subId = `inbox-sub-${entry.studentCode}-${entry.targetCode}`;
+      const existingIdx = data.homeworkSubmissions.findIndex((s: any) => s && s.id === subId);
+      const record = stampConflictMetadata(
+        {
+          id: subId,
+          traineeId: trainee?.id || entry.studentCode,
+          traineeCode: entry.studentCode,
+          traineeName: entry.studentName || trainee?.fullName || entry.studentCode,
+          assignmentId: entry.targetCode,
+          fileName: entry.fileName,
+          fileSize: entry.sizeBytes,
+          mediaInboxId: entry.id,
+          driveFileId: entry.driveFileId || undefined,
+          fileUrl: entry.driveWebViewLink || `/api/media-inbox/${entry.id}/download`,
+          archiveStatus: entry.archiveStatus,
+          notes: entry.notes || '',
+          status: 'submitted',
+          submittedAt: entry.updatedAt
+        },
+        existingIdx >= 0 ? data.homeworkSubmissions[existingIdx] : undefined
+      );
+      if (existingIdx >= 0) {
+        data.homeworkSubmissions[existingIdx] = { ...data.homeworkSubmissions[existingIdx], ...record };
+      } else {
+        data.homeworkSubmissions.unshift(record);
+      }
+      db.scheduleLocalSave(300);
+      db.markCollectionsDirty(['homeworkSubmissions'], false).catch(() => {});
+    }
+
+    return res.json({ success: true, entry });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'فشل استقبال ملف الطالب' });
+  }
+});
+
+apiRouter.get('/media-inbox', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const items = localFirstSyncEngine.listMediaInbox({
+    studentCode: typeof req.query.studentCode === 'string' ? req.query.studentCode : undefined,
+    targetCode: typeof req.query.targetCode === 'string' ? req.query.targetCode : undefined,
+    status: typeof req.query.status === 'string' ? req.query.status : undefined
+  });
+  return res.json({ success: true, count: items.length, items });
+});
+
+apiRouter.get('/media-inbox/:id/download', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const found = localFirstSyncEngine.getMediaInboxEntryById(req.params.id);
+  if (!found) {
+    return res.status(404).json({ success: false, error: 'الملف غير موجود في صندوق الاستقبال' });
+  }
+  if (found.absolutePath) {
+    res.setHeader('Content-Type', found.entry.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${found.entry.fileName}"`);
+    return res.sendFile(found.absolutePath);
+  }
+  if (found.entry.driveWebViewLink) {
+    return res.redirect(found.entry.driveWebViewLink);
+  }
+  return res.status(404).json({ success: false, error: 'الملف غير متاح محلياً' });
+});
+
+apiRouter.post('/media-inbox/:id/mark-archived', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
+  const { driveFileId, driveWebViewLink } = req.body || {};
+  if (!driveFileId || typeof driveFileId !== 'string') {
+    return res.status(400).json({ success: false, error: 'معرف ملف Google Drive مطلوب' });
+  }
+  const updated = localFirstSyncEngine.markMediaInboxArchived(
+    req.params.id,
+    driveFileId,
+    typeof driveWebViewLink === 'string' ? driveWebViewLink : undefined
+  );
+  if (!updated) {
+    return res.status(404).json({ success: false, error: 'العنصر غير موجود' });
+  }
+
+  // Propagate Drive link onto matching lightweight homeworkSubmission metadata
+  const data: any = db.getData();
+  if (Array.isArray(data.homeworkSubmissions)) {
+    const sub = data.homeworkSubmissions.find((s: any) => s && s.mediaInboxId === updated.id);
+    if (sub) {
+      sub.driveFileId = updated.driveFileId;
+      if (updated.driveWebViewLink) sub.fileUrl = updated.driveWebViewLink;
+      sub.archiveStatus = 'archived_drive';
+      stampConflictMetadata(sub, sub);
+      db.scheduleLocalSave(300);
+      db.markCollectionsDirty(['homeworkSubmissions'], false).catch(() => {});
+    }
+  }
+
+  return res.json({ success: true, entry: updated });
 });
 
 // Mount modular platform extensions (NagahHoot Persistent Quizzes, Windows Lab Agent Hub, Unified Quota Engine, Practice Sync)

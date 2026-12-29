@@ -58,3 +58,6 @@ data/quota_partitions.json
 data/quota-usage.json
 data/migrations_history.json
 data/portal_control.json
+data/sync_outbox.json
+data/media_inbox/
+nagah-desktop-config.json

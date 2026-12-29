@@ -33,6 +33,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "googleOAuthLoopback.cjs",
       "settings.html",
       "floating-toolbar.html",
       "screen-overlay.html",

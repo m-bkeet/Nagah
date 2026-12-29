@@ -1,0 +1,696 @@
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import crypto from 'crypto';
+
+/**
+ * Local-First Instant Auto-Save, Auto-Discovery, Persistent syncOutbox & Student Media Inbox Engine
+ *
+ * - Dynamically discovers ALL entity collections present in the live database (zero hardcoded lock-in).
+ * - Normalizes canonical entity codes (student code, exam code, receipt number, certificate serial, etc.)
+ *   plus `updatedAt` and monotonic `version` for conflict-safe delta sync.
+ * - Persists `syncOutbox` (`pending` | `synced` | `conflict`) atomically on disk so abrupt PC shutdowns
+ *   never lose pending cloud deltas.
+ * - Stages external student submissions/photos/scans in a local Media Inbox keyed by
+ *   `studentCode` + `targetCode`, ready for lightweight metadata sync to Firebase and heavy archiving to Google Drive.
+ */
+
+export type SyncOutboxStatus = 'pending' | 'synced' | 'conflict';
+
+export interface SyncOutboxEntry {
+  id: string;
+  collection: string;
+  entityId: string;
+  canonicalCode: string;
+  operation: 'upsert' | 'delete' | 'collection_delta';
+  version: number;
+  updatedAt: string;
+  status: SyncOutboxStatus;
+  attempts: number;
+  triggerEvent: string;
+  lastError?: string;
+  conflictDetails?: string;
+  createdAt: string;
+  syncedAt?: string;
+}
+
+export interface MediaInboxEntry {
+  id: string;
+  studentCode: string;
+  studentName?: string;
+  targetCode: string;
+  targetType: 'exam' | 'assignment' | 'homework' | 'photo' | 'scan' | 'other';
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  localRelativePath?: string;
+  archiveStatus: 'staged_local' | 'archived_drive';
+  driveFileId?: string;
+  driveWebViewLink?: string;
+  notes?: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string;
+}
+
+const isServerlessRuntime = Boolean(
+  process.env.VERCEL ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME ||
+  process.env.VERCEL_ENV ||
+  process.cwd().startsWith('/var/task') ||
+  process.cwd() === '/'
+);
+
+function getRuntimeDataDir(): string {
+  if (process.env.NAGAH_LOCAL_DATA_DIR && process.env.NAGAH_LOCAL_DATA_DIR.trim()) {
+    return path.resolve(process.env.NAGAH_LOCAL_DATA_DIR.trim());
+  }
+  return isServerlessRuntime ? path.join(os.tmpdir(), 'nagah_data') : path.join(process.cwd(), 'data');
+}
+
+function getOutboxFilePath(): string {
+  return path.join(getRuntimeDataDir(), 'sync_outbox.json');
+}
+
+function getMediaInboxDir(): string {
+  return path.join(getRuntimeDataDir(), 'media_inbox');
+}
+
+function getMediaInboxIndexPath(): string {
+  return path.join(getMediaInboxDir(), 'index.json');
+}
+
+const EPHEMERAL_EXCLUDED_COLLECTIONS = new Set<string>([
+  'deviceCommands',
+  'devices',
+  'auditLogs'
+]);
+
+export const MAJOR_SYNC_COLLECTIONS = new Set<string>([
+  'groups',
+  'exams',
+  'questions',
+  'examResults',
+  'sessionGrades',
+  'payments',
+  'expenses',
+  'trainerSettlements',
+  'ownerWithdrawals',
+  'certificates',
+  'certificateTemplates',
+  'trainerAttestations',
+  'trainees',
+  'trainers',
+  'courses',
+  'attendance',
+  'assignments',
+  'homeworkSubmissions',
+  'notifications',
+  'wallPosts',
+  'portalMessages',
+  'settings'
+]);
+
+/**
+ * Dynamically discovers every entity collection present in the live database object
+ * (arrays and structured record maps) without relying on a static hardcoded list.
+ */
+export function discoverDatabaseCollections(dbData: Record<string, any> | null | undefined): Array<{
+  name: string;
+  kind: 'array' | 'object';
+  count: number;
+}> {
+  if (!dbData || typeof dbData !== 'object') return [];
+  const discovered: Array<{ name: string; kind: 'array' | 'object'; count: number }> = [];
+  for (const [key, val] of Object.entries(dbData)) {
+    if (!key || key.startsWith('_') || EPHEMERAL_EXCLUDED_COLLECTIONS.has(key)) continue;
+    if (Array.isArray(val)) {
+      discovered.push({ name: key, kind: 'array', count: val.length });
+    } else if (val && typeof val === 'object') {
+      discovered.push({ name: key, kind: 'object', count: Object.keys(val).length });
+    }
+  }
+  return discovered.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Resolves the canonical business code for any entity record across all collections.
+ */
+export function resolveCanonicalEntityCode(collection: string, record: any): string {
+  if (!record || typeof record !== 'object') return `${collection}:root`;
+  const col = String(collection || '').toLowerCase();
+  const pick = (...vals: any[]): string => {
+    for (const v of vals) {
+      if (v !== undefined && v !== null && String(v).trim().length > 0) {
+        return String(v).trim();
+      }
+    }
+    return '';
+  };
+
+  if (col === 'payments') {
+    return pick(record.receiptNumber, record.code, record.id) || `pay:${Date.now()}`;
+  }
+  if (col === 'certificates') {
+    return pick(record.serialNumber, record.certificateNumber, record.code, record.id) || `cert:${Date.now()}`;
+  }
+  if (col === 'trainerattestations') {
+    return pick(record.attestationNumber, record.serialNumber, record.id) || `att:${Date.now()}`;
+  }
+  if (col === 'homeworksubmissions' || col === 'examresults') {
+    const stu = pick(record.traineeCode, record.studentCode, record.traineeId);
+    const tgt = pick(record.examId, record.assignmentId, record.targetCode, record.id);
+    if (stu && tgt) return `${stu}:${tgt}`;
+  }
+  if (col === 'attendance') {
+    const stu = pick(record.traineeCode, record.traineeId);
+    const dt = pick(record.date, record.sessionDate);
+    if (stu && dt) return `${stu}:${dt}`;
+  }
+  return (
+    pick(
+      record.code,
+      record.serialNumber,
+      record.receiptNumber,
+      record.attestationNumber,
+      record.traineeCode,
+      record.studentCode,
+      record.id
+    ) || `${collection}:delta`
+  );
+}
+
+/**
+ * Stamps monotonic `version` and ISO `updatedAt` onto an entity record before local persistence.
+ */
+export function stampConflictMetadata<T extends Record<string, any>>(record: T, previous?: any): T {
+  if (!record || typeof record !== 'object') return record;
+  const prevVer = Number(previous?.version ?? record.version ?? 0);
+  const nextVer = Number.isFinite(prevVer) && prevVer >= 0 ? Math.floor(prevVer) + 1 : 1;
+  (record as any).version = nextVer;
+  (record as any).updatedAt = new Date().toISOString();
+  return record;
+}
+
+/**
+ * Maps an API mutation path (POST/PUT/PATCH/DELETE) to the corresponding database collection(s).
+ */
+export function inferMutatedCollectionsFromRoute(routePath: string): {
+  collections: string[];
+  isMajorEvent: boolean;
+  triggerEvent: string;
+} {
+  const clean = String(routePath || '').toLowerCase().replace(/^\/api/, '').split('?')[0];
+  const cols = new Set<string>();
+  let triggerEvent = 'mutation';
+
+  if (clean.includes('/trainees') || clean.includes('/public/register')) {
+    cols.add('trainees');
+    triggerEvent = 'trainee_updated';
+  }
+  if (clean.includes('/trainers')) {
+    cols.add('trainers');
+    triggerEvent = 'trainer_updated';
+  }
+  if (clean.includes('/groups')) {
+    cols.add('groups');
+    triggerEvent = 'group_updated';
+  }
+  if (clean.includes('/courses')) {
+    cols.add('courses');
+    triggerEvent = 'course_updated';
+  }
+  if (clean.includes('/programs')) {
+    cols.add('programs');
+    triggerEvent = 'program_updated';
+  }
+  if (clean.includes('/branches')) {
+    cols.add('branches');
+    triggerEvent = 'branch_updated';
+  }
+  if (clean.includes('/payments') || clean.includes('/quick-pay') || clean.includes('/finance')) {
+    cols.add('payments');
+    cols.add('trainees');
+    triggerEvent = 'finance_payment';
+  }
+  if (clean.includes('/expenses')) {
+    cols.add('expenses');
+    triggerEvent = 'finance_expense';
+  }
+  if (clean.includes('/settlements')) {
+    cols.add('trainerSettlements');
+    cols.add('trainers');
+    triggerEvent = 'trainer_settlement';
+  }
+  if (clean.includes('/exams') && (clean.includes('/results') || clean.includes('/submit') || clean.includes('/evaluations'))) {
+    cols.add('examResults');
+    cols.add('exams');
+    triggerEvent = 'exam_graded';
+  } else if (clean.includes('/exams')) {
+    cols.add('exams');
+    cols.add('questions');
+    triggerEvent = 'exam_updated';
+  }
+  if (clean.includes('/question-bank')) {
+    cols.add('questions');
+    triggerEvent = 'question_bank_updated';
+  }
+  if (clean.includes('/sessions/grades')) {
+    cols.add('sessionGrades');
+    triggerEvent = 'session_graded';
+  }
+  if (clean.includes('/attendance')) {
+    cols.add('attendance');
+    triggerEvent = 'attendance_recorded';
+  }
+  if (clean.includes('/certificates')) {
+    cols.add('certificates');
+    triggerEvent = 'certificate_issued';
+  }
+  if (clean.includes('/certificate-templates')) {
+    cols.add('certificateTemplates');
+    triggerEvent = 'certificate_template_updated';
+  }
+  if (clean.includes('/attestations')) {
+    cols.add('trainerAttestations');
+    triggerEvent = 'attestation_issued';
+  }
+  if (clean.includes('/points')) {
+    cols.add('pointTransactions');
+    cols.add('trainees');
+    triggerEvent = 'points_updated';
+  }
+  if (clean.includes('/assignments')) {
+    cols.add('assignments');
+    triggerEvent = 'assignment_updated';
+  }
+  if (clean.includes('/homeworks') || clean.includes('/homework') || clean.includes('/media-inbox')) {
+    cols.add('homeworkSubmissions');
+    triggerEvent = 'submission_updated';
+  }
+  if (clean.includes('/notifications')) {
+    cols.add('notifications');
+    triggerEvent = 'notification_state_updated';
+  }
+  if (clean.includes('/wall')) {
+    cols.add('wallPosts');
+    triggerEvent = 'announcement_updated';
+  }
+  if (clean.includes('/messages')) {
+    cols.add('portalMessages');
+    triggerEvent = 'message_updated';
+  }
+  if (clean.includes('/recaps') || clean.includes('/lecture-recaps')) {
+    cols.add('lectureRecaps');
+    triggerEvent = 'recap_updated';
+  }
+  if (clean.includes('/settings')) {
+    cols.add('settings');
+    triggerEvent = 'settings_updated';
+  }
+  if (clean.includes('/auth/users')) {
+    cols.add('users');
+    triggerEvent = 'user_updated';
+  }
+  if (clean.includes('/schedules')) {
+    cols.add('schedules');
+    cols.add('labSchedules');
+    triggerEvent = 'schedule_updated';
+  }
+
+  const list = Array.from(cols);
+  const isMajorEvent = list.some((c) => MAJOR_SYNC_COLLECTIONS.has(c));
+  return { collections: list, isMajorEvent, triggerEvent };
+}
+
+function writeJsonAtomicSafe(filePath: string, data: unknown): void {
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    } catch {
+      console.warn('[LocalFirstSync] Could not persist file:', filePath, (err as any)?.message || err);
+    }
+  }
+}
+
+function readJsonArraySafe<T>(filePath: string): T[] {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const raw = fs.readFileSync(filePath, 'utf-8').replace(/^\uFEFF/, '').trim();
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeSegment(raw: string, fallback: string): string {
+  const clean = String(raw || '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\.\./g, '_')
+    .replace(/\s+/g, '_')
+    .trim()
+    .slice(0, 64);
+  return clean || fallback;
+}
+
+class LocalFirstSyncEngine {
+  private outbox: SyncOutboxEntry[] = [];
+  private mediaInbox: MediaInboxEntry[] = [];
+  private loaded = false;
+  private lastLocalSaveAt: string | null = null;
+  private lastCloudFlushAt: string | null = null;
+  private lastFlushReason: string | null = null;
+
+  private ensureLoaded() {
+    if (this.loaded) return;
+    this.loaded = true;
+    this.outbox = readJsonArraySafe<SyncOutboxEntry>(getOutboxFilePath());
+    this.mediaInbox = readJsonArraySafe<MediaInboxEntry>(getMediaInboxIndexPath());
+  }
+
+  private persistOutbox() {
+    // Retain all pending/conflict entries + last 50 synced entries for auditability
+    const active = this.outbox.filter((e) => e.status !== 'synced');
+    const recentSynced = this.outbox.filter((e) => e.status === 'synced').slice(0, 50);
+    this.outbox = [...active, ...recentSynced];
+    writeJsonAtomicSafe(getOutboxFilePath(), this.outbox);
+  }
+
+  private persistMediaInbox() {
+    if (this.mediaInbox.length > 500) {
+      this.mediaInbox = this.mediaInbox.slice(0, 500);
+    }
+    writeJsonAtomicSafe(getMediaInboxIndexPath(), this.mediaInbox);
+  }
+
+  public recordLocalSaveTimestamp() {
+    this.lastLocalSaveAt = new Date().toISOString();
+  }
+
+  public enqueueMutation(params: {
+    collection: string;
+    entityId?: string;
+    canonicalCode?: string;
+    operation?: 'upsert' | 'delete' | 'collection_delta';
+    version?: number;
+    updatedAt?: string;
+    triggerEvent?: string;
+    incomingVersion?: number;
+  }): SyncOutboxEntry {
+    this.ensureLoaded();
+    const nowIso = params.updatedAt || new Date().toISOString();
+    const entityId = String(params.entityId || `${params.collection}:delta`);
+    const canonicalCode = String(params.canonicalCode || entityId);
+
+    const existingIdx = this.outbox.findIndex(
+      (e) =>
+        e.status !== 'synced' &&
+        e.collection === params.collection &&
+        (e.entityId === entityId || (canonicalCode && e.canonicalCode === canonicalCode))
+    );
+
+    if (existingIdx >= 0) {
+      const existing = this.outbox[existingIdx];
+      const nextVersion = Math.max(
+        Number(existing.version || 0) + 1,
+        Number(params.version || 0)
+      );
+      let status: SyncOutboxStatus = existing.status === 'conflict' ? 'conflict' : 'pending';
+      let conflictDetails = existing.conflictDetails;
+
+      if (
+        params.incomingVersion !== undefined &&
+        Number.isFinite(params.incomingVersion) &&
+        params.incomingVersion < existing.version
+      ) {
+        status = 'conflict';
+        conflictDetails = `Stale incoming version (${params.incomingVersion}) < local version (${existing.version})`;
+      }
+
+      const updated: SyncOutboxEntry = {
+        ...existing,
+        canonicalCode,
+        operation: params.operation || existing.operation,
+        version: nextVersion,
+        updatedAt: nowIso,
+        status,
+        conflictDetails,
+        triggerEvent: params.triggerEvent || existing.triggerEvent
+      };
+      this.outbox[existingIdx] = updated;
+      this.persistOutbox();
+      return updated;
+    }
+
+    const entry: SyncOutboxEntry = {
+      id: `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      collection: params.collection,
+      entityId,
+      canonicalCode,
+      operation: params.operation || 'collection_delta',
+      version: Math.max(1, Number(params.version) || 1),
+      updatedAt: nowIso,
+      status: 'pending',
+      attempts: 0,
+      triggerEvent: params.triggerEvent || 'mutation',
+      createdAt: nowIso
+    };
+    this.outbox.unshift(entry);
+    this.persistOutbox();
+    return entry;
+  }
+
+  public markCollectionsSynced(flushedCollections: string[], failedCollections: string[], reason: string) {
+    this.ensureLoaded();
+    const flushedSet = new Set(flushedCollections || []);
+    const failedSet = new Set(failedCollections || []);
+    const nowIso = new Date().toISOString();
+    let changed = false;
+
+    for (const entry of this.outbox) {
+      if (entry.status !== 'pending') continue;
+      if (flushedSet.has(entry.collection) || (entry.collection === 'wallPosts' && flushedSet.has('wall_live_delta'))) {
+        entry.status = 'synced';
+        entry.syncedAt = nowIso;
+        entry.lastError = undefined;
+        changed = true;
+      } else if (failedSet.has(entry.collection)) {
+        entry.attempts = (entry.attempts || 0) + 1;
+        entry.lastError = `Sync deferred (${reason})`;
+        changed = true;
+      }
+    }
+
+    if (flushedSet.size > 0) {
+      this.lastCloudFlushAt = nowIso;
+      this.lastFlushReason = reason;
+    }
+    if (changed) {
+      this.persistOutbox();
+    }
+  }
+
+  public resolveConflict(entryId: string, resolution: 'keep_local' | 'mark_synced'): SyncOutboxEntry | null {
+    this.ensureLoaded();
+    const item = this.outbox.find((e) => e.id === entryId);
+    if (!item) return null;
+    const nowIso = new Date().toISOString();
+    if (resolution === 'keep_local') {
+      item.status = 'pending';
+      item.version = (item.version || 1) + 1;
+      item.updatedAt = nowIso;
+      item.conflictDetails = undefined;
+    } else {
+      item.status = 'synced';
+      item.syncedAt = nowIso;
+      item.conflictDetails = undefined;
+    }
+    this.persistOutbox();
+    return item;
+  }
+
+  public getOutboxEntries(): SyncOutboxEntry[] {
+    this.ensureLoaded();
+    return [...this.outbox];
+  }
+
+  public getPendingCollections(): string[] {
+    this.ensureLoaded();
+    return Array.from(
+      new Set(this.outbox.filter((e) => e.status === 'pending').map((e) => e.collection))
+    );
+  }
+
+  public stageStudentMediaItem(params: {
+    studentCode: string;
+    studentName?: string;
+    targetCode: string;
+    targetType?: MediaInboxEntry['targetType'];
+    fileName: string;
+    mimeType?: string;
+    fileBuffer?: Buffer | null;
+    driveFileId?: string;
+    driveWebViewLink?: string;
+    notes?: string;
+  }): MediaInboxEntry {
+    this.ensureLoaded();
+    const nowIso = new Date().toISOString();
+    const cleanStudent = sanitizeSegment(params.studentCode.toUpperCase(), 'STD');
+    const cleanTarget = sanitizeSegment(params.targetCode, 'GENERAL');
+    const cleanFileName = sanitizeSegment(params.fileName, `upload_${Date.now()}.bin`);
+    const targetType: MediaInboxEntry['targetType'] =
+      params.targetType && ['exam', 'assignment', 'homework', 'photo', 'scan', 'other'].includes(params.targetType)
+        ? params.targetType
+        : 'assignment';
+
+    let sha256 = '';
+    let sizeBytes = 0;
+    let localRelativePath: string | undefined = undefined;
+
+    if (params.fileBuffer && params.fileBuffer.length > 0) {
+      sizeBytes = params.fileBuffer.length;
+      sha256 = crypto.createHash('sha256').update(params.fileBuffer).digest('hex');
+      const rel = path.join(cleanStudent, cleanTarget, `${Date.now()}_${cleanFileName}`);
+      const absPath = path.join(getMediaInboxDir(), rel);
+      try {
+        fs.mkdirSync(path.dirname(absPath), { recursive: true });
+        fs.writeFileSync(absPath, params.fileBuffer);
+        localRelativePath = rel.replace(/\\/g, '/');
+      } catch (err) {
+        console.warn('[MediaInbox] Local disk stage warning:', (err as any)?.message || err);
+      }
+    }
+
+    const existing = this.mediaInbox.find(
+      (m) =>
+        m.studentCode === cleanStudent &&
+        m.targetCode === cleanTarget &&
+        m.fileName === cleanFileName
+    );
+    const nextVersion = existing ? (existing.version || 1) + 1 : 1;
+    const isAlreadyDrive = Boolean(params.driveFileId);
+
+    const entry: MediaInboxEntry = {
+      id: existing?.id || `inbox-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      studentCode: cleanStudent,
+      studentName: params.studentName ? String(params.studentName).trim().slice(0, 120) : existing?.studentName,
+      targetCode: cleanTarget,
+      targetType,
+      fileName: cleanFileName,
+      mimeType: String(params.mimeType || 'application/octet-stream').slice(0, 100),
+      sizeBytes,
+      sha256,
+      localRelativePath: localRelativePath || existing?.localRelativePath,
+      archiveStatus: isAlreadyDrive ? 'archived_drive' : 'staged_local',
+      driveFileId: params.driveFileId || existing?.driveFileId,
+      driveWebViewLink: params.driveWebViewLink || existing?.driveWebViewLink,
+      notes: params.notes ? String(params.notes).trim().slice(0, 500) : existing?.notes,
+      version: nextVersion,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+      archivedAt: isAlreadyDrive ? nowIso : existing?.archivedAt
+    };
+
+    this.mediaInbox = [entry, ...this.mediaInbox.filter((m) => m.id !== entry.id)];
+    this.persistMediaInbox();
+
+    this.enqueueMutation({
+      collection: 'homeworkSubmissions',
+      entityId: entry.id,
+      canonicalCode: `${cleanStudent}:${cleanTarget}`,
+      operation: 'upsert',
+      version: nextVersion,
+      updatedAt: nowIso,
+      triggerEvent: 'student_media_inbox'
+    });
+
+    return entry;
+  }
+
+  public listMediaInbox(filters?: { studentCode?: string; targetCode?: string; status?: string }): MediaInboxEntry[] {
+    this.ensureLoaded();
+    let list = [...this.mediaInbox];
+    if (filters?.studentCode) {
+      const sc = filters.studentCode.trim().toUpperCase();
+      list = list.filter((m) => m.studentCode.toUpperCase() === sc);
+    }
+    if (filters?.targetCode) {
+      const tc = filters.targetCode.trim().toLowerCase();
+      list = list.filter((m) => m.targetCode.toLowerCase() === tc);
+    }
+    if (filters?.status) {
+      list = list.filter((m) => m.archiveStatus === filters.status);
+    }
+    return list;
+  }
+
+  public getMediaInboxEntryById(id: string): { entry: MediaInboxEntry; absolutePath?: string } | null {
+    this.ensureLoaded();
+    const entry = this.mediaInbox.find((m) => m.id === id);
+    if (!entry) return null;
+    let absolutePath: string | undefined = undefined;
+    if (entry.localRelativePath) {
+      const root = path.resolve(getMediaInboxDir());
+      const resolved = path.resolve(root, entry.localRelativePath);
+      if (resolved.startsWith(root + path.sep) && fs.existsSync(resolved)) {
+        absolutePath = resolved;
+      }
+    }
+    return { entry, absolutePath };
+  }
+
+  public markMediaInboxArchived(id: string, driveFileId: string, driveWebViewLink?: string): MediaInboxEntry | null {
+    this.ensureLoaded();
+    const entry = this.mediaInbox.find((m) => m.id === id);
+    if (!entry) return null;
+    const nowIso = new Date().toISOString();
+    entry.archiveStatus = 'archived_drive';
+    entry.driveFileId = String(driveFileId || '').trim();
+    if (driveWebViewLink) entry.driveWebViewLink = String(driveWebViewLink).trim();
+    entry.archivedAt = nowIso;
+    entry.updatedAt = nowIso;
+    entry.version = (entry.version || 1) + 1;
+    this.persistMediaInbox();
+    return entry;
+  }
+
+  public getStatusSnapshot(dbData: Record<string, any> | null | undefined) {
+    this.ensureLoaded();
+    const collections = discoverDatabaseCollections(dbData);
+    const pending = this.outbox.filter((e) => e.status === 'pending').length;
+    const synced = this.outbox.filter((e) => e.status === 'synced').length;
+    const conflicts = this.outbox.filter((e) => e.status === 'conflict').length;
+    const stagedMedia = this.mediaInbox.filter((m) => m.archiveStatus === 'staged_local').length;
+    const archivedMedia = this.mediaInbox.filter((m) => m.archiveStatus === 'archived_drive').length;
+    return {
+      discoveredCollectionsCount: collections.length,
+      collections,
+      outbox: {
+        pending,
+        synced,
+        conflicts,
+        pendingCollections: this.getPendingCollections(),
+        recentItems: this.outbox.slice(0, 25)
+      },
+      mediaInbox: {
+        total: this.mediaInbox.length,
+        stagedLocal: stagedMedia,
+        archivedDrive: archivedMedia
+      },
+      lastLocalSaveAt: this.lastLocalSaveAt,
+      lastCloudFlushAt: this.lastCloudFlushAt,
+      lastFlushReason: this.lastFlushReason
+    };
+  }
+}
+
+export const localFirstSyncEngine = new LocalFirstSyncEngine();

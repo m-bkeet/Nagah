@@ -371,6 +371,46 @@ export class GoogleDriveService {
       'https://www.googleapis.com/auth/userinfo.profile'
     ];
 
+    // Electron Desktop loopback OAuth (Desktop client).
+    // When running inside Electron desktop with loopback configured, NEVER fall back to the web GIS popup
+    // (which is blocked by Electron's setWindowOpenHandler).
+    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+    let desktopLoopbackEnabled = false;
+    if (desktopBridge?.googleOAuthLoopback && desktopBridge?.googleOAuthAvailable) {
+      try {
+        desktopLoopbackEnabled = Boolean(await desktopBridge.googleOAuthAvailable());
+      } catch {
+        desktopLoopbackEnabled = false;
+      }
+    }
+    if (desktopLoopbackEnabled) {
+      const res = await desktopBridge.googleOAuthLoopback(requiredScopes);
+      if (res?.ok && res.accessToken) {
+        this.saveToken(res.accessToken, Number(res.expiresIn) || 3600);
+        try {
+          const uRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+            headers: { Authorization: `Bearer ${res.accessToken}` }
+          });
+          if (uRes.ok) {
+            const uData = await uRes.json();
+            this.setConnectedUser({ email: uData.email, name: uData.name, picture: uData.picture });
+          }
+        } catch {}
+        return res.accessToken;
+      }
+      const errCode = String(res?.error || 'oauth_failed');
+      if (errCode === 'access_denied') {
+        throw new Error('تم إلغاء ربط Google Drive من المتصفح.');
+      }
+      if (errCode === 'timeout') {
+        throw new Error('انتهت مهلة تسجيل الدخول بـ Google Drive في المتصفح الخارجي. يرجى المحاولة مرة أخرى.');
+      }
+      if (errCode === 'flow_in_progress') {
+        throw new Error('توجد نافذة تسجيل دخول Google Drive مفتوحة بالفعل في المتصفح.');
+      }
+      throw new Error(`تعذر إتمام ربط Google Drive عبر تطبيق الديسكتوب (${errCode}).`);
+    }
+
     await loadGsiScript();
 
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -1230,5 +1270,87 @@ export class GoogleDriveService {
 
     const data = await response.json();
     return { success: true, fileId: data.id, fileName, encrypted };
+  }
+
+  // Silently archive locally staged Student Media Inbox items to Google Drive (Submissions folder)
+  // and update server records with lightweight driveFileId + webViewLink only.
+  static async archivePendingMediaInboxItems(
+    authHeaders: Record<string, string>
+  ): Promise<{ archived: number; skipped: number }> {
+    const token = this.getStoredToken();
+    if (!token) return { archived: 0, skipped: 0 };
+
+    const listRes = await fetch('/api/media-inbox?status=staged_local', {
+      headers: authHeaders
+    }).catch(() => null);
+    if (!listRes || !listRes.ok) return { archived: 0, skipped: 0 };
+
+    const listJson = await listRes.json().catch(() => null);
+    const items: any[] = Array.isArray(listJson?.items) ? listJson.items.slice(0, 10) : [];
+    if (items.length === 0) return { archived: 0, skipped: 0 };
+
+    if (!this.nagahRootFolderId) {
+      this.nagahRootFolderId = await this.findOrCreateFolder('Nagah', token).catch(() => '');
+    }
+    let submissionsFolderId = this.nagahSubfoldersCache['Submissions'] || '';
+    if (!submissionsFolderId && this.nagahRootFolderId) {
+      submissionsFolderId = await this.findOrCreateFolder('Submissions', token, this.nagahRootFolderId).catch(() => '');
+      if (submissionsFolderId) this.nagahSubfoldersCache['Submissions'] = submissionsFolderId;
+    }
+    let archived = 0;
+    let skipped = 0;
+
+    for (const item of items) {
+      try {
+        const dlRes = await fetch(`/api/media-inbox/${encodeURIComponent(item.id)}/download`, {
+          headers: authHeaders
+        });
+        if (!dlRes.ok) {
+          skipped++;
+          continue;
+        }
+        const blob = await dlRes.blob();
+        const safeName = `${item.studentCode}_${item.targetCode}_${item.fileName}`;
+        const metadata: any = {
+          name: safeName,
+          mimeType: item.mimeType || blob.type || 'application/octet-stream',
+          description: `Student ${item.studentCode} — ${item.targetType} (${item.targetCode})`
+        };
+        if (submissionsFolderId) metadata.parents = [submissionsFolderId];
+
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+        form.append('file', blob, safeName);
+
+        const uploadRes = await fetch(`${DRIVE_UPLOAD_URL}&fields=id,webViewLink`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: form
+        });
+        if (!uploadRes.ok) {
+          if (uploadRes.status === 401) this.disconnect();
+          skipped++;
+          continue;
+        }
+        const uploaded = await uploadRes.json();
+        if (uploaded?.id) {
+          await fetch(`/api/media-inbox/${encodeURIComponent(item.id)}/mark-archived`, {
+            method: 'POST',
+            headers: { ...authHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              driveFileId: uploaded.id,
+              driveWebViewLink: uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`
+            })
+          }).catch(() => {});
+          archived++;
+        } else {
+          skipped++;
+        }
+      } catch {
+        skipped++;
+      }
+    }
+
+    return { archived, skipped };
   }
 }

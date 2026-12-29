@@ -231,8 +231,16 @@ export const AutoLocalBackupWatcher: React.FC = () => {
         const res = await saveFullBackupToLaptop(backupData, false);
         const savedAt = new Date().toISOString();
 
-        // Non-blocking cloud mirror backup to Google Drive (only when session OAuth token exists)
+        // Non-blocking cloud mirror backup + student media inbox archiving to Google Drive (only when session OAuth token exists)
         GoogleDriveService.syncImmutableCloudMirrorBackup(backupData).catch(() => {});
+        const activeToken =
+          sessionStorage.getItem('success_v7_token') ||
+          localStorage.getItem('success_v7_token') ||
+          sessionStorage.getItem('token') ||
+          localStorage.getItem('token');
+        if (activeToken && GoogleDriveService.isConnected()) {
+          GoogleDriveService.archivePendingMediaInboxItems({ Authorization: `Bearer ${activeToken}` }).catch(() => {});
+        }
 
         if (res.savedToDiskBridge || res.savedToFolder) {
           try {
@@ -334,13 +342,44 @@ export const AutoLocalBackupWatcher: React.FC = () => {
     const onDataMutated = () => scheduleBackup();
     window.addEventListener('nagah-data-mutated', onDataMutated);
 
-    // 3. Flush immediately before logout, tab hide, or page close so edits never drop
+    const triggerKeepaliveServerSyncFlush = (reason: string) => {
+      try {
+        const tok =
+          sessionStorage.getItem('success_v7_token') ||
+          localStorage.getItem('success_v7_token') ||
+          sessionStorage.getItem('token') ||
+          localStorage.getItem('token');
+        if (!tok) return;
+        fetch('/api/sync/flush', {
+          method: 'POST',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tok}`
+          },
+          body: JSON.stringify({ reason, timeoutMs: 2500 })
+        }).catch(() => {});
+      } catch {}
+    };
+
+    // 3. Flush immediately before logout, window blur, tab hide, or page close so edits never drop
+    let lastBlurFlushAt = 0;
+    const onWindowBlur = () => {
+      const now = Date.now();
+      if (now - lastBlurFlushAt < 15000) return;
+      lastBlurFlushAt = now;
+      runSilentSyncAndSave(true, false);
+      triggerKeepaliveServerSyncFlush('window_blur');
+    };
+    window.addEventListener('blur', onWindowBlur);
+
     const onBeforeLogout = () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
       }
       runSilentSyncAndSave(true, false);
+      triggerKeepaliveServerSyncFlush('before_unload');
     };
     window.addEventListener('nagah-before-logout', onBeforeLogout);
     window.addEventListener('pagehide', onBeforeLogout);
@@ -348,6 +387,7 @@ export const AutoLocalBackupWatcher: React.FC = () => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         runSilentSyncAndSave(true, false);
+        triggerKeepaliveServerSyncFlush('visibility_hidden');
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -364,6 +404,7 @@ export const AutoLocalBackupWatcher: React.FC = () => {
       detachReauthListener();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       window.removeEventListener('nagah-data-mutated', onDataMutated);
+      window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('nagah-before-logout', onBeforeLogout);
       window.removeEventListener('pagehide', onBeforeLogout);
       document.removeEventListener('visibilitychange', onVisibilityChange);
