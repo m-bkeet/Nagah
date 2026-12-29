@@ -3278,24 +3278,32 @@ export const TraineesView: React.FC = () => {
 
       {/* ----------------- MODAL: Add Trainee ----------------- */}
       {isAddModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl max-w-3xl w-full my-auto max-h-[88vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100 modal-dialog-box animate-in fade-in zoom-in-95">
-            <div className="shrink-0 p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/90">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-500">
+        <div className="fixed inset-0 z-[100050] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl max-w-4xl w-full my-auto max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100 modal-dialog-box animate-in fade-in zoom-in-95">
+            <div className="shrink-0 px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/90">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
                   <UserPlus className="w-4 h-4 text-amber-500" />
                 </div>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">تسجيل متدرب جديد في النظام</h3>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">تسجيل متدرب جديد في النظام</h3>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">الهوية والصورة • ولي الأمر والدخول • الاشتراك والمالية</p>
+                </div>
               </div>
               <button
                 onClick={() => setIsAddModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveAddTrainee} className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveAddTrainee} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-4 text-xs">
+              {/* SECTION 1: Identity & Photo */}
+              <div className="flex items-center gap-2 text-[11px] font-black text-amber-700 dark:text-amber-300 border-b border-amber-200/70 dark:border-amber-800/50 pb-1.5">
+                <span className="w-5 h-5 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center text-[10px]">1</span>
+                <span>الهوية والصورة الشخصية</span>
+              </div>
               {/* Photo Upload Section */}
               <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-950/40 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800">
                 <input
@@ -3398,8 +3406,13 @@ export const TraineesView: React.FC = () => {
                 </div>
               </div>
 
+              {/* SECTION 2: Guardian & Credentials */}
+              <div className="flex items-center gap-2 text-[11px] font-black text-indigo-700 dark:text-indigo-300 border-b border-indigo-200/70 dark:border-indigo-800/50 pb-1.5 pt-1">
+                <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center text-[10px]">2</span>
+                <span>ولي الأمر وبيانات الدخول</span>
+              </div>
               {/* Row 2: Phone + Parent Phone + Parent Name */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 [&>div]:min-w-0">
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">رقم الهاتف *</label>
                   <input
@@ -3554,8 +3567,13 @@ export const TraineesView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Row 4: Grade + Branch + Course + Group + Trainer */}
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-3 bg-slate-50 dark:bg-slate-950/40 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+              {/* SECTION 3: Subscription, Group & Finance */}
+              <div className="flex items-center gap-2 text-[11px] font-black text-emerald-700 dark:text-emerald-300 border-b border-emerald-200/70 dark:border-emerald-800/50 pb-1.5 pt-1">
+                <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center text-[10px]">3</span>
+                <span>الاشتراك والمجموعة والمالية</span>
+              </div>
+              {/* Row 4: Grade + Branch + Course + Group + Trainer (Responsive 1 -> 2 -> 3 cols for crisp 14-inch legibility) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-950/40 p-3 rounded-xl border border-slate-200 dark:border-slate-800 [&>div]:min-w-0">
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الصف الدراسي *</label>
                   <select
@@ -3950,8 +3968,8 @@ export const TraineesView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Submit Buttons */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3">
+              {/* Submit Buttons (Sticky with safe-bottom clearance so floating/window controls never overlap) */}
+              <div className="sticky bottom-0 z-20 -mx-4 sm:-mx-5 px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3 shadow-[0_-6px_16px_rgba(15,23,42,0.06)]">
                 <button
                   type="button"
                   disabled={isAddingTrainee}

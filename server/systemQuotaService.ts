@@ -8,11 +8,14 @@ import {
   computeDynamicGroupQuotas,
   computeDynamicStudentQuotaSummary,
   getFirestoreAdminAccessToken,
+  getConfiguredServiceAccountEmail,
   isFirestoreReadBlocked,
-  recordFirestoreRead
+  recordFirestoreRead,
+  QUOTA_THRESHOLDS_PCT
 } from './firestoreStorage.ts';
 import { db } from './db.ts';
 import { getAiQuotaMetrics } from './gemini.ts';
+import { localFirstSyncEngine, resolveLabStoragePaths } from './localFirstSyncEngine.ts';
 
 let totalInvocations = 0;
 let lastResetDate = new Date().toISOString().split('T')[0];
@@ -28,10 +31,33 @@ export function recordSystemInvocation() {
   dailyInvocations++;
 }
 
+export interface OfficialGcpFirestoreFeed {
+  source: 'official_feed' | 'internal_counter_only';
+  adminMetadataConnected: boolean;
+  monitoringApiConnected: boolean;
+  serviceAccountConfigured: boolean;
+  databaseType?: string;
+  databaseEdition?: string;
+  freeTier?: boolean;
+  locationId?: string;
+  officialDailyReads: number | null;
+  officialDailyWrites: number | null;
+  officialDailyDeletes: number | null;
+  officialStorageBytes: number | null;
+  missingRequirement?: {
+    code: 'MISSING_SERVICE_ACCOUNT' | 'MISSING_IAM_MONITORING_VIEWER' | 'MONITORING_API_ERROR';
+    iamRoleNeeded?: string;
+    envVarsNeeded?: string[];
+    serviceAccountEmail?: string;
+    instructionsAr: string;
+  };
+  checkedAt: string;
+}
+
 export interface VercelApiUsageData {
   connected: boolean;
   tokenConfigured: boolean;
-  source: 'official_api' | 'telemetry_estimation';
+  source: 'official_feed' | 'internal_counter';
   projectName?: string;
   projectId?: string;
   deploymentStatus?: 'READY' | 'PAUSED' | 'ERROR' | 'BUILDING' | 'INITIALIZING' | 'UNKNOWN';
@@ -44,24 +70,69 @@ export interface VercelApiUsageData {
     hoursRemaining: number;
   };
   metrics: {
-    bandwidthUsedGB: number;
+    bandwidthUsedGB: number | null;
     bandwidthLimitGB: number;
-    bandwidthPercentage: number;
-    bandwidthRemainingGB: number;
-    executionUsedGBHours: number;
+    bandwidthPercentage: number | null;
+    bandwidthRemainingGB: number | null;
+    executionUsedGBHours: number | null;
     executionLimitGBHours: number;
-    executionPercentage: number;
-    executionRemainingGBHours: number;
+    executionPercentage: number | null;
+    executionRemainingGBHours: number | null;
     invocationsUsed: number;
+    invocationsTodayInternal: number;
     invocationsLimit: number;
     invocationsPercentage: number;
     invocationsRemaining: number;
   };
+  missingEnvVars?: string[];
   errorNotice?: string;
+}
+
+export interface LocalSyncAndStorageTelemetry {
+  syncOutbox: {
+    pending: number;
+    synced: number;
+    conflicts: number;
+    pendingCollections: string[];
+    lastLocalSaveAt: string | null;
+    lastCloudFlushAt: string | null;
+    lastFlushReason: string | null;
+  };
+  labStorage: {
+    configuredDefaultPath: string;
+    activeRootDir: string;
+    dataDir: string;
+    mediaInboxDir: string;
+    isPrimaryDriveEActive: boolean;
+    fallbackActive: boolean;
+    usedBytes: number;
+    usedMB: number;
+    freeDiskGB: number | null;
+    totalDiskGB: number | null;
+    stagedMediaCount: number;
+    archivedDriveCount: number;
+  };
+  googleDrive: {
+    lastSyncIso: string | null;
+    lastSyncCairo: string | null;
+    archivedSubmissionsCount: number;
+    primaryBackupDatasetFound: boolean;
+    primaryBackupDatasetPath: string | null;
+  };
 }
 
 export interface QuotaStatusResponse {
   timestamp: string;
+  honestPressure: {
+    effectivePeakPct: number;
+    effectiveReadsPct: number;
+    effectiveWritesPct: number;
+    dataSource: 'official_feed' | 'internal_counter';
+    tier: 'normal' | 'warning_70' | 'elevated_85' | 'critical_95' | 'exhausted';
+    thresholdsPct: typeof QUOTA_THRESHOLDS_PCT;
+    mediaDeferredToEodFriday: boolean;
+    secondaryDeferredToEodFriday: boolean;
+  };
   runtime: {
     platform: 'vercel' | 'cloudrun' | 'development';
     isVercel: boolean;
@@ -76,9 +147,11 @@ export interface QuotaStatusResponse {
     resetCountdownHours: number;
     resetCountdownMinutes: number;
     storageUsageNote: string;
+    officialFeed: OfficialGcpFirestoreFeed;
   };
   geminiAi: ReturnType<typeof getAiQuotaMetrics>;
   vercel: VercelApiUsageData;
+  localSyncTelemetry: LocalSyncAndStorageTelemetry;
   vercelTelemetry: {
     monthlyInvocationLimit: number;
     monthlyBandwidthLimitGB: number;
@@ -120,6 +193,253 @@ export interface QuotaStatusResponse {
     howToUnpauseVercel: string[];
     howToReduceVercelQuota: string[];
   };
+}
+
+function getLastPacificMidnightUtc(now = new Date()): Date {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  });
+  const curDay = fmt.format(now);
+  const probe = new Date(now.getTime());
+  probe.setUTCMinutes(0, 0, 0);
+  for (let i = 0; i <= 26; i++) {
+    const t = new Date(probe.getTime() - i * 3600000);
+    const prevT = new Date(t.getTime() - 3600000);
+    if (fmt.format(t) === curDay && fmt.format(prevT) !== curDay) {
+      return t;
+    }
+  }
+  return new Date(now.getTime() - 12 * 3600000);
+}
+
+let cachedOfficialGcpFeed: OfficialGcpFirestoreFeed | null = null;
+let lastOfficialGcpFetchMs = 0;
+
+async function fetchOfficialGcpFirestoreUsage(forceRefresh = false): Promise<OfficialGcpFirestoreFeed> {
+  const nowMs = Date.now();
+  if (!forceRefresh && cachedOfficialGcpFeed && nowMs - lastOfficialGcpFetchMs < 120000) {
+    return cachedOfficialGcpFeed;
+  }
+
+  let projectId = 'booming-list-379600';
+  let databaseId = 'ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573';
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      projectId = cfg.projectId || projectId;
+      databaseId = cfg.firestoreDatabaseId || databaseId;
+    }
+  } catch {}
+
+  const saEmail = getConfiguredServiceAccountEmail();
+  if (!saEmail) {
+    const missingSa: OfficialGcpFirestoreFeed = {
+      source: 'internal_counter_only',
+      adminMetadataConnected: false,
+      monitoringApiConnected: false,
+      serviceAccountConfigured: false,
+      officialDailyReads: null,
+      officialDailyWrites: null,
+      officialDailyDeletes: null,
+      officialStorageBytes: null,
+      missingRequirement: {
+        code: 'MISSING_SERVICE_ACCOUNT',
+        envVarsNeeded: ['FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY'],
+        iamRoleNeeded: 'roles/monitoring.viewer',
+        instructionsAr: 'لقراءة الاستهلاك الرسمي المباشر من Google Cloud Monitoring، يلزم ضبط متغيرات الحساب الخدمي (FIREBASE_CLIENT_EMAIL و FIREBASE_PRIVATE_KEY) ومنحه صلاحية Monitoring Viewer.'
+      },
+      checkedAt: new Date().toISOString()
+    };
+    cachedOfficialGcpFeed = missingSa;
+    lastOfficialGcpFetchMs = nowMs;
+    return missingSa;
+  }
+
+  const monitoringScopes =
+    'https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/monitoring.read https://www.googleapis.com/auth/datastore';
+  const token = await getFirestoreAdminAccessToken(monitoringScopes).catch(() => null);
+  if (!token) {
+    const failTok: OfficialGcpFirestoreFeed = {
+      source: 'internal_counter_only',
+      adminMetadataConnected: false,
+      monitoringApiConnected: false,
+      serviceAccountConfigured: true,
+      officialDailyReads: null,
+      officialDailyWrites: null,
+      officialDailyDeletes: null,
+      officialStorageBytes: null,
+      missingRequirement: {
+        code: 'MONITORING_API_ERROR',
+        serviceAccountEmail: saEmail,
+        instructionsAr: 'تعذر إصدار رمز OAuth2 لنطاق monitoring.read باستخدام مفتاح الحساب الخدمي الحالي.'
+      },
+      checkedAt: new Date().toISOString()
+    };
+    cachedOfficialGcpFeed = failTok;
+    lastOfficialGcpFetchMs = nowMs;
+    return failTok;
+  }
+
+  let adminMetadataConnected = false;
+  let databaseType: string | undefined;
+  let databaseEdition: string | undefined;
+  let freeTier: boolean | undefined;
+  let locationId: string | undefined;
+
+  try {
+    const dbUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}`;
+    const dbRes = await fetch(dbUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(3500)
+    });
+    if (dbRes.ok) {
+      const dbJson: any = await dbRes.json();
+      adminMetadataConnected = true;
+      databaseType = dbJson.type;
+      databaseEdition = dbJson.databaseEdition;
+      freeTier = Boolean(dbJson.freeTier);
+      locationId = dbJson.locationId;
+    }
+  } catch {}
+
+  // Query Google Cloud Monitoring v3 TimeSeries since Pacific Midnight
+  const now = new Date();
+  const startIso = getLastPacificMidnightUtc(now).toISOString();
+  const endIso = now.toISOString();
+
+  const queryMetricSum = async (metricTypes: string[], isGauge = false): Promise<{ ok: boolean; status: number; value: number | null }> => {
+    for (const mType of metricTypes) {
+      try {
+        const mStart = isGauge ? new Date(now.getTime() - 6 * 3600 * 1000).toISOString() : startIso;
+        const url = `https://monitoring.googleapis.com/v3/projects/${encodeURIComponent(projectId)}/timeSeries?filter=${encodeURIComponent(
+          `metric.type="${mType}"`
+        )}&interval.startTime=${encodeURIComponent(mStart)}&interval.endTime=${encodeURIComponent(endIso)}`;
+        const r = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(3800)
+        });
+        if (r.status === 403) {
+          return { ok: false, status: 403, value: null };
+        }
+        if (!r.ok) continue;
+        const j: any = await r.json();
+        const series = Array.isArray(j.timeSeries) ? j.timeSeries : [];
+        let sum = 0;
+        let gaugeVal: number | null = null;
+        for (const s of series) {
+          const sDb = s.resource?.labels?.database_id || '';
+          if (sDb && sDb !== databaseId) continue;
+          for (const pt of s.points || []) {
+            const v = Number(pt.value?.int64Value ?? pt.value?.doubleValue ?? 0);
+            sum += v;
+            if (isGauge && gaugeVal === null) gaugeVal = v;
+          }
+        }
+        return { ok: true, status: 200, value: isGauge ? (gaugeVal ?? 0) : sum };
+      } catch {}
+    }
+    return { ok: false, status: 0, value: null };
+  };
+
+  // Probe read units first; if 403 PERMISSION_DENIED, short-circuit immediately without spamming 3 more calls
+  const readsProbe = await queryMetricSum([
+    'firestore.googleapis.com/api/billable_read_units',
+    'firestore.googleapis.com/document/read_ops_count',
+    'firestore.googleapis.com/document/read_count'
+  ]);
+
+  if (!readsProbe.ok && readsProbe.status === 403) {
+    const deniedFeed: OfficialGcpFirestoreFeed = {
+      source: 'internal_counter_only',
+      adminMetadataConnected,
+      monitoringApiConnected: false,
+      serviceAccountConfigured: true,
+      databaseType,
+      databaseEdition,
+      freeTier,
+      locationId,
+      officialDailyReads: null,
+      officialDailyWrites: null,
+      officialDailyDeletes: null,
+      officialStorageBytes: null,
+      missingRequirement: {
+        code: 'MISSING_IAM_MONITORING_VIEWER',
+        iamRoleNeeded: 'roles/monitoring.viewer',
+        serviceAccountEmail: saEmail,
+        instructionsAr: `الحساب الخدمي (${saEmail}) متصل بـ Firestore Admin بنجاح (${databaseEdition || 'ENTERPRISE'} / FreeTier)، لكن ينقصه دور IAM "Monitoring Viewer" (roles/monitoring.viewer) في Google Cloud IAM لقراءة العداد المجمّع الرسمي.`
+      },
+      checkedAt: new Date().toISOString()
+    };
+    cachedOfficialGcpFeed = deniedFeed;
+    lastOfficialGcpFetchMs = nowMs;
+    return deniedFeed;
+  }
+
+  if (readsProbe.ok) {
+    const [writesProbe, deletesProbe, storageProbe] = await Promise.all([
+      queryMetricSum([
+        'firestore.googleapis.com/api/billable_write_units',
+        'firestore.googleapis.com/document/write_ops_count',
+        'firestore.googleapis.com/document/write_count'
+      ]),
+      queryMetricSum(['firestore.googleapis.com/document/delete_count']),
+      queryMetricSum(
+        [
+          'firestore.googleapis.com/storage/data_and_index_storage_bytes',
+          'firestore.googleapis.com/storage/total_bytes'
+        ],
+        true
+      )
+    ]);
+
+    const liveFeed: OfficialGcpFirestoreFeed = {
+      source: 'official_feed',
+      adminMetadataConnected,
+      monitoringApiConnected: true,
+      serviceAccountConfigured: true,
+      databaseType,
+      databaseEdition,
+      freeTier,
+      locationId,
+      officialDailyReads: readsProbe.value ?? 0,
+      officialDailyWrites: writesProbe.value ?? 0,
+      officialDailyDeletes: deletesProbe.value ?? 0,
+      officialStorageBytes: storageProbe.value,
+      checkedAt: new Date().toISOString()
+    };
+    cachedOfficialGcpFeed = liveFeed;
+    lastOfficialGcpFetchMs = nowMs;
+    return liveFeed;
+  }
+
+  const fallbackFeed: OfficialGcpFirestoreFeed = {
+    source: 'internal_counter_only',
+    adminMetadataConnected,
+    monitoringApiConnected: false,
+    serviceAccountConfigured: true,
+    databaseType,
+    databaseEdition,
+    freeTier,
+    locationId,
+    officialDailyReads: null,
+    officialDailyWrites: null,
+    officialDailyDeletes: null,
+    officialStorageBytes: null,
+    missingRequirement: {
+      code: 'MONITORING_API_ERROR',
+      iamRoleNeeded: 'roles/monitoring.viewer',
+      serviceAccountEmail: saEmail,
+      instructionsAr: 'تعذر الوصول إلى Google Cloud Monitoring API حالياً؛ يتم عرض العداد الداخلي الدقيق لهذه النسخة.'
+    },
+    checkedAt: new Date().toISOString()
+  };
+  cachedOfficialGcpFeed = fallbackFeed;
+  lastOfficialGcpFetchMs = nowMs;
+  return fallbackFeed;
 }
 
 let cachedRemoteMeta: QuotaStatusResponse['firestoreRemote'] | null = null;
@@ -241,7 +561,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
     cachedRemoteMeta = result;
     lastRemoteMetaFetchMs = now;
     return result;
-  } catch (err: any) {
+  } catch {
     const result = {
       ok: false,
       httpStatus: 0,
@@ -258,19 +578,17 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
   }
 }
 
-// In-memory cache for Vercel API responses (cache for 60 seconds to avoid hitting Vercel API rate limits)
 let cachedVercelData: VercelApiUsageData | null = null;
 let lastVercelFetchTime = 0;
 
 export async function fetchLiveVercelUsage(forceRefresh = false): Promise<VercelApiUsageData> {
   const now = Date.now();
-  if (!forceRefresh && cachedVercelData && (now - lastVercelFetchTime < 60000)) {
+  if (!forceRefresh && cachedVercelData && now - lastVercelFetchTime < 60000) {
     return cachedVercelData;
   }
 
-  // Check token in environment or database settings
   const dbData = db.getData() || {};
-  const settings = dbData.settings || {};
+  const settings: any = dbData.settings || {};
   const token = (
     process.env.VERCEL_TOKEN ||
     process.env.VERCEL_API_TOKEN ||
@@ -293,153 +611,264 @@ export async function fetchLiveVercelUsage(forceRefresh = false): Promise<Vercel
     ''
   ).trim();
 
-  // Baseline telemetry defaults
-  const defaultUsage: VercelApiUsageData = {
+  const missingEnvVars: string[] = [];
+  if (!token) missingEnvVars.push('VERCEL_TOKEN');
+  if (!process.env.VERCEL_PROJECT_ID && !settings.vercelProjectId) missingEnvVars.push('VERCEL_PROJECT_ID');
+
+  // Honest Internal Counter (NO fake * 0.00045 bandwidth or * 0.00015 GB-Hours simulations!)
+  const internalOnlyUsage: VercelApiUsageData = {
     connected: false,
     tokenConfigured: Boolean(token),
-    source: 'telemetry_estimation',
+    source: 'internal_counter',
     projectName: projectId || 'nagah-training-center',
-    deploymentStatus: 'READY',
-    billingPeriod: {
-      start: new Date(Date.now() - 15 * 86400000).toISOString(),
-      end: new Date(Date.now() + 15 * 86400000).toISOString(),
-      resetDateFormatted: 'تتجدد كل 30 يوماً من تاريخ إنشاء حسابك على فيرسيال',
-      daysRemaining: 15,
-      hoursRemaining: 12
-    },
+    projectId,
+    deploymentStatus: 'UNKNOWN',
     metrics: {
-      bandwidthUsedGB: Number(((totalInvocations * 0.00045)).toFixed(2)),
+      bandwidthUsedGB: null,
       bandwidthLimitGB: 100,
-      bandwidthPercentage: Number(((totalInvocations * 0.00045) / 100 * 100).toFixed(2)),
-      bandwidthRemainingGB: Math.max(0, Number((100 - (totalInvocations * 0.00045)).toFixed(2))),
-      executionUsedGBHours: Number(((totalInvocations * 0.00015)).toFixed(2)),
+      bandwidthPercentage: null,
+      bandwidthRemainingGB: null,
+      executionUsedGBHours: null,
       executionLimitGBHours: 100,
-      executionPercentage: Number(((totalInvocations * 0.00015) / 100 * 100).toFixed(2)),
-      executionRemainingGBHours: Math.max(0, Number((100 - (totalInvocations * 0.00015)).toFixed(2))),
+      executionPercentage: null,
+      executionRemainingGBHours: null,
       invocationsUsed: totalInvocations,
+      invocationsTodayInternal: dailyInvocations,
       invocationsLimit: 100000,
       invocationsPercentage: Number(((totalInvocations / 100000) * 100).toFixed(2)),
       invocationsRemaining: Math.max(0, 100000 - totalInvocations)
-    }
+    },
+    missingEnvVars
   };
 
   if (!token) {
-    cachedVercelData = defaultUsage;
+    cachedVercelData = internalOnlyUsage;
     lastVercelFetchTime = now;
-    return defaultUsage;
+    return internalOnlyUsage;
   }
 
   try {
     const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
-    
-    // Fetch Project Status & Deployments from Vercel REST API
     const projectUrl = `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${teamParam}`;
     const projectRes = await fetch(projectUrl, {
       headers: {
-        'Authorization': `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json'
-      }
+      },
+      signal: AbortSignal.timeout(4000)
     });
+
+    if (!projectRes.ok) {
+      internalOnlyUsage.errorNotice = `رفض رمز Vercel API (HTTP ${projectRes.status}) — تأكد من صحة VERCEL_TOKEN وصلاحية القراءة للمشروع.`;
+      cachedVercelData = internalOnlyUsage;
+      lastVercelFetchTime = now;
+      return internalOnlyUsage;
+    }
 
     let deploymentStatus: VercelApiUsageData['deploymentStatus'] = 'READY';
     let latestUrl = '';
     let projectName = projectId;
 
-    if (projectRes.ok) {
-      const pJson: any = await projectRes.json();
-      projectName = pJson.name || projectId;
-      latestUrl = pJson.targets?.production?.url ? `https://${pJson.targets.production.url}` : '';
-      const readyState = pJson.targets?.production?.readyState;
-      if (readyState === 'READY') deploymentStatus = 'READY';
-      else if (readyState === 'ERROR') deploymentStatus = 'ERROR';
-      else if (readyState === 'BUILDING') deploymentStatus = 'BUILDING';
-      else if (readyState === 'INITIALIZING') deploymentStatus = 'INITIALIZING';
-      else if (pJson.paused) deploymentStatus = 'PAUSED';
-    }
+    const pJson: any = await projectRes.json();
+    projectName = pJson.name || projectId;
+    latestUrl = pJson.targets?.production?.url ? `https://${pJson.targets.production.url}` : '';
+    const readyState = pJson.targets?.production?.readyState;
+    if (readyState === 'READY') deploymentStatus = 'READY';
+    else if (readyState === 'ERROR') deploymentStatus = 'ERROR';
+    else if (readyState === 'BUILDING') deploymentStatus = 'BUILDING';
+    else if (readyState === 'INITIALIZING') deploymentStatus = 'INITIALIZING';
+    else if (pJson.paused) deploymentStatus = 'PAUSED';
 
-    // Fetch Usage Metrics from Vercel REST API
     const usageUrl = `https://api.vercel.com/v2/usage${teamParam}`;
     const usageRes = await fetch(usageUrl, {
       headers: {
-        'Authorization': `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json'
-      }
+      },
+      signal: AbortSignal.timeout(4000)
     });
 
-    let bwGB = 0;
-    let execGBH = 0;
+    let bwGB: number | null = null;
+    let execGBH: number | null = null;
     let invUsed = totalInvocations;
-    let periodStart = new Date(Date.now() - 15 * 86400000).toISOString();
-    let periodEnd = new Date(Date.now() + 15 * 86400000).toISOString();
+    let billingPeriod: VercelApiUsageData['billingPeriod'] = undefined;
+    let hasOfficialUsage = false;
 
     if (usageRes.ok) {
       const uJson: any = await usageRes.json();
-      if (uJson.period?.start && uJson.period?.end) {
-        periodStart = uJson.period.start;
-        periodEnd = uJson.period.end;
-      }
+      hasOfficialUsage = true;
       if (uJson.bandwidth?.value !== undefined) {
-        bwGB = Number((uJson.bandwidth.value / (1024 * 1024 * 1024)).toFixed(2));
+        bwGB = Number((Number(uJson.bandwidth.value) / (1024 * 1024 * 1024)).toFixed(3));
       }
       if (uJson.serverlessFunctionExecution?.value !== undefined) {
-        execGBH = Number((uJson.serverlessFunctionExecution.value).toFixed(2));
+        execGBH = Number(Number(uJson.serverlessFunctionExecution.value).toFixed(3));
       }
       if (uJson.edgeMiddlewareInvocations?.value !== undefined || uJson.serverlessFunctionInvocations?.value !== undefined) {
-        invUsed = (uJson.serverlessFunctionInvocations?.value || 0) + (uJson.edgeMiddlewareInvocations?.value || 0);
+        invUsed = Number(uJson.serverlessFunctionInvocations?.value || 0) + Number(uJson.edgeMiddlewareInvocations?.value || 0);
+      }
+      if (uJson.period?.start && uJson.period?.end) {
+        const endMs = new Date(uJson.period.end).getTime();
+        const diffMs = Math.max(0, endMs - now);
+        const daysRemaining = Math.floor(diffMs / 86400000);
+        const hoursRemaining = Math.floor((diffMs % 86400000) / 3600000);
+        const endFormatted = new Date(uJson.period.end).toLocaleDateString('ar-EG', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        });
+        billingPeriod = {
+          start: uJson.period.start,
+          end: uJson.period.end,
+          resetDateFormatted: `تتجدد يوم ${endFormatted} (${daysRemaining}ي ${hoursRemaining}س)`,
+          daysRemaining,
+          hoursRemaining
+        };
       }
     }
-
-    const endMs = new Date(periodEnd).getTime();
-    const diffMs = Math.max(0, endMs - now);
-    const daysRemaining = Math.floor(diffMs / (86400000));
-    const hoursRemaining = Math.floor((diffMs % 86400000) / (3600000));
-    const endFormatted = new Date(periodEnd).toLocaleDateString('ar-EG', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    });
 
     const result: VercelApiUsageData = {
       connected: true,
       tokenConfigured: true,
-      source: 'official_api',
+      source: hasOfficialUsage ? 'official_feed' : 'internal_counter',
       projectName,
       projectId,
       deploymentStatus,
       latestDeploymentUrl: latestUrl,
-      billingPeriod: {
-        start: periodStart,
-        end: periodEnd,
-        resetDateFormatted: `تتجدد الكوتا تلقائياً يوم ${endFormatted} (متبقي ${daysRemaining} يوم و ${hoursRemaining} ساعة)`,
-        daysRemaining,
-        hoursRemaining
-      },
+      billingPeriod,
       metrics: {
         bandwidthUsedGB: bwGB,
         bandwidthLimitGB: 100,
-        bandwidthPercentage: Number(((bwGB / 100) * 100).toFixed(2)),
-        bandwidthRemainingGB: Math.max(0, Number((100 - bwGB).toFixed(2))),
+        bandwidthPercentage: bwGB !== null ? Number(((bwGB / 100) * 100).toFixed(2)) : null,
+        bandwidthRemainingGB: bwGB !== null ? Math.max(0, Number((100 - bwGB).toFixed(2))) : null,
         executionUsedGBHours: execGBH,
         executionLimitGBHours: 100,
-        executionPercentage: Number(((execGBH / 100) * 100).toFixed(2)),
-        executionRemainingGBHours: Math.max(0, Number((100 - execGBH).toFixed(2))),
+        executionPercentage: execGBH !== null ? Number(((execGBH / 100) * 100).toFixed(2)) : null,
+        executionRemainingGBHours: execGBH !== null ? Math.max(0, Number((100 - execGBH).toFixed(2))) : null,
         invocationsUsed: invUsed,
+        invocationsTodayInternal: dailyInvocations,
         invocationsLimit: 100000,
         invocationsPercentage: Number(((invUsed / 100000) * 100).toFixed(2)),
         invocationsRemaining: Math.max(0, 100000 - invUsed)
-      }
+      },
+      errorNotice: !hasOfficialUsage ? `متصل بالمشروع (${projectName})، لكن نقطة /v2/usage تتطلب صلاحية Team/Account Usage في الرمز.` : undefined
     };
 
     cachedVercelData = result;
     lastVercelFetchTime = now;
     return result;
   } catch (err: any) {
-    console.warn('[SystemQuotaService] Vercel API query warning:', err?.message || err);
-    defaultUsage.errorNotice = 'تعذر الاتصال بـ Vercel API: ' + (err?.message || 'خطأ اتصال');
-    cachedVercelData = defaultUsage;
+    internalOnlyUsage.errorNotice = 'تعذر الاتصال بـ Vercel API: ' + (err?.message || 'خطأ اتصال');
+    cachedVercelData = internalOnlyUsage;
     lastVercelFetchTime = now;
-    return defaultUsage;
+    return internalOnlyUsage;
   }
+}
+
+function measureDirectoryBytesSafe(dirPath: string, maxDepth = 3): number {
+  const walk = (p: string, depth: number): number => {
+    if (depth > maxDepth) return 0;
+    let total = 0;
+    try {
+      if (!fs.existsSync(p)) return 0;
+      const entries = fs.readdirSync(p, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === 'backups' || entry.name === 'node_modules') continue;
+        const full = path.join(p, entry.name);
+        if (entry.isDirectory()) {
+          total += walk(full, depth + 1);
+        } else if (entry.isFile()) {
+          try {
+            total += fs.statSync(full).size;
+          } catch {}
+        }
+      }
+    } catch {}
+    return total;
+  };
+  return walk(dirPath, 0);
+}
+
+function buildLocalSyncAndStorageTelemetry(rawDb: any): LocalSyncAndStorageTelemetry {
+  const syncSnap = localFirstSyncEngine.getStatusSnapshot(rawDb);
+  const paths = resolveLabStoragePaths();
+
+  const dataBytes = measureDirectoryBytesSafe(paths.dataDir, 2);
+  const mediaBytes = measureDirectoryBytesSafe(paths.mediaInboxDir, 3);
+  const usedBytes = dataBytes + mediaBytes;
+
+  let freeDiskGB: number | null = null;
+  let totalDiskGB: number | null = null;
+  try {
+    if (typeof (fs as any).statfsSync === 'function' && fs.existsSync(paths.dataDir)) {
+      const st = (fs as any).statfsSync(paths.dataDir);
+      freeDiskGB = Number(((st.bavail * st.bsize) / 1024 ** 3).toFixed(2));
+      totalDiskGB = Number(((st.blocks * st.bsize) / 1024 ** 3).toFixed(2));
+    }
+  } catch {}
+
+  // Honest Google Drive sync timestamp: strictly read real recorded syncs (never fabricate `new Date()`!)
+  const mediaItems = localFirstSyncEngine.listMediaInbox();
+  const latestArchivedAt = mediaItems
+    .filter((m) => m.archiveStatus === 'archived_drive' && m.archivedAt)
+    .map((m) => String(m.archivedAt))
+    .sort()
+    .pop();
+
+  const rawDriveSyncIso: string | null =
+    rawDb?.googleDriveSync?.lastSync ||
+    rawDb?.settings?.lastGoogleDriveSyncAt ||
+    latestArchivedAt ||
+    null;
+
+  let lastSyncCairo: string | null = null;
+  if (rawDriveSyncIso) {
+    const d = new Date(rawDriveSyncIso);
+    if (!Number.isNaN(d.getTime())) {
+      lastSyncCairo = d.toLocaleString('ar-EG', {
+        timeZone: 'Africa/Cairo',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+  }
+
+  const primaryBackupCandidate = 'H:\\منصة\\NAGAH\\Nagah_MS_Fixed_Backup.json';
+  const primaryBackupFound = !Boolean(process.env.VERCEL) && fs.existsSync(primaryBackupCandidate);
+
+  return {
+    syncOutbox: {
+      pending: syncSnap.outbox.pending,
+      synced: syncSnap.outbox.synced,
+      conflicts: syncSnap.outbox.conflicts,
+      pendingCollections: syncSnap.outbox.pendingCollections,
+      lastLocalSaveAt: syncSnap.lastLocalSaveAt,
+      lastCloudFlushAt: syncSnap.lastCloudFlushAt,
+      lastFlushReason: syncSnap.lastFlushReason
+    },
+    labStorage: {
+      configuredDefaultPath: 'E:\\NagahLab',
+      activeRootDir: paths.rootDir,
+      dataDir: paths.dataDir,
+      mediaInboxDir: paths.mediaInboxDir,
+      isPrimaryDriveEActive: paths.isLabDriveE,
+      fallbackActive: !paths.isLabDriveE,
+      usedBytes,
+      usedMB: Number((usedBytes / (1024 * 1024)).toFixed(2)),
+      freeDiskGB,
+      totalDiskGB,
+      stagedMediaCount: syncSnap.mediaInbox.stagedLocal,
+      archivedDriveCount: syncSnap.mediaInbox.archivedDrive
+    },
+    googleDrive: {
+      lastSyncIso: rawDriveSyncIso,
+      lastSyncCairo,
+      archivedSubmissionsCount: syncSnap.mediaInbox.archivedDrive,
+      primaryBackupDatasetFound: primaryBackupFound,
+      primaryBackupDatasetPath: primaryBackupFound ? primaryBackupCandidate : null
+    }
+  };
 }
 
 export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaStatusResponse> {
@@ -447,14 +876,13 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
   const mem = process.memoryUsage();
   const firestoreRaw = getFirestoreQuotaMetrics();
 
-  // Calculate exact midnight Pacific Time countdown for Firestore daily quota reset (~10:00 AM Cairo)
   const now = new Date();
   const nextReset = getNextPacificMidnightUtc(now);
   const diffMs = Math.max(0, nextReset.getTime() - now.getTime());
   const resetCountdownHours = Math.floor(diffMs / (1000 * 60 * 60));
   const resetCountdownMinutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
 
-  const rawDbForQuota = db.getData() || {};
+  const rawDbForQuota: any = db.getData() || {};
   const roleAllocations = getRolePoolQuotaMetrics();
   const trainerQuotas = computeDynamicTrainerQuotas(
     rawDbForQuota.trainers || [],
@@ -469,8 +897,47 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
     rawDbForQuota.trainees || []
   );
 
+  const [vercelUsage, firestoreRemote, officialGcpFeed] = await Promise.all([
+    fetchLiveVercelUsage(forceRefresh),
+    fetchLiveFirestoreSyncMeta(forceRefresh),
+    fetchOfficialGcpFirestoreUsage(forceRefresh)
+  ]);
+
+  const localSyncTelemetry = buildLocalSyncAndStorageTelemetry(rawDbForQuota);
+
+  // Derive honest pressure strictly from Official Feed (when Monitoring IAM is active) OR real Internal Counter (never hardcoded!)
+  const hasOfficialFirestoreCounts =
+    officialGcpFeed.source === 'official_feed' &&
+    officialGcpFeed.officialDailyReads !== null &&
+    officialGcpFeed.officialDailyWrites !== null;
+
+  const effectiveReads = hasOfficialFirestoreCounts
+    ? officialGcpFeed.officialDailyReads!
+    : firestoreRaw.readsToday;
+  const effectiveWrites = hasOfficialFirestoreCounts
+    ? officialGcpFeed.officialDailyWrites!
+    : firestoreRaw.writesToday;
+
+  const effectiveReadsPct = Number(
+    ((effectiveReads / Math.max(1, firestoreRaw.limits.dailyReads)) * 100).toFixed(2)
+  );
+  const effectiveWritesPct = Number(
+    ((effectiveWrites / Math.max(1, firestoreRaw.limits.dailyWrites)) * 100).toFixed(2)
+  );
+  const isHardBlocked = Boolean(firestoreRaw.circuitBreaker.active || firestoreRemote?.httpStatus === 429);
+  const effectivePeakPct = isHardBlocked
+    ? 100
+    : Number(Math.max(effectiveReadsPct, effectiveWritesPct).toFixed(2));
+
+  let honestTier: QuotaStatusResponse['honestPressure']['tier'] = 'normal';
+  if (isHardBlocked || effectivePeakPct >= 100) honestTier = 'exhausted';
+  else if (effectivePeakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve) honestTier = 'critical_95';
+  else if (effectivePeakPct >= QUOTA_THRESHOLDS_PCT.elevated) honestTier = 'elevated_85';
+  else if (effectivePeakPct >= QUOTA_THRESHOLDS_PCT.warning) honestTier = 'warning_70';
+
   const firestoreMetrics = {
     ...firestoreRaw,
+    officialFeed: officialGcpFeed,
     roleAllocations,
     trainerQuotas,
     groupQuotas,
@@ -482,26 +949,25 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
     },
     resetCountdownHours,
     resetCountdownMinutes,
-    storageUsageNote: 'سعة قاعدة البيانات المجانية 1 جيجابايت تكفي لأكثر من 50,000 طالب — المعمل يعمل محلياً 0% سحابة'
+    storageUsageNote:
+      'نسخة Firestore Enterprise المجانية: 50,000 وحدة قراءة (4KiB) و20,000 وحدة كتابة (1KiB) يومياً — المعمل LAN يعمل باستهلاك سحابي 0%.'
   };
 
   const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://ngah.vercel.app').replace(/\/+$/, '');
-  const cloudRunProd = publicFallbackUrl.includes('ais-pre-') || publicFallbackUrl.includes('ais-dev-')
-    ? 'https://ngah.vercel.app'
-    : publicFallbackUrl;
-  const cloudRunDev = cloudRunProd;
-
-  const [vercelUsage, firestoreRemote] = await Promise.all([
-    fetchLiveVercelUsage(forceRefresh),
-    fetchLiveFirestoreSyncMeta(forceRefresh)
-  ]);
+  const cloudRunProd =
+    publicFallbackUrl.includes('ais-pre-') || publicFallbackUrl.includes('ais-dev-')
+      ? 'https://ngah.vercel.app'
+      : publicFallbackUrl;
 
   let localDbSummary: QuotaStatusResponse['localDbSummary'];
   try {
-    const raw = db.getData() || {};
-    const items = Object.entries(raw).map(([name, val]) => {
+    const items = Object.entries(rawDbForQuota).map(([name, val]) => {
       const bytes = (() => {
-        try { return Buffer.byteLength(JSON.stringify(val || null), 'utf-8'); } catch { return 0; }
+        try {
+          return Buffer.byteLength(JSON.stringify(val || null), 'utf-8');
+        } catch {
+          return 0;
+        }
       })();
       return {
         name,
@@ -520,8 +986,18 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
 
   const response: QuotaStatusResponse = {
     timestamp: new Date().toISOString(),
+    honestPressure: {
+      effectivePeakPct,
+      effectiveReadsPct,
+      effectiveWritesPct,
+      dataSource: hasOfficialFirestoreCounts ? 'official_feed' : 'internal_counter',
+      tier: honestTier,
+      thresholdsPct: QUOTA_THRESHOLDS_PCT,
+      mediaDeferredToEodFriday: firestoreRaw.pressure.mediaDeferredToCatchup,
+      secondaryDeferredToEodFriday: firestoreRaw.pressure.secondaryDeferredToCatchup
+    },
     runtime: {
-      platform: isVercel ? 'vercel' : (process.env.K_SERVICE ? 'cloudrun' : 'development'),
+      platform: isVercel ? 'vercel' : process.env.K_SERVICE ? 'cloudrun' : 'development',
       isVercel,
       vercelEnv: process.env.VERCEL_ENV || 'production',
       vercelRegion: process.env.VERCEL_REGION || process.env.AWS_REGION || 'europe-west2',
@@ -533,90 +1009,41 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
     firestore: firestoreMetrics,
     geminiAi: getAiQuotaMetrics(),
     vercel: vercelUsage,
+    localSyncTelemetry,
     vercelTelemetry: {
       monthlyInvocationLimit: 100000,
       monthlyBandwidthLimitGB: 100,
       monthlyExecutionLimitGBHours: 100,
       estimatedInvocationsToday: dailyInvocations,
       totalTrackedInvocations: totalInvocations,
-      accountCycleNote: 'تتجدد كوتا فيرسيال المجانية (Hobby Plan) كل 30 يوماً من تاريخ إنشاء حسابك وليس أول الشهر الميلادي.',
+      accountCycleNote:
+        'تتجدد كوتا Vercel Hobby كل 30 يوماً من تاريخ إنشاء الحساب. لقراءة الاستهلاك الرسمي المباشر أضف VERCEL_TOKEN.',
       commonBlockReasons: [
         {
           code: '402_PAYMENT_REQUIRED',
-          reason: 'تجاوز حد الاستدعاءات أو استهلاك المعالج المجاني (GB-Hours)',
-          solution: 'الدخول إلى لوحة تحكم Vercel ثم النقر على Unpause Deployment أو استخدام رابط Cloud Run البديل فوراً.'
-        },
-        {
-          code: 'DEPLOYMENT_PAUSED',
-          reason: 'إيقاف مؤقت يدوي أو بسبب تنبيه استهلاك الكوتا المالي',
-          solution: 'افتح مشروعك على vercel.com -> Settings -> Domains / Deployments واضغط Resume.'
-        },
-        {
-          code: 'FUNCTION_INVOCATION_TIMEOUT',
-          reason: 'استغراق الدوال الخادمة أكثر من الحد المسموح (10 ثوانٍ)',
-          solution: 'تم تحسين vercel.json وتفعيل التخزين المؤقت Stale-While-Revalidate لتقليص مدة الاستدعاء إلى أجزاء من الثانية.'
+          reason: 'تجاوز حد الاستدعاءات أو استهلاك المعالج الشهري',
+          solution: 'تشغيل وضع المعمل المحلي (LAN) لتخفيف الاستدعاءات السحابية بنسبة 95%.'
         }
       ]
     },
     liveMirrors: {
       cloudRunProduction: cloudRunProd,
-      cloudRunDevelopment: cloudRunDev,
+      cloudRunDevelopment: cloudRunProd,
       recommendedStudentUrl: cloudRunProd,
       isAlwaysOnline: true
     },
     firestoreRemote,
     localDbSummary,
-    netlifyNote:
-      'رصيد Netlify (300 نقطة شهرياً من 30 نوفمبر إلى 30 ديسمبر) خاص بالبناء والاستضافة والنطاق فقط، ومستقل تماماً عن كوتا Firestore اليومية، لكن النسخة المنشورة على Netlify أو Vercel من نفس المستودع تتصل بنفس قاعدة Firestore.',
     actions: {
       howToUnpauseVercel: [
-        '1. ادخل على لوحة تحكم فيرسيال https://vercel.com وافتح مشروع nagah-training-center.',
-        '2. إذا ظهر شريط أصفر أو أحمر مكتوب عليه "Deployment Paused" أو "Usage Limit Exceeded"، اضغط على زر "Unpause" أو "Resume".',
-        '3. تأكد من تاريخ تجديد الدورة الحسابية المكتوب في تبويب "Usage" (مثلاً: Resets on Oct 14).',
-        '4. أعد نشر الكود (Redeploy) من خلال التبويب Deployments -> Redeploy.'
+        'ادخل إلى لوحة تحكم Vercel وتأكد من حالة النشر وتاريخ تجديد الدورة الشهرية في تبويب Usage.'
       ],
       howToReduceVercelQuota: [
-        'تم ضبط الكاش (Cache-Control) للملفات الثابتة والصور تلقائياً بنسبة 95%.',
-        'تم تفعيل قراءة قواعد البيانات من الذاكرة بدلاً من استدعاءات الخادم المتكررة.',
-        'تم تزويدك برابط السحابة المستقل (Cloud Run) الذي يعمل 24/7 دون أي قيود على عدد الطلاب.'
+        'تشغيل الحصص داخل المعمل عبر السيرفر المحلي (LAN 0% سحابة).',
+        'تأجيل الوسائط الثقيلة تلقائياً إلى طابور نهاية اليوم / الجمعة وتخزينها في E:\\NagahLab وGoogle Drive.'
       ]
     }
   };
 
-  // Persist latest snapshot in DB for records & immediate retrieval
-  try {
-    const curDb = db.getData();
-    if (curDb) {
-      if (!curDb.settings) curDb.settings = {} as any;
-      curDb.settings.lastQuotaSnapshot = {
-        updatedAt: response.timestamp,
-        firestoreReadsToday: firestoreMetrics.readsToday,
-        firestoreWritesToday: firestoreMetrics.writesToday,
-        firestoreReadsRemaining: firestoreMetrics.remaining.reads,
-        vercelBandwidthUsedGB: vercelUsage.metrics.bandwidthUsedGB,
-        vercelExecutionUsedGBHours: vercelUsage.metrics.executionUsedGBHours,
-        vercelInvocationsUsed: vercelUsage.metrics.invocationsUsed,
-        vercelResetDate: vercelUsage.billingPeriod?.resetDateFormatted,
-        deploymentStatus: vercelUsage.deploymentStatus
-      };
-      
-      if (!Array.isArray(curDb.quotaAudit)) {
-        curDb.quotaAudit = [];
-      }
-      curDb.quotaAudit.push({
-        timestamp: response.timestamp,
-        reads: firestoreMetrics.readsToday,
-        writes: firestoreMetrics.writesToday,
-        vercelInvocations: vercelUsage.metrics.invocationsUsed
-      });
-      if (curDb.quotaAudit.length > 50) {
-        curDb.quotaAudit = curDb.quotaAudit.slice(-50);
-      }
-    }
-  } catch (e) {
-    // Non-critical persistence failure ignored
-  }
-
   return response;
 }
-

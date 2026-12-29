@@ -7,12 +7,15 @@ Disallow: /lab
 Disallow: /lab_kiosk
 Disallow: /student-kiosk
 Disallow: /interactive-sessions
-Disallow: /trainer
-Disallow: /trainer-portal
 Disallow: /admin
 Disallow: /login
 Disallow: /dashboard
 
 Allow: /
+Allow: /student-portal
+Allow: /parent-portal
+Allow: /trainer-portal
+Allow: /interactive-exam
+Allow: /verify
 
 Sitemap: https://ngah.vercel.app/sitemap.xml

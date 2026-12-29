@@ -428,9 +428,11 @@ function resolveServiceAccountCredentials() {
   cachedServiceAccountCreds = null;
   return null;
 }
-async function getFirestoreAdminAccessToken() {
+async function getFirestoreAdminAccessToken(customScope) {
+  const targetScope = customScope || "https://www.googleapis.com/auth/datastore";
+  const isDefaultScope = targetScope === "https://www.googleapis.com/auth/datastore";
   const now = Date.now();
-  if (cachedAdminAccessToken && now < cachedAdminAccessTokenExpMs - 5 * 60 * 1e3) {
+  if (isDefaultScope && cachedAdminAccessToken && now < cachedAdminAccessTokenExpMs - 5 * 60 * 1e3) {
     return cachedAdminAccessToken;
   }
   const creds = resolveServiceAccountCredentials();
@@ -441,8 +443,8 @@ async function getFirestoreAdminAccessToken() {
     }
     return null;
   }
-  if (inflightAdminTokenPromise) return inflightAdminTokenPromise;
-  inflightAdminTokenPromise = (async () => {
+  if (isDefaultScope && inflightAdminTokenPromise) return inflightAdminTokenPromise;
+  const mintPromise = (async () => {
     try {
       const iat = Math.floor(Date.now() / 1e3);
       const exp = iat + 3600;
@@ -450,7 +452,7 @@ async function getFirestoreAdminAccessToken() {
       const payloadB64 = Buffer.from(
         JSON.stringify({
           iss: creds.clientEmail,
-          scope: "https://www.googleapis.com/auth/datastore",
+          scope: targetScope,
           aud: "https://oauth2.googleapis.com/token",
           iat,
           exp
@@ -478,10 +480,13 @@ async function getFirestoreAdminAccessToken() {
         }
         const tokJson = await res.json();
         if (tokJson?.access_token) {
-          cachedAdminAccessToken = String(tokJson.access_token);
-          const expiresInSec = Number(tokJson.expires_in) || 3600;
-          cachedAdminAccessTokenExpMs = Date.now() + expiresInSec * 1e3;
-          return cachedAdminAccessToken;
+          const tokStr = String(tokJson.access_token);
+          if (isDefaultScope) {
+            cachedAdminAccessToken = tokStr;
+            const expiresInSec = Number(tokJson.expires_in) || 3600;
+            cachedAdminAccessTokenExpMs = Date.now() + expiresInSec * 1e3;
+          }
+          return tokStr;
         }
       } finally {
         clearTimeout(timer);
@@ -491,10 +496,14 @@ async function getFirestoreAdminAccessToken() {
       console.warn("[FirestoreStorage] Service Account token mint error:", err?.message || err);
       return null;
     } finally {
-      inflightAdminTokenPromise = null;
+      if (isDefaultScope) inflightAdminTokenPromise = null;
     }
   })();
-  return inflightAdminTokenPromise;
+  if (isDefaultScope) inflightAdminTokenPromise = mintPromise;
+  return mintPromise;
+}
+function getConfiguredServiceAccountEmail() {
+  return resolveServiceAccountCredentials()?.clientEmail || null;
 }
 var firestoreInstance = null;
 function getDb() {
@@ -547,36 +556,44 @@ function computeNextPacificMidnightMs() {
   }
 }
 var DAILY_FREE_READS = 5e4;
-var DAILY_FREE_WRITES = 4e4;
+var DAILY_FREE_WRITES = 2e4;
 var DAILY_FREE_DELETES = 2e4;
+var QUOTA_THRESHOLDS_PCT = {
+  warning: 70,
+  // 70%: Soft warning + defer heavy media to End-of-Day / Friday queue
+  elevated: 85,
+  // 85%: Defer social wall posts, admin attendance & lab telemetry; keep Grades, Points, Finance, Students open
+  criticalReserve: 95
+  // 95%: Emergency reserve strictly locked for Tier 1-2 Core Finance, Grades, Students & Certificates
+};
 var DOMAIN_QUOTA_CONFIG = {
-  // Tier 1 (35% = 14,000): Student registration, profiles, counts & issued certificates
-  trainees: { labelAr: "\u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628", dailyWriteLimit: 10500, protected: true, priority: 1 },
-  certificates: { labelAr: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A \u0627\u0644\u0635\u0627\u062F\u0631\u0629", dailyWriteLimit: 3500, protected: true, priority: 1 },
-  // Tier 2 (25% = 10,000): Center finances & receipts (compact JSON only, zero images/PDFs)
-  payments: { labelAr: "\u0627\u0644\u0645\u0627\u0644\u064A\u0627\u062A \u0648\u0633\u0646\u062F\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632", dailyWriteLimit: 1e4, protected: true, priority: 2 },
-  // Tier 3 (25% = 10,000): Student points (1-unit tpts) & homework completion status only
-  points: { labelAr: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 (tpts)", dailyWriteLimit: 7500, protected: true, priority: 3 },
-  homework_status: { labelAr: "\u062D\u0627\u0644\u0629 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A \u0641\u0642\u0637", dailyWriteLimit: 2500, protected: true, priority: 3 },
-  // Tier 4 (15% = 6,000): Capped secondary domains & admin attendance override (Lab = 0% cloud LAN)
-  grades: { labelAr: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u062F\u0631\u062C\u0627\u062A", dailyWriteLimit: 3e3, protected: false, priority: 4 },
-  wall: { labelAr: "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A", dailyWriteLimit: 1200, protected: false, priority: 4 },
-  system: { labelAr: "\u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", dailyWriteLimit: 800, protected: false, priority: 4 },
-  media: { labelAr: "\u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062A (<1.5MB)", dailyWriteLimit: 600, protected: false, priority: 4 },
-  attendance: { labelAr: "\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A (\u0627\u0644\u0645\u0639\u0645\u0644 LAN)", dailyWriteLimit: 400, protected: false, priority: 4 },
-  lab_live: { labelAr: "\u0628\u062B \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631\u0629", dailyWriteLimit: 1200, protected: false, priority: 4 }
+  // Tier 1 (30% = 6,000 units): Student registration, profiles, counts & issued certificates
+  trainees: { labelAr: "\u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628", dailyWriteLimit: 4500, protected: true, priority: 1 },
+  certificates: { labelAr: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A \u0627\u0644\u0635\u0627\u062F\u0631\u0629", dailyWriteLimit: 1500, protected: true, priority: 1 },
+  // Tier 2 (25% = 5,000 units): Center finances & receipts (compact JSON only, zero images/PDFs)
+  payments: { labelAr: "\u0627\u0644\u0645\u0627\u0644\u064A\u0627\u062A \u0648\u0633\u0646\u062F\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632", dailyWriteLimit: 5e3, protected: true, priority: 2 },
+  // Tier 3 (30% = 6,000 units): Exam/Session Grades (PROTECTED!), Student points (1-unit tpts) & homework completion status
+  grades: { labelAr: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u062F\u0631\u062C\u0627\u062A", dailyWriteLimit: 2500, protected: true, priority: 3 },
+  points: { labelAr: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 (tpts)", dailyWriteLimit: 2500, protected: true, priority: 3 },
+  homework_status: { labelAr: "\u062D\u0627\u0644\u0629 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A \u0641\u0642\u0637", dailyWriteLimit: 1e3, protected: true, priority: 3 },
+  // Tier 4 (15% = 3,000 units): Capped secondary domains — auto-deferred to End-of-Day / Friday queue at 70%/85% pressure
+  wall: { labelAr: "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A", dailyWriteLimit: 900, protected: false, priority: 4 },
+  lab_live: { labelAr: "\u0628\u062B \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0639\u0646 \u0628\u064F\u0639\u062F", dailyWriteLimit: 700, protected: false, priority: 4 },
+  system: { labelAr: "\u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", dailyWriteLimit: 600, protected: false, priority: 4 },
+  media: { labelAr: "\u0627\u0644\u0635\u0648\u0631 \u0627\u0644\u0645\u0635\u063A\u0631\u0629 (<512KB)", dailyWriteLimit: 500, protected: false, priority: 4 },
+  attendance: { labelAr: "\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A (\u0627\u0644\u0645\u0639\u0645\u0644 LAN)", dailyWriteLimit: 300, protected: false, priority: 4 }
 };
 var STUDENT_DAILY_LIMITS = {
-  wall_post: 3,
-  // 3 posts/day per student
-  media_upload: 3,
-  // 3 cloud image/file uploads/day per student
+  wall_post: 2,
+  // 2 posts/day per student (keeps community active without burning 1KiB Enterprise write units)
+  media_upload: 2,
+  // 2 light image uploads/day per student (heavy assignments go to Media Inbox -> Google Drive)
   homework_upload: 2
-  // 2 cloud homework media uploads/day per student
+  // 2 homework submissions/day per student
 };
 var DOMAIN_HOURLY_PACING_LIMIT = {
-  wall: 120,
-  media: 60
+  wall: 75,
+  media: 40
 };
 var ROLE_QUOTA_SHARES = {
   admin: { labelAr: "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0648\u0627\u0644\u0645\u0646\u0635\u0629", sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
@@ -759,7 +776,7 @@ function getNextPacificMidnightUtc(now = /* @__PURE__ */ new Date()) {
   }
   return new Date(now.getTime() + 12 * 36e5);
 }
-var MAX_CLOUD_MEDIA_BYTES = Math.floor(1.5 * 1024 * 1024);
+var MAX_CLOUD_MEDIA_BYTES = 512 * 1024;
 var isServerlessRuntime = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
@@ -876,19 +893,80 @@ function inferDomainFromCollection(collectionName) {
   if (c.includes("media") || c.includes("screenshot")) return "media";
   return "system";
 }
+function isEndOfDayOrFridayCatchupWindowCairo(now = /* @__PURE__ */ new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Africa/Cairo",
+      weekday: "short",
+      hour: "2-digit",
+      hour12: false
+    }).formatToParts(now);
+    const weekday = parts.find((p) => p.type === "weekday")?.value || "";
+    const hour = Number(parts.find((p) => p.type === "hour")?.value || 0) % 24;
+    if (weekday === "Fri") return true;
+    if (hour >= 23 || hour < 8) return true;
+    return false;
+  } catch {
+    return now.getDay() === 5;
+  }
+}
+function getGlobalQuotaPressureSummary() {
+  checkDateRollover();
+  const readPct = Number((readsCountToday / DAILY_FREE_READS * 100).toFixed(2));
+  const writePct = Number((writesCountToday / DAILY_FREE_WRITES * 100).toFixed(2));
+  const deletePct = Number((deletesCountToday / DAILY_FREE_DELETES * 100).toFixed(2));
+  const peakPct = Math.max(readPct, writePct, deletePct);
+  let tier = "normal";
+  if (isQuotaExceeded || isWriteQuotaExceeded || peakPct >= 100) tier = "exhausted";
+  else if (peakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve) tier = "critical_95";
+  else if (peakPct >= QUOTA_THRESHOLDS_PCT.elevated) tier = "elevated_85";
+  else if (peakPct >= QUOTA_THRESHOLDS_PCT.warning) tier = "warning_70";
+  return {
+    readPct,
+    writePct,
+    deletePct,
+    peakPct,
+    tier,
+    isCatchupWindow: isEndOfDayOrFridayCatchupWindowCairo(),
+    mediaDeferredToCatchup: peakPct >= QUOTA_THRESHOLDS_PCT.warning && !isEndOfDayOrFridayCatchupWindowCairo(),
+    secondaryDeferredToCatchup: peakPct >= QUOTA_THRESHOLDS_PCT.elevated && !isEndOfDayOrFridayCatchupWindowCairo()
+  };
+}
 function canWriteDomain(domain, estimatedUnits = 1) {
   checkDateRollover();
   const cfg = DOMAIN_QUOTA_CONFIG[domain] || DOMAIN_QUOTA_CONFIG.system;
   const used = domainWritesToday[domain] || 0;
-  const safetyBuffer = cfg.priority === 1 ? 150 : cfg.priority === 2 ? 400 : cfg.priority === 3 ? 800 : 2e3;
+  const pressure = getGlobalQuotaPressureSummary();
+  if (domain === "media" && pressure.peakPct >= QUOTA_THRESHOLDS_PCT.warning && !pressure.isCatchupWindow) {
+    return {
+      allowed: false,
+      deferredToQueue: true,
+      reason: "threshold_70_media_deferred_to_eod_friday_queue"
+    };
+  }
+  if (!cfg.protected && domain !== "system" && pressure.peakPct >= QUOTA_THRESHOLDS_PCT.elevated && !pressure.isCatchupWindow) {
+    return {
+      allowed: false,
+      deferredToQueue: true,
+      reason: `threshold_85_${domain}_deferred_to_eod_friday_queue`
+    };
+  }
+  if (!cfg.protected && pressure.peakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve) {
+    return {
+      allowed: false,
+      deferredToQueue: true,
+      reason: "threshold_95_critical_reserve_locked_for_finance_and_grades"
+    };
+  }
+  const safetyBuffer = cfg.priority === 1 ? 80 : cfg.priority === 2 ? 200 : cfg.priority === 3 ? 450 : 1e3;
   if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - safetyBuffer) {
-    return { allowed: false, reason: `daily_tier${cfg.priority}_safety_reserve_reached` };
+    return { allowed: false, deferredToQueue: true, reason: `daily_tier${cfg.priority}_safety_reserve_reached` };
   }
   const hourlyCap = DOMAIN_HOURLY_PACING_LIMIT[domain];
-  if (!cfg.protected && hourlyCap) {
+  if (!cfg.protected && hourlyCap && !pressure.isCatchupWindow) {
     const usedThisHour = domainWritesThisHour[domain] || 0;
     if (usedThisHour + estimatedUnits > hourlyCap) {
-      return { allowed: false, reason: `hourly_pacing_cap:${domain}` };
+      return { allowed: false, deferredToQueue: true, reason: `hourly_pacing_cap:${domain}` };
     }
   }
   if (used + estimatedUnits <= cfg.dailyWriteLimit) {
@@ -900,7 +978,7 @@ function canWriteDomain(domain, estimatedUnits = 1) {
       return { allowed: true, borrowed: true };
     }
   }
-  return { allowed: false, reason: `domain_budget_cap:${domain}` };
+  return { allowed: false, deferredToQueue: true, reason: `domain_budget_cap:${domain}` };
 }
 function checkAndConsumeStudentActionQuota(studentKey, kind, options) {
   checkDateRollover();
@@ -1012,8 +1090,43 @@ function checkDateRollover() {
     }
   }
 }
+var CLOUD_SYNC_PAUSE_FILE = import_path.default.join(
+  process.env.NAGAH_LOCAL_DATA_DIR || import_path.default.join(process.cwd(), "data"),
+  "cloud_sync_pause.json"
+);
+var externalCloudSyncPausedCache = null;
+function isExternalCloudSyncPaused() {
+  if (process.env.NAGAH_PAUSE_EXTERNAL_CLOUD_SYNC === "1" || process.env.NAGAH_PAUSE_EXTERNAL_CLOUD_SYNC === "true") {
+    return true;
+  }
+  if (externalCloudSyncPausedCache !== null) return externalCloudSyncPausedCache;
+  try {
+    if (import_fs.default.existsSync(CLOUD_SYNC_PAUSE_FILE)) {
+      const parsed = JSON.parse(import_fs.default.readFileSync(CLOUD_SYNC_PAUSE_FILE, "utf-8"));
+      externalCloudSyncPausedCache = Boolean(parsed?.paused);
+      return externalCloudSyncPausedCache;
+    }
+  } catch {
+  }
+  externalCloudSyncPausedCache = false;
+  return false;
+}
+function setExternalCloudSyncPaused(paused) {
+  externalCloudSyncPausedCache = Boolean(paused);
+  try {
+    import_fs.default.mkdirSync(import_path.default.dirname(CLOUD_SYNC_PAUSE_FILE), { recursive: true });
+    import_fs.default.writeFileSync(
+      CLOUD_SYNC_PAUSE_FILE,
+      JSON.stringify({ paused: externalCloudSyncPausedCache, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2),
+      "utf-8"
+    );
+  } catch {
+  }
+  return externalCloudSyncPausedCache;
+}
 function isFirestoreReadBlocked() {
   if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === "true") return true;
+  if (isExternalCloudSyncPaused()) return true;
   checkDateRollover();
   const now = Date.now();
   if (isReadQuotaExceeded) {
@@ -1031,6 +1144,7 @@ function isFirestoreReadBlocked() {
 }
 function isFirestoreWriteBlocked() {
   if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === "true") return true;
+  if (isExternalCloudSyncPaused()) return true;
   checkDateRollover();
   const now = Date.now();
   if (isWriteQuotaExceeded) {
@@ -1700,7 +1814,7 @@ var cachedSyncMetaColVersions = {};
 var lastSyncMetaReadAt = 0;
 var lastSyncMetaWriteAt = 0;
 var SYNC_META_READ_CACHE_MS = 120 * 1e3;
-var SYNC_META_WRITE_COALESCE_MS = IS_SERVERLESS_STORAGE ? 0 : 30 * 1e3;
+var SYNC_META_WRITE_COALESCE_MS = IS_SERVERLESS_STORAGE ? 2500 : 45 * 1e3;
 async function updateSyncMetaHeartbeat(collections, labelOverride) {
   if (isFirestoreWriteBlocked()) return;
   const now = Date.now();
@@ -1708,11 +1822,10 @@ async function updateSyncMetaHeartbeat(collections, labelOverride) {
   for (const c of validCols) {
     cachedSyncMetaColVersions[c] = Math.max(cachedSyncMetaColVersions[c] || 0, now);
   }
-  const isPointsDirect = labelOverride === "points_direct";
-  if (!isPointsDirect && SYNC_META_WRITE_COALESCE_MS > 0 && now - lastSyncMetaWriteAt < SYNC_META_WRITE_COALESCE_MS) {
+  if (SYNC_META_WRITE_COALESCE_MS > 0 && now - lastSyncMetaWriteAt < SYNC_META_WRITE_COALESCE_MS) {
     return;
   }
-  if (!isFirestoreReadBlocked() && now - lastSyncMetaReadAt > SYNC_META_READ_CACHE_MS) {
+  if (!isFirestoreReadBlocked() && (Object.keys(cachedSyncMetaColVersions).length <= 2 || now - lastSyncMetaReadAt > 10 * 60 * 1e3)) {
     try {
       const remoteMeta = await restReadDoc("sync_meta", 3e3);
       lastSyncMetaReadAt = now;
@@ -3217,10 +3330,10 @@ function getFirestoreQuotaMetrics() {
     };
   });
   const tierDefs = [
-    { tier: 1, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 1: \u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", policyAr: "35% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (14,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u062A\u062A\u0645\u062F\u062F \u0623\u0648\u0644\u0627\u064B \u0639\u0646\u062F \u0627\u0644\u062D\u0627\u062C\u0629" },
-    { tier: 2, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 2: \u0645\u0627\u0644\u064A\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0633\u0646\u062F\u0627\u062A\u0647 (JSON \u0641\u0642\u0637)", policyAr: "25% \u0645\u062D\u0645\u064A\u0629 (10,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u0627\u0644\u0625\u064A\u0635\u0627\u0644 \u064A\u064F\u0637\u0628\u0639 \u0645\u0646 \u0627\u0644\u0642\u0627\u0644\u0628 \u0628\u062F\u0648\u0646 \u0635\u0648\u0631" },
-    { tier: 3, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 3: \u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u062D\u0627\u0644\u0629 \u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A", policyAr: "25% \u0645\u062D\u0645\u064A\u0629 (10,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u062D\u0627\u0644\u0629 \u0627\u0644\u0625\u062A\u0645\u0627\u0645 \u0641\u0642\u0637 \u0628\u062F\u0648\u0646 \u0645\u0631\u0641\u0642\u0627\u062A" },
-    { tier: 4, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 4: \u0627\u0644\u062A\u0642\u064A\u064A\u0645\u0627\u062A \u0648\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A", policyAr: "15% \u0645\u0642\u064A\u062F\u0629 (6,000 \u0643\u062A\u0627\u0628\u0629) \u2014 \u0627\u0644\u0645\u0639\u0645\u0644 \u064A\u0639\u0645\u0644 LAN 0% \u0633\u062D\u0627\u0628\u0629" }
+    { tier: 1, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 1: \u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", policyAr: "30% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (6,000 \u0648\u062D\u062F\u0629) \u2014 \u062A\u062A\u0645\u062F\u062F \u0623\u0648\u0644\u0627\u064B \u0639\u0646\u062F \u0627\u0644\u062D\u0627\u062C\u0629" },
+    { tier: 2, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 2: \u0645\u0627\u0644\u064A\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0633\u0646\u062F\u0627\u062A\u0647 (JSON \u0641\u0642\u0637)", policyAr: "25% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (5,000 \u0648\u062D\u062F\u0629) \u2014 \u0627\u0644\u0625\u064A\u0635\u0627\u0644 \u0645\u0646 \u0627\u0644\u0642\u0627\u0644\u0628 \u0628\u062F\u0648\u0646 \u0635\u0648\u0631" },
+    { tier: 3, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 3: \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0648\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u062D\u0627\u0644\u0629 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A", policyAr: "30% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (6,000 \u0648\u062D\u062F\u0629) \u2014 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0645\u062D\u0645\u064A\u0629 \u0636\u062F \u062A\u0623\u062C\u064A\u0644 \u0627\u0644\u0648\u0633\u0627\u0626\u0637" },
+    { tier: 4, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 4: \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0648\u0633\u0627\u0626\u0637 \u0648\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A", policyAr: "15% \u0645\u0631\u0646\u0629 (3,000 \u0648\u062D\u062F\u0629) \u2014 \u062A\u064F\u0624\u062C\u064E\u0651\u0644 \u0644\u0637\u0627\u0628\u0648\u0631 \u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u064A\u0648\u0645/\u0627\u0644\u062C\u0645\u0639\u0629 \u0639\u0646\u062F 70%/85%" }
   ];
   const priorityTiers = tierDefs.map((td) => {
     const tierParts = partitions.filter((p) => p.priority === td.tier);
@@ -3238,12 +3351,16 @@ function getFirestoreQuotaMetrics() {
     };
   });
   const resetAtCairo = getNextCairoResetTimeLabel();
+  const pressure = getGlobalQuotaPressureSummary();
   return {
     date: currentTrackingDate,
     readsToday: readsCountToday,
     writesToday: writesCountToday,
     deletesToday: deletesCountToday,
     isLocalContainerCounter: true,
+    counterSource: "internal_counter",
+    thresholdsPct: QUOTA_THRESHOLDS_PCT,
+    pressure,
     resetAtCairo,
     studentLimits: STUDENT_DAILY_LIMITS,
     limits: {
@@ -3254,11 +3371,14 @@ function getFirestoreQuotaMetrics() {
     },
     remaining: {
       reads: Math.max(0, DAILY_FREE_READS - readsCountToday),
-      writes: Math.max(0, DAILY_FREE_WRITES - writesCountToday)
+      writes: Math.max(0, DAILY_FREE_WRITES - writesCountToday),
+      deletes: Math.max(0, DAILY_FREE_DELETES - deletesCountToday)
     },
     percentageUsed: {
-      reads: Number((readsCountToday / DAILY_FREE_READS * 100).toFixed(2)),
-      writes: Number((writesCountToday / DAILY_FREE_WRITES * 100).toFixed(2))
+      reads: pressure.readPct,
+      writes: pressure.writePct,
+      deletes: pressure.deletePct,
+      peak: pressure.peakPct
     },
     partitions,
     priorityTiers,
@@ -3268,7 +3388,7 @@ function getFirestoreQuotaMetrics() {
       lastNotice: quotaExceededNoticeTime ? new Date(quotaExceededNoticeTime).toISOString() : null,
       lastError: lastQuotaErrorMessage
     },
-    health: isBackoff ? "quota_exhausted_backoff" : readsCountToday > 45e3 || writesCountToday > 36e3 ? "warning_near_limit" : "optimal"
+    health: isBackoff ? "quota_exhausted_backoff" : pressure.peakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve ? "critical_95" : pressure.peakPct >= QUOTA_THRESHOLDS_PCT.elevated ? "elevated_85" : pressure.peakPct >= QUOTA_THRESHOLDS_PCT.warning ? "warning_70" : "optimal"
   };
 }
 var missingMediaNegCache = /* @__PURE__ */ new Map();
@@ -5061,7 +5181,52 @@ var LocalFirstSyncEngine = class {
       lastLocalSaveAt: this.lastLocalSaveAt,
       lastCloudFlushAt: this.lastCloudFlushAt,
       lastFlushReason: this.lastFlushReason,
-      storagePaths: resolveLabStoragePaths()
+      storagePaths: resolveLabStoragePaths(),
+      storageGuardrails: this.runLabStorageGuardrails({ dryRun: true })
+    };
+  }
+  /**
+   * E:\NagahLab Storage & Cleanup Guardrails:
+   * - Calculates media-inbox & data directory usage safely.
+   * - When `dryRun` is false, prunes ONLY local temp/staged files that are ALREADY confirmed `archived_drive`
+   *   and older than `retentionDays` (default 30 days). NEVER touches active DB files or unarchived student work!
+   */
+  runLabStorageGuardrails(opts) {
+    this.ensureLoaded();
+    const paths = resolveLabStoragePaths();
+    const retentionDays = Math.max(7, Number(opts?.retentionDays || 30));
+    const maxInboxMB = Math.max(100, Number(opts?.maxInboxMB || 1024));
+    const cutoffMs = Date.now() - retentionDays * 24 * 60 * 60 * 1e3;
+    let totalBytes = 0;
+    let prunedCount = 0;
+    let freedBytes = 0;
+    for (const item of this.mediaInbox) {
+      if (!item?.localRelativePath) continue;
+      const fullPath = import_path3.default.join(paths.mediaInboxDir, item.localRelativePath);
+      try {
+        if (!import_fs3.default.existsSync(fullPath)) continue;
+        const st = import_fs3.default.statSync(fullPath);
+        totalBytes += st.size;
+        const archivedAtMs = Date.parse(String(item.archivedAt || item.updatedAt || "")) || 0;
+        if (!opts?.dryRun && item.archiveStatus === "archived_drive" && item.driveFileId && archivedAtMs > 0 && archivedAtMs < cutoffMs) {
+          import_fs3.default.unlinkSync(fullPath);
+          prunedCount++;
+          freedBytes += st.size;
+          totalBytes = Math.max(0, totalBytes - st.size);
+        }
+      } catch {
+      }
+    }
+    const mediaInboxMB = Number((totalBytes / (1024 * 1024)).toFixed(2));
+    return {
+      rootDir: paths.rootDir,
+      isLabDriveE: paths.isLabDriveE,
+      mediaInboxBytes: totalBytes,
+      mediaInboxMB,
+      maxInboxMB,
+      overSoftCap: mediaInboxMB >= maxInboxMB,
+      prunedCount,
+      freedBytes
     };
   }
   /**
@@ -10114,7 +10279,12 @@ var DatabaseManager = class {
                   const remUpdated = new Date(rem.updatedAt || rem.createdAt || 0).getTime();
                   const locUpdated = new Date(loc.updatedAt || loc.createdAt || 0).getTime();
                   const higherPaid = Math.max(Number(loc.paidAmount) || 0, Number(rem.paidAmount) || 0);
-                  const higherPoints = Math.max(Number(loc.totalPoints) || 0, Number(rem.totalPoints) || 0);
+                  const higherPoints = Math.max(
+                    Number(loc.totalPoints) || 0,
+                    Number(loc.points) || 0,
+                    Number(rem.totalPoints) || 0,
+                    Number(rem.points) || 0
+                  );
                   const base = locUpdated >= remUpdated ? loc : rem;
                   const locMonths = Array.isArray(loc.paidMonths) ? loc.paidMonths.filter(Boolean) : [];
                   const remMonths = Array.isArray(rem.paidMonths) ? rem.paidMonths.filter(Boolean) : [];
@@ -10124,6 +10294,11 @@ var DatabaseManager = class {
                     paidAmount: higherPaid,
                     totalPoints: higherPoints,
                     points: higherPoints,
+                    starsCount: Math.max(
+                      Number(loc.starsCount) || 0,
+                      Number(rem.starsCount) || 0,
+                      Math.floor(higherPoints / 10)
+                    ),
                     paidMonths: mergedMonths,
                     lastReceiptNumber: loc.lastReceiptNumber || rem.lastReceiptNumber,
                     nextPaymentDueDate: loc.nextPaymentDueDate || rem.nextPaymentDueDate,
@@ -19743,13 +19918,15 @@ function initLabWebSocket(server) {
 var import_fs10 = __toESM(require("fs"), 1);
 var import_path10 = __toESM(require("path"), 1);
 var DEFAULT_POLICY = {
-  studentDailyBudget: { read: 450, write: 120, upload: 15, download: 40, ai: 12 },
-  studentMonthlyBudget: { read: 9e3, write: 2500, upload: 250, download: 750, ai: 180 },
-  groupDailyBudget: { read: 6e3, write: 1800, upload: 180, download: 500, ai: 120 },
-  branchDailyBudget: { read: 18e3, write: 5e3, upload: 400, download: 1200, ai: 350 },
-  projectDailyBudget: { read: 4e4, write: 3e4, upload: 1e3, download: 3e3, ai: 800 },
-  warningThresholdPct: 80,
-  deferNonCriticalAtPct: 100,
+  // Calibrated to official Firestore Enterprise Free Tier (50,000 read units / 20,000 write units / 20,000 delete units per day)
+  // and 150-250 active trainees across Center LAN (0% cloud) + Home Portal sessions:
+  studentDailyBudget: { read: 240, write: 65, upload: 4, download: 25, ai: 10 },
+  studentMonthlyBudget: { read: 5500, write: 1500, upload: 90, download: 550, ai: 160 },
+  groupDailyBudget: { read: 4500, write: 1400, upload: 60, download: 400, ai: 100 },
+  branchDailyBudget: { read: 18e3, write: 6500, upload: 200, download: 1e3, ai: 300 },
+  projectDailyBudget: { read: 5e4, write: 2e4, upload: 500, download: 2500, ai: 600 },
+  warningThresholdPct: 70,
+  deferNonCriticalAtPct: 85,
   essentialOperationsProtected: true,
   updatedAt: (/* @__PURE__ */ new Date()).toISOString()
 };
@@ -19768,8 +19945,15 @@ function loadState() {
     const filePath = getQuotaFilePath();
     if (import_fs10.default.existsSync(filePath)) {
       const parsed = JSON.parse(import_fs10.default.readFileSync(filePath, "utf-8"));
+      const savedPol = parsed.policy || {};
+      if (savedPol?.projectDailyBudget?.write === 3e4 && savedPol?.projectDailyBudget?.read === 4e4) {
+        savedPol.projectDailyBudget = { ...DEFAULT_POLICY.projectDailyBudget };
+        savedPol.studentDailyBudget = { ...DEFAULT_POLICY.studentDailyBudget };
+        savedPol.warningThresholdPct = 70;
+        savedPol.deferNonCriticalAtPct = 85;
+      }
       state = {
-        policy: { ...DEFAULT_POLICY, ...parsed.policy || {} },
+        policy: { ...DEFAULT_POLICY, ...savedPol },
         dailyStudent: parsed.dailyStudent || {},
         monthlyStudent: parsed.monthlyStudent || {},
         dailyGroup: parsed.dailyGroup || {},
@@ -39137,6 +39321,238 @@ function recordSystemInvocation() {
   }
   dailyInvocations++;
 }
+function getLastPacificMidnightUtc(now = /* @__PURE__ */ new Date()) {
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+  const curDay = fmt.format(now);
+  const probe = new Date(now.getTime());
+  probe.setUTCMinutes(0, 0, 0);
+  for (let i = 0; i <= 26; i++) {
+    const t = new Date(probe.getTime() - i * 36e5);
+    const prevT = new Date(t.getTime() - 36e5);
+    if (fmt.format(t) === curDay && fmt.format(prevT) !== curDay) {
+      return t;
+    }
+  }
+  return new Date(now.getTime() - 12 * 36e5);
+}
+var cachedOfficialGcpFeed = null;
+var lastOfficialGcpFetchMs = 0;
+async function fetchOfficialGcpFirestoreUsage(forceRefresh = false) {
+  const nowMs = Date.now();
+  if (!forceRefresh && cachedOfficialGcpFeed && nowMs - lastOfficialGcpFetchMs < 12e4) {
+    return cachedOfficialGcpFeed;
+  }
+  let projectId = "booming-list-379600";
+  let databaseId = "ai-studio-nagahms-44b6deb5-5b09-4e62-a58f-790b1ca94573";
+  try {
+    const cfgPath = import_path14.default.join(process.cwd(), "firebase-applet-config.json");
+    if (import_fs14.default.existsSync(cfgPath)) {
+      const cfg = JSON.parse(import_fs14.default.readFileSync(cfgPath, "utf-8"));
+      projectId = cfg.projectId || projectId;
+      databaseId = cfg.firestoreDatabaseId || databaseId;
+    }
+  } catch {
+  }
+  const saEmail = getConfiguredServiceAccountEmail();
+  if (!saEmail) {
+    const missingSa = {
+      source: "internal_counter_only",
+      adminMetadataConnected: false,
+      monitoringApiConnected: false,
+      serviceAccountConfigured: false,
+      officialDailyReads: null,
+      officialDailyWrites: null,
+      officialDailyDeletes: null,
+      officialStorageBytes: null,
+      missingRequirement: {
+        code: "MISSING_SERVICE_ACCOUNT",
+        envVarsNeeded: ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"],
+        iamRoleNeeded: "roles/monitoring.viewer",
+        instructionsAr: "\u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0631\u0633\u0645\u064A \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0645\u0646 Google Cloud Monitoring\u060C \u064A\u0644\u0632\u0645 \u0636\u0628\u0637 \u0645\u062A\u063A\u064A\u0631\u0627\u062A \u0627\u0644\u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u062F\u0645\u064A (FIREBASE_CLIENT_EMAIL \u0648 FIREBASE_PRIVATE_KEY) \u0648\u0645\u0646\u062D\u0647 \u0635\u0644\u0627\u062D\u064A\u0629 Monitoring Viewer."
+      },
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    cachedOfficialGcpFeed = missingSa;
+    lastOfficialGcpFetchMs = nowMs;
+    return missingSa;
+  }
+  const monitoringScopes = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/monitoring.read https://www.googleapis.com/auth/datastore";
+  const token = await getFirestoreAdminAccessToken(monitoringScopes).catch(() => null);
+  if (!token) {
+    const failTok = {
+      source: "internal_counter_only",
+      adminMetadataConnected: false,
+      monitoringApiConnected: false,
+      serviceAccountConfigured: true,
+      officialDailyReads: null,
+      officialDailyWrites: null,
+      officialDailyDeletes: null,
+      officialStorageBytes: null,
+      missingRequirement: {
+        code: "MONITORING_API_ERROR",
+        serviceAccountEmail: saEmail,
+        instructionsAr: "\u062A\u0639\u0630\u0631 \u0625\u0635\u062F\u0627\u0631 \u0631\u0645\u0632 OAuth2 \u0644\u0646\u0637\u0627\u0642 monitoring.read \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u062F\u0645\u064A \u0627\u0644\u062D\u0627\u0644\u064A."
+      },
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    cachedOfficialGcpFeed = failTok;
+    lastOfficialGcpFetchMs = nowMs;
+    return failTok;
+  }
+  let adminMetadataConnected = false;
+  let databaseType;
+  let databaseEdition;
+  let freeTier;
+  let locationId;
+  try {
+    const dbUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}`;
+    const dbRes = await fetch(dbUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(3500)
+    });
+    if (dbRes.ok) {
+      const dbJson = await dbRes.json();
+      adminMetadataConnected = true;
+      databaseType = dbJson.type;
+      databaseEdition = dbJson.databaseEdition;
+      freeTier = Boolean(dbJson.freeTier);
+      locationId = dbJson.locationId;
+    }
+  } catch {
+  }
+  const now = /* @__PURE__ */ new Date();
+  const startIso = getLastPacificMidnightUtc(now).toISOString();
+  const endIso = now.toISOString();
+  const queryMetricSum = async (metricTypes, isGauge = false) => {
+    for (const mType of metricTypes) {
+      try {
+        const mStart = isGauge ? new Date(now.getTime() - 6 * 3600 * 1e3).toISOString() : startIso;
+        const url = `https://monitoring.googleapis.com/v3/projects/${encodeURIComponent(projectId)}/timeSeries?filter=${encodeURIComponent(
+          `metric.type="${mType}"`
+        )}&interval.startTime=${encodeURIComponent(mStart)}&interval.endTime=${encodeURIComponent(endIso)}`;
+        const r = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(3800)
+        });
+        if (r.status === 403) {
+          return { ok: false, status: 403, value: null };
+        }
+        if (!r.ok) continue;
+        const j = await r.json();
+        const series = Array.isArray(j.timeSeries) ? j.timeSeries : [];
+        let sum = 0;
+        let gaugeVal = null;
+        for (const s of series) {
+          const sDb = s.resource?.labels?.database_id || "";
+          if (sDb && sDb !== databaseId) continue;
+          for (const pt of s.points || []) {
+            const v = Number(pt.value?.int64Value ?? pt.value?.doubleValue ?? 0);
+            sum += v;
+            if (isGauge && gaugeVal === null) gaugeVal = v;
+          }
+        }
+        return { ok: true, status: 200, value: isGauge ? gaugeVal ?? 0 : sum };
+      } catch {
+      }
+    }
+    return { ok: false, status: 0, value: null };
+  };
+  const readsProbe = await queryMetricSum([
+    "firestore.googleapis.com/api/billable_read_units",
+    "firestore.googleapis.com/document/read_ops_count",
+    "firestore.googleapis.com/document/read_count"
+  ]);
+  if (!readsProbe.ok && readsProbe.status === 403) {
+    const deniedFeed = {
+      source: "internal_counter_only",
+      adminMetadataConnected,
+      monitoringApiConnected: false,
+      serviceAccountConfigured: true,
+      databaseType,
+      databaseEdition,
+      freeTier,
+      locationId,
+      officialDailyReads: null,
+      officialDailyWrites: null,
+      officialDailyDeletes: null,
+      officialStorageBytes: null,
+      missingRequirement: {
+        code: "MISSING_IAM_MONITORING_VIEWER",
+        iamRoleNeeded: "roles/monitoring.viewer",
+        serviceAccountEmail: saEmail,
+        instructionsAr: `\u0627\u0644\u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u062F\u0645\u064A (${saEmail}) \u0645\u062A\u0635\u0644 \u0628\u0640 Firestore Admin \u0628\u0646\u062C\u0627\u062D (${databaseEdition || "ENTERPRISE"} / FreeTier)\u060C \u0644\u0643\u0646 \u064A\u0646\u0642\u0635\u0647 \u062F\u0648\u0631 IAM "Monitoring Viewer" (roles/monitoring.viewer) \u0641\u064A Google Cloud IAM \u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0639\u062F\u0627\u062F \u0627\u0644\u0645\u062C\u0645\u0651\u0639 \u0627\u0644\u0631\u0633\u0645\u064A.`
+      },
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    cachedOfficialGcpFeed = deniedFeed;
+    lastOfficialGcpFetchMs = nowMs;
+    return deniedFeed;
+  }
+  if (readsProbe.ok) {
+    const [writesProbe, deletesProbe, storageProbe] = await Promise.all([
+      queryMetricSum([
+        "firestore.googleapis.com/api/billable_write_units",
+        "firestore.googleapis.com/document/write_ops_count",
+        "firestore.googleapis.com/document/write_count"
+      ]),
+      queryMetricSum(["firestore.googleapis.com/document/delete_count"]),
+      queryMetricSum(
+        [
+          "firestore.googleapis.com/storage/data_and_index_storage_bytes",
+          "firestore.googleapis.com/storage/total_bytes"
+        ],
+        true
+      )
+    ]);
+    const liveFeed = {
+      source: "official_feed",
+      adminMetadataConnected,
+      monitoringApiConnected: true,
+      serviceAccountConfigured: true,
+      databaseType,
+      databaseEdition,
+      freeTier,
+      locationId,
+      officialDailyReads: readsProbe.value ?? 0,
+      officialDailyWrites: writesProbe.value ?? 0,
+      officialDailyDeletes: deletesProbe.value ?? 0,
+      officialStorageBytes: storageProbe.value,
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    cachedOfficialGcpFeed = liveFeed;
+    lastOfficialGcpFetchMs = nowMs;
+    return liveFeed;
+  }
+  const fallbackFeed = {
+    source: "internal_counter_only",
+    adminMetadataConnected,
+    monitoringApiConnected: false,
+    serviceAccountConfigured: true,
+    databaseType,
+    databaseEdition,
+    freeTier,
+    locationId,
+    officialDailyReads: null,
+    officialDailyWrites: null,
+    officialDailyDeletes: null,
+    officialStorageBytes: null,
+    missingRequirement: {
+      code: "MONITORING_API_ERROR",
+      iamRoleNeeded: "roles/monitoring.viewer",
+      serviceAccountEmail: saEmail,
+      instructionsAr: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 Google Cloud Monitoring API \u062D\u0627\u0644\u064A\u0627\u064B\u061B \u064A\u062A\u0645 \u0639\u0631\u0636 \u0627\u0644\u0639\u062F\u0627\u062F \u0627\u0644\u062F\u0627\u062E\u0644\u064A \u0627\u0644\u062F\u0642\u064A\u0642 \u0644\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629."
+    },
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  cachedOfficialGcpFeed = fallbackFeed;
+  lastOfficialGcpFetchMs = nowMs;
+  return fallbackFeed;
+}
 var cachedRemoteMeta = null;
 var lastRemoteMetaFetchMs = 0;
 async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
@@ -39247,7 +39663,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
     cachedRemoteMeta = result;
     lastRemoteMetaFetchMs = now;
     return result;
-  } catch (err) {
+  } catch {
     const result = {
       ok: false,
       httpStatus: 0,
@@ -39275,139 +39691,237 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
   const token = (process.env.VERCEL_TOKEN || process.env.VERCEL_API_TOKEN || settings.vercelApiToken || settings.vercelConfig?.token || "").trim();
   const projectId = (process.env.VERCEL_PROJECT_ID || settings.vercelProjectId || settings.vercelConfig?.projectId || "nagah-training-center").trim();
   const teamId = (process.env.VERCEL_TEAM_ID || settings.vercelTeamId || settings.vercelConfig?.teamId || "").trim();
-  const defaultUsage = {
+  const missingEnvVars = [];
+  if (!token) missingEnvVars.push("VERCEL_TOKEN");
+  if (!process.env.VERCEL_PROJECT_ID && !settings.vercelProjectId) missingEnvVars.push("VERCEL_PROJECT_ID");
+  const internalOnlyUsage = {
     connected: false,
     tokenConfigured: Boolean(token),
-    source: "telemetry_estimation",
+    source: "internal_counter",
     projectName: projectId || "nagah-training-center",
-    deploymentStatus: "READY",
-    billingPeriod: {
-      start: new Date(Date.now() - 15 * 864e5).toISOString(),
-      end: new Date(Date.now() + 15 * 864e5).toISOString(),
-      resetDateFormatted: "\u062A\u062A\u062C\u062F\u062F \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0643 \u0639\u0644\u0649 \u0641\u064A\u0631\u0633\u064A\u0627\u0644",
-      daysRemaining: 15,
-      hoursRemaining: 12
-    },
+    projectId,
+    deploymentStatus: "UNKNOWN",
     metrics: {
-      bandwidthUsedGB: Number((totalInvocations * 45e-5).toFixed(2)),
+      bandwidthUsedGB: null,
       bandwidthLimitGB: 100,
-      bandwidthPercentage: Number((totalInvocations * 45e-5 / 100 * 100).toFixed(2)),
-      bandwidthRemainingGB: Math.max(0, Number((100 - totalInvocations * 45e-5).toFixed(2))),
-      executionUsedGBHours: Number((totalInvocations * 15e-5).toFixed(2)),
+      bandwidthPercentage: null,
+      bandwidthRemainingGB: null,
+      executionUsedGBHours: null,
       executionLimitGBHours: 100,
-      executionPercentage: Number((totalInvocations * 15e-5 / 100 * 100).toFixed(2)),
-      executionRemainingGBHours: Math.max(0, Number((100 - totalInvocations * 15e-5).toFixed(2))),
+      executionPercentage: null,
+      executionRemainingGBHours: null,
       invocationsUsed: totalInvocations,
+      invocationsTodayInternal: dailyInvocations,
       invocationsLimit: 1e5,
       invocationsPercentage: Number((totalInvocations / 1e5 * 100).toFixed(2)),
       invocationsRemaining: Math.max(0, 1e5 - totalInvocations)
-    }
+    },
+    missingEnvVars
   };
   if (!token) {
-    cachedVercelData = defaultUsage;
+    cachedVercelData = internalOnlyUsage;
     lastVercelFetchTime = now;
-    return defaultUsage;
+    return internalOnlyUsage;
   }
   try {
     const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
     const projectUrl = `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${teamParam}`;
     const projectRes = await fetch(projectUrl, {
       headers: {
-        "Authorization": `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json"
-      }
+      },
+      signal: AbortSignal.timeout(4e3)
     });
+    if (!projectRes.ok) {
+      internalOnlyUsage.errorNotice = `\u0631\u0641\u0636 \u0631\u0645\u0632 Vercel API (HTTP ${projectRes.status}) \u2014 \u062A\u0623\u0643\u062F \u0645\u0646 \u0635\u062D\u0629 VERCEL_TOKEN \u0648\u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0644\u0644\u0645\u0634\u0631\u0648\u0639.`;
+      cachedVercelData = internalOnlyUsage;
+      lastVercelFetchTime = now;
+      return internalOnlyUsage;
+    }
     let deploymentStatus = "READY";
     let latestUrl = "";
     let projectName = projectId;
-    if (projectRes.ok) {
-      const pJson = await projectRes.json();
-      projectName = pJson.name || projectId;
-      latestUrl = pJson.targets?.production?.url ? `https://${pJson.targets.production.url}` : "";
-      const readyState = pJson.targets?.production?.readyState;
-      if (readyState === "READY") deploymentStatus = "READY";
-      else if (readyState === "ERROR") deploymentStatus = "ERROR";
-      else if (readyState === "BUILDING") deploymentStatus = "BUILDING";
-      else if (readyState === "INITIALIZING") deploymentStatus = "INITIALIZING";
-      else if (pJson.paused) deploymentStatus = "PAUSED";
-    }
+    const pJson = await projectRes.json();
+    projectName = pJson.name || projectId;
+    latestUrl = pJson.targets?.production?.url ? `https://${pJson.targets.production.url}` : "";
+    const readyState = pJson.targets?.production?.readyState;
+    if (readyState === "READY") deploymentStatus = "READY";
+    else if (readyState === "ERROR") deploymentStatus = "ERROR";
+    else if (readyState === "BUILDING") deploymentStatus = "BUILDING";
+    else if (readyState === "INITIALIZING") deploymentStatus = "INITIALIZING";
+    else if (pJson.paused) deploymentStatus = "PAUSED";
     const usageUrl = `https://api.vercel.com/v2/usage${teamParam}`;
     const usageRes = await fetch(usageUrl, {
       headers: {
-        "Authorization": `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json"
-      }
+      },
+      signal: AbortSignal.timeout(4e3)
     });
-    let bwGB = 0;
-    let execGBH = 0;
+    let bwGB = null;
+    let execGBH = null;
     let invUsed = totalInvocations;
-    let periodStart = new Date(Date.now() - 15 * 864e5).toISOString();
-    let periodEnd = new Date(Date.now() + 15 * 864e5).toISOString();
+    let billingPeriod = void 0;
+    let hasOfficialUsage = false;
     if (usageRes.ok) {
       const uJson = await usageRes.json();
-      if (uJson.period?.start && uJson.period?.end) {
-        periodStart = uJson.period.start;
-        periodEnd = uJson.period.end;
-      }
+      hasOfficialUsage = true;
       if (uJson.bandwidth?.value !== void 0) {
-        bwGB = Number((uJson.bandwidth.value / (1024 * 1024 * 1024)).toFixed(2));
+        bwGB = Number((Number(uJson.bandwidth.value) / (1024 * 1024 * 1024)).toFixed(3));
       }
       if (uJson.serverlessFunctionExecution?.value !== void 0) {
-        execGBH = Number(uJson.serverlessFunctionExecution.value.toFixed(2));
+        execGBH = Number(Number(uJson.serverlessFunctionExecution.value).toFixed(3));
       }
       if (uJson.edgeMiddlewareInvocations?.value !== void 0 || uJson.serverlessFunctionInvocations?.value !== void 0) {
-        invUsed = (uJson.serverlessFunctionInvocations?.value || 0) + (uJson.edgeMiddlewareInvocations?.value || 0);
+        invUsed = Number(uJson.serverlessFunctionInvocations?.value || 0) + Number(uJson.edgeMiddlewareInvocations?.value || 0);
+      }
+      if (uJson.period?.start && uJson.period?.end) {
+        const endMs = new Date(uJson.period.end).getTime();
+        const diffMs = Math.max(0, endMs - now);
+        const daysRemaining = Math.floor(diffMs / 864e5);
+        const hoursRemaining = Math.floor(diffMs % 864e5 / 36e5);
+        const endFormatted = new Date(uJson.period.end).toLocaleDateString("ar-EG", {
+          day: "numeric",
+          month: "long",
+          year: "numeric"
+        });
+        billingPeriod = {
+          start: uJson.period.start,
+          end: uJson.period.end,
+          resetDateFormatted: `\u062A\u062A\u062C\u062F\u062F \u064A\u0648\u0645 ${endFormatted} (${daysRemaining}\u064A ${hoursRemaining}\u0633)`,
+          daysRemaining,
+          hoursRemaining
+        };
       }
     }
-    const endMs = new Date(periodEnd).getTime();
-    const diffMs = Math.max(0, endMs - now);
-    const daysRemaining = Math.floor(diffMs / 864e5);
-    const hoursRemaining = Math.floor(diffMs % 864e5 / 36e5);
-    const endFormatted = new Date(periodEnd).toLocaleDateString("ar-EG", {
-      day: "numeric",
-      month: "long",
-      year: "numeric"
-    });
     const result = {
       connected: true,
       tokenConfigured: true,
-      source: "official_api",
+      source: hasOfficialUsage ? "official_feed" : "internal_counter",
       projectName,
       projectId,
       deploymentStatus,
       latestDeploymentUrl: latestUrl,
-      billingPeriod: {
-        start: periodStart,
-        end: periodEnd,
-        resetDateFormatted: `\u062A\u062A\u062C\u062F\u062F \u0627\u0644\u0643\u0648\u062A\u0627 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u064A\u0648\u0645 ${endFormatted} (\u0645\u062A\u0628\u0642\u064A ${daysRemaining} \u064A\u0648\u0645 \u0648 ${hoursRemaining} \u0633\u0627\u0639\u0629)`,
-        daysRemaining,
-        hoursRemaining
-      },
+      billingPeriod,
       metrics: {
         bandwidthUsedGB: bwGB,
         bandwidthLimitGB: 100,
-        bandwidthPercentage: Number((bwGB / 100 * 100).toFixed(2)),
-        bandwidthRemainingGB: Math.max(0, Number((100 - bwGB).toFixed(2))),
+        bandwidthPercentage: bwGB !== null ? Number((bwGB / 100 * 100).toFixed(2)) : null,
+        bandwidthRemainingGB: bwGB !== null ? Math.max(0, Number((100 - bwGB).toFixed(2))) : null,
         executionUsedGBHours: execGBH,
         executionLimitGBHours: 100,
-        executionPercentage: Number((execGBH / 100 * 100).toFixed(2)),
-        executionRemainingGBHours: Math.max(0, Number((100 - execGBH).toFixed(2))),
+        executionPercentage: execGBH !== null ? Number((execGBH / 100 * 100).toFixed(2)) : null,
+        executionRemainingGBHours: execGBH !== null ? Math.max(0, Number((100 - execGBH).toFixed(2))) : null,
         invocationsUsed: invUsed,
+        invocationsTodayInternal: dailyInvocations,
         invocationsLimit: 1e5,
         invocationsPercentage: Number((invUsed / 1e5 * 100).toFixed(2)),
         invocationsRemaining: Math.max(0, 1e5 - invUsed)
-      }
+      },
+      errorNotice: !hasOfficialUsage ? `\u0645\u062A\u0635\u0644 \u0628\u0627\u0644\u0645\u0634\u0631\u0648\u0639 (${projectName})\u060C \u0644\u0643\u0646 \u0646\u0642\u0637\u0629 /v2/usage \u062A\u062A\u0637\u0644\u0628 \u0635\u0644\u0627\u062D\u064A\u0629 Team/Account Usage \u0641\u064A \u0627\u0644\u0631\u0645\u0632.` : void 0
     };
     cachedVercelData = result;
     lastVercelFetchTime = now;
     return result;
   } catch (err) {
-    console.warn("[SystemQuotaService] Vercel API query warning:", err?.message || err);
-    defaultUsage.errorNotice = "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 Vercel API: " + (err?.message || "\u062E\u0637\u0623 \u0627\u062A\u0635\u0627\u0644");
-    cachedVercelData = defaultUsage;
+    internalOnlyUsage.errorNotice = "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 Vercel API: " + (err?.message || "\u062E\u0637\u0623 \u0627\u062A\u0635\u0627\u0644");
+    cachedVercelData = internalOnlyUsage;
     lastVercelFetchTime = now;
-    return defaultUsage;
+    return internalOnlyUsage;
   }
+}
+function measureDirectoryBytesSafe(dirPath, maxDepth = 3) {
+  const walk = (p, depth) => {
+    if (depth > maxDepth) return 0;
+    let total = 0;
+    try {
+      if (!import_fs14.default.existsSync(p)) return 0;
+      const entries = import_fs14.default.readdirSync(p, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === "backups" || entry.name === "node_modules") continue;
+        const full = import_path14.default.join(p, entry.name);
+        if (entry.isDirectory()) {
+          total += walk(full, depth + 1);
+        } else if (entry.isFile()) {
+          try {
+            total += import_fs14.default.statSync(full).size;
+          } catch {
+          }
+        }
+      }
+    } catch {
+    }
+    return total;
+  };
+  return walk(dirPath, 0);
+}
+function buildLocalSyncAndStorageTelemetry(rawDb) {
+  const syncSnap = localFirstSyncEngine.getStatusSnapshot(rawDb);
+  const paths = resolveLabStoragePaths();
+  const dataBytes = measureDirectoryBytesSafe(paths.dataDir, 2);
+  const mediaBytes = measureDirectoryBytesSafe(paths.mediaInboxDir, 3);
+  const usedBytes = dataBytes + mediaBytes;
+  let freeDiskGB = null;
+  let totalDiskGB = null;
+  try {
+    if (typeof import_fs14.default.statfsSync === "function" && import_fs14.default.existsSync(paths.dataDir)) {
+      const st = import_fs14.default.statfsSync(paths.dataDir);
+      freeDiskGB = Number((st.bavail * st.bsize / 1024 ** 3).toFixed(2));
+      totalDiskGB = Number((st.blocks * st.bsize / 1024 ** 3).toFixed(2));
+    }
+  } catch {
+  }
+  const mediaItems = localFirstSyncEngine.listMediaInbox();
+  const latestArchivedAt = mediaItems.filter((m) => m.archiveStatus === "archived_drive" && m.archivedAt).map((m) => String(m.archivedAt)).sort().pop();
+  const rawDriveSyncIso = rawDb?.googleDriveSync?.lastSync || rawDb?.settings?.lastGoogleDriveSyncAt || latestArchivedAt || null;
+  let lastSyncCairo = null;
+  if (rawDriveSyncIso) {
+    const d = new Date(rawDriveSyncIso);
+    if (!Number.isNaN(d.getTime())) {
+      lastSyncCairo = d.toLocaleString("ar-EG", {
+        timeZone: "Africa/Cairo",
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+    }
+  }
+  const primaryBackupCandidate = "H:\\\u0645\u0646\u0635\u0629\\NAGAH\\Nagah_MS_Fixed_Backup.json";
+  const primaryBackupFound = !Boolean(process.env.VERCEL) && import_fs14.default.existsSync(primaryBackupCandidate);
+  return {
+    syncOutbox: {
+      pending: syncSnap.outbox.pending,
+      synced: syncSnap.outbox.synced,
+      conflicts: syncSnap.outbox.conflicts,
+      pendingCollections: syncSnap.outbox.pendingCollections,
+      lastLocalSaveAt: syncSnap.lastLocalSaveAt,
+      lastCloudFlushAt: syncSnap.lastCloudFlushAt,
+      lastFlushReason: syncSnap.lastFlushReason
+    },
+    labStorage: {
+      configuredDefaultPath: "E:\\NagahLab",
+      activeRootDir: paths.rootDir,
+      dataDir: paths.dataDir,
+      mediaInboxDir: paths.mediaInboxDir,
+      isPrimaryDriveEActive: paths.isLabDriveE,
+      fallbackActive: !paths.isLabDriveE,
+      usedBytes,
+      usedMB: Number((usedBytes / (1024 * 1024)).toFixed(2)),
+      freeDiskGB,
+      totalDiskGB,
+      stagedMediaCount: syncSnap.mediaInbox.stagedLocal,
+      archivedDriveCount: syncSnap.mediaInbox.archivedDrive
+    },
+    googleDrive: {
+      lastSyncIso: rawDriveSyncIso,
+      lastSyncCairo,
+      archivedSubmissionsCount: syncSnap.mediaInbox.archivedDrive,
+      primaryBackupDatasetFound: primaryBackupFound,
+      primaryBackupDatasetPath: primaryBackupFound ? primaryBackupCandidate : null
+    }
+  };
 }
 async function getSystemQuotaStatus(forceRefresh = false) {
   const isVercel2 = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
@@ -39432,8 +39946,31 @@ async function getSystemQuotaStatus(forceRefresh = false) {
   const studentQuotaSummary = computeDynamicStudentQuotaSummary(
     rawDbForQuota.trainees || []
   );
+  const [vercelUsage, firestoreRemote, officialGcpFeed] = await Promise.all([
+    fetchLiveVercelUsage(forceRefresh),
+    fetchLiveFirestoreSyncMeta(forceRefresh),
+    fetchOfficialGcpFirestoreUsage(forceRefresh)
+  ]);
+  const localSyncTelemetry = buildLocalSyncAndStorageTelemetry(rawDbForQuota);
+  const hasOfficialFirestoreCounts = officialGcpFeed.source === "official_feed" && officialGcpFeed.officialDailyReads !== null && officialGcpFeed.officialDailyWrites !== null;
+  const effectiveReads = hasOfficialFirestoreCounts ? officialGcpFeed.officialDailyReads : firestoreRaw.readsToday;
+  const effectiveWrites = hasOfficialFirestoreCounts ? officialGcpFeed.officialDailyWrites : firestoreRaw.writesToday;
+  const effectiveReadsPct = Number(
+    (effectiveReads / Math.max(1, firestoreRaw.limits.dailyReads) * 100).toFixed(2)
+  );
+  const effectiveWritesPct = Number(
+    (effectiveWrites / Math.max(1, firestoreRaw.limits.dailyWrites) * 100).toFixed(2)
+  );
+  const isHardBlocked = Boolean(firestoreRaw.circuitBreaker.active || firestoreRemote?.httpStatus === 429);
+  const effectivePeakPct = isHardBlocked ? 100 : Number(Math.max(effectiveReadsPct, effectiveWritesPct).toFixed(2));
+  let honestTier = "normal";
+  if (isHardBlocked || effectivePeakPct >= 100) honestTier = "exhausted";
+  else if (effectivePeakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve) honestTier = "critical_95";
+  else if (effectivePeakPct >= QUOTA_THRESHOLDS_PCT.elevated) honestTier = "elevated_85";
+  else if (effectivePeakPct >= QUOTA_THRESHOLDS_PCT.warning) honestTier = "warning_70";
   const firestoreMetrics = {
     ...firestoreRaw,
+    officialFeed: officialGcpFeed,
     roleAllocations,
     trainerQuotas,
     groupQuotas,
@@ -39445,19 +39982,13 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     },
     resetCountdownHours,
     resetCountdownMinutes,
-    storageUsageNote: "\u0633\u0639\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 1 \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A \u062A\u0643\u0641\u064A \u0644\u0623\u0643\u062B\u0631 \u0645\u0646 50,000 \u0637\u0627\u0644\u0628 \u2014 \u0627\u0644\u0645\u0639\u0645\u0644 \u064A\u0639\u0645\u0644 \u0645\u062D\u0644\u064A\u0627\u064B 0% \u0633\u062D\u0627\u0628\u0629"
+    storageUsageNote: "\u0646\u0633\u062E\u0629 Firestore Enterprise \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629: 50,000 \u0648\u062D\u062F\u0629 \u0642\u0631\u0627\u0621\u0629 (4KiB) \u064820,000 \u0648\u062D\u062F\u0629 \u0643\u062A\u0627\u0628\u0629 (1KiB) \u064A\u0648\u0645\u064A\u0627\u064B \u2014 \u0627\u0644\u0645\u0639\u0645\u0644 LAN \u064A\u0639\u0645\u0644 \u0628\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0633\u062D\u0627\u0628\u064A 0%."
   };
   const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || "https://ngah.vercel.app").replace(/\/+$/, "");
   const cloudRunProd = publicFallbackUrl.includes("ais-pre-") || publicFallbackUrl.includes("ais-dev-") ? "https://ngah.vercel.app" : publicFallbackUrl;
-  const cloudRunDev = cloudRunProd;
-  const [vercelUsage, firestoreRemote] = await Promise.all([
-    fetchLiveVercelUsage(forceRefresh),
-    fetchLiveFirestoreSyncMeta(forceRefresh)
-  ]);
   let localDbSummary;
   try {
-    const raw = db.getData() || {};
-    const items = Object.entries(raw).map(([name, val]) => {
+    const items = Object.entries(rawDbForQuota).map(([name, val]) => {
       const bytes = (() => {
         try {
           return Buffer.byteLength(JSON.stringify(val || null), "utf-8");
@@ -39482,6 +40013,16 @@ async function getSystemQuotaStatus(forceRefresh = false) {
   }
   const response = {
     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    honestPressure: {
+      effectivePeakPct,
+      effectiveReadsPct,
+      effectiveWritesPct,
+      dataSource: hasOfficialFirestoreCounts ? "official_feed" : "internal_counter",
+      tier: honestTier,
+      thresholdsPct: QUOTA_THRESHOLDS_PCT,
+      mediaDeferredToEodFriday: firestoreRaw.pressure.mediaDeferredToCatchup,
+      secondaryDeferredToEodFriday: firestoreRaw.pressure.secondaryDeferredToCatchup
+    },
     runtime: {
       platform: isVercel2 ? "vercel" : process.env.K_SERVICE ? "cloudrun" : "development",
       isVercel: isVercel2,
@@ -39495,84 +40036,40 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     firestore: firestoreMetrics,
     geminiAi: getAiQuotaMetrics(),
     vercel: vercelUsage,
+    localSyncTelemetry,
     vercelTelemetry: {
       monthlyInvocationLimit: 1e5,
       monthlyBandwidthLimitGB: 100,
       monthlyExecutionLimitGBHours: 100,
       estimatedInvocationsToday: dailyInvocations,
       totalTrackedInvocations: totalInvocations,
-      accountCycleNote: "\u062A\u062A\u062C\u062F\u062F \u0643\u0648\u062A\u0627 \u0641\u064A\u0631\u0633\u064A\u0627\u0644 \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 (Hobby Plan) \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0643 \u0648\u0644\u064A\u0633 \u0623\u0648\u0644 \u0627\u0644\u0634\u0647\u0631 \u0627\u0644\u0645\u064A\u0644\u0627\u062F\u064A.",
+      accountCycleNote: "\u062A\u062A\u062C\u062F\u062F \u0643\u0648\u062A\u0627 Vercel Hobby \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062D\u0633\u0627\u0628. \u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0631\u0633\u0645\u064A \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0623\u0636\u0641 VERCEL_TOKEN.",
       commonBlockReasons: [
         {
           code: "402_PAYMENT_REQUIRED",
-          reason: "\u062A\u062C\u0627\u0648\u0632 \u062D\u062F \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0623\u0648 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0627\u0644\u0645\u062C\u0627\u0646\u064A (GB-Hours)",
-          solution: "\u0627\u0644\u062F\u062E\u0648\u0644 \u0625\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 Vercel \u062B\u0645 \u0627\u0644\u0646\u0642\u0631 \u0639\u0644\u0649 Unpause Deployment \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0631\u0627\u0628\u0637 Cloud Run \u0627\u0644\u0628\u062F\u064A\u0644 \u0641\u0648\u0631\u0627\u064B."
-        },
-        {
-          code: "DEPLOYMENT_PAUSED",
-          reason: "\u0625\u064A\u0642\u0627\u0641 \u0645\u0624\u0642\u062A \u064A\u062F\u0648\u064A \u0623\u0648 \u0628\u0633\u0628\u0628 \u062A\u0646\u0628\u064A\u0647 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0643\u0648\u062A\u0627 \u0627\u0644\u0645\u0627\u0644\u064A",
-          solution: "\u0627\u0641\u062A\u062D \u0645\u0634\u0631\u0648\u0639\u0643 \u0639\u0644\u0649 vercel.com -> Settings -> Domains / Deployments \u0648\u0627\u0636\u063A\u0637 Resume."
-        },
-        {
-          code: "FUNCTION_INVOCATION_TIMEOUT",
-          reason: "\u0627\u0633\u062A\u063A\u0631\u0627\u0642 \u0627\u0644\u062F\u0648\u0627\u0644 \u0627\u0644\u062E\u0627\u062F\u0645\u0629 \u0623\u0643\u062B\u0631 \u0645\u0646 \u0627\u0644\u062D\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D (10 \u062B\u0648\u0627\u0646\u064D)",
-          solution: "\u062A\u0645 \u062A\u062D\u0633\u064A\u0646 vercel.json \u0648\u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0627\u0644\u0645\u0624\u0642\u062A Stale-While-Revalidate \u0644\u062A\u0642\u0644\u064A\u0635 \u0645\u062F\u0629 \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0625\u0644\u0649 \u0623\u062C\u0632\u0627\u0621 \u0645\u0646 \u0627\u0644\u062B\u0627\u0646\u064A\u0629."
+          reason: "\u062A\u062C\u0627\u0648\u0632 \u062D\u062F \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0623\u0648 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0627\u0644\u0634\u0647\u0631\u064A",
+          solution: "\u062A\u0634\u063A\u064A\u0644 \u0648\u0636\u0639 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0645\u062D\u0644\u064A (LAN) \u0644\u062A\u062E\u0641\u064A\u0641 \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0627\u0644\u0633\u062D\u0627\u0628\u064A\u0629 \u0628\u0646\u0633\u0628\u0629 95%."
         }
       ]
     },
     liveMirrors: {
       cloudRunProduction: cloudRunProd,
-      cloudRunDevelopment: cloudRunDev,
+      cloudRunDevelopment: cloudRunProd,
       recommendedStudentUrl: cloudRunProd,
       isAlwaysOnline: true
     },
     firestoreRemote,
     localDbSummary,
-    netlifyNote: "\u0631\u0635\u064A\u062F Netlify (300 \u0646\u0642\u0637\u0629 \u0634\u0647\u0631\u064A\u0627\u064B \u0645\u0646 30 \u0646\u0648\u0641\u0645\u0628\u0631 \u0625\u0644\u0649 30 \u062F\u064A\u0633\u0645\u0628\u0631) \u062E\u0627\u0635 \u0628\u0627\u0644\u0628\u0646\u0627\u0621 \u0648\u0627\u0644\u0627\u0633\u062A\u0636\u0627\u0641\u0629 \u0648\u0627\u0644\u0646\u0637\u0627\u0642 \u0641\u0642\u0637\u060C \u0648\u0645\u0633\u062A\u0642\u0644 \u062A\u0645\u0627\u0645\u0627\u064B \u0639\u0646 \u0643\u0648\u062A\u0627 Firestore \u0627\u0644\u064A\u0648\u0645\u064A\u0629\u060C \u0644\u0643\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0629 \u0639\u0644\u0649 Netlify \u0623\u0648 Vercel \u0645\u0646 \u0646\u0641\u0633 \u0627\u0644\u0645\u0633\u062A\u0648\u062F\u0639 \u062A\u062A\u0635\u0644 \u0628\u0646\u0641\u0633 \u0642\u0627\u0639\u062F\u0629 Firestore.",
     actions: {
       howToUnpauseVercel: [
-        "1. \u0627\u062F\u062E\u0644 \u0639\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 \u0641\u064A\u0631\u0633\u064A\u0627\u0644 https://vercel.com \u0648\u0627\u0641\u062A\u062D \u0645\u0634\u0631\u0648\u0639 nagah-training-center.",
-        '2. \u0625\u0630\u0627 \u0638\u0647\u0631 \u0634\u0631\u064A\u0637 \u0623\u0635\u0641\u0631 \u0623\u0648 \u0623\u062D\u0645\u0631 \u0645\u0643\u062A\u0648\u0628 \u0639\u0644\u064A\u0647 "Deployment Paused" \u0623\u0648 "Usage Limit Exceeded"\u060C \u0627\u0636\u063A\u0637 \u0639\u0644\u0649 \u0632\u0631 "Unpause" \u0623\u0648 "Resume".',
-        '3. \u062A\u0623\u0643\u062F \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u062A\u062C\u062F\u064A\u062F \u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062D\u0633\u0627\u0628\u064A\u0629 \u0627\u0644\u0645\u0643\u062A\u0648\u0628 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 "Usage" (\u0645\u062B\u0644\u0627\u064B: Resets on Oct 14).',
-        "4. \u0623\u0639\u062F \u0646\u0634\u0631 \u0627\u0644\u0643\u0648\u062F (Redeploy) \u0645\u0646 \u062E\u0644\u0627\u0644 \u0627\u0644\u062A\u0628\u0648\u064A\u0628 Deployments -> Redeploy."
+        "\u0627\u062F\u062E\u0644 \u0625\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 Vercel \u0648\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0646\u0634\u0631 \u0648\u062A\u0627\u0631\u064A\u062E \u062A\u062C\u062F\u064A\u062F \u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u0634\u0647\u0631\u064A\u0629 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 Usage."
       ],
       howToReduceVercelQuota: [
-        "\u062A\u0645 \u0636\u0628\u0637 \u0627\u0644\u0643\u0627\u0634 (Cache-Control) \u0644\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u062B\u0627\u0628\u062A\u0629 \u0648\u0627\u0644\u0635\u0648\u0631 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0628\u0646\u0633\u0628\u0629 95%.",
-        "\u062A\u0645 \u062A\u0641\u0639\u064A\u0644 \u0642\u0631\u0627\u0621\u0629 \u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646 \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0628\u062F\u0644\u0627\u064B \u0645\u0646 \u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u062A\u0643\u0631\u0631\u0629.",
-        "\u062A\u0645 \u062A\u0632\u0648\u064A\u062F\u0643 \u0628\u0631\u0627\u0628\u0637 \u0627\u0644\u0633\u062D\u0627\u0628\u0629 \u0627\u0644\u0645\u0633\u062A\u0642\u0644 (Cloud Run) \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644 24/7 \u062F\u0648\u0646 \u0623\u064A \u0642\u064A\u0648\u062F \u0639\u0644\u0649 \u0639\u062F\u062F \u0627\u0644\u0637\u0644\u0627\u0628."
+        "\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062D\u0635\u0635 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0639\u0628\u0631 \u0627\u0644\u0633\u064A\u0631\u0641\u0631 \u0627\u0644\u0645\u062D\u0644\u064A (LAN 0% \u0633\u062D\u0627\u0628\u0629).",
+        "\u062A\u0623\u062C\u064A\u0644 \u0627\u0644\u0648\u0633\u0627\u0626\u0637 \u0627\u0644\u062B\u0642\u064A\u0644\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0625\u0644\u0649 \u0637\u0627\u0628\u0648\u0631 \u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u064A\u0648\u0645 / \u0627\u0644\u062C\u0645\u0639\u0629 \u0648\u062A\u062E\u0632\u064A\u0646\u0647\u0627 \u0641\u064A E:\\NagahLab \u0648Google Drive."
       ]
     }
   };
-  try {
-    const curDb = db.getData();
-    if (curDb) {
-      if (!curDb.settings) curDb.settings = {};
-      curDb.settings.lastQuotaSnapshot = {
-        updatedAt: response.timestamp,
-        firestoreReadsToday: firestoreMetrics.readsToday,
-        firestoreWritesToday: firestoreMetrics.writesToday,
-        firestoreReadsRemaining: firestoreMetrics.remaining.reads,
-        vercelBandwidthUsedGB: vercelUsage.metrics.bandwidthUsedGB,
-        vercelExecutionUsedGBHours: vercelUsage.metrics.executionUsedGBHours,
-        vercelInvocationsUsed: vercelUsage.metrics.invocationsUsed,
-        vercelResetDate: vercelUsage.billingPeriod?.resetDateFormatted,
-        deploymentStatus: vercelUsage.deploymentStatus
-      };
-      if (!Array.isArray(curDb.quotaAudit)) {
-        curDb.quotaAudit = [];
-      }
-      curDb.quotaAudit.push({
-        timestamp: response.timestamp,
-        reads: firestoreMetrics.readsToday,
-        writes: firestoreMetrics.writesToday,
-        vercelInvocations: vercelUsage.metrics.invocationsUsed
-      });
-      if (curDb.quotaAudit.length > 50) {
-        curDb.quotaAudit = curDb.quotaAudit.slice(-50);
-      }
-    }
-  } catch (e) {
-  }
   return response;
 }
 
@@ -47331,8 +47828,32 @@ async function awardTraineePoints(studentIdentifier, pointsToAdd, reason, meta) 
   }
   await db.saveLocalOnly();
   if (!meta?.skipCloudSync) {
-    await syncPointsDeltaToFirestore([student], [pt]).catch(() => {
-    });
+    let cloudOk = false;
+    if (!isExternalCloudSyncPaused()) {
+      try {
+        await syncPointsDeltaToFirestore([student], [pt]);
+        cloudOk = true;
+      } catch (err) {
+        console.warn("[Points] Cloud sync failed \u2014 preserving locally in syncOutbox:", err);
+      }
+    }
+    if (!cloudOk) {
+      try {
+        localFirstSyncEngine.enqueueChange({
+          collection: "trainees",
+          record: student,
+          operation: "upsert",
+          triggerEvent: isExternalCloudSyncPaused() ? "points_cloud_paused" : "points_cloud_retry"
+        });
+        localFirstSyncEngine.enqueueChange({
+          collection: "pointTransactions",
+          record: pt,
+          operation: "upsert",
+          triggerEvent: isExternalCloudSyncPaused() ? "points_cloud_paused" : "points_cloud_retry"
+        });
+      } catch {
+      }
+    }
   }
   return { student, newTotal, pt };
 }
@@ -48369,9 +48890,13 @@ apiRouter.post("/homeworks/submit-quiz", async (req, res) => {
     const targetAwardTraineeId = matchedTrainee?.id || traineeId;
     if (targetAwardTraineeId && targetAwardTraineeId !== "student-guest") {
       const pts = submission.pointsAwarded;
+      const quizOperationId = String(
+        req.headers["x-idempotency-key"] || req.body?.operationId || `quiz:${assignmentId || taskTitle}:${targetAwardTraineeId}:${grade}:${totalMax}`
+      ).trim();
       await awardTraineePoints(targetAwardTraineeId, pts, `\u{1F3AF} \u0625\u0646\u062C\u0627\u0632 \u062A\u062D\u062F\u064A \u0643\u0627\u0647\u0648\u062A \u0648\u0627\u0644\u0648\u0627\u062C\u0628 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A: ${taskTitle}`, {
         addedByUserId: "system-lms",
-        addedByUserName: "\u0645\u0646\u0638\u0648\u0645\u0629 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0630\u0643\u064A\u0629"
+        addedByUserName: "\u0645\u0646\u0638\u0648\u0645\u0629 \u0627\u0644\u062A\u062D\u062F\u064A\u0627\u062A \u0627\u0644\u0630\u0643\u064A\u0629",
+        operationId: quizOperationId
       });
     }
     db.saveImmediate();
@@ -60263,6 +60788,65 @@ apiRouter.get(["/audit-logs", "/audit-logs/"], (req, res) => {
   const logs = db.getData().auditLogs || [];
   res.json(logs);
 });
+apiRouter.get("/public/student-notifications/:identifier", async (req, res) => {
+  try {
+    const rawId = decodeURIComponent(String(req.params.identifier || "")).trim();
+    if (!rawId) return res.json({ success: true, notifications: [] });
+    const data = db.getData();
+    const idLower = rawId.toLowerCase();
+    const student = (data.trainees || []).find(
+      (t) => t && (String(t.id || "").toLowerCase() === idLower || String(t.code || "").toLowerCase() === idLower)
+    );
+    const items = [];
+    const seen = /* @__PURE__ */ new Set();
+    const pushItem = (n) => {
+      if (!n.id || seen.has(n.id)) return;
+      seen.add(n.id);
+      items.push(n);
+    };
+    for (const n of data.notifications || []) {
+      if (!n) continue;
+      const meta = n.metadata || {};
+      const matchStudent = student && meta.traineeId === student.id || student?.code && String(meta.traineeCode || "").toLowerCase() === String(student.code).toLowerCase() || student?.groupId && meta.groupId === student.groupId || !meta.traineeId && !meta.trainerId && n.type === "system";
+      if (matchStudent) {
+        pushItem({
+          id: String(n.id),
+          title: String(n.title || "\u0625\u0634\u0639\u0627\u0631 \u0645\u0646 \u0627\u0644\u0645\u0646\u0635\u0629"),
+          message: String(n.message || ""),
+          type: String(n.type || "info"),
+          createdAt: String(n.createdAt || (/* @__PURE__ */ new Date()).toISOString()),
+          read: Boolean(n.read || n.isRead)
+        });
+      }
+    }
+    if (student) {
+      const pts = (data.pointTransactions || []).filter((pt) => pt && (pt.traineeId === student.id || String(pt.traineeCode || "").toLowerCase() === String(student.code || "").toLowerCase())).slice(0, 10);
+      for (const pt of pts) {
+        pushItem({
+          id: `pt-${pt.id}`,
+          title: Number(pt.points) >= 0 ? `\u0646\u0642\u0627\u0637 \u062C\u062F\u064A\u062F\u0629 (+${pt.points} \u0646\u0642\u0637\u0629)` : `\u062A\u0639\u062F\u064A\u0644 \u0646\u0642\u0627\u0637 (${pt.points} \u0646\u0642\u0637\u0629)`,
+          message: String(pt.reason || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A \u0648\u062A\u0641\u0627\u0639\u0644 \u0645\u062A\u0645\u064A\u0632"),
+          type: "points",
+          createdAt: String(pt.createdAt || (/* @__PURE__ */ new Date()).toISOString())
+        });
+      }
+      const subs = (data.homeworkSubmissions || []).filter((s) => s && (s.traineeId === student.id || String(s.traineeCode || "").toLowerCase() === String(student.code || "").toLowerCase())).slice(0, 8);
+      for (const s of subs) {
+        pushItem({
+          id: `hw-${s.id}`,
+          title: `\u062A\u0642\u064A\u064A\u0645: ${s.taskTitle || "\u0648\u0627\u062C\u0628 / \u0627\u062E\u062A\u0628\u0627\u0631"}`,
+          message: `\u0627\u0644\u062F\u0631\u062C\u0629 ${s.grade ?? 0} \u0645\u0646 ${s.maxGrade ?? 100}${s.stars ? ` \u2022 ${s.stars} \u0646\u062C\u0648\u0645` : ""}`,
+          type: "homework",
+          createdAt: String(s.submittedAt || s.createdAt || (/* @__PURE__ */ new Date()).toISOString())
+        });
+      }
+    }
+    items.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    return res.json({ success: true, notifications: items.slice(0, 30) });
+  } catch (err) {
+    return res.status(500).json({ success: false, notifications: [], error: err?.message || "\u0641\u0634\u0644 \u062C\u0644\u0628 \u0625\u0634\u0639\u0627\u0631\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628" });
+  }
+});
 apiRouter.get(["/notifications", "/notifications/"], requireAuth, async (req, res) => {
   try {
     const data = db.getData();
@@ -65117,10 +65701,31 @@ apiRouter.get("/schedules", (_req, res) => {
 apiRouter.get("/sync/status", requireAuth, (_req, res) => {
   try {
     const snapshot = localFirstSyncEngine.getStatusSnapshot(db.getData());
-    return res.json({ success: true, ...snapshot });
+    return res.json({
+      success: true,
+      externalCloudSyncPaused: isExternalCloudSyncPaused(),
+      ...snapshot
+    });
   } catch (err) {
     return res.status(500).json({ success: false, error: err?.message || "\u0641\u0634\u0644 \u0642\u0631\u0627\u0621\u0629 \u062D\u0627\u0644\u0629 \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629" });
   }
+});
+apiRouter.get("/sync/cloud-pause", requireAuth, (_req, res) => {
+  return res.json({ success: true, paused: isExternalCloudSyncPaused() });
+});
+apiRouter.post("/sync/cloud-pause", requireRole(STAFF_ROLES), (req, res) => {
+  const nextPaused = Boolean(req.body?.paused);
+  const applied = setExternalCloudSyncPaused(nextPaused);
+  return res.json({
+    success: true,
+    paused: applied,
+    message: applied ? "\u062A\u0645 \u0625\u064A\u0642\u0627\u0641 \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u0633\u062D\u0627\u0628\u064A\u0629 \u0627\u0644\u062E\u0627\u0631\u062C\u064A\u0629 \u0645\u0624\u0642\u062A\u0627\u064B \u2014 \u0643\u0644 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u062A\u064F\u062D\u0641\u0638 \u0645\u062D\u0644\u064A\u0627\u064B \u0648\u0641\u064A syncOutbox \u0628\u062F\u0648\u0646 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0643\u0648\u062A\u0627." : "\u062A\u0645 \u0627\u0633\u062A\u0626\u0646\u0627\u0641 \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u0633\u062D\u0627\u0628\u064A\u0629 \u0627\u0644\u062E\u0627\u0631\u062C\u064A\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B."
+  });
+});
+apiRouter.post("/sync/lab-storage-cleanup", requireRole(STAFF_ROLES), (req, res) => {
+  const dryRun = req.body?.dryRun === true;
+  const result = localFirstSyncEngine.runLabStorageGuardrails({ dryRun });
+  return res.json({ success: true, ...result });
 });
 apiRouter.post("/sync/flush", async (req, res) => {
   try {

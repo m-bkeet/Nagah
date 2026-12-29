@@ -41,16 +41,61 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
   const [quotaData, setQuotaData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [cloudSyncPaused, setCloudSyncPaused] = useState(false);
+  const [togglingPause, setTogglingPause] = useState(false);
 
   const fetchQuotaStatus = async (forceRefresh = false) => {
     setIsLoading(true);
     try {
-      const data = await api.getSystemQuotaStatus(forceRefresh);
+      const [data, pauseResp] = await Promise.all([
+        api.getSystemQuotaStatus(forceRefresh),
+        fetch('/api/sync/cloud-pause', {
+          headers: {
+            Authorization: `Bearer ${sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token') || ''}`
+          }
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      ]);
       setQuotaData(data);
+      if (pauseResp && typeof pauseResp.paused === 'boolean') {
+        setCloudSyncPaused(pauseResp.paused);
+      }
     } catch {
       if (showToast) showToast('تعذر جلب حالة الكوتا', 'error');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleTogglePauseExternalCloudSync = async () => {
+    const nextVal = !cloudSyncPaused;
+    setTogglingPause(true);
+    try {
+      const resp = await fetch('/api/sync/cloud-pause', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token') || ''}`
+        },
+        body: JSON.stringify({ paused: nextVal })
+      });
+      const json = await resp.json().catch(() => null);
+      if (resp.ok && json?.success) {
+        setCloudSyncPaused(Boolean(json.paused));
+        // Also persist to Electron desktop config if available
+        try {
+          await (window as any).nagahDesktop?.saveConfig?.({ pauseExternalCloudSync: Boolean(json.paused) });
+        } catch {}
+        if (showToast) showToast(json.message || (json.paused ? 'تم إيقاف المزامنة السحابية الخارجية' : 'تم استئناف المزامنة السحابية'), 'info');
+        fetchQuotaStatus(true);
+      } else {
+        if (showToast) showToast(json?.error || 'تعذر تغيير وضع المزامنة السحابية', 'error');
+      }
+    } catch {
+      if (showToast) showToast('تعذر الاتصال بالخادم المحلي', 'error');
+    } finally {
+      setTogglingPause(false);
     }
   };
 
@@ -68,8 +113,12 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
   const readsPct = Math.min(100, Math.round((readsUsed / Math.max(1, readsMax)) * 100));
 
   const writesUsed = quotaData?.firestore?.writesToday || 0;
-  const writesMax = quotaData?.firestore?.limits?.dailyWrites || 40000;
+  const writesMax = quotaData?.firestore?.limits?.dailyWrites || 20000;
   const writesPct = Math.min(100, Math.round((writesUsed / Math.max(1, writesMax)) * 100));
+  const peakPct = Math.max(readsPct, writesPct, Number(quotaData?.honestPressure?.effectivePeakPct || 0));
+  const officialGcp = quotaData?.officialGcpFirestore;
+  const localSync = quotaData?.localSyncAndStorage;
+  const isOfficialFeed = officialGcp?.source === 'official_feed';
 
   const isFirestorePaused = Boolean(quotaData?.firestore?.circuitBreaker?.active);
   const resetAtCairo = quotaData?.firestore?.resetAtCairo || '10:00 ص';
@@ -183,6 +232,48 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               </div>
               <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                 <div className={`h-full transition-all ${writesPct > 85 ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${writesPct}%` }} />
+              </div>
+            </div>
+          </div>
+
+          {/* Pause External Cloud Sync Toggle (Local-First Protection) */}
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <div className="min-w-0">
+              <div className="text-[11px] font-black text-slate-800 dark:text-slate-100">
+                إيقاف المزامنة السحابية الخارجية مؤقتاً
+              </div>
+              <div className="text-[9.5px] text-slate-500 dark:text-slate-400">
+                {cloudSyncPaused
+                  ? 'مفعّل — الحفظ محلياً + syncOutbox فقط بدون استهلاك كوتا خارجية'
+                  : 'توقف الطلبات الخارجية عند توقف Vercel أو للحفاظ على الكوتا'}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={togglingPause}
+              onClick={handleTogglePauseExternalCloudSync}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all shrink-0 cursor-pointer ${
+                cloudSyncPaused
+                  ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                  : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100'
+              }`}
+            >
+              {togglingPause ? '...' : cloudSyncPaused ? 'موقوفة ⏸' : 'تفعيل الإيقاف'}
+            </button>
+          </div>
+
+          {/* Official Feed vs Internal Counter + Local Sync Outbox Telemetry */}
+          <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+            <div className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+              <div className="text-slate-500 dark:text-slate-400">مصدر القياس</div>
+              <div className={`font-black mt-0.5 ${isOfficialFeed ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`}>
+                {isOfficialFeed ? 'Official Feed (GCP)' : 'Internal Counter'}
+              </div>
+            </div>
+            <div className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+              <div className="text-slate-500 dark:text-slate-400">طابور syncOutbox</div>
+              <div className="font-mono font-black text-slate-800 dark:text-slate-100 mt-0.5">
+                {localSync?.syncOutbox?.pending ?? 0} قيد الانتظار • {peakPct}% ذروة
               </div>
             </div>
           </div>

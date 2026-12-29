@@ -198,14 +198,29 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
         errMsg = `خطأ ${response.status}: ${response.statusText}`;
       }
 
-      // If Rate Exceeded / 429 / Resource Exhausted, queue locally and return optimistic success
-      const isRateLimit = response.status === 429 || /rate exceeded|resource exhausted|quota/i.test(errMsg);
+      const isVercelPaused =
+        response.status === 402 ||
+        response.status === 503 ||
+        /deployment is temporarily paused|deployment_paused|temporarily paused/i.test(errMsg);
+      if (isVercelPaused && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nagah-external-host-paused', { detail: { endpoint, status: response.status } }));
+      }
+
+      // If Rate Exceeded / 429 / Resource Exhausted / Vercel Paused, queue locally and return optimistic success
+      const isRateLimit = isVercelPaused || response.status === 429 || /rate exceeded|resource exhausted|quota/i.test(errMsg);
       if (isRateLimit && options.method && options.method !== 'GET') {
         try {
           const parsedBody = options.body ? JSON.parse(String(options.body)) : {};
           offlineSyncQueue.enqueue(endpoint, options.method, parsedBody);
-          console.warn('[API] Rate limit reached. Operation enqueued for gradual background sync:', endpoint);
-          return { success: true, queuedOffline: true, message: 'تم حفظ العملية محلياً وتتم جدولتها للمزامنة التدريجية.' } as any;
+          console.warn('[API] Rate limit / external host pause detected. Enqueued in syncOutbox:', endpoint);
+          return {
+            success: true,
+            queuedOffline: true,
+            externalPaused: isVercelPaused,
+            message: isVercelPaused
+              ? 'الاستضافة الخارجية متوقفة مؤقتاً — تم الحفظ محلياً في syncOutbox وسيتم الرفع تلقائياً عند العودة.'
+              : 'تم حفظ العملية محلياً وتتم جدولتها للمزامنة التدريجية.'
+          } as any;
         } catch {}
       }
 

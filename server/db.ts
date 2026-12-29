@@ -5082,7 +5082,12 @@ class DatabaseManager {
                   const remUpdated = new Date(rem.updatedAt || rem.createdAt || 0).getTime();
                   const locUpdated = new Date(loc.updatedAt || loc.createdAt || 0).getTime();
                   const higherPaid = Math.max(Number(loc.paidAmount) || 0, Number(rem.paidAmount) || 0);
-                  const higherPoints = Math.max(Number(loc.totalPoints) || 0, Number(rem.totalPoints) || 0);
+                  const higherPoints = Math.max(
+                    Number(loc.totalPoints) || 0,
+                    Number(loc.points) || 0,
+                    Number(rem.totalPoints) || 0,
+                    Number(rem.points) || 0
+                  );
                   const base = locUpdated >= remUpdated ? loc : rem;
                   const locMonths = Array.isArray(loc.paidMonths) ? loc.paidMonths.filter(Boolean) : [];
                   const remMonths = Array.isArray(rem.paidMonths) ? rem.paidMonths.filter(Boolean) : [];
@@ -5092,6 +5097,11 @@ class DatabaseManager {
                     paidAmount: higherPaid,
                     totalPoints: higherPoints,
                     points: higherPoints,
+                    starsCount: Math.max(
+                      Number(loc.starsCount) || 0,
+                      Number(rem.starsCount) || 0,
+                      Math.floor(higherPoints / 10)
+                    ),
                     paidMonths: mergedMonths,
                     lastReceiptNumber: loc.lastReceiptNumber || rem.lastReceiptNumber,
                     nextPaymentDueDate: loc.nextPaymentDueDate || rem.nextPaymentDueDate,

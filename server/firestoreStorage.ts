@@ -116,9 +116,11 @@ function resolveServiceAccountCredentials(): { clientEmail: string; privateKey: 
   return null;
 }
 
-export async function getFirestoreAdminAccessToken(): Promise<string | null> {
+export async function getFirestoreAdminAccessToken(customScope?: string): Promise<string | null> {
+  const targetScope = customScope || 'https://www.googleapis.com/auth/datastore';
+  const isDefaultScope = targetScope === 'https://www.googleapis.com/auth/datastore';
   const now = Date.now();
-  if (cachedAdminAccessToken && now < cachedAdminAccessTokenExpMs - 5 * 60 * 1000) {
+  if (isDefaultScope && cachedAdminAccessToken && now < cachedAdminAccessTokenExpMs - 5 * 60 * 1000) {
     return cachedAdminAccessToken;
   }
   const creds = resolveServiceAccountCredentials();
@@ -129,9 +131,9 @@ export async function getFirestoreAdminAccessToken(): Promise<string | null> {
     }
     return null;
   }
-  if (inflightAdminTokenPromise) return inflightAdminTokenPromise;
+  if (isDefaultScope && inflightAdminTokenPromise) return inflightAdminTokenPromise;
 
-  inflightAdminTokenPromise = (async () => {
+  const mintPromise = (async () => {
     try {
       const iat = Math.floor(Date.now() / 1000);
       const exp = iat + 3600;
@@ -139,7 +141,7 @@ export async function getFirestoreAdminAccessToken(): Promise<string | null> {
       const payloadB64 = Buffer.from(
         JSON.stringify({
           iss: creds.clientEmail,
-          scope: 'https://www.googleapis.com/auth/datastore',
+          scope: targetScope,
           aud: 'https://oauth2.googleapis.com/token',
           iat,
           exp
@@ -168,10 +170,13 @@ export async function getFirestoreAdminAccessToken(): Promise<string | null> {
         }
         const tokJson: any = await res.json();
         if (tokJson?.access_token) {
-          cachedAdminAccessToken = String(tokJson.access_token);
-          const expiresInSec = Number(tokJson.expires_in) || 3600;
-          cachedAdminAccessTokenExpMs = Date.now() + expiresInSec * 1000;
-          return cachedAdminAccessToken;
+          const tokStr = String(tokJson.access_token);
+          if (isDefaultScope) {
+            cachedAdminAccessToken = tokStr;
+            const expiresInSec = Number(tokJson.expires_in) || 3600;
+            cachedAdminAccessTokenExpMs = Date.now() + expiresInSec * 1000;
+          }
+          return tokStr;
         }
       } finally {
         clearTimeout(timer);
@@ -181,11 +186,16 @@ export async function getFirestoreAdminAccessToken(): Promise<string | null> {
       console.warn('[FirestoreStorage] Service Account token mint error:', err?.message || err);
       return null;
     } finally {
-      inflightAdminTokenPromise = null;
+      if (isDefaultScope) inflightAdminTokenPromise = null;
     }
   })();
 
-  return inflightAdminTokenPromise;
+  if (isDefaultScope) inflightAdminTokenPromise = mintPromise;
+  return mintPromise;
+}
+
+export function getConfiguredServiceAccountEmail(): string | null {
+  return resolveServiceAccountCredentials()?.clientEmail || null;
 }
 
 let firestoreInstance: Firestore | null = null;
@@ -263,37 +273,47 @@ interface QuotaDomainConfig {
   priority: 1 | 2 | 3 | 4;
 }
 
+// Official Firestore Free-Tier Daily Ceiling (verified via Firestore Admin API: ENTERPRISE / FIRESTORE_NATIVE freeTier=true)
+// - Reads:   50,000 read units / day (4 KiB per read unit)
+// - Writes:  20,000 write units / day (1 KiB per write unit)
+// - Deletes: 20,000 delete units / day
 const DAILY_FREE_READS = 50000;
-const DAILY_FREE_WRITES = 40000;
+const DAILY_FREE_WRITES = 20000;
 const DAILY_FREE_DELETES = 20000;
 
+export const QUOTA_THRESHOLDS_PCT = {
+  warning: 70,          // 70%: Soft warning + defer heavy media to End-of-Day / Friday queue
+  elevated: 85,         // 85%: Defer social wall posts, admin attendance & lab telemetry; keep Grades, Points, Finance, Students open
+  criticalReserve: 95   // 95%: Emergency reserve strictly locked for Tier 1-2 Core Finance, Grades, Students & Certificates
+} as const;
+
 export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
-  // Tier 1 (35% = 14,000): Student registration, profiles, counts & issued certificates
-  trainees:        { labelAr: 'تسجيل وبيانات الطلاب',       dailyWriteLimit: 10500, protected: true,  priority: 1 },
-  certificates:    { labelAr: 'الشهادات الصادرة',           dailyWriteLimit: 3500,  protected: true,  priority: 1 },
-  // Tier 2 (25% = 10,000): Center finances & receipts (compact JSON only, zero images/PDFs)
-  payments:        { labelAr: 'الماليات وسندات المركز',     dailyWriteLimit: 10000, protected: true,  priority: 2 },
-  // Tier 3 (25% = 10,000): Student points (1-unit tpts) & homework completion status only
-  points:          { labelAr: 'نقاط الطلاب (tpts)',         dailyWriteLimit: 7500,  protected: true,  priority: 3 },
-  homework_status: { labelAr: 'حالة تسليم الواجبات فقط',    dailyWriteLimit: 2500,  protected: true,  priority: 3 },
-  // Tier 4 (15% = 6,000): Capped secondary domains & admin attendance override (Lab = 0% cloud LAN)
-  grades:          { labelAr: 'نتائج الاختبارات والدرجات',  dailyWriteLimit: 3000,  protected: false, priority: 4 },
-  wall:            { labelAr: 'النجاح بوك والمنشورات',     dailyWriteLimit: 1200,  protected: false, priority: 4 },
-  system:          { labelAr: 'المزامنة والإعدادات',       dailyWriteLimit: 800,   protected: false, priority: 4 },
-  media:           { labelAr: 'الصور والملفات (<1.5MB)',   dailyWriteLimit: 600,   protected: false, priority: 4 },
-  attendance:      { labelAr: 'الحضور الإداري (المعمل LAN)', dailyWriteLimit: 400,  protected: false, priority: 4 },
-  lab_live:        { labelAr: 'بث المعمل والاختبارات المباشرة', dailyWriteLimit: 1200, protected: false, priority: 4 }
+  // Tier 1 (30% = 6,000 units): Student registration, profiles, counts & issued certificates
+  trainees:        { labelAr: 'تسجيل وبيانات الطلاب',       dailyWriteLimit: 4500, protected: true,  priority: 1 },
+  certificates:    { labelAr: 'الشهادات الصادرة',           dailyWriteLimit: 1500, protected: true,  priority: 1 },
+  // Tier 2 (25% = 5,000 units): Center finances & receipts (compact JSON only, zero images/PDFs)
+  payments:        { labelAr: 'الماليات وسندات المركز',     dailyWriteLimit: 5000, protected: true,  priority: 2 },
+  // Tier 3 (30% = 6,000 units): Exam/Session Grades (PROTECTED!), Student points (1-unit tpts) & homework completion status
+  grades:          { labelAr: 'نتائج الاختبارات والدرجات',  dailyWriteLimit: 2500, protected: true,  priority: 3 },
+  points:          { labelAr: 'نقاط الطلاب (tpts)',         dailyWriteLimit: 2500, protected: true,  priority: 3 },
+  homework_status: { labelAr: 'حالة تسليم الواجبات فقط',    dailyWriteLimit: 1000, protected: true,  priority: 3 },
+  // Tier 4 (15% = 3,000 units): Capped secondary domains — auto-deferred to End-of-Day / Friday queue at 70%/85% pressure
+  wall:            { labelAr: 'النجاح بوك والمنشورات',     dailyWriteLimit: 900,  protected: false, priority: 4 },
+  lab_live:        { labelAr: 'بث المعمل والاختبارات عن بُعد', dailyWriteLimit: 700, protected: false, priority: 4 },
+  system:          { labelAr: 'المزامنة والإعدادات',       dailyWriteLimit: 600,  protected: false, priority: 4 },
+  media:           { labelAr: 'الصور المصغرة (<512KB)',     dailyWriteLimit: 500,  protected: false, priority: 4 },
+  attendance:      { labelAr: 'الحضور الإداري (المعمل LAN)', dailyWriteLimit: 300,  protected: false, priority: 4 }
 };
 
 export const STUDENT_DAILY_LIMITS = {
-  wall_post: 3,        // 3 posts/day per student
-  media_upload: 3,     // 3 cloud image/file uploads/day per student
-  homework_upload: 2   // 2 cloud homework media uploads/day per student
+  wall_post: 2,        // 2 posts/day per student (keeps community active without burning 1KiB Enterprise write units)
+  media_upload: 2,     // 2 light image uploads/day per student (heavy assignments go to Media Inbox -> Google Drive)
+  homework_upload: 2   // 2 homework submissions/day per student
 };
 
 export const DOMAIN_HOURLY_PACING_LIMIT: Partial<Record<QuotaDomain, number>> = {
-  wall: 120,
-  media: 60
+  wall: 75,
+  media: 40
 };
 
 export type QuotaRolePool = 'admin' | 'trainers' | 'students' | 'lab' | 'emergency';
@@ -514,7 +534,7 @@ export function getNextPacificMidnightUtc(now = new Date()): Date {
   return new Date(now.getTime() + 12 * 3600000);
 }
 
-const MAX_CLOUD_MEDIA_BYTES = Math.floor(1.5 * 1024 * 1024); // 1.5 MB max for Firestore media sync; larger files stay local/LAN or Drive/YouTube
+const MAX_CLOUD_MEDIA_BYTES = 512 * 1024; // 512 KB max for Firestore inline media; larger files stage in E:\NagahLab media-inbox & archive to Google Drive
 
 const isServerlessRuntime = Boolean(
   process.env.VERCEL ||
@@ -644,27 +664,99 @@ function inferDomainFromCollection(collectionName: string): QuotaDomain {
   return 'system';
 }
 
-export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allowed: boolean; reason?: string; borrowed?: boolean } {
+function isEndOfDayOrFridayCatchupWindowCairo(now = new Date()): boolean {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Cairo',
+      weekday: 'short',
+      hour: '2-digit',
+      hour12: false
+    }).formatToParts(now);
+    const weekday = parts.find((p) => p.type === 'weekday')?.value || '';
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0) % 24;
+    if (weekday === 'Fri') return true;
+    // End-of-Day quiet window in Cairo (11:00 PM -> 07:59 AM, right before 10:00 AM Pacific reset)
+    if (hour >= 23 || hour < 8) return true;
+    return false;
+  } catch {
+    return now.getDay() === 5;
+  }
+}
+
+export function getGlobalQuotaPressureSummary() {
+  checkDateRollover();
+  const readPct = Number(((readsCountToday / DAILY_FREE_READS) * 100).toFixed(2));
+  const writePct = Number(((writesCountToday / DAILY_FREE_WRITES) * 100).toFixed(2));
+  const deletePct = Number(((deletesCountToday / DAILY_FREE_DELETES) * 100).toFixed(2));
+  const peakPct = Math.max(readPct, writePct, deletePct);
+
+  let tier: 'normal' | 'warning_70' | 'elevated_85' | 'critical_95' | 'exhausted' = 'normal';
+  if (isQuotaExceeded || isWriteQuotaExceeded || peakPct >= 100) tier = 'exhausted';
+  else if (peakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve) tier = 'critical_95';
+  else if (peakPct >= QUOTA_THRESHOLDS_PCT.elevated) tier = 'elevated_85';
+  else if (peakPct >= QUOTA_THRESHOLDS_PCT.warning) tier = 'warning_70';
+
+  return {
+    readPct,
+    writePct,
+    deletePct,
+    peakPct,
+    tier,
+    isCatchupWindow: isEndOfDayOrFridayCatchupWindowCairo(),
+    mediaDeferredToCatchup: peakPct >= QUOTA_THRESHOLDS_PCT.warning && !isEndOfDayOrFridayCatchupWindowCairo(),
+    secondaryDeferredToCatchup: peakPct >= QUOTA_THRESHOLDS_PCT.elevated && !isEndOfDayOrFridayCatchupWindowCairo()
+  };
+}
+
+export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allowed: boolean; reason?: string; borrowed?: boolean; deferredToQueue?: boolean } {
   checkDateRollover();
   const cfg = DOMAIN_QUOTA_CONFIG[domain] || DOMAIN_QUOTA_CONFIG.system;
   const used = domainWritesToday[domain] || 0;
+  const pressure = getGlobalQuotaPressureSummary();
 
-  //Tiered safety reserves: Priority 1 gets down to 150 remaining, Priority 2 down to 400, Priority 3 down to 800, Tier 4 stops earlier
-  const safetyBuffer =
-    cfg.priority === 1 ? 150 :
-    cfg.priority === 2 ? 400 :
-    cfg.priority === 3 ? 800 : 2000;
-
-  if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - safetyBuffer) {
-    return { allowed: false, reason: `daily_tier${cfg.priority}_safety_reserve_reached` };
+  // Threshold 1 (70%): Defer heavy media uploads to End-of-Day / Friday queue so Finance & Grades never suffer
+  if (domain === 'media' && pressure.peakPct >= QUOTA_THRESHOLDS_PCT.warning && !pressure.isCatchupWindow) {
+    return {
+      allowed: false,
+      deferredToQueue: true,
+      reason: 'threshold_70_media_deferred_to_eod_friday_queue'
+    };
   }
 
-  // Hourly pacing for Tier 4 non-critical domains so morning bursts never starve classes
+  // Threshold 2 (85%): Defer non-protected Tier 4 domains (wall, attendance, lab_live) to End-of-Day / Friday queue
+  if (!cfg.protected && domain !== 'system' && pressure.peakPct >= QUOTA_THRESHOLDS_PCT.elevated && !pressure.isCatchupWindow) {
+    return {
+      allowed: false,
+      deferredToQueue: true,
+      reason: `threshold_85_${domain}_deferred_to_eod_friday_queue`
+    };
+  }
+
+  // Threshold 3 (95%): Lock remaining 5% (1,000 units) strictly for Priority 1-3 Protected Core (Students, Certs, Finance, Grades, Points)
+  if (!cfg.protected && pressure.peakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve) {
+    return {
+      allowed: false,
+      deferredToQueue: true,
+      reason: 'threshold_95_critical_reserve_locked_for_finance_and_grades'
+    };
+  }
+
+  // Tiered safety reserves on 20,000 ceiling: Priority 1 gets down to 80 remaining, Priority 2 down to 200, Priority 3 down to 450, Tier 4 stops at 1,000 (95%)
+  const safetyBuffer =
+    cfg.priority === 1 ? 80 :
+    cfg.priority === 2 ? 200 :
+    cfg.priority === 3 ? 450 : 1000;
+
+  if (writesCountToday + estimatedUnits >= DAILY_FREE_WRITES - safetyBuffer) {
+    return { allowed: false, deferredToQueue: true, reason: `daily_tier${cfg.priority}_safety_reserve_reached` };
+  }
+
+  // Hourly pacing for Tier 4 non-critical domains so morning bursts never starve afternoon/evening classes
   const hourlyCap = DOMAIN_HOURLY_PACING_LIMIT[domain];
-  if (!cfg.protected && hourlyCap) {
+  if (!cfg.protected && hourlyCap && !pressure.isCatchupWindow) {
     const usedThisHour = domainWritesThisHour[domain] || 0;
     if (usedThisHour + estimatedUnits > hourlyCap) {
-      return { allowed: false, reason: `hourly_pacing_cap:${domain}` };
+      return { allowed: false, deferredToQueue: true, reason: `hourly_pacing_cap:${domain}` };
     }
   }
 
@@ -673,7 +765,7 @@ export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allow
     return { allowed: true };
   }
 
-  // 2. Dynamic Borrowing ONLY for Protected Tiers 1-3 (Trainees/Certs -> Finances -> Points/Homework Status)
+  // 2. Dynamic Borrowing ONLY for Protected Tiers 1-3 (Trainees/Certs -> Finances -> Grades/Points/Homework Status)
   if (cfg.protected) {
     const totalRemainingGlobal = Math.max(0, DAILY_FREE_WRITES - writesCountToday);
     if (totalRemainingGlobal > safetyBuffer) {
@@ -681,8 +773,8 @@ export function canWriteDomain(domain: QuotaDomain, estimatedUnits = 1): { allow
     }
   }
 
-  // 3. Tier 4 domains (grades, wall, system, media, attendance) strictly stop at their daily cap
-  return { allowed: false, reason: `domain_budget_cap:${domain}` };
+  // 3. Tier 4 domains strictly stop at their daily cap and defer to local outbox / End-of-Day / Friday queue
+  return { allowed: false, deferredToQueue: true, reason: `domain_budget_cap:${domain}` };
 }
 
 export type StudentActionKind = 'wall_post' | 'media_upload' | 'homework_upload';
@@ -821,8 +913,44 @@ function checkDateRollover() {
   }
 }
 
+const CLOUD_SYNC_PAUSE_FILE = path.join(
+  process.env.NAGAH_LOCAL_DATA_DIR || path.join(process.cwd(), 'data'),
+  'cloud_sync_pause.json'
+);
+let externalCloudSyncPausedCache: boolean | null = null;
+
+export function isExternalCloudSyncPaused(): boolean {
+  if (process.env.NAGAH_PAUSE_EXTERNAL_CLOUD_SYNC === '1' || process.env.NAGAH_PAUSE_EXTERNAL_CLOUD_SYNC === 'true') {
+    return true;
+  }
+  if (externalCloudSyncPausedCache !== null) return externalCloudSyncPausedCache;
+  try {
+    if (fs.existsSync(CLOUD_SYNC_PAUSE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(CLOUD_SYNC_PAUSE_FILE, 'utf-8'));
+      externalCloudSyncPausedCache = Boolean(parsed?.paused);
+      return externalCloudSyncPausedCache;
+    }
+  } catch {}
+  externalCloudSyncPausedCache = false;
+  return false;
+}
+
+export function setExternalCloudSyncPaused(paused: boolean): boolean {
+  externalCloudSyncPausedCache = Boolean(paused);
+  try {
+    fs.mkdirSync(path.dirname(CLOUD_SYNC_PAUSE_FILE), { recursive: true });
+    fs.writeFileSync(
+      CLOUD_SYNC_PAUSE_FILE,
+      JSON.stringify({ paused: externalCloudSyncPausedCache, updatedAt: new Date().toISOString() }, null, 2),
+      'utf-8'
+    );
+  } catch {}
+  return externalCloudSyncPausedCache;
+}
+
 export function isFirestoreReadBlocked(): boolean {
   if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') return true;
+  if (isExternalCloudSyncPaused()) return true;
   checkDateRollover();
   const now = Date.now();
   if (isReadQuotaExceeded) {
@@ -841,6 +969,7 @@ export function isFirestoreReadBlocked(): boolean {
 
 export function isFirestoreWriteBlocked(): boolean {
   if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') return true;
+  if (isExternalCloudSyncPaused()) return true;
   checkDateRollover();
   const now = Date.now();
   if (isWriteQuotaExceeded) {
@@ -1737,7 +1866,8 @@ let cachedSyncMetaColVersions: Record<string, number> = {};
 let lastSyncMetaReadAt = 0;
 let lastSyncMetaWriteAt = 0;
 const SYNC_META_READ_CACHE_MS = 120 * 1000;
-const SYNC_META_WRITE_COALESCE_MS = IS_SERVERLESS_STORAGE ? 0 : 30 * 1000;
+// Coalesce sync_meta heartbeats on long-lived servers (45s) AND burst-coalesce within same serverless invocation (2.5s)
+const SYNC_META_WRITE_COALESCE_MS = IS_SERVERLESS_STORAGE ? 2500 : 45 * 1000;
 
 export async function updateSyncMetaHeartbeat(collections: string[], labelOverride?: string): Promise<void> {
   if (isFirestoreWriteBlocked()) return;
@@ -1746,13 +1876,11 @@ export async function updateSyncMetaHeartbeat(collections: string[], labelOverri
   for (const c of validCols) {
     cachedSyncMetaColVersions[c] = Math.max(cachedSyncMetaColVersions[c] || 0, now);
   }
-  // On long-lived servers, coalesce rapid sync_meta writes (max 1 write per 30s) unless explicit points/tpts batch
-  const isPointsDirect = labelOverride === 'points_direct';
-  if (!isPointsDirect && SYNC_META_WRITE_COALESCE_MS > 0 && now - lastSyncMetaWriteAt < SYNC_META_WRITE_COALESCE_MS) {
+  if (SYNC_META_WRITE_COALESCE_MS > 0 && now - lastSyncMetaWriteAt < SYNC_META_WRITE_COALESCE_MS) {
     return;
   }
-  // Read & merge remote colVersions at most once every 2 minutes (skip read if read quota is exhausted!)
-  if (!isFirestoreReadBlocked() && now - lastSyncMetaReadAt > SYNC_META_READ_CACHE_MS) {
+  // Read & merge remote colVersions ONLY on cold boot (when cachedSyncMetaColVersions has <= 2 keys) or every 10 minutes
+  if (!isFirestoreReadBlocked() && (Object.keys(cachedSyncMetaColVersions).length <= 2 || now - lastSyncMetaReadAt > 10 * 60 * 1000)) {
     try {
       const remoteMeta = await restReadDoc('sync_meta', 3000);
       lastSyncMetaReadAt = now;
@@ -3511,10 +3639,10 @@ export function getFirestoreQuotaMetrics() {
   });
 
   const tierDefs: Array<{ tier: 1 | 2 | 3 | 4; labelAr: string; policyAr: string }> = [
-    { tier: 1, labelAr: 'الأولوية 1: تسجيل وبيانات الطلاب والشهادات', policyAr: '35% محمية بالكامل (14,000 كتابة) — تتمدد أولاً عند الحاجة' },
-    { tier: 2, labelAr: 'الأولوية 2: ماليات المركز وسنداته (JSON فقط)', policyAr: '25% محمية (10,000 كتابة) — الإيصال يُطبع من القالب بدون صور' },
-    { tier: 3, labelAr: 'الأولوية 3: نقاط الطلاب وحالة إتمام الواجبات', policyAr: '25% محمية (10,000 كتابة) — حالة الإتمام فقط بدون مرفقات' },
-    { tier: 4, labelAr: 'الأولوية 4: التقييمات والنجاح بوك والحضور الإداري', policyAr: '15% مقيدة (6,000 كتابة) — المعمل يعمل LAN 0% سحابة' }
+    { tier: 1, labelAr: 'الأولوية 1: تسجيل وبيانات الطلاب والشهادات', policyAr: '30% محمية بالكامل (6,000 وحدة) — تتمدد أولاً عند الحاجة' },
+    { tier: 2, labelAr: 'الأولوية 2: ماليات المركز وسنداته (JSON فقط)', policyAr: '25% محمية بالكامل (5,000 وحدة) — الإيصال من القالب بدون صور' },
+    { tier: 3, labelAr: 'الأولوية 3: الدرجات ونقاط الطلاب وحالة الواجبات', policyAr: '30% محمية بالكامل (6,000 وحدة) — الدرجات محمية ضد تأجيل الوسائط' },
+    { tier: 4, labelAr: 'الأولوية 4: النجاح بوك والوسائط والحضور الإداري', policyAr: '15% مرنة (3,000 وحدة) — تُؤجَّل لطابور نهاية اليوم/الجمعة عند 70%/85%' }
   ];
 
   const priorityTiers = tierDefs.map((td) => {
@@ -3534,6 +3662,7 @@ export function getFirestoreQuotaMetrics() {
   });
 
   const resetAtCairo = getNextCairoResetTimeLabel();
+  const pressure = getGlobalQuotaPressureSummary();
 
   return {
     date: currentTrackingDate,
@@ -3541,6 +3670,9 @@ export function getFirestoreQuotaMetrics() {
     writesToday: writesCountToday,
     deletesToday: deletesCountToday,
     isLocalContainerCounter: true,
+    counterSource: 'internal_counter' as const,
+    thresholdsPct: QUOTA_THRESHOLDS_PCT,
+    pressure,
     resetAtCairo,
     studentLimits: STUDENT_DAILY_LIMITS,
     limits: {
@@ -3551,11 +3683,14 @@ export function getFirestoreQuotaMetrics() {
     },
     remaining: {
       reads: Math.max(0, DAILY_FREE_READS - readsCountToday),
-      writes: Math.max(0, DAILY_FREE_WRITES - writesCountToday)
+      writes: Math.max(0, DAILY_FREE_WRITES - writesCountToday),
+      deletes: Math.max(0, DAILY_FREE_DELETES - deletesCountToday)
     },
     percentageUsed: {
-      reads: Number(((readsCountToday / DAILY_FREE_READS) * 100).toFixed(2)),
-      writes: Number(((writesCountToday / DAILY_FREE_WRITES) * 100).toFixed(2))
+      reads: pressure.readPct,
+      writes: pressure.writePct,
+      deletes: pressure.deletePct,
+      peak: pressure.peakPct
     },
     partitions,
     priorityTiers,
@@ -3565,7 +3700,15 @@ export function getFirestoreQuotaMetrics() {
       lastNotice: quotaExceededNoticeTime ? new Date(quotaExceededNoticeTime).toISOString() : null,
       lastError: lastQuotaErrorMessage
     },
-    health: isBackoff ? 'quota_exhausted_backoff' : (readsCountToday > 45000 || writesCountToday > 36000 ? 'warning_near_limit' : 'optimal')
+    health: isBackoff
+      ? 'quota_exhausted_backoff'
+      : pressure.peakPct >= QUOTA_THRESHOLDS_PCT.criticalReserve
+      ? 'critical_95'
+      : pressure.peakPct >= QUOTA_THRESHOLDS_PCT.elevated
+      ? 'elevated_85'
+      : pressure.peakPct >= QUOTA_THRESHOLDS_PCT.warning
+      ? 'warning_70'
+      : 'optimal'
   };
 }
 

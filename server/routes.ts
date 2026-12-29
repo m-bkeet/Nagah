@@ -181,7 +181,9 @@ import {
   loadLabCloudState,
   patchLabCloudState,
   saveCollectionToFirestore,
-  getCloudQuotaStatus
+  getCloudQuotaStatus,
+  isExternalCloudSyncPaused,
+  setExternalCloudSyncPaused
 } from './firestoreStorage';
 import { exportAllFirestoreData, previewDatabaseImport, executeDatabaseImport } from './data/phase2b.ts';
 import { handlePublicRegister, handlePublicTrainerRegister, matchCourseForRegistration, resolveGradePrefix } from './registerLogic';
@@ -8996,7 +8998,31 @@ export async function awardTraineePoints(
 
   await db.saveLocalOnly();
   if (!meta?.skipCloudSync) {
-    await syncPointsDeltaToFirestore([student], [pt]).catch(() => {});
+    let cloudOk = false;
+    if (!isExternalCloudSyncPaused()) {
+      try {
+        await syncPointsDeltaToFirestore([student], [pt]);
+        cloudOk = true;
+      } catch (err) {
+        console.warn('[Points] Cloud sync failed — preserving locally in syncOutbox:', err);
+      }
+    }
+    if (!cloudOk) {
+      try {
+        localFirstSyncEngine.enqueueChange({
+          collection: 'trainees',
+          record: student,
+          operation: 'upsert',
+          triggerEvent: isExternalCloudSyncPaused() ? 'points_cloud_paused' : 'points_cloud_retry'
+        });
+        localFirstSyncEngine.enqueueChange({
+          collection: 'pointTransactions',
+          record: pt,
+          operation: 'upsert',
+          triggerEvent: isExternalCloudSyncPaused() ? 'points_cloud_paused' : 'points_cloud_retry'
+        });
+      } catch {}
+    }
   }
 
   return { student, newTotal, pt };
@@ -10189,13 +10215,19 @@ apiRouter.post('/homeworks/submit-quiz', async (req: AuthenticatedRequest, res: 
       assignment.gradedCount = (assignment.gradedCount || 0) + 1;
     }
 
-    // Award real points and star tier to trainee if traineeId is valid
+    // Award real points and star tier to trainee if traineeId is valid (with deterministic idempotent operationId)
     const targetAwardTraineeId = matchedTrainee?.id || traineeId;
     if (targetAwardTraineeId && targetAwardTraineeId !== 'student-guest') {
       const pts = submission.pointsAwarded;
+      const quizOperationId = String(
+        req.headers['x-idempotency-key'] ||
+        req.body?.operationId ||
+        `quiz:${assignmentId || taskTitle}:${targetAwardTraineeId}:${grade}:${totalMax}`
+      ).trim();
       await awardTraineePoints(targetAwardTraineeId, pts, `🎯 إنجاز تحدي كاهوت والواجب التفاعلي: ${taskTitle}`, {
         addedByUserId: 'system-lms',
-        addedByUserName: 'منظومة التحديات الذكية'
+        addedByUserName: 'منظومة التحديات الذكية',
+        operationId: quizOperationId
       });
     }
 
@@ -24217,6 +24249,85 @@ apiRouter.get(['/audit-logs', '/audit-logs/'], (req: Request, res: Response) => 
   res.json(logs);
 });
 
+// Local-First Student Portal Notifications (eliminates hardcoded placeholders & loads even when external cloud is paused)
+apiRouter.get('/public/student-notifications/:identifier', async (req: Request, res: Response) => {
+  try {
+    const rawId = decodeURIComponent(String(req.params.identifier || '')).trim();
+    if (!rawId) return res.json({ success: true, notifications: [] });
+    const data = db.getData();
+    const idLower = rawId.toLowerCase();
+    const student = (data.trainees || []).find(
+      (t: any) =>
+        t &&
+        (String(t.id || '').toLowerCase() === idLower ||
+          String(t.code || '').toLowerCase() === idLower)
+    );
+    const items: Array<{ id: string; title: string; message: string; type: string; createdAt: string; read?: boolean }> = [];
+    const seen = new Set<string>();
+    const pushItem = (n: { id: string; title: string; message: string; type: string; createdAt: string; read?: boolean }) => {
+      if (!n.id || seen.has(n.id)) return;
+      seen.add(n.id);
+      items.push(n);
+    };
+
+    // 1. Direct system notifications targeting this student, their group, or general student announcements
+    for (const n of (data.notifications || [])) {
+      if (!n) continue;
+      const meta = n.metadata || {};
+      const matchStudent =
+        (student && meta.traineeId === student.id) ||
+        (student?.code && String(meta.traineeCode || '').toLowerCase() === String(student.code).toLowerCase()) ||
+        (student?.groupId && meta.groupId === student.groupId) ||
+        (!meta.traineeId && !meta.trainerId && n.type === 'system');
+      if (matchStudent) {
+        pushItem({
+          id: String(n.id),
+          title: String(n.title || 'إشعار من المنصة'),
+          message: String(n.message || ''),
+          type: String(n.type || 'info'),
+          createdAt: String(n.createdAt || new Date().toISOString()),
+          read: Boolean(n.read || n.isRead)
+        });
+      }
+    }
+
+    // 2. Recent point transactions for this student
+    if (student) {
+      const pts = (data.pointTransactions || [])
+        .filter((pt: any) => pt && (pt.traineeId === student.id || String(pt.traineeCode || '').toLowerCase() === String(student.code || '').toLowerCase()))
+        .slice(0, 10);
+      for (const pt of pts) {
+        pushItem({
+          id: `pt-${pt.id}`,
+          title: Number(pt.points) >= 0 ? `نقاط جديدة (+${pt.points} نقطة)` : `تعديل نقاط (${pt.points} نقطة)`,
+          message: String(pt.reason || 'نشاط تدريبي وتفاعل متميز'),
+          type: 'points',
+          createdAt: String(pt.createdAt || new Date().toISOString())
+        });
+      }
+
+      // 3. Recent reviewed homeworks/quizzes
+      const subs = (data.homeworkSubmissions || [])
+        .filter((s: any) => s && (s.traineeId === student.id || String(s.traineeCode || '').toLowerCase() === String(student.code || '').toLowerCase()))
+        .slice(0, 8);
+      for (const s of subs) {
+        pushItem({
+          id: `hw-${s.id}`,
+          title: `تقييم: ${s.taskTitle || 'واجب / اختبار'}`,
+          message: `الدرجة ${s.grade ?? 0} من ${s.maxGrade ?? 100}${s.stars ? ` • ${s.stars} نجوم` : ''}`,
+          type: 'homework',
+          createdAt: String(s.submittedAt || s.createdAt || new Date().toISOString())
+        });
+      }
+    }
+
+    items.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    return res.json({ success: true, notifications: items.slice(0, 30) });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, notifications: [], error: err?.message || 'فشل جلب إشعارات الطالب' });
+  }
+});
+
 // ===================================================
 // Notifications & Alerts System
 // ===================================================
@@ -29736,10 +29847,36 @@ apiRouter.get('/schedules', (_req: Request, res: Response) => {
 apiRouter.get('/sync/status', requireAuth, (_req: Request, res: Response) => {
   try {
     const snapshot = localFirstSyncEngine.getStatusSnapshot(db.getData());
-    return res.json({ success: true, ...snapshot });
+    return res.json({
+      success: true,
+      externalCloudSyncPaused: isExternalCloudSyncPaused(),
+      ...snapshot
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'فشل قراءة حالة المزامنة' });
   }
+});
+
+apiRouter.get('/sync/cloud-pause', requireAuth, (_req: Request, res: Response) => {
+  return res.json({ success: true, paused: isExternalCloudSyncPaused() });
+});
+
+apiRouter.post('/sync/cloud-pause', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
+  const nextPaused = Boolean(req.body?.paused);
+  const applied = setExternalCloudSyncPaused(nextPaused);
+  return res.json({
+    success: true,
+    paused: applied,
+    message: applied
+      ? 'تم إيقاف المزامنة السحابية الخارجية مؤقتاً — كل البيانات تُحفظ محلياً وفي syncOutbox بدون استهلاك كوتا.'
+      : 'تم استئناف المزامنة السحابية الخارجية تلقائياً.'
+  });
+});
+
+apiRouter.post('/sync/lab-storage-cleanup', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
+  const dryRun = req.body?.dryRun === true;
+  const result = localFirstSyncEngine.runLabStorageGuardrails({ dryRun });
+  return res.json({ success: true, ...result });
 });
 
 apiRouter.post('/sync/flush', async (req: AuthenticatedRequest, res: Response) => {

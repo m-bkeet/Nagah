@@ -47,9 +47,9 @@ const OUTBOX_KEY = 'nagah_quota_outbox_v1';
 const META_KEY = 'nagah_quota_gateway_meta_v1';
 
 const DEFAULT_CONFIG: QuotaGatewayConfig = {
-  dailyCloudBudgetPct: 80,
-  reserveBufferPct: 20,
-  perStudentDailyCapMB: 1,
+  dailyCloudBudgetPct: 85,
+  reserveBufferPct: 15,
+  perStudentDailyCapMB: 0.75,
   fridayCatchupEnabled: true,
   autoDrainEnabled: true
 };
@@ -62,13 +62,18 @@ function todayKey(): string {
   }
 }
 
-function isCairoFriday(): boolean {
+function isCairoCatchupWindow(): boolean {
   try {
-    const weekday = new Intl.DateTimeFormat('en-US', {
+    const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: 'Africa/Cairo',
-      weekday: 'short'
-    }).format(new Date());
-    return weekday === 'Fri';
+      weekday: 'short',
+      hour: '2-digit',
+      hour12: false
+    }).formatToParts(new Date());
+    const weekday = parts.find((p) => p.type === 'weekday')?.value || '';
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0) % 24;
+    // Full day Friday catch-up OR End-of-Day quiet hours (11:00 PM - 07:59 AM Cairo)
+    return weekday === 'Fri' || hour >= 23 || hour < 8;
   } catch {
     return new Date().getDay() === 5;
   }
@@ -202,7 +207,7 @@ export function getQuotaOutboxSummary(): QuotaOutboxSummary {
     syncedCount: items.filter((i) => i.status === 'synced').length,
     failedCount: items.filter((i) => i.status === 'failed').length,
     totalPendingKB: Math.round((totalBytes / 1024) * 10) / 10,
-    isFridayCatchupDay: isCairoFriday(),
+    isFridayCatchupDay: isCairoCatchupWindow(),
     todayUsageBytes: meta.todayUsageBytes,
     lastDrainAt: meta.lastDrainAt
   };
@@ -228,7 +233,7 @@ export async function drainQuotaOutbox(
     return { flushed: 0, remaining: getQuotaOutboxSummary().pendingCount, skippedReason: 'offline' };
   }
   const config = getQuotaGatewayConfig();
-  const fridayBoost = config.fridayCatchupEnabled && isCairoFriday();
+  const fridayBoost = config.fridayCatchupEnabled && isCairoCatchupWindow();
   const usagePct = Number(options?.currentUsagePct ?? 0);
   const ceiling = fridayBoost ? Math.min(95, config.dailyCloudBudgetPct + 10) : config.dailyCloudBudgetPct;
 

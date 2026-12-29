@@ -145,14 +145,30 @@ function getAppIconImage() {
 
 function getLogoDataUri() {
   try {
-    const p = path.join(__dirname, 'icon.png');
-    if (fs.existsSync(p)) {
-      return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`;
+    const unpackedDir = __dirname.includes('app.asar')
+      ? __dirname.replace('app.asar', 'app.asar.unpacked')
+      : __dirname;
+    const resourcesDir = process.resourcesPath || '';
+    const candidates = [
+      resourcesDir ? path.join(resourcesDir, 'server-runtime', 'public', 'nagah-logo-circle.png') : '',
+      resourcesDir ? path.join(resourcesDir, 'server-runtime', 'public', 'icon-512.png') : '',
+      resourcesDir ? path.join(resourcesDir, 'icon.png') : '',
+      path.join(unpackedDir, 'icon.png'),
+      path.join(__dirname, 'icon.png'),
+      path.join(__dirname, '..', 'public', 'nagah-logo-circle.png'),
+      path.join(__dirname, '..', 'public', 'icon-512.png'),
+      path.join(__dirname, '..', 'public', 'icon-192.png')
+    ];
+    for (const p of candidates) {
+      if (p && fs.existsSync(p)) {
+        return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`;
+      }
     }
   } catch {
     // ignore
   }
-  return '';
+  const fallbackSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="#ffffff" stroke="#d97706" stroke-width="5"/><circle cx="60" cy="60" r="46" fill="none" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 4"/><text x="60" y="54" text-anchor="middle" font-family="Segoe UI,Tahoma,sans-serif" font-size="22" font-weight="900" fill="#0f172a">النجاح</text><text x="60" y="76" text-anchor="middle" font-family="Segoe UI,Tahoma,sans-serif" font-size="11" font-weight="800" fill="#d97706">للتدريب والاستشارات</text></svg>`;
+  return `data:image/svg+xml;base64,${Buffer.from(fallbackSvg, 'utf8').toString('base64')}`;
 }
 
 function buildPearlSplashHtml({
@@ -364,7 +380,7 @@ function buildPearlSplashHtml({
       <div class="orbit-ring-outer"></div>
       <div class="orbit-ring-inner"></div>
       <div class="emblem-shell">
-        ${logoUri ? `<img class="emblem-img" src="${logoUri}" alt="النجاح">` : `<span class="emblem-fallback">ن</span>`}
+        <img class="emblem-img" src="${logoUri}" alt="ختم النجاح للتدريب والاستشارات">
       </div>
     </div>
     <div class="badge-pill"><span class="badge-dot"></span><span>بيئة النجاح الذكية • LAN + Cloud</span></div>
@@ -558,6 +574,16 @@ function getRuntimeDir() {
   return null;
 }
 
+function isVercelPausedText(body) {
+  const s = String(body || '').toLowerCase();
+  return (
+    s.includes('this deployment is temporarily paused') ||
+    s.includes('deployment_paused') ||
+    s.includes('deployment is paused') ||
+    s.includes('temporarily paused')
+  );
+}
+
 function probeUrlHealth(baseUrl, timeoutMs = 2000) {
   return new Promise((resolve) => {
     const clean = String(baseUrl || '').trim().replace(/\/+$/, '');
@@ -570,9 +596,20 @@ function probeUrlHealth(baseUrl, timeoutMs = 2000) {
     }
     const client = parsed.protocol === 'https:' ? https : http;
     const req = client.get(parsed, { timeout: timeoutMs }, (res) => {
-      res.resume();
-      // Treat 404 and 5xx as dead/unreachable so dead cloud URLs trigger instant LAN fallback
-      resolve(res.statusCode >= 200 && res.statusCode < 400);
+      if (res.statusCode < 200 || res.statusCode >= 400) {
+        res.resume();
+        return resolve(false);
+      }
+      let chunkBuf = '';
+      res.on('data', (chunk) => {
+        if (chunkBuf.length < 4096) chunkBuf += chunk.toString('utf8');
+      });
+      res.on('end', () => {
+        if (isVercelPausedText(chunkBuf)) {
+          return resolve(false);
+        }
+        resolve(true);
+      });
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => {
@@ -679,9 +716,9 @@ async function startLocalServer(port) {
   const activeCfg = readConfig();
   const detectedLanIps = getLanIps();
   const detectedLanUrl = detectedLanIps.length > 0 ? `http://${detectedLanIps[0]}:${port}` : '';
-  // Always keep Hybrid Cloud Sync enabled unless user explicitly selected pure offline_only,
-  // so Local LAN (0-quota for lab PCs) + Cloud (Vercel/Home PCs) + Google Drive stay unified!
-  const hybridSyncFlag = activeCfg.mode === 'local' ? '0' : '1';
+  // Always keep Local-First primary; disable outbound cloud sync if user paused external sync or selected local-only
+  const pauseExternalCloudSync = Boolean(activeCfg.pauseExternalCloudSync);
+  const hybridSyncFlag = activeCfg.mode === 'local' || pauseExternalCloudSync ? '0' : '1';
   serverProcess = spawn(process.execPath, [path.join(runtimeDir, 'server.cjs')], {
     cwd: runtimeDir,
     env: {
@@ -692,6 +729,7 @@ async function startLocalServer(port) {
       DEFAULT_APP_PORT: String(port),
       NAGAH_LOCAL_DATA_DIR: dataPath,
       NAGAH_HYBRID_SYNC: hybridSyncFlag,
+      NAGAH_PAUSE_EXTERNAL_CLOUD_SYNC: pauseExternalCloudSync ? '1' : '0',
       ...(detectedLanUrl ? { NAGAH_LOCAL_LAN_URL: detectedLanUrl } : {}),
       NAGAH_CLOUD_URL: normalizeUrl(activeCfg.cloudUrl || DEFAULT_CLOUD_URL)
     },
@@ -771,14 +809,24 @@ async function navigateToActiveMode() {
   const localViewUrl = buildViewUrl(localBase, cfg.defaultView);
   const cloudViewUrl = buildViewUrl(cloudTarget || DEFAULT_CLOUD_URL, cfg.defaultView);
 
-  if (cfg.mode === 'cloud') {
-    // Start local LAN server silently in background so lab PCs on http://<LAN_IP>:3000/lab work zero-touch
+  // LOCAL-FIRST BOOT PRIORITY (Desktop & Lab PCs):
+  // 1) Fast parallel probe (<450ms): if local/LAN server on port 3000 is already warm, enter immediately!
+  const existingLocal = await discoverExistingLocalOrLanServer(port, 450);
+  if (existingLocal && cfg.mode !== 'cloud') {
+    serverReady = true;
+    writeHubState({ lastWorkingServerUrl: existingLocal, lastWorkingChannel: 'local' });
+    await mainWindow.loadURL(buildViewUrl(existingLocal, cfg.defaultView));
+    return;
+  }
+
+  // 2) Even in 'cloud' mode, start local LAN server in background and verify cloud isn't paused/5xx
+  if (cfg.mode === 'cloud' && !cfg.pauseExternalCloudSync) {
     startLocalServer(port).catch(() => {});
-    showSplashScreen('جاري الاتصال السريع بالمنصة السحابية...', {
-      subStatusText: 'يتم تهيئة سيرفر المعمل المحلي في الخلفية تلقائياً',
+    showSplashScreen('جاري التحقق من الخادم السحابي وتجهيز المحلي...', {
+      subStatusText: 'يتم تجهيز التشغيل المحلي التلقائي كبديل فوري عند توقف السحابة',
       port,
-      targetLocalUrl: '',
-      fallbackCloudUrl: cloudViewUrl
+      targetLocalUrl: localViewUrl,
+      fallbackCloudUrl: ''
     });
     const cloudCandidates = [];
     const seenCloud = new Set();
@@ -788,9 +836,7 @@ async function navigateToActiveMode() {
       seenCloud.add(cleanU);
       cloudCandidates.push(cleanU);
     };
-    if (cloudTarget && cloudTarget !== DEFAULT_CLOUD_URL) {
-      pushCloud(cloudTarget);
-    }
+    if (cloudTarget && cloudTarget !== DEFAULT_CLOUD_URL) pushCloud(cloudTarget);
     pushCloud(DEFAULT_CLOUD_URL);
     for (const candidate of cloudCandidates) {
       const cloudReachable = await probeUrlHealth(candidate, 1800);
@@ -800,46 +846,30 @@ async function navigateToActiveMode() {
         return;
       }
     }
-    // Silent fallback to local LAN server
-    const existingLan = await discoverExistingLocalOrLanServer(port, 500);
-    if (existingLan) {
-      serverReady = true;
-      writeHubState({ lastWorkingServerUrl: existingLan, lastWorkingChannel: 'local' });
-      await mainWindow.loadURL(buildViewUrl(existingLan, cfg.defaultView));
-      return;
-    }
+    // Cloud paused / unreachable -> fall through immediately to Localhost / LAN server!
   }
 
-  // Fast parallel check (<450ms): if the local or LAN server is already warm, enter immediately without splash delay
-  const existingLocal = await discoverExistingLocalOrLanServer(port, 450);
-  if (existingLocal) {
-    serverReady = true;
-    writeHubState({ lastWorkingServerUrl: existingLocal, lastWorkingChannel: 'local' });
-    await mainWindow.loadURL(buildViewUrl(existingLocal, cfg.defaultView));
-    return;
-  }
-
-  const isHybrid = cfg.mode !== 'local';
+  const isHybrid = cfg.mode !== 'local' && !cfg.pauseExternalCloudSync;
   showSplashScreen(
     isHybrid
-      ? 'جاري تشغيل الوضع المزدوج (LAN + المزامنة السحابية)...'
-      : 'جاري تشغيل السيرفر المحلي (LAN) داخل المركز...',
+      ? 'جاري تشغيل السيرفر المحلي (أولوية التشغيل المحلي + المزامنة)...'
+      : 'جاري تشغيل السيرفر المحلي (LAN + الخزنة المحلية)...',
     {
       subStatusText: isHybrid
-        ? 'حفظ محلي فوري مع مزامنة تفاضلية تلقائية بالخلفية'
+        ? 'تحميل فوري من القاعدة المحلية مع مزامنة تفاضلية بالخلفية'
         : 'تشغيل محلي فائق السرعة بدون استهلاك حصة السحابة',
       port,
       targetLocalUrl: localViewUrl,
-      fallbackCloudUrl: isHybrid ? cloudViewUrl : ''
+      fallbackCloudUrl: ''
     }
   );
 
-  // Kick off local LAN server + sync non-blockingly with a crisp 3.8s fast-startup budget
+  // Kick off local LAN server non-blockingly with a crisp 3.5s fast-startup budget
   const bootPromise = startLocalServer(port);
   bootPromise.catch(() => {});
   const fastBootResult = await Promise.race([
     bootPromise,
-    new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), 3800))
+    new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), 3500))
   ]);
 
   if ((fastBootResult && fastBootResult.ok) || (await checkHealth(port, 450))) {
@@ -851,9 +881,7 @@ async function navigateToActiveMode() {
     return;
   }
 
-  // If LAN cold-start is still warming up in background:
-  // In hybrid mode, enter the app immediately via Cloud URL if reachable so the user never waits,
-  // while local LAN server finishes starting silently in the background!
+  // Only fall back to external Cloud if local server failed AND external cloud is NOT paused/offline
   if (isHybrid && (await probeUrlHealth(cloudTarget || DEFAULT_CLOUD_URL, 1500))) {
     const targetCloud = cloudTarget || DEFAULT_CLOUD_URL;
     writeHubState({ lastWorkingServerUrl: targetCloud, lastWorkingChannel: 'cloud' });
@@ -863,16 +891,16 @@ async function navigateToActiveMode() {
     return;
   }
 
-  // Otherwise keep the luminous Pearl screen active with live 450ms health auto-redirect + instant skip controls
+  // Keep Pearl splash live with 450ms local /api/health polling so it enters the app automatically as soon as server.cjs binds
   const safeErr =
     fastBootResult && !fastBootResult.timedOut && fastBootResult.error
       ? String(fastBootResult.error)
-      : 'يتم استكمال تهيئة السيرفر المحلي في الخلفية... سيدخل التطبيق تلقائياً فور الجاهزية.';
+      : 'يتم استكمال تهيئة السيرفر المحلي في الخلفية... سيدخل التطبيق تلقائياً خلال لحظات.';
   showSplashScreen(safeErr, {
-    subStatusText: 'يمكنك الانتظار ثواني للدخول التلقائي أو المتابعة عبر الخيارات بالأسفل',
+    subStatusText: 'التشغيل المحلي (port 3000) قيد التجهيز الآلي بدون حجب',
     port,
     targetLocalUrl: localViewUrl,
-    fallbackCloudUrl: cloudViewUrl,
+    fallbackCloudUrl: '',
     showSkipImmediately: true
   });
 }
@@ -911,18 +939,158 @@ function buildAppMenu() {
 }
 
 function injectAutoHideHoverBar() {
-  // White/translucent top strip explicitly retired so the Main Window stays 100% clean.
-  // Ensure any stale injected strip from cached sessions is removed cleanly.
+  // Compact Top-Left Global Utility Toolbox on hover ONLY (ZERO full-width white/translucent top strip!)
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const cleanupScript = `
+  const appVer = app.getVersion();
+  const cfg = readConfig();
+  const modeBadge = cfg.pauseExternalCloudSync
+    ? 'محلي (مزامنة متوقفة)'
+    : cfg.mode === 'local'
+      ? 'محلي LAN'
+      : 'محلي + سحابي';
+  const toolboxScript = `
   (function() {
-    var h = document.getElementById('nagah-desktop-hover-host');
-    if (h && h.parentNode) h.parentNode.removeChild(h);
-    var b = document.getElementById('nagah-desktop-hover-bar');
-    if (b && b.parentNode) b.parentNode.removeChild(b);
+    var oldBar = document.getElementById('nagah-desktop-hover-bar');
+    if (oldBar && oldBar.parentNode) oldBar.parentNode.removeChild(oldBar);
+    var host = document.getElementById('nagah-desktop-hover-host');
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+
+    host = document.createElement('div');
+    host.id = 'nagah-desktop-hover-host';
+    host.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483640;pointer-events:none;';
+    var shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = \`
+      <style>
+        .trigger {
+          position: fixed;
+          top: 0;
+          left: 0;
+          width: 240px;
+          height: 10px;
+          pointer-events: auto;
+          background: transparent;
+        }
+        .pill {
+          position: fixed;
+          top: 8px;
+          left: 10px;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 4px 8px;
+          border-radius: 14px;
+          background: rgba(255, 255, 255, 0.94);
+          border: 1px solid rgba(203, 213, 225, 0.95);
+          box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          font-family: "Segoe UI", Tahoma, sans-serif;
+          font-size: 11px;
+          color: #0f172a;
+          direction: ltr;
+          pointer-events: auto;
+          opacity: 0;
+          transform: translateY(-110%);
+          transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .pill.visible {
+          opacity: 1;
+          transform: translateY(0);
+        }
+        .btn {
+          width: 26px;
+          height: 26px;
+          border: 1px solid transparent;
+          border-radius: 8px;
+          background: #f8fafc;
+          color: #334155;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 12px;
+          font-weight: 700;
+          transition: all 0.14s ease;
+          padding: 0;
+        }
+        .btn:hover { background: #e2e8f0; color: #0f172a; }
+        .btn-close:hover { background: #ef4444; color: #ffffff; }
+        .btn-update {
+          width: auto;
+          padding: 0 8px;
+          gap: 4px;
+          background: #fffbeb;
+          border-color: rgba(245, 158, 11, 0.4);
+          color: #b45309;
+          font-size: 10.5px;
+        }
+        .btn-update:hover { background: #fef3c7; }
+        .status {
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: #f1f5f9;
+          color: #475569;
+          font-size: 10px;
+          font-weight: 700;
+          white-space: nowrap;
+        }
+      </style>
+      <div class="trigger" id="trg"></div>
+      <div class="pill" id="pill" role="toolbar" aria-label="أدوات نافذة النجاح">
+        <button class="btn btn-close" id="bClose" title="إغلاق">✕</button>
+        <button class="btn" id="bMax" title="تكبير / استعادة">▢</button>
+        <button class="btn" id="bMin" title="تصغير للزر العائم">—</button>
+        <button class="btn" id="bRef" title="تحديث الصفحة">↻</button>
+        <button class="btn btn-update" id="bUpd" title="فحص التحديثات">⟳ تحديث</button>
+        <span class="status" id="stLabel">${modeBadge} • v${appVer}</span>
+      </div>
+    \`;
+    document.documentElement.appendChild(host);
+
+    var pill = shadow.getElementById('pill');
+    var trg = shadow.getElementById('trg');
+    var stLabel = shadow.getElementById('stLabel');
+    var hideTimer = null;
+
+    function showPill() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      pill.classList.add('visible');
+    }
+    function scheduleHide() {
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(function() { pill.classList.remove('visible'); }, 450);
+    }
+
+    trg.addEventListener('mouseenter', showPill);
+    pill.addEventListener('mouseenter', showPill);
+    pill.addEventListener('mouseleave', scheduleHide);
+    document.addEventListener('mousemove', function(e) {
+      if (e.clientX <= 240 && e.clientY <= 10) showPill();
+    }, { passive: true });
+
+    shadow.getElementById('bClose').addEventListener('click', function() { window.nagahDesktop?.closeWindow?.(); });
+    shadow.getElementById('bMax').addEventListener('click', function() { window.nagahDesktop?.toggleMaximizeWindow?.(); });
+    shadow.getElementById('bMin').addEventListener('click', function() { window.nagahDesktop?.minimizeWindow?.(); });
+    shadow.getElementById('bRef').addEventListener('click', function() { window.nagahDesktop?.reloadWindow?.(); });
+    shadow.getElementById('bUpd').addEventListener('click', function() {
+      if (stLabel) stLabel.textContent = 'جارٍ فحص التحديث...';
+      window.nagahDesktop?.checkForUpdates?.();
+    });
+
+    window.addEventListener('nagah-update-progress', function(ev) {
+      var d = ev && ev.detail;
+      if (!d || !stLabel) return;
+      if (d.updatePhase === 'downloading') {
+        stLabel.textContent = 'تحديث ' + Math.round(d.downloadProgressPct || 0) + '%';
+      } else if (d.updatePhase === 'ready') {
+        stLabel.textContent = 'التحديث جاهز ✓';
+      } else if (d.tooltipText) {
+        stLabel.textContent = d.tooltipText.slice(0, 28);
+      }
+    });
   })();
   `;
-  mainWindow.webContents.executeJavaScript(cleanupScript).catch(() => {});
+  mainWindow.webContents.executeJavaScript(toolboxScript).catch(() => {});
 }
 
 function saveRollbackSnapshot(reason = 'pre-update') {
@@ -1726,20 +1894,6 @@ function registerIpc() {
       return { ok: false, error: err?.message || 'فشل تنزيل الملف' };
     }
   });
-function getBubbleBottomLeftDockBounds(targetSize = 64) {
-  const refDisplay =
-    (bubbleWindow && !bubbleWindow.isDestroyed() ? screen.getDisplayMatching(bubbleWindow.getBounds()) : null) ||
-    screen.getPrimaryDisplay();
-  const area = refDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
-  return {
-    x: area.x + 18,
-    y: Math.max(area.y + 18, area.y + area.height - targetSize - 18),
-    width: targetSize,
-    height: targetSize,
-    area
-  };
-}
-
   ipcMain.handle('nagah:get-bubble-quadrant', () => {
     if (!bubbleWindow || bubbleWindow.isDestroyed()) {
       return { zone: 'bottom-left', isNearLeft: true, isNearRight: false, isNearTop: false, isNearBottom: true };
@@ -2009,6 +2163,31 @@ function startBubbleKeepAlive() {
   }, 2500);
 }
 
+function getBubbleBottomLeftDockBounds(targetSize = 64) {
+  try {
+    const refDisplay =
+      (bubbleWindow && !bubbleWindow.isDestroyed()
+        ? screen.getDisplayMatching(bubbleWindow.getBounds())
+        : null) ||
+      (mainWindow && !mainWindow.isDestroyed()
+        ? screen.getDisplayMatching(mainWindow.getBounds())
+        : null) ||
+      screen.getPrimaryDisplay();
+    const area = refDisplay?.workArea || { x: 0, y: 0, width: 1366, height: 768 };
+    const size = Math.max(44, Number(targetSize) || 64);
+    // Compact bottom-left dock aligned cleanly near Windows 10 Start button height
+    return {
+      x: Math.round(area.x + 12),
+      y: Math.round(Math.max(area.y + 12, area.y + area.height - size - 6)),
+      width: size,
+      height: size,
+      area
+    };
+  } catch {
+    return { x: 12, y: 690, width: 64, height: 64, area: { x: 0, y: 0, width: 1366, height: 768 } };
+  }
+}
+
 function createFloatingBubbleWindow(showImmediately = false) {
   if (bubbleWindow && !bubbleWindow.isDestroyed()) {
     return bubbleWindow;
@@ -2123,6 +2302,37 @@ function createMainWindow() {
     createFloatingBubbleWindow(false);
     if (lastUpdateProgress && lastUpdateProgress.updatePhase !== 'idle') {
       emitUpdateProgress(lastUpdateProgress);
+    }
+    // Detect Vercel paused screen on external origins and immediately fall back to local server (port 3000)
+    const currentUrl = String(mainWindow.webContents.getURL() || '');
+    if (/^https:\/\//i.test(currentUrl)) {
+      mainWindow.webContents
+        .executeJavaScript(`(document.body && document.body.innerText ? document.body.innerText.slice(0, 600) : '')`)
+        .then(async (snippet) => {
+          if (isVercelPausedText(snippet)) {
+            console.warn('[NagahDesktop] Detected paused external deployment — switching to Local-First server!');
+            const cfg = readConfig();
+            const port = cfg.port || DEFAULT_PORT;
+            await startLocalServer(port).catch(() => {});
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView)).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  });
+
+  mainWindow.webContents.on('did-fail-load', async (_evt, errorCode, _errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    if (/^https:\/\//i.test(String(validatedURL || ''))) {
+      console.warn('[NagahDesktop] External origin failed to load, falling back to Local-First server:', errorCode);
+      const cfg = readConfig();
+      const port = cfg.port || DEFAULT_PORT;
+      const boot = await startLocalServer(port).catch(() => ({ ok: false }));
+      if (boot?.ok && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView)).catch(() => {});
+      }
     }
   });
 
@@ -2258,7 +2468,11 @@ function ensureHealthyDesktopShortcut() {
     if (!needsRepair && typeof shell.readShortcutLink === 'function') {
       try {
         const existing = shell.readShortcutLink(shortcutPath);
-        if (!existing?.target || !fs.existsSync(existing.target) || existing.target.toLowerCase().includes('msedge_proxy')) {
+        const existingTarget = String(existing?.target || '').toLowerCase();
+        const activeTarget = String(exePath).toLowerCase();
+        const pointsToStaleProgramFiles =
+          existingTarget.includes('\\program files\\nagah\\') && !activeTarget.includes('\\program files\\nagah\\');
+        if (!existingTarget || !fs.existsSync(existing.target) || existingTarget.includes('msedge_proxy') || pointsToStaleProgramFiles) {
           needsRepair = true;
         }
       } catch {
@@ -2291,6 +2505,26 @@ app.whenReady().then(async () => {
   buildAppMenu();
   setupAutoUpdater();
   await navigateToActiveMode();
+  // Watch for mid-session LAN IP changes (DHCP / Wi-Fi switch) and refresh LAN discovery + renderer
+  let lastKnownLanIpsKey = getLanIps().join(',');
+  setInterval(() => {
+    const nextIps = getLanIps();
+    const nextKey = nextIps.join(',');
+    if (nextKey && nextKey !== lastKnownLanIpsKey) {
+      lastKnownLanIpsKey = nextKey;
+      const port = readConfig().port || DEFAULT_PORT;
+      const lanUrl = `http://${nextIps[0]}:${port}`;
+      writeHubState({ lastLanUrl: lanUrl, lanIps: nextIps });
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents
+          .executeJavaScript(
+            `window.dispatchEvent(new CustomEvent('nagah-lan-ip-changed', { detail: ${JSON.stringify({ ips: nextIps, lanUrl })} }));`
+          )
+          .catch(() => {});
+      }
+    }
+  }, 20000);
+
   // Startup + periodic fast differential update checks strictly against GitHub Releases (0% Vercel/Firestore quota)
   setTimeout(() => {
     triggerUpdateCheck(false).catch(() => {});

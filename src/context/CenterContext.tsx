@@ -1044,13 +1044,17 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lastNotifFetchRef = React.useRef<number>(0);
 
   const refreshNotifications = useCallback(async (force = false) => {
-    if (!isAuthenticated) return;
+    const hasToken =
+      isAuthenticated ||
+      (typeof window !== 'undefined' &&
+        Boolean(sessionStorage.getItem('success_v7_token') || localStorage.getItem('success_v7_token')));
+    if (!hasToken) return;
     const now = Date.now();
-    // Guard against redundant bursts (15s anti-spam even when manual, or 5m cooldown for passive focus events)
-    if (!force && lastNotifFetchRef.current > 0 && now - lastNotifFetchRef.current < 300000) {
+    // Allow immediate initial load; throttle only repeated passive refreshes (60s passive, 3s manual)
+    if (!force && lastNotifFetchRef.current > 0 && now - lastNotifFetchRef.current < 60000) {
       return;
     }
-    if (force && lastNotifFetchRef.current > 0 && now - lastNotifFetchRef.current < 5000) {
+    if (force && lastNotifFetchRef.current > 0 && now - lastNotifFetchRef.current < 3000) {
       return;
     }
     lastNotifFetchRef.current = now;
@@ -1060,7 +1064,7 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setNotifications(notifsRes.notifications);
       }
     } catch {
-      // Silent retry on next user interaction
+      lastNotifFetchRef.current = 0;
     }
   }, [isAuthenticated]);
 

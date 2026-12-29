@@ -777,7 +777,69 @@ class LocalFirstSyncEngine {
       lastLocalSaveAt: this.lastLocalSaveAt,
       lastCloudFlushAt: this.lastCloudFlushAt,
       lastFlushReason: this.lastFlushReason,
-      storagePaths: resolveLabStoragePaths()
+      storagePaths: resolveLabStoragePaths(),
+      storageGuardrails: this.runLabStorageGuardrails({ dryRun: true })
+    };
+  }
+
+  /**
+   * E:\NagahLab Storage & Cleanup Guardrails:
+   * - Calculates media-inbox & data directory usage safely.
+   * - When `dryRun` is false, prunes ONLY local temp/staged files that are ALREADY confirmed `archived_drive`
+   *   and older than `retentionDays` (default 30 days). NEVER touches active DB files or unarchived student work!
+   */
+  public runLabStorageGuardrails(opts?: { dryRun?: boolean; retentionDays?: number; maxInboxMB?: number }): {
+    rootDir: string;
+    isLabDriveE: boolean;
+    mediaInboxBytes: number;
+    mediaInboxMB: number;
+    maxInboxMB: number;
+    overSoftCap: boolean;
+    prunedCount: number;
+    freedBytes: number;
+  } {
+    this.ensureLoaded();
+    const paths = resolveLabStoragePaths();
+    const retentionDays = Math.max(7, Number(opts?.retentionDays || 30));
+    const maxInboxMB = Math.max(100, Number(opts?.maxInboxMB || 1024));
+    const cutoffMs = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+    let totalBytes = 0;
+    let prunedCount = 0;
+    let freedBytes = 0;
+
+    for (const item of this.mediaInbox) {
+      if (!item?.localRelativePath) continue;
+      const fullPath = path.join(paths.mediaInboxDir, item.localRelativePath);
+      try {
+        if (!fs.existsSync(fullPath)) continue;
+        const st = fs.statSync(fullPath);
+        totalBytes += st.size;
+        const archivedAtMs = Date.parse(String(item.archivedAt || item.updatedAt || '')) || 0;
+        if (
+          !opts?.dryRun &&
+          item.archiveStatus === 'archived_drive' &&
+          item.driveFileId &&
+          archivedAtMs > 0 &&
+          archivedAtMs < cutoffMs
+        ) {
+          fs.unlinkSync(fullPath);
+          prunedCount++;
+          freedBytes += st.size;
+          totalBytes = Math.max(0, totalBytes - st.size);
+        }
+      } catch {}
+    }
+
+    const mediaInboxMB = Number((totalBytes / (1024 * 1024)).toFixed(2));
+    return {
+      rootDir: paths.rootDir,
+      isLabDriveE: paths.isLabDriveE,
+      mediaInboxBytes: totalBytes,
+      mediaInboxMB,
+      maxInboxMB,
+      overSoftCap: mediaInboxMB >= maxInboxMB,
+      prunedCount,
+      freedBytes
     };
   }
 

@@ -192,22 +192,22 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       window.removeEventListener('storage', readBadge);
     };
   }, [isStudentMode]);
-  const getBottomLeftDockPosition = useCallback(() => {
-    if (typeof window === 'undefined') return { x: 18, y: 640 };
+  const getBottomRightDockPosition = useCallback(() => {
+    if (typeof window === 'undefined') return { x: 1260, y: 640 };
     return {
-      x: 18,
+      x: Math.max(18, window.innerWidth - 78),
       y: Math.max(72, window.innerHeight - 86)
     };
   }, []);
 
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
     if (typeof window !== 'undefined') {
-      return { x: 18, y: Math.max(72, window.innerHeight - 86) };
+      return { x: Math.max(18, window.innerWidth - 78), y: Math.max(72, window.innerHeight - 86) };
     }
-    return { x: 18, y: 640 };
+    return { x: 1260, y: 640 };
   });
   const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 18, posY: 640 });
+  const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 1260, posY: 640 });
   const positionRef = useRef(position);
   positionRef.current = position;
 
@@ -216,7 +216,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   const prevActiveToolRef = useRef<string>('none');
   const prevIsOpenRef = useRef<boolean>(false);
 
-  // Return floating orb smoothly to bottom-left default dock when closing an active tool or collapsing radial menu (unless pinned)
+  // Return floating orb smoothly to bottom-right default dock when closing an active tool or collapsing radial menu (unless pinned)
   useEffect(() => {
     const wasToolActive = prevActiveToolRef.current !== 'none';
     const wasMenuOpen = prevIsOpenRef.current;
@@ -224,13 +224,13 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     prevIsOpenRef.current = isOpen;
 
     if (!isPinned && activeTool === 'none' && !isOpen && (wasToolActive || wasMenuOpen)) {
-      const dock = getBottomLeftDockPosition();
+      const dock = getBottomRightDockPosition();
       setPosition(dock);
       try {
         localStorage.setItem(posStorageKey, JSON.stringify(dock));
       } catch {}
     }
-  }, [activeTool, isOpen, isPinned, getBottomLeftDockPosition, posStorageKey]);
+  }, [activeTool, isOpen, isPinned, getBottomRightDockPosition, posStorageKey]);
 
   // Allow fullscreen PowerPoint / Lesson docks to trigger Floating Teaching Tools cleanly on top
   useEffect(() => {

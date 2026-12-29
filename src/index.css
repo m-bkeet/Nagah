@@ -1067,3 +1067,17 @@ div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-porta
     break-after: page;
   }
 }
+
+/* 14-inch Laptop Viewport & Windows Taskbar Safe Fit (Zero Outer Horizontal Scroll Creep) */
+html,
+body,
+#root {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+@media (max-height: 820px) and (min-width: 1024px) {
+  .modal-dialog-box {
+    max-height: calc(100dvh - 1.5rem) !important;
+  }
+}

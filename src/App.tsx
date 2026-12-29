@@ -458,7 +458,7 @@ const AppContent: React.FC = () => {
     const PRIVATE_ROBOTS_VIEWS = new Set([
       'kiosk', 'lab', 'lab_kiosk', 'student_kiosk',
       'interactive_sessions', 'login', 'signin', 'auth', 'dashboard',
-      'trainer_portal', 'trainer-portal', 'settings', 'finance', 'audit_logs', 'reports'
+      'admin', 'settings', 'finance', 'audit_logs', 'reports'
     ]);
     let robotsEl = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
     if (!robotsEl) {

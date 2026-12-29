@@ -44,13 +44,15 @@ interface QuotaStoreState {
 }
 
 const DEFAULT_POLICY: QuotaPolicyConfig = {
-  studentDailyBudget: { read: 450, write: 120, upload: 15, download: 40, ai: 12 },
-  studentMonthlyBudget: { read: 9000, write: 2500, upload: 250, download: 750, ai: 180 },
-  groupDailyBudget: { read: 6000, write: 1800, upload: 180, download: 500, ai: 120 },
-  branchDailyBudget: { read: 18000, write: 5000, upload: 400, download: 1200, ai: 350 },
-  projectDailyBudget: { read: 40000, write: 30000, upload: 1000, download: 3000, ai: 800 },
-  warningThresholdPct: 80,
-  deferNonCriticalAtPct: 100,
+  // Calibrated to official Firestore Enterprise Free Tier (50,000 read units / 20,000 write units / 20,000 delete units per day)
+  // and 150-250 active trainees across Center LAN (0% cloud) + Home Portal sessions:
+  studentDailyBudget: { read: 240, write: 65, upload: 4, download: 25, ai: 10 },
+  studentMonthlyBudget: { read: 5500, write: 1500, upload: 90, download: 550, ai: 160 },
+  groupDailyBudget: { read: 4500, write: 1400, upload: 60, download: 400, ai: 100 },
+  branchDailyBudget: { read: 18000, write: 6500, upload: 200, download: 1000, ai: 300 },
+  projectDailyBudget: { read: 50000, write: 20000, upload: 500, download: 2500, ai: 600 },
+  warningThresholdPct: 70,
+  deferNonCriticalAtPct: 85,
   essentialOperationsProtected: true,
   updatedAt: new Date().toISOString()
 };
@@ -73,8 +75,16 @@ function loadState(): QuotaStoreState {
     const filePath = getQuotaFilePath();
     if (fs.existsSync(filePath)) {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      const savedPol = parsed.policy || {};
+      // Auto-migrate stale legacy projectDailyBudget (40k/30k) to verified Firestore Enterprise 50k/20k ceiling
+      if (savedPol?.projectDailyBudget?.write === 30000 && savedPol?.projectDailyBudget?.read === 40000) {
+        savedPol.projectDailyBudget = { ...DEFAULT_POLICY.projectDailyBudget };
+        savedPol.studentDailyBudget = { ...DEFAULT_POLICY.studentDailyBudget };
+        savedPol.warningThresholdPct = 70;
+        savedPol.deferNonCriticalAtPct = 85;
+      }
       state = {
-        policy: { ...DEFAULT_POLICY, ...(parsed.policy || {}) },
+        policy: { ...DEFAULT_POLICY, ...savedPol },
         dailyStudent: parsed.dailyStudent || {},
         monthlyStudent: parsed.monthlyStudent || {},
         dailyGroup: parsed.dailyGroup || {},

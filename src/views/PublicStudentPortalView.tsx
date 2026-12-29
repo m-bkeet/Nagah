@@ -167,6 +167,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const isLabTrainerPreview = Boolean(labTrainerPreview?.initialPayload?.student);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [studentNotifications, setStudentNotifications] = useState<Array<{ id: string; title: string; message: string; type: string; createdAt: string; read?: boolean }>>([]);
+  const [isLoadingStudentNotifs, setIsLoadingStudentNotifs] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [chatMessage, setChatMessage] = useState('');
 
@@ -2300,7 +2302,20 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                 <button
                   type="button"
-                  onClick={() => setIsNotificationsOpen(true)}
+                  onClick={() => {
+                    setIsNotificationsOpen(true);
+                    const sid = student?.id || student?.code;
+                    if (sid) {
+                      setIsLoadingStudentNotifs(true);
+                      fetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
+                        .then((r) => (r.ok ? r.json() : null))
+                        .then((d) => {
+                          if (d && Array.isArray(d.notifications)) setStudentNotifications(d.notifications);
+                        })
+                        .catch(() => {})
+                        .finally(() => setIsLoadingStudentNotifs(false));
+                    }
+                  }}
                   className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 relative transition-colors cursor-pointer"
                   title="الإشعارات"
                 >
@@ -5637,44 +5652,77 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         النجاح للتدريب والاستشارات - نظام المتابعة وتصحيح الواجبات الذكي بالذكاء الاصطناعي © {new Date().getFullYear()}
       </footer>
 
-      {/* Notifications Panel */}
+      {/* Notifications Panel (Local-First Real Student Notifications) */}
       {isNotificationsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsNotificationsOpen(false)}>
+        <div className="fixed inset-0 z-[10050] flex items-center justify-center p-4 bg-black/60 dark:bg-slate-950/80 backdrop-blur-sm" onClick={() => setIsNotificationsOpen(false)}>
           <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800" onClick={e => e.stopPropagation()}>
             <div className="bg-slate-50 dark:bg-slate-900 p-4 flex items-center justify-between text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <Bell className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                <h3 className="font-bold">الإشعارات</h3>
+                <h3 className="font-bold">الإشعارات ({studentNotifications.length})</h3>
               </div>
-              <button onClick={() => setIsNotificationsOpen(false)} className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white p-1 rounded-lg">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sid = student?.id || student?.code;
+                    if (!sid) return;
+                    setIsLoadingStudentNotifs(true);
+                    fetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
+                      .then((r) => (r.ok ? r.json() : null))
+                      .then((d) => {
+                        if (d && Array.isArray(d.notifications)) setStudentNotifications(d.notifications);
+                      })
+                      .catch(() => {})
+                      .finally(() => setIsLoadingStudentNotifs(false));
+                  }}
+                  className="text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-300 p-1 rounded-lg text-xs font-bold cursor-pointer"
+                  title="تحديث الإشعارات"
+                >
+                  ↻
+                </button>
+                <button onClick={() => setIsNotificationsOpen(false)} className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white p-1 rounded-lg cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
-            <div className="p-4 max-h-[400px] overflow-y-auto space-y-3 bg-slate-50 dark:bg-slate-950/60">
-              <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950/50 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">تم تقييم الواجب</h4>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">حصلت على 95 نقطة في واجب "مقدمة البرمجة"</p>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-2 block">منذ ساعتين</span>
-                  </div>
+            <div className="p-4 max-h-[420px] overflow-y-auto space-y-2.5 bg-slate-50 dark:bg-slate-950/60">
+              {isLoadingStudentNotifs ? (
+                <div className="text-center py-8 text-xs font-bold text-slate-500">جاري تحميل الإشعارات...</div>
+              ) : studentNotifications.length === 0 ? (
+                <div className="text-center py-8 text-xs font-bold text-slate-500 dark:text-slate-400">
+                  لا توجد إشعارات جديدة حالياً — ستظهر هنا تقييماتك ونقاطك وإعلانات المجموعة فور صدورها.
                 </div>
-              </div>
-              <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-950/50 flex items-center justify-center shrink-0">
-                    <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              ) : (
+                studentNotifications.map((notif) => (
+                  <div key={notif.id} className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+                    <div className="flex items-start gap-3">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                        notif.type === 'points'
+                          ? 'bg-amber-100 dark:bg-amber-950/50'
+                          : notif.type === 'homework'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/50'
+                            : 'bg-indigo-100 dark:bg-indigo-950/50'
+                      }`}>
+                        {notif.type === 'points' ? (
+                          <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">{notif.title}</h4>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">{notif.message}</p>
+                        {notif.createdAt && (
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-1.5 block">
+                            {new Date(notif.createdAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">نقاط جديدة</h4>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">حصلت على 5 نجوم تميز من المدرب أحمد</p>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-2 block">منذ يومين</span>
-                  </div>
-                </div>
-              </div>
+                ))
+              )}
             </div>
           </div>
         </div>
