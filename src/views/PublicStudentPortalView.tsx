@@ -1,4 +1,5 @@
 import { api, request } from '../services/api';
+import { resolvePlatformApiUrl, getPlatformApiFallbackUrl } from '../config/platformLinks';
 import { NextLectureWidget } from "../components/NextLectureWidget";
 import { resilientOfflineService } from '../services/resilientOfflineService';
 import { cloudDb } from '../services/cloudDatabase';
@@ -259,11 +260,24 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [loginError, setLoginError] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => !!initialSession?.student);
 
+  const portalFetch = useCallback(async (endpoint: string, init?: RequestInit) => {
+    const primaryUrl = resolvePlatformApiUrl(endpoint);
+    let res = await fetch(primaryUrl, init);
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 405 || ct.includes('text/html')) {
+      const fallbackUrl = getPlatformApiFallbackUrl(endpoint);
+      if (fallbackUrl && fallbackUrl !== primaryUrl) {
+        res = await fetch(fallbackUrl, init);
+      }
+    }
+    return res;
+  }, []);
+
   const handleSwitchPreviewStudent = async (targetTraineeId: string) => {
     if (!labTrainerPreview?.previewToken || !targetTraineeId || previewSwitching) return;
     setPreviewSwitching(true);
     try {
-      const res = await fetch('/api/lab/trainer-student-portal-switch', {
+      const res = await portalFetch('/api/lab/trainer-student-portal-switch', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -298,7 +312,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     }
     if (student?.id || student?.code) {
       try {
-        fetch('/api/portal/log-exit', {
+        portalFetch('/api/portal/log-exit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -592,7 +606,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         if (studentScopeMemo?.groupId) qs.set('groupId', studentScopeMemo.groupId);
         if (studentScopeMemo?.courseId) qs.set('courseId', studentScopeMemo.courseId);
         if (studentScopeMemo?.gradeKey) qs.set('gradeLevel', studentScopeMemo.gradeKey);
-        const res = await fetch(`/api/kiosk/pulse${qs.toString() ? `?${qs.toString()}` : ''}`);
+        const res = await portalFetch(`/api/kiosk/pulse${qs.toString() ? `?${qs.toString()}` : ''}`);
         const json = await res.json();
         if (isMounted) {
           const labIsOpen = json?.labStatus?.isOpen;
@@ -719,7 +733,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     if (!gId) return;
     setIsRefreshingLive(true);
     try {
-      const res = await fetch(`/api/public/live-lecture/${encodeURIComponent(gId)}`);
+      const res = await portalFetch(`/api/public/live-lecture/${encodeURIComponent(gId)}`);
       const json = await res.json().catch(() => null);
       if (json?.success) {
         setLiveLecture(sanitizeStudentLiveLecture(json.liveLecture || null));
@@ -738,7 +752,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     setIsSendingLiveChat(true);
     setLiveChatInput('');
     try {
-      const res = await fetch(`/api/live-lectures/${encodeURIComponent(gId)}/chat`, {
+      const res = await portalFetch(`/api/live-lectures/${encodeURIComponent(gId)}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -816,7 +830,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       // 2. Perform authenticated background refresh via Bearer token
       if (typeof navigator !== 'undefined' && navigator.onLine) {
         try {
-          const res = await fetch('/api/student/session-refresh', {
+          const res = await portalFetch('/api/student/session-refresh', {
             method: 'GET',
             headers: { Authorization: `Bearer ${portalToken}` }
           });
@@ -888,7 +902,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const queryId = student.id || student.code;
-        const res = await fetch(`/api/student/messages/${queryId}`);
+        const res = await portalFetch(`/api/student/messages/${queryId}`);
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.messages)) {
@@ -1106,7 +1120,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         localStorage.getItem('nagah_student_portal_token') ||
         sessionStorage.getItem('success_v7_token') ||
         localStorage.getItem('success_v7_token');
-      const res = await fetch('/api/student/update-profile', {
+      const res = await portalFetch('/api/student/update-profile', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1204,7 +1218,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       localStorage.getItem('nagah_student_portal_token') ||
       sessionStorage.getItem('success_v7_token') ||
       localStorage.getItem('success_v7_token');
-    fetch(`/api/student/homework-quota/${encodeURIComponent(student.id)}`, {
+    portalFetch(`/api/student/homework-quota/${encodeURIComponent(student.id)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -1279,7 +1293,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           sessionStorage.getItem('nagah_student_portal_token') ||
           localStorage.getItem('nagah_student_portal_token');
         if (!portalToken) return;
-        const res = await fetch('/api/student/session-refresh', {
+        const res = await portalFetch('/api/student/session-refresh', {
           method: 'GET',
           headers: { Authorization: `Bearer ${portalToken}` }
         });
@@ -1516,7 +1530,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
         if (!needsHeal || cancelled) return;
 
-        const res = await fetch('/api/student/update-photo', {
+        const res = await portalFetch('/api/student/update-photo', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1595,7 +1609,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
     // --- Layer 1: Authenticated Backend Express API ---
     try {
-      const res = await fetch('/api/student/login', {
+      const res = await portalFetch('/api/student/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1603,10 +1617,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           password: rawSecret
         })
       });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
       const data = await res.json().catch(() => null);
+      const resolvedStudent = data?.student || data?.trainee;
 
-      if (res.ok && data && data.success && data.student) {
-        const s = data.student;
+      if (res.status === 405 || (contentType.includes('text/html') && !data)) {
+        setLoginError('خطأ 405 (Method Not Allowed): الخادم الوسيط (Cloudflare Worker) يرفض طلبات POST إلى /api/student/login — يرجى توجيه مسارات /api/* في Worker إلى خادم Express أو ضبط رابط API الخلفي.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      if (res.ok && data && data.success && resolvedStudent) {
+        const s = resolvedStudent;
         const cachedPhoto = localStorage.getItem('student_session_photo_' + s.id) || localStorage.getItem('student_session_photo_' + s.code);
         const studentObj = { ...s, photoUrl: s.photoUrl || cachedPhoto || '' };
         data.student = studentObj;
@@ -1738,7 +1760,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         localStorage.getItem('nagah_student_portal_token') ||
         sessionStorage.getItem('success_v7_token') ||
         localStorage.getItem('success_v7_token');
-      const res = await fetch('/api/student/send-message', {
+      const res = await portalFetch('/api/student/send-message', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1806,7 +1828,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         localStorage.getItem('nagah_student_portal_token') ||
         sessionStorage.getItem('success_v7_token') ||
         localStorage.getItem('success_v7_token');
-      const res = await fetch('/api/student/change-password', {
+      const res = await portalFetch('/api/student/change-password', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1870,7 +1892,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         localStorage.getItem('nagah_student_portal_token') ||
         sessionStorage.getItem('success_v7_token') ||
         localStorage.getItem('success_v7_token');
-      const res = await fetch('/api/student/update-profile', {
+      const res = await portalFetch('/api/student/update-profile', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2102,7 +2124,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       const controller = new AbortController();
       const uploadTimeoutId = setTimeout(() => controller.abort(), 90000);
 
-      const res = await fetch('/api/student/submit-homework', {
+      const res = await portalFetch('/api/student/submit-homework', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2307,7 +2329,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     const sid = student?.id || student?.code;
                     if (sid) {
                       setIsLoadingStudentNotifs(true);
-                      fetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
+                      portalFetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
                         .then((r) => (r.ok ? r.json() : null))
                         .then((d) => {
                           if (d && Array.isArray(d.notifications)) setStudentNotifications(d.notifications);
@@ -2580,7 +2602,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     onClick={async () => {
                       if (!studentCodeInput.trim()) return showPortalToast('الرجاء كتابة كود الطالب أو رقم الهاتف أولاً.', 'warning');
                       try {
-                        const res = await fetch('/api/student/forgot-password', {
+                        const res = await portalFetch('/api/student/forgot-password', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ codeOrPhone: studentCodeInput.trim(), portalType: 'student' })
@@ -5630,7 +5652,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 localStorage.getItem('nagah_student_portal_token') ||
                 sessionStorage.getItem('success_v7_token') ||
                 localStorage.getItem('success_v7_token');
-              const fallbackRes = await fetch('/api/student/update-photo', {
+              const fallbackRes = await portalFetch('/api/student/update-photo', {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -5668,7 +5690,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     const sid = student?.id || student?.code;
                     if (!sid) return;
                     setIsLoadingStudentNotifs(true);
-                    fetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
+                    portalFetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
                       .then((r) => (r.ok ? r.json() : null))
                       .then((d) => {
                         if (d && Array.isArray(d.notifications)) setStudentNotifications(d.notifications);
@@ -5928,7 +5950,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             const sentWs = wsConnRef.current ? wsConnRef.current.send(ev, data) : false;
             if (ev === 'nagahhoot:join' || ev === 'nagahhoot:answer') {
               const endpoint = ev === 'nagahhoot:join' ? '/api/lab/nagahhoot/join' : '/api/lab/nagahhoot/answer';
-              fetch(endpoint, {
+              portalFetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(data || {})

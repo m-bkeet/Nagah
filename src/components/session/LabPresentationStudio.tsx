@@ -473,9 +473,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const quickWheelTickTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const quickWheelAutoCloseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Reset wheel exclusions on hourly lab rollover signal
+  // Reset wheel exclusions & close stale wheel on lab reset / rollover signal
   useEffect(() => {
     if (wheelResetSignal > 0) {
+      clearWheelTimers();
+      setQuickWheelSpinning(false);
+      setQuickWheelOpen(false);
       setExcludedWheelIds([]);
       setWheelSpinSnapshot(null);
       setQuickWheelWinner(null);
@@ -492,6 +495,21 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const wheelBasePool = getFilteredPool(quickWheelFilter);
   const wheelActivePool = wheelBasePool.filter((s) => !excludedWheelIds.includes(s.id));
   const wheelExcludedInPoolCount = wheelBasePool.filter((s) => excludedWheelIds.includes(s.id)).length;
+
+  // Auto-empty quick wheel immediately if all students leave/disconnect
+  useEffect(() => {
+    if (wheelBasePool.length === 0 && (wheelSpinSnapshot || quickWheelWinner || quickWheelSpinning)) {
+      clearWheelTimers();
+      setQuickWheelSpinning(false);
+      setWheelSpinSnapshot(null);
+      setQuickWheelWinner(null);
+      fetch('/api/lab/wheel/broadcast', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({ phase: 'closed' })
+      }).catch(() => {});
+    }
+  }, [wheelBasePool.length, wheelSpinSnapshot, quickWheelWinner, quickWheelSpinning]);
 
   const scheduleDockAutoHide = () => {
     if (dockHideTimerRef.current) clearTimeout(dockHideTimerRef.current);
@@ -579,6 +597,12 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     setIsWhiteboardOpen(false);
     setShowQuestionDrawer(false);
     setLiveQuestion(null);
+    clearWheelTimers();
+    setQuickWheelSpinning(false);
+    setQuickWheelOpen(false);
+    setQuickWheelWinner(null);
+    setWheelSpinSnapshot(null);
+    setExcludedWheelIds([]);
     setLiveScreenLaserStyle(null);
     setLiveLaserPos(null);
     setDrawTool('none');
@@ -2318,6 +2342,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   };
 
   const totalAnswers = liveQuestion ? Object.keys(liveQuestion.answers || {}).length : 0;
+  const activeParticipantsCount = Math.max(
+    totalAnswers,
+    Number(onlineDevicesCount || 0) || Number(presentCount || 0) || (Array.isArray(students) ? students.length : 0)
+  );
+  const remainingAnswersCount = Math.max(0, activeParticipantsCount - totalAnswers);
 
   return (
     <div className="space-y-3" dir="rtl">
@@ -3682,9 +3711,18 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 {liveQuestion.questionText || 'سؤال مباشر على شاشات الطلاب'}
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-black text-amber-300">
-                الإجابات: {totalAnswers}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-black text-emerald-200 tabular-nums">
+                أجاب: {totalAnswers}
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-black tabular-nums ${
+                  remainingAnswersCount > 0
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+                }`}
+              >
+                متبقي: {remainingAnswersCount}
               </span>
               <button
                 type="button"
@@ -3773,10 +3811,23 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               type="button"
               disabled={isRevealing}
               onClick={handleRevealAndAward}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              title={
+                remainingAnswersCount > 0
+                  ? `تحذير: لا يزال هناك ${remainingAnswersCount} طالب لم يُجب بعد — اضغط للتجاوز والإنهاء يدوياً`
+                  : 'أجاب جميع المشاركين — جاهز للاعتماد ومنح النقاط'
+              }
+              className={`px-4 py-2 rounded-xl disabled:opacity-60 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm ${
+                remainingAnswersCount > 0
+                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-300'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400'
+              }`}
             >
               {isRevealing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>اعتماد ومنح النقاط ({rewardPoints})</span>
+              <span>
+                {remainingAnswersCount > 0
+                  ? `إنهاء واعتماد التجاوز (${rewardPoints}) · متبقي ${remainingAnswersCount}`
+                  : `اعتماد ومنح النقاط (${rewardPoints}) ✓`}
+              </span>
             </button>
           </div>
         </div>
@@ -4399,9 +4450,42 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setQuickWheelOpen(false)}
+                      onClick={() => {
+                        clearWheelTimers();
+                        setQuickWheelSpinning(false);
+                        setQuickWheelOpen(false);
+                        fetch('/api/lab/wheel/broadcast', {
+                          method: 'POST',
+                          headers: getStaffAuthHeaders(true),
+                          body: JSON.stringify({ phase: 'closed' })
+                        }).catch(() => {});
+                        if (isSharingScreen && studioMode === 'pdf' && pdfCanvasRef.current) {
+                          const frame = composeAnnotatedCanvasDataUrl(
+                            pdfCanvasRef.current,
+                            drawCanvasRef.current,
+                            pdfHighlighterCanvasRef.current,
+                            0.78
+                          );
+                          if (frame) {
+                            relayScreenFrameToAll('start', {
+                              sourceType: 'pdf',
+                              title: activeFileMeta?.fileName || resolvedGradeLabel,
+                              slideIndex: pageNumber,
+                              totalSlides: totalPages,
+                              frame,
+                              forceHttp: true
+                            });
+                          }
+                        } else if (isSharingScreen && studioMode === 'screen') {
+                          relayScreenFrameToAll('start', {
+                            sourceType: shareSourceType,
+                            title: shareSourceType === 'powerpoint' ? 'عرض باوربوينت مباشر' : 'شاشة المدرب المباشرة',
+                            forceHttp: true
+                          });
+                        }
+                      }}
                       className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
-                      title="إغلاق عجلة الحظ"
+                      title="إغلاق عجلة الحظ والعودة للعرض"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>

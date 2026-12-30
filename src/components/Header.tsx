@@ -92,10 +92,89 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   const [isLoadingCalendarDay, setIsLoadingCalendarDay] = useState(false);
   const [outboxSummary, setOutboxSummary] = useState<OutboxSummary>(() => offlineSyncQueue.getSummary());
   const [isFlushingOutbox, setIsFlushingOutbox] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<{
+    version: string;
+    releasedAt?: string | null;
+    changelog?: string[];
+    releaseNotes?: string;
+    downloadUrl?: string;
+  } | null>(null);
 
   useEffect(() => {
     const unsub = offlineSyncQueue.subscribe((summary) => setOutboxSummary(summary));
     return unsub;
+  }, []);
+
+  // Lightweight one-shot startup check for desktop/app updates (zero background polling loops)
+  useEffect(() => {
+    let cancelled = false;
+    const compareVer = (a: string, b: string) => {
+      const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+      const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+      for (let i = 0; i < 3; i++) {
+        if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+      }
+      return 0;
+    };
+
+    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+    let unsubProgress: (() => void) | undefined;
+    if (desktopBridge && typeof desktopBridge.onUpdateProgress === 'function') {
+      unsubProgress = desktopBridge.onUpdateProgress((payload: any) => {
+        if (cancelled || !payload) return;
+        if (payload.updatePhase === 'available' && payload.stagedVersion) {
+          setAvailableUpdate({
+            version: String(payload.stagedVersion).replace(/^v/i, ''),
+            releasedAt: payload.releasedAt || null,
+            changelog: Array.isArray(payload.changelog) ? payload.changelog : undefined,
+            downloadUrl: payload.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+          });
+        }
+      });
+    }
+
+    const timer = window.setTimeout(async () => {
+      try {
+        if (desktopBridge && typeof desktopBridge.checkForUpdatesSilent === 'function') {
+          const res = await desktopBridge.checkForUpdatesSilent();
+          if (!cancelled && res?.updateAvailable && res?.latestVersion) {
+            setAvailableUpdate({
+              version: String(res.latestVersion).replace(/^v/i, ''),
+              releasedAt: res.releasedAt || null,
+              changelog: Array.isArray(res.changelog) ? res.changelog : undefined,
+              releaseNotes: res.releaseNotes,
+              downloadUrl: res.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+            });
+            return;
+          }
+        }
+        // Fallback lightweight check against static /version.json
+        const localVer =
+          desktopBridge && typeof desktopBridge.getAppVersion === 'function'
+            ? String((await desktopBridge.getAppVersion().catch(() => '1.4.1')) || '1.4.1').replace(/^v/i, '')
+            : '1.4.1';
+        const resp = await fetch(`/version.json?ts=${Date.now()}`, { cache: 'no-store' });
+        if (!resp.ok || cancelled) return;
+        const manifest = await resp.json().catch(() => null);
+        const latestVer = String(manifest?.version || '').replace(/^v/i, '').trim();
+        if (!cancelled && latestVer && compareVer(latestVer, localVer) > 0) {
+          setAvailableUpdate({
+            version: latestVer,
+            releasedAt: manifest?.releasedAt || null,
+            changelog: Array.isArray(manifest?.changelog) ? manifest.changelog : undefined,
+            downloadUrl: manifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+          });
+        }
+      } catch {}
+    }, 4500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      try {
+        unsubProgress?.();
+      } catch {}
+    };
   }, []);
 
   const handleManualOutboxSync = async () => {
@@ -848,6 +927,22 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         >
           <Cloud className="w-3.5 h-3.5" />
         </button>
+
+        {/* Desktop / App Available Update Button (shown automatically when a newer release is detected) */}
+        {availableUpdate && (
+          <button
+            type="button"
+            onClick={() => setIsUpdateModalOpen(true)}
+            className="h-8 px-2.5 rounded-lg border border-emerald-400/90 bg-gradient-to-l from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer shrink-0"
+            title={`تحديث متاح (v${availableUpdate.version}) — اضغط لعرض التفاصيل والتثبيت`}
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>تحديث متاح</span>
+            <span className="hidden xl:inline font-mono text-[10px] bg-white/20 px-1.5 py-0.5 rounded">
+              v{availableUpdate.version}
+            </span>
+          </button>
+        )}
 
         {/* Outbox Pending/Failed Manual Sync Badge (shown only when offline items are queued) */}
         {outboxSummary.totalActive > 0 && (
@@ -1692,6 +1787,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
             isOpen={isUpdateModalOpen}
             onClose={() => setIsUpdateModalOpen(false)}
             onShowToast={showToast}
+            initialUpdateInfo={availableUpdate}
           />
         </Suspense>
       )}

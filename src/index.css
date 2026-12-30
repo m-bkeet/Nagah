@@ -1,40 +1,71 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *, [data-theme="dark-slate"], [data-theme="dark-slate"] *, [data-theme="slate-executive"], [data-theme="slate-executive"] *, [data-theme="mystic-rose-gold"], [data-theme="mystic-rose-gold"] *));
 
 :root {
   font-family: 'Cairo', 'Tajawal', 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  color-scheme: dark;
+  color-scheme: light;
   
-  /* Master Sovereign Velvet Slate Medium Palette */
-  --bg-main: #1b2434;
-  --bg-surface: #233045;
-  --bg-subtle: #2c3b52;
+  /* Light Default Palette (overridden by dark themes below) */
+  --bg-main: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8fafc;
   
-  --text-main: #F8FAFC;
-  --text-muted: #CBD5E1;
-  --text-subtle: #94A3B8;
+  --text-main: #0f172a;
+  --text-muted: #475569;
+  --text-subtle: #64748b;
   
-  --border-main: #364761;
-  --border-strong: #475a78;
+  --border-main: #e2e8f0;
+  --border-strong: #cbd5e1;
 
   /* Refined Brand Accents */
   --accent-primary: #6366F1;
   --accent-primary-hover: #4F46E5;
-  --accent-primary-light: #202b42;
+  --accent-primary-light: #eef2ff;
   
   --accent-amber: #F59E0B;
-  --accent-amber-light: #382708;
+  --accent-amber-light: #fef3c7;
   
   --accent-teal: #14B8A6;
-  --accent-teal-light: #0d3838;
+  --accent-teal-light: #ccfbf1;
   
   --accent-emerald: #10B981;
-  --accent-emerald-light: #064E3B;
+  --accent-emerald-light: #d1fae5;
 }
 
-/* ★ 0.0. Sovereign Velvet Slate (الهوية السيادية المتوسطة الفاخرة - التصميم الافتراضي المعتمد) */
+/* Prevent browser dark autofill & native dark checkboxes turning light-mode login inputs muddy grey */
+:root:not(.dark) input,
+:root:not(.dark) select,
+:root:not(.dark) textarea {
+  color-scheme: light;
+}
+
+:root:not(.dark) input:-webkit-autofill,
+:root:not(.dark) input:-webkit-autofill:hover,
+:root:not(.dark) input:-webkit-autofill:focus,
+:root:not(.dark) input:-webkit-autofill:active,
+:root:not(.dark) input:autofill {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: #0f172a !important;
+  caret-color: #0f172a !important;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
+/* Light-mode translucent frosted white backdrops for ALL popup modals so the platform stays visible behind them */
+:root:not(.dark):not([data-theme="dark"]):not([data-theme="dark-slate"]):not([data-theme="slate-executive"]):not([data-theme="mystic-rose-gold"]):not([data-theme="celestial-cyan-sky"]) .fixed.inset-0[class*="bg-slate-950/"],
+:root:not(.dark):not([data-theme="dark"]):not([data-theme="dark-slate"]):not([data-theme="slate-executive"]):not([data-theme="mystic-rose-gold"]):not([data-theme="celestial-cyan-sky"]) .fixed.inset-0[class*="bg-slate-900/"],
+:root:not(.dark):not([data-theme="dark"]):not([data-theme="dark-slate"]):not([data-theme="slate-executive"]):not([data-theme="mystic-rose-gold"]):not([data-theme="celestial-cyan-sky"]) .fixed.inset-0[class*="bg-black/"],
+:root:not(.dark):not([data-theme="dark"]):not([data-theme="dark-slate"]):not([data-theme="slate-executive"]):not([data-theme="mystic-rose-gold"]):not([data-theme="celestial-cyan-sky"]) .fixed.inset-0[class*="bg-gray-9"],
+:root:not(.dark):not([data-theme="dark"]):not([data-theme="dark-slate"]):not([data-theme="slate-executive"]):not([data-theme="mystic-rose-gold"]):not([data-theme="celestial-cyan-sky"]) .fixed.inset-0[class*="bg-zinc-9"],
+:root:not(.dark):not([data-theme="dark"]):not([data-theme="dark-slate"]):not([data-theme="slate-executive"]):not([data-theme="mystic-rose-gold"]):not([data-theme="celestial-cyan-sky"]) .fixed.inset-0[class*="bg-[#0"] {
+  background-color: rgba(255, 255, 255, 0.56) !important;
+  backdrop-filter: blur(6px) !important;
+}
+
+/* ★ 0.0. Sovereign Velvet Slate (الهوية السيادية المتوسطة الفاخرة) */
 [data-theme="slate-executive"],
-html[data-theme="slate-executive"] body,
-body {
+html[data-theme="slate-executive"] body {
+  color-scheme: dark;
   background-color: #1b2434 !important;
   color: #f8fafc !important;
 }

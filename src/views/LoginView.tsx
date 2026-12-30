@@ -141,7 +141,7 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
 
   return (
     <div 
-      className="min-h-screen w-full flex items-center justify-center p-3 sm:p-5 lg:p-6 bg-gradient-to-br from-amber-50/70 via-white to-slate-100 text-slate-900 transition-colors duration-300 overflow-y-auto"
+      className="min-h-screen w-full flex items-center justify-center p-3 sm:p-5 lg:p-6 bg-gradient-to-br from-white via-amber-50/45 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 text-slate-900 dark:text-slate-100 transition-colors duration-300 overflow-y-auto"
       dir="rtl"
     >
       {/* Top Theme Switcher Button */}
@@ -298,7 +298,7 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
                       required
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-2.5 text-slate-900 dark:text-slate-100 text-xs sm:text-sm font-medium focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all font-mono"
+                      className="w-full bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-4 focus:ring-amber-500/15 transition-all font-mono shadow-xs"
                       placeholder="أدخل اسم المستخدم أو كود الحساب..."
                       autoComplete="username"
                     />
@@ -319,7 +319,7 @@ export const LoginView: React.FC<{ appRole?: string }> = ({ appRole }) => {
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-10 py-2.5 text-slate-900 dark:text-slate-100 text-xs sm:text-sm font-mono focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all"
+                      className="w-full bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-10 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs sm:text-sm font-semibold font-mono focus:outline-none focus:ring-4 focus:ring-amber-500/15 transition-all shadow-xs"
                       placeholder="أدخل كلمة المرور..."
                       autoComplete="current-password"
                     />

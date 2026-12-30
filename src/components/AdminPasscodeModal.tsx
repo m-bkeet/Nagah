@@ -43,6 +43,11 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
 
       if (res?.verified) {
         sessionStorage.setItem('nagah_admin_passcode_unlocked', 'true');
+        if (trustDevice) {
+          try {
+            localStorage.setItem('nagah_admin_passcode_unlocked', 'true');
+          } catch {}
+        }
         showToast('تم التحقق بنجاح! تم فتح بوابة الإدارة 🔓', 'success');
         setPasscode('');
         onSuccess();
@@ -51,7 +56,12 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
         setPasscode('');
       }
     } catch (err: any) {
-      setError(err?.message || 'الرقم السري غير صحيح! يرجى المحاولة مرة أخرى.');
+      const rawMsg = String(err?.message || '');
+      if (/failed to fetch|networkerror|load failed/i.test(rawMsg)) {
+        setError('تعذر الاتصال بالخادم للتحقق من الرقم السري — أعد تحديث الصفحة أو تأكد من تشغيل السيرفر المحلي / ربط API_ORIGIN في Cloudflare.');
+      } else {
+        setError(rawMsg || 'الرقم السري غير صحيح! يرجى المحاولة مرة أخرى.');
+      }
       setPasscode('');
     } finally {
       setIsVerifying(false);
@@ -59,8 +69,15 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fadeIn" dir="rtl">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-amber-500/40 rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl relative space-y-6 text-right text-slate-900 dark:text-slate-100">
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-white/60 dark:bg-slate-900/55 backdrop-blur-sm animate-fadeIn"
+      dir="rtl"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-500/40 rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl shadow-slate-900/15 relative space-y-6 text-right text-slate-900 dark:text-slate-100"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           onClick={onClose}
           className="absolute top-4 left-4 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
@@ -103,7 +120,7 @@ export const AdminPasscodeModal: React.FC<AdminPasscodeModalProps> = ({
                 value={passcode}
                 onChange={(e) => { setPasscode(normalizeArabicDigits(e.target.value)); setError(''); }}
                 placeholder="أدخل الرقم السري..."
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-11 pl-11 py-3 text-slate-900 dark:text-slate-100 text-base font-mono focus:outline-none focus:border-amber-500 text-center tracking-widest disabled:opacity-60"
+                className="w-full bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 rounded-2xl pr-11 pl-11 py-3 text-slate-900 dark:text-slate-100 text-base font-mono focus:outline-none focus:border-amber-500 text-center tracking-widest disabled:opacity-60"
               />
               <button
                 type="button"

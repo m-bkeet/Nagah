@@ -381,6 +381,16 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   };
 
   useEffect(() => {
+    const onRestorePresentation = () => {
+      if (isBroadcastingRef.current) {
+        window.setTimeout(() => latestFrameSyncRef.current(), 60);
+      }
+    };
+    window.addEventListener('nagah:restore_presentation_after_wheel', onRestorePresentation);
+    return () => window.removeEventListener('nagah:restore_presentation_after_wheel', onRestorePresentation);
+  }, []);
+
+  useEffect(() => {
     const ctrl = new SmartLaserController(
       () => laserCanvasRef.current?.getContext('2d') ?? null,
       {

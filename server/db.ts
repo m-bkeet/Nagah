@@ -1,4 +1,4 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
@@ -117,25 +117,52 @@ export interface DatabaseSchema {
   deletedWallPostIds?: string[];
 }
 
+function isCloudflareWorkerRuntime(): boolean {
+  return Boolean(
+    process.env.CLOUDFLARE_WORKERS ||
+    process.env.CF_PAGES ||
+    typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+    (typeof navigator !== 'undefined' && /Cloudflare-Workers/i.test(navigator.userAgent || ''))
+  );
+}
+
+function safeCwd(): string {
+  try {
+    return typeof process.cwd === 'function' ? process.cwd() : '/';
+  } catch {
+    return '/';
+  }
+}
+
+function safeTmpdir(): string {
+  try {
+    return typeof os.tmpdir === 'function' ? os.tmpdir() : '/tmp';
+  } catch {
+    return '/tmp';
+  }
+}
+
 const isServerless = Boolean(
+  isCloudflareWorkerRuntime() ||
+  process.env.VERCEL ||
   process.env.Cloud ||
   process.env.AWS_LAMBDA_FUNCTION_NAME ||
   process.env.VERCEL_ENV ||
-  process.cwd().startsWith('/var/task') ||
-  process.cwd() === '/'
+  safeCwd().startsWith('/var/task') ||
+  safeCwd() === '/'
 );
 const ACTUAL_DATA_DIR = process.env.NAGAH_LOCAL_DATA_DIR
   ? path.resolve(process.env.NAGAH_LOCAL_DATA_DIR)
   : isServerless
-  ? path.join(os.tmpdir(), 'nagah_data')
-  : path.join(process.cwd(), 'data');
+  ? path.join(safeTmpdir(), 'nagah_data')
+  : path.join(safeCwd(), 'data');
 const BACKUPS_DIR = path.join(ACTUAL_DATA_DIR, 'backups');
 const DB_FILE = path.join(ACTUAL_DATA_DIR, 'database.json');
 const BACKUP_FILE = path.join(ACTUAL_DATA_DIR, 'database.backup.json');
 const VAULT_FILE = path.join(ACTUAL_DATA_DIR, 'trainees_vault.json');
 const POINTS_ARCHIVE_FILE = path.join(ACTUAL_DATA_DIR, 'pointTransactions_archive.json');
 const ATTENDANCE_ARCHIVE_FILE = path.join(ACTUAL_DATA_DIR, 'attendance_archive.json');
-const BUNDLED_DB_PATHS = [ path.join(process.cwd(), 'data', 'database.json'), path.join(process.cwd(), 'database.json'), '/var/task/data/database.json', '/Cloud/path0/data/database.json' ];
+const BUNDLED_DB_PATHS = [ path.join(safeCwd(), 'data', 'database.json'), path.join(safeCwd(), 'database.json'), '/var/task/data/database.json', '/Cloud/path0/data/database.json' ];
 
 // Simple secure hash
 export function hashPassword(password: string): string {
@@ -3953,13 +3980,28 @@ class DatabaseManager {
   }
 
   constructor() {
+    const isCfWorker = isCloudflareWorkerRuntime();
+    if (isCfWorker) {
+      // Cloudflare Workers disallow global-scope fetch()/setTimeout() and have no writable disk;
+      // initialize lean in-memory state and hydrate lazily on the first incoming API request.
+      this.hasLocalDbFile = false;
+      this.isFirestoreHydrated = false;
+      this.data = JSON.parse(JSON.stringify(initialData));
+      return;
+    }
+
     this.ensureDataDir();
     this.data = this.loadData();
     const savedSyncMeta = Number((this.data?.settings as any)?._lastRemoteSyncMetaTime || 0);
     if (savedSyncMeta > 0) {
       this.lastRemoteSyncMetaTime = savedSyncMeta;
     }
-    const isServerlessRuntime = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime = Boolean(
+      process.env.VERCEL ||
+      process.env.Cloud ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.VERCEL_ENV
+    );
     if (this.hasLocalDbFile && !isServerlessRuntime) {
       // Local JSON on disk is immediately authoritative; perform one lightweight sync_meta check (1 read unit) on boot
       // so unchanged containers never waste hundreds of read units re-downloading full blobs.
@@ -3971,14 +4013,14 @@ class DatabaseManager {
         } catch {}
       }, 400);
     } else if (this.hasLocalDbFile && isServerlessRuntime) {
-      // Serverless (Cloud) WITH bundled data/database.json: check sync_meta first (force=false) instead of downloading all blobs on every cold start
+      // Serverless WITH bundled data/database.json: check sync_meta first (force=false) instead of downloading all blobs on every cold start
       this.isFirestoreHydrated = false;
       this.hydrationPromise = this.ensureHydrated(false);
     } else {
       // Blank ephemeral container without bundled DB: hydrate full DB from Firestore once before serving requests
       this.hasLocalDbFile = false;
       this.isFirestoreHydrated = false;
-      this.hydrationPromise = this.ensureHydrated(true);
+      this.hydrationPromise = this.ensureHydrated(false);
     }
   }
 
@@ -4541,7 +4583,13 @@ class DatabaseManager {
 
   public async ensureHydrated(force = false): Promise<void> {
     const now = Date.now();
-    const isServerlessRuntime = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime = Boolean(
+      isCloudflareWorkerRuntime() ||
+      process.env.VERCEL ||
+      process.env.Cloud ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.VERCEL_ENV
+    );
     if (isFirestoreReadBlocked()) {
       // Even when daily READ quota is exhausted, opportunistically flush pending zero-read writes if writes are open
       if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
@@ -4555,7 +4603,13 @@ class DatabaseManager {
       return;
     }
 
-    // Lightweight 1-doc sync_meta heartbeat (15 min on long-lived containers, 10 min on Cloud) to preserve 50K daily read-unit cap
+    // Cooldown for forced syncs (30s) when already hydrated so repeated clicks or ?fresh=true never storm Firestore
+    const FORCE_COOLDOWN_MS = 30 * 1000;
+    if (force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < FORCE_COOLDOWN_MS)) {
+      return;
+    }
+
+    // Lightweight 1-doc sync_meta heartbeat (15 min on long-lived containers, 10 min on serverless) to preserve 50K daily read-unit cap
     const CACHE_TTL_MS = isServerlessRuntime ? 10 * 60 * 1000 : 15 * 60 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
@@ -4573,7 +4627,7 @@ class DatabaseManager {
           await this.flushDirtyCollectionsToCloud().catch(() => {});
         }
 
-        // Fast sync: check 1-doc sync_meta heartbeat first
+        // Fast sync: ALWAYS check 1-doc sync_meta heartbeat first
         const meta = await getSyncMeta();
         const remoteTime = meta?.updatedAt || 0;
 
@@ -4584,48 +4638,63 @@ class DatabaseManager {
           return;
         }
 
-        if (this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime && !force) {
+        // Even on force=true, if container is already hydrated and Firestore sync_meta has NOT advanced, stop at 1 read unit!
+        if (this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && remoteTime > 0 && remoteTime <= this.lastRemoteSyncMetaTime) {
           return;
         }
 
         // Fast delta-only hydration when local/bundled disk already has the DB or container is already hydrated
         if (this.hasLocalDbFile || this.isFirestoreHydrated) {
           let changedDocs: Set<string> | undefined;
-          if (!force && this.lastRemoteSyncMetaTime > 0 && meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
+          const traineesBaseVer = Number(meta?.colVersions?.trainees || 0);
+          const effectiveSinceTime = Math.max(this.lastRemoteSyncMetaTime, 0);
+
+          if (effectiveSinceTime > 0 && meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
+            // Strict diff-only reads (even when force=true) — only fetch delta docs newer than lastRemoteSyncMetaTime
             const deltaKeys = Object.keys(meta.colVersions).filter(k => k.endsWith('_delta') || k.startsWith('tpts_'));
             const syncDeltasVer = Number(meta.colVersions.sync_deltas || 0);
-            if (deltaKeys.length > 0) {
-              changedDocs = new Set<string>();
-              for (const dk of deltaKeys) {
-                if (Number(meta.colVersions[dk] || 0) > this.lastRemoteSyncMetaTime) {
-                  changedDocs.add(dk);
+            changedDocs = new Set<string>();
+            const freshTpts: Array<[string, number]> = [];
+            for (const dk of deltaKeys) {
+              const ver = Number(meta.colVersions[dk] || 0);
+              if (dk.startsWith('tpts_')) {
+                if (ver > Math.max(effectiveSinceTime, traineesBaseVer)) {
+                  freshTpts.push([dk, ver]);
                 }
+              } else if (ver > effectiveSinceTime) {
+                changedDocs.add(dk);
               }
-              // If legacy container bumped sync_deltas without tagging wall_live_delta specifically, still check wall/certs deltas
-              if (syncDeltasVer > this.lastRemoteSyncMetaTime && !meta.colVersions.wall_live_delta) {
-                changedDocs.add('wall_live_delta');
-                changedDocs.add('certificates_live_delta');
-              }
+            }
+            // Cap direct per-student point docs to 25 newest to prevent read-unit spikes
+            freshTpts.sort((a, b) => b[1] - a[1]);
+            for (const [dk] of freshTpts.slice(0, 25)) {
+              changedDocs.add(dk);
+            }
+            if (syncDeltasVer > effectiveSinceTime && !meta.colVersions.wall_live_delta) {
+              changedDocs.add('wall_live_delta');
+              changedDocs.add('certificates_live_delta');
             }
           } else if (meta?.colVersions && Object.keys(meta.colVersions).length > 0) {
-            // Cold-boot / force sync: include all tpts_* direct point docs in changedDocs along with standard deltas
-            const directPointKeys = Object.keys(meta.colVersions).filter(k => k.startsWith('tpts_'));
-            if (directPointKeys.length > 0) {
-              changedDocs = new Set<string>([
-                'trainee_points_delta',
-                'points_batch_delta',
-                'pt_live_delta',
-                'trainees_live_delta',
-                'payments_live_delta',
-                'attendance_live_delta',
-                'grades_live_delta',
-                'wall_live_delta',
-                'certificates_live_delta',
-                'profiles_live_delta',
-                'notifications_live_delta',
-                ...directPointKeys
-              ]);
-            }
+            // Cold-boot when lastRemoteSyncMetaTime === 0: only fetch standard deltas + tpts_* NEWER than trainees base snapshot
+            const freshTpts = Object.entries(meta.colVersions)
+              .filter(([k, v]) => k.startsWith('tpts_') && Number(v || 0) > traineesBaseVer)
+              .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
+              .slice(0, 25)
+              .map(([k]) => k);
+            changedDocs = new Set<string>([
+              'trainee_points_delta',
+              'points_batch_delta',
+              'pt_live_delta',
+              'trainees_live_delta',
+              'payments_live_delta',
+              'attendance_live_delta',
+              'grades_live_delta',
+              'wall_live_delta',
+              'certificates_live_delta',
+              'profiles_live_delta',
+              'notifications_live_delta',
+              ...freshTpts
+            ]);
           }
           const [deltas, remoteDeletedIds] = await Promise.all([
             loadLiveDeltasFromFirestore(changedDocs),
@@ -5822,6 +5891,19 @@ class DatabaseManager {
       clearTimeout(this.saveTimeout);
       this.saveTimeout = null;
     }
+    if (isCloudflareWorkerRuntime()) {
+      // Cloudflare Workers have no writable disk and tight CPU budgets: skip JSON.stringify/fs I/O completely
+      // while keeping in-memory state fresh and syncing to Firestore when skipCloudSync is false.
+      this.purgeObsoleteDemoRecords(data);
+      if (Array.isArray((data as any).deviceCommands)) {
+        (data as any).deviceCommands = this.pruneStaleDeviceCommands((data as any).deviceCommands);
+      }
+      if (!skipCloudSync) {
+        await saveFullDbToFirestore(data).catch((e) => console.warn('[DB] Cloud sync notice:', e));
+      }
+      return;
+    }
+
     try {
       this.ensureDataDir();
       this.purgeObsoleteDemoRecords(data);

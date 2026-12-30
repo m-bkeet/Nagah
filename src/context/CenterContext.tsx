@@ -380,8 +380,15 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
     };
-    // Smart exit flush: pushes any pending server-side dirty collections to Firestore (0 writes if nothing changed!)
+    // Smart exit flush: pushes any pending server-side dirty collections ONLY when a staff session is active
     const handleBackgroundFlush = () => {
+      if (typeof window === 'undefined') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const staffToken =
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token') ||
+        localStorage.getItem('token');
+      if (!staffToken) return;
       api.flushPendingSync(true).catch(() => {});
     };
     const handleVisibilityFlush = () => {

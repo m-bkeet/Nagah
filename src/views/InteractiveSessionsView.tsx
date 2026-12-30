@@ -975,6 +975,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           const clearedCount = Array.isArray(data?.clearedCodes) ? data.clearedCodes.length : Number(data?.clearedCount || 0);
           loadDevices();
           if (isManual) {
+            stickyConnectedStudentsRef.current.clear();
             setGuestLabTrainees([]);
             try { localStorage.removeItem('nagah_guest_lab_trainees_v1'); } catch {}
             setLabResetSignal((v) => v + 1);
@@ -2449,7 +2450,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       await flushSessionChangesSilently({ forceFlushServer: true });
       localStorage.removeItem(`nagah_lab_attendance_${effectiveGroup?.id || 'default'}`);
       setAttendanceMap({});
+      stickyConnectedStudentsRef.current.clear();
       setLiveConnectedStudents([]);
+      setGuestLabTrainees([]);
+      try { localStorage.removeItem('nagah_guest_lab_trainees_v1'); } catch {}
+      setLabResetSignal((v) => v + 1);
       await terminateAllLabBroadcasts({ closeNagahHoot: true, clearExamBroadcast: true });
       await fetch('/api/devices/reset-lab', {
         method: 'POST',
@@ -4194,10 +4199,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       
       {/* FLUID RESPONSIVE 4 | CENTER | 4 HEADER (Zero horizontal scroll on laptop/desktop) */}
       <div className="bg-gradient-to-b from-white via-slate-50/70 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950/90 border border-slate-200/90 dark:border-slate-700/80 border-b-[3px] border-b-indigo-200/90 dark:border-b-indigo-900/80 px-2 py-1.5 rounded-2xl shadow-[0_4px_14px_-6px_rgba(79,70,229,0.16)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.45)] flex flex-col gap-1.5 relative z-30 w-full min-w-0">
-        {/* Desktop & Laptop Fluid Single-Row Layout (Strictly no wrapping) */}
-        <div className="hidden md:flex flex-nowrap items-center justify-between gap-1 xl:gap-1.5 w-full min-w-0 py-0.5 overflow-x-auto">
+        {/* Desktop & Laptop Comfortable Wrapping Header */}
+        <div className="hidden md:flex flex-wrap items-center justify-between gap-1.5 xl:gap-2 w-full min-w-0 py-0.5">
           {/* ZONE 1 (RIGHT): Group Selector + Core Navigation Tabs */}
-          <div className="flex flex-nowrap items-center gap-1 min-w-0 shrink">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
             <select
               value={selectedGroupId}
               onChange={(e) => {
@@ -4229,22 +4234,22 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   : 'اختر المجموعة النشطة'
               }
             >
-              <option value="auto">
+              <option value="auto" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                 🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}
               </option>
               {isTrainerScoped ? (
-                <option value="all_branch">كل طلابك ({trainees.length})</option>
+                <option value="all_branch" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">كل طلابك ({trainees.length})</option>
               ) : (
-                <option value="all_branch">كل طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
+                <option value="all_branch" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">كل طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
               )}
               {buildStructuredGroupOptgroups(branchGroups, courses).map((sec) => (
-                <optgroup key={sec.key} label={sec.label}>
+                <optgroup key={sec.key} label={sec.label} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {sec.groups.map((g) => {
                     const count = trainees.filter(t => t.groupId === g.id || (t as any).currentGroupId === g.id || (Array.isArray(g.traineeIds) && g.traineeIds.includes(t.id))).length;
                     const crsName = courses.find(c => c.id === g.courseId)?.title || courses.find(c => c.id === g.courseId)?.name || '';
                     const isNow = scheduleMatch.reason === 'live_now' && scheduleMatch.group?.id === g.id;
                     return (
-                      <option key={g.id} value={g.id}>
+                      <option key={g.id} value={g.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                         {isNow ? '● الآن: ' : ''}{g.name}{crsName ? ` (${crsName})` : ''} [{count}]
                       </option>
                     );
@@ -4502,12 +4507,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             }}
             className="bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-2.5 py-1.5 flex-1 min-w-0 truncate"
           >
-            <option value="auto">🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}</option>
-            <option value="all_branch">كل الطلاب</option>
+            <option value="auto" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}</option>
+            <option value="all_branch" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">كل الطلاب</option>
             {buildStructuredGroupOptgroups(branchGroups, courses).map((sec) => (
-              <optgroup key={sec.key} label={sec.label}>
+              <optgroup key={sec.key} label={sec.label} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                 {sec.groups.map((g) => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
+                  <option key={g.id} value={g.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{g.name}</option>
                 ))}
               </optgroup>
             ))}
@@ -6744,12 +6749,38 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
       {/* 4C. FINAL REVISION MODE (STRICT PER-GRADE: UNIFIED PLAN BAR + SLIDES + FORTUNE WHEEL & PEER RESCUE) */}
       {activeTab === 'final_revision' && (() => {
-        const autoPack = detectRevisionPackForContext(
-          `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`
-        );
+        const activeCourseId = String(activeCourseForLab?.id || effectiveGroup?.courseId || '').trim();
+        const activeStageText = `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${(activeCourseForLab as any)?.gradeLevel || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`;
+        const autoPack = detectRevisionPackForContext(activeStageText);
+        const activeGradeKey =
+          normalizeBroadcastGradeKey(activeStageText) ||
+          (autoPack?.gradeKey ? normalizeBroadcastGradeKey(autoPack.gradeKey) : '');
+
+        const courseByIdMap = new Map<string, Course>();
+        (courses || []).forEach((c) => courseByIdMap.set(String(c.id), c));
+        const groupByIdMap = new Map<string, Group>();
+        (groups || []).forEach((g) => groupByIdMap.set(String(g.id), g));
+
+        const matchesActiveStageOrCourse = (candidateCourseId?: string, candidateHintText?: string) => {
+          const candCourse = String(candidateCourseId || '').trim();
+          const candGrade = normalizeBroadcastGradeKey(candidateHintText || '');
+          // Hard block cross-grade mixing whenever both resolve to a curriculum stage
+          if (activeGradeKey && candGrade && candGrade !== activeGradeKey) {
+            return false;
+          }
+          if (activeGradeKey && candGrade && candGrade === activeGradeKey) {
+            return true;
+          }
+          if (activeCourseId && candCourse) {
+            return candCourse === activeCourseId;
+          }
+          return !activeGradeKey && !activeCourseId;
+        };
+
         const groupCodes = new Set(
           currentGroupTrainees.map((t) => String(t.code || t.id).trim().toUpperCase())
         );
+
         const extraOnlineStudents = (devices || [])
           .filter((d: any) => d?.isOnline && (d.currentTraineeCode || d.currentTraineeName))
           .reduce((acc: any[], d: any) => {
@@ -6760,6 +6791,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 String(tr.id) === String(d.currentTraineeId) ||
                 String(tr.code || '').trim().toUpperCase() === code
             );
+            const trGroup = matchedTrainee?.groupId ? groupByIdMap.get(String(matchedTrainee.groupId)) : undefined;
+            const trCourseId = String(matchedTrainee?.courseId || trGroup?.courseId || d.courseId || '').trim();
+            const trCourse = trCourseId ? courseByIdMap.get(trCourseId) : undefined;
+            const trHint = `${trCourse?.name || ''} ${(trCourse as any)?.title || ''} ${trGroup?.name || ''} ${(trGroup as any)?.gradeLevel || ''} ${(matchedTrainee as any)?.gradeLevel || ''} ${d.groupName || ''} ${d.courseName || ''}`;
+
+            // Strict stage/course gate: NEVER mix Grade 4/5/6/Prep/Sec or unrelated courses!
+            if (!matchesActiveStageOrCourse(trCourseId, trHint)) {
+              return acc;
+            }
+
             acc.push({
               id: String(matchedTrainee?.id || d.currentTraineeId || `guest-${code}`),
               code,
@@ -6771,6 +6812,35 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             });
             return acc;
           }, []);
+
+        const sameCourseGroups = (groups || [])
+          .filter((g) => {
+            if (activeBranchId && activeBranchId !== 'all' && g.branchId && g.branchId !== activeBranchId) {
+              return false;
+            }
+            const grpCourse = g.courseId ? courseByIdMap.get(String(g.courseId)) : undefined;
+            const hint = `${grpCourse?.name || ''} ${(grpCourse as any)?.title || ''} ${(grpCourse as any)?.gradeLevel || ''} ${g.name || ''} ${(g as any).gradeLevel || ''}`;
+            return matchesActiveStageOrCourse(g.courseId, hint);
+          })
+          .map((g) => {
+            const grpStudents = (trainees || [])
+              .filter((t) => String(t.groupId || '') === String(g.id) && t.status !== 'archived' && t.status !== 'withdrawn')
+              .map((t) => ({
+                id: t.id,
+                code: t.code || t.id,
+                fullName: t.fullName || t.name || 'طالب',
+                totalPoints: Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0)),
+                isPresent: attendanceMap[t.id] === 'present' || attendanceMap[t.id] === 'late',
+                isOnlineInLab: Boolean(getOnlineDeviceForTrainee(t)),
+                raw: t
+              }));
+            return {
+              id: g.id,
+              name: g.name,
+              courseId: g.courseId,
+              students: grpStudents
+            };
+          });
 
         return (
           <div className="animate-fadeIn">
@@ -6786,6 +6856,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 raw: t
               }))}
               extraOnlineStudents={extraOnlineStudents}
+              courseGroups={sameCourseGroups}
+              wheelResetSignal={labResetSignal}
               onAddGuestStudent={(guest) => {
                 const cleanCode = String(guest.code || '').trim().toUpperCase();
                 const guestEntry = {

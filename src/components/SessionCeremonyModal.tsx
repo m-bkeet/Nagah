@@ -112,6 +112,7 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
   const [certInitialData, setCertInitialData] = useState<LectureCertificateInitialData | undefined>(undefined);
   const [isCertModalOpen, setIsCertModalOpen] = useState<boolean>(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [lastWhatsappUrl, setLastWhatsappUrl] = useState<string | null>(null);
 
   // Fetch attendance records, active lab devices, and point transactions
   useEffect(() => {
@@ -473,10 +474,10 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
       if (res?.ceremonyPostId) {
         ceremonyPostIdRef.current = res.ceremonyPostId;
       }
-      if (res?.imageAttached || podiumImageUrl) {
+      if (res?.success || res?.imageAttached || podiumImageUrl) {
         podiumImageUploadedRef.current = true;
         setWallPublished(true);
-        setActionNotice('🌐✅ تم نشر صورة منصة التتويج مع كلمة الشكر والرابط على النجاح بوك بنجاح!');
+        setActionNotice('🌐✅ تم نشر منصة التتويج مع كلمة الشكر والرابط على النجاح بوك بنجاح!');
         setTimeout(() => setActionNotice(null), 5000);
         return true;
       }
@@ -547,7 +548,7 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
     setTimeout(() => setActionNotice(null), 5000);
   };
 
-  // Share to WhatsApp (Native Web Share first -> Desktop single ClipboardItem + backup PNG + saved group link)
+  // Share to WhatsApp (Native Web Share first -> Desktop Clipboard copy + inline clickable link; NO auto PNG download)
   const handleShareToWhatsApp = async () => {
     setActionNotice('⏳ جاري تجهيز نص الشكر والرابط وصورة التتويج...');
     const msg = buildCongratsMessage();
@@ -590,7 +591,7 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
       }
     }
 
-    // B) Desktop fallback: single ClipboardItem (image + text) + backup PNG download + open saved group link
+    // B) Desktop fallback: Clipboard copy + inline clickable WhatsApp link (never auto-download a PNG)
     let copiedImage = false;
     let copiedText = false;
     if (podiumBlob) {
@@ -617,24 +618,28 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
           }
         }
       } catch {}
-
-      try {
-        const objectUrl = URL.createObjectURL(podiumBlob);
-        const link = document.createElement('a');
-        link.download = safeFileName;
-        link.href = objectUrl;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
-      } catch {}
     }
 
-    if (!copiedImage) {
+    if (!copiedText) {
       try {
-        await navigator.clipboard.writeText(msg);
-        copiedText = true;
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(msg);
+          copiedText = true;
+        }
       } catch {}
+      if (!copiedText) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = msg;
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          copiedText = document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch {}
+      }
     }
 
     const rawGroupLink = activeGroupObj?.whatsappGroupLink?.trim() || '';
@@ -642,18 +647,23 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
     const whatsappUrl = hasSavedGroupLink
       ? (rawGroupLink.startsWith('http') ? rawGroupLink : `https://${rawGroupLink}`)
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
-    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    setLastWhatsappUrl(whatsappUrl);
 
     if (hasSavedGroupLink) {
       setActionNotice(
         copiedImage && copiedText
-          ? '🚀 تم فتح جروب المجموعة المحفوظ! اضغط Ctrl+V داخل المحادثة للصق الصورة ونص الشكر والرابط (وتم تنزيل نسخة احتياطية).'
-          : '🚀 تم فتح جروب المجموعة المحفوظ وتنزيل الصورة ونسخ النص لإرسالهما مباشرة!'
+          ? '✅ تم نسخ الصورة ونص الشكر للحافظة! اضغط «فتح واتساب الآن» ثم Ctrl+V داخل الجروب.'
+          : copiedText
+          ? '✅ تم نسخ رسالة التهنئة للحافظة! اضغط «فتح واتساب الآن» للصقها داخل الجروب.'
+          : '✅ تم تجهيز رابط جروب الواتساب — اضغط «فتح واتساب الآن» للمشاركة.'
       );
     } else {
-      setActionNotice('🚀 تم فتح الواتساب بنص الشكر والرابط، وتم نسخ وتنزيل صورة التتويج لإرفاقها فوراً!');
+      setActionNotice('✅ تم تجهيز رسالة الواتساب ونسخها — اضغط «فتح واتساب الآن» للإرسال.');
     }
-    setTimeout(() => setActionNotice(null), 6000);
+    setTimeout(() => {
+      setActionNotice(null);
+      setLastWhatsappUrl(null);
+    }, 10000);
   };
 
   return (
@@ -745,11 +755,24 @@ export const SessionCeremonyModal: React.FC<SessionCeremonyModalProps> = ({
           </div>
         </div>
 
-        {/* Action Notice Bar (Toast for Capture / WhatsApp) */}
-        {actionNotice && (
-          <div className="shrink-0 bg-emerald-500 text-white font-bold text-xs py-1.5 px-3 text-center flex items-center justify-center gap-2 shadow-inner transition-all animate-fadeIn relative z-20">
+        {/* Action Notice Bar (Toast for Capture / WhatsApp / Wall) */}
+        {(actionNotice || lastWhatsappUrl || wallPublished) && (
+          <div className="shrink-0 bg-emerald-600 text-white font-bold text-xs py-1.5 px-3 text-center flex items-center justify-center gap-2.5 flex-wrap shadow-inner transition-all animate-fadeIn relative z-20">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">{actionNotice}</span>
+            <span className="truncate">
+              {actionNotice || (wallPublished ? '🌐 تم نشر لوحة الشرف على حائط النجاح بوك' : '')}
+            </span>
+            {lastWhatsappUrl && (
+              <a
+                href={lastWhatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-0.5 rounded-lg bg-white text-emerald-800 hover:bg-emerald-50 font-black text-xs inline-flex items-center gap-1 shadow-xs"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>فتح واتساب الآن</span>
+              </a>
+            )}
           </div>
         )}
 

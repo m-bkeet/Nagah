@@ -1776,9 +1776,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       }`}
       dir="rtl"
     >
-      {/* Studio Header — Clean single-row layout with Settings dropdown (zero horizontal scroll) */}
+      {/* Studio Header — Comfortable responsive wrapping layout */}
       <div className="relative z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3 py-2 sm:px-4 shadow-sm dark:shadow-lg text-slate-900 dark:text-white shrink-0">
-        <div className="flex items-center justify-between gap-2 sm:gap-3 flex-nowrap">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 flex-wrap">
           {/* Zone 1: Brand + concise context */}
           <div className="flex items-center gap-2 min-w-0 shrink">
             <div className="w-8 h-8 rounded-xl overflow-hidden border border-amber-400/70 shrink-0 bg-indigo-50 dark:bg-indigo-950">
@@ -1808,16 +1808,29 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               <span>{wsConnected ? (wsLatencyMs !== null ? `${wsLatencyMs}ms` : 'متصل') : 'إعادة ربط'}</span>
             </span>
             {roomActiveOnServer && (hostStage === 'read_question' || hostStage === 'read_options' || hostStage === 'question' || hostStage === 'reveal_answer') && (
-              <span
-                className={`px-2.5 py-0.5 rounded-lg text-xs font-black tabular-nums border shrink-0 whitespace-nowrap ${
-                  joinedPlayers.length > 0 && responsesCount >= joinedPlayers.length
-                    ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                    : 'bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-400/50'
-                }`}
-                title="عدد الطلاب الذين أرسلوا إجابتهم على السؤال الحالي"
-              >
-                أجابوا: {responsesCount}/{joinedPlayers.length}
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className={`px-2.5 py-0.5 rounded-lg text-xs font-black tabular-nums border shrink-0 whitespace-nowrap ${
+                    joinedPlayers.length > 0 && responsesCount >= joinedPlayers.length
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                      : 'bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-400/50'
+                  }`}
+                  title="عدد الطلاب الذين أرسلوا إجابتهم على السؤال الحالي"
+                >
+                  أجابوا: {responsesCount}/{joinedPlayers.length}
+                </span>
+                {joinedPlayers.length > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-lg text-xs font-black tabular-nums border shrink-0 whitespace-nowrap ${
+                      waitingCount > 0
+                        ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                        : 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
+                    }`}
+                  >
+                    متبقي: {waitingCount}
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
@@ -2288,8 +2301,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       }}
                       className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
                     >
-                      <option value="curriculum">المنهج المعتمد</option>
-                      <option value="pdf">كتاب / ملف PDF أو صورة</option>
+                      <option value="curriculum" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">المنهج المعتمد</option>
+                      <option value="pdf" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">كتاب / ملف PDF أو صورة</option>
                     </select>
                   </div>
                   <button
@@ -2318,7 +2331,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                               className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-slate-900 dark:text-white font-bold"
                             >
                               {KAHOOT_GRADE_FILTER_OPTIONS.filter((o) => o.key !== 'all' && o.key !== 'general').map((opt) => (
-                                <option key={opt.key} value={opt.key}>
+                                <option key={opt.key} value={opt.key} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                   {opt.label}
                                 </option>
                               ))}
@@ -2332,8 +2345,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                               onChange={(e) => setSelectedTrack(e.target.value as 'languages' | 'arabic')}
                               className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-slate-900 dark:text-white font-bold"
                             >
-                              <option value="languages">مدارس لغات (English)</option>
-                              <option value="arabic">منهج عربي (-A)</option>
+                              <option value="languages" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">مدارس لغات (English)</option>
+                              <option value="arabic" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">منهج عربي (-A)</option>
                             </select>
                           </div>
 
@@ -2345,7 +2358,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                               className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-slate-900 dark:text-white font-bold"
                             >
                               {[5, 8, 10, 12, 15, 20].map((n) => (
-                                <option key={n} value={n}>
+                                <option key={n} value={n} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                   {n} أسئلة
                                 </option>
                               ))}
@@ -2376,7 +2389,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                                 className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-slate-900 dark:text-white font-bold"
                               >
                                 {[10, 15, 20, 30, 45].map((s) => (
-                                  <option key={s} value={s}>
+                                  <option key={s} value={s} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                     {s} ثانية
                                   </option>
                                 ))}
@@ -2452,24 +2465,24 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                               }}
                               className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-slate-900 dark:text-white font-bold"
                             >
-                              <option value="">
+                              <option value="" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                 {localBooks.length > 0 || pushedGroupFiles.length > 0
                                   ? 'اختر ملفاً مرفوعاً مسبقاً...'
                                   : 'لا توجد ملفات مرفوعة حالياً'}
                               </option>
                               {pushedGroupFiles.length > 0 && (
-                                <optgroup label="ملفات الجروب المرسلة للمعمل">
+                                <optgroup label="ملفات الجروب المرسلة للمعمل" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                   {pushedGroupFiles.map((pf) => (
-                                    <option key={`pushed-${pf.id}`} value={`pushed:${pf.id}`}>
+                                    <option key={`pushed-${pf.id}`} value={`pushed:${pf.id}`} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                       📎 {pf.fileName}
                                     </option>
                                   ))}
                                 </optgroup>
                               )}
                               {localBooks.length > 0 && (
-                                <optgroup label="كتب الصف المحفوظة محلياً">
+                                <optgroup label="كتب الصف المحفوظة محلياً" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                   {localBooks.map((b) => (
-                                    <option key={b.id} value={b.id}>
+                                    <option key={b.id} value={b.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                       📘 {b.fileName}
                                     </option>
                                   ))}
@@ -2524,7 +2537,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                               className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-2 text-slate-900 dark:text-white font-bold"
                             >
                               {[5, 8, 10, 12, 15].map((n) => (
-                                <option key={n} value={n}>
+                                <option key={n} value={n} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                                   {n} أسئلة
                                 </option>
                               ))}
@@ -3318,10 +3331,20 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => sendHostCommand('nagahhoot:reveal')}
-                        className="px-10 py-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base sm:text-xl rounded-2xl flex items-center gap-2.5 cursor-pointer shadow-xl"
+                        className={`px-8 py-4 font-black text-base sm:text-xl rounded-2xl flex items-center gap-2.5 cursor-pointer shadow-xl border-2 transition-colors ${
+                          joinedPlayers.length > 0 && waitingCount > 0
+                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400'
+                        }`}
                       >
                         <CheckCircle2 className="w-6 h-6" />
-                        <span>كشف الإجابة</span>
+                        <span>
+                          {joinedPlayers.length > 0 && waitingCount > 0
+                            ? `كشف الإجابة (متبقي ${waitingCount})`
+                            : joinedPlayers.length > 0
+                            ? 'كشف الإجابة (اكتمل الجميع)'
+                            : 'كشف الإجابة'}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -3366,8 +3389,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     ) : isWordBankType ? (
                       <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-5xl mx-auto">
                         {currentQ.wordBankAnswers!.map((w, wIdx) => (
-                          <span key={wIdx} className="bg-teal-950/70 border border-teal-400/50 rounded-xl px-5 py-2.5 text-lg sm:text-2xl font-black text-white flex items-center gap-2">
-                            <span className="text-teal-300 tabular-nums">({wIdx + 1})</span>
+                          <span key={wIdx} className="bg-teal-50 dark:bg-teal-950/70 border border-teal-400 dark:border-teal-400/50 rounded-xl px-5 py-2.5 text-lg sm:text-2xl font-black text-teal-950 dark:text-white flex items-center gap-2">
+                            <span className="text-teal-700 dark:text-teal-300 tabular-nums">({wIdx + 1})</span>
                             <span dir={getTextDirection(w)}>{w}</span>
                           </span>
                         ))}
@@ -3375,30 +3398,30 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     ) : isMatchingType ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-5xl mx-auto text-right">
                         {currentQ.pairs!.map((pair, pIdx) => (
-                          <div key={pIdx} className="bg-emerald-950/50 border border-emerald-500/40 rounded-xl px-5 py-3 text-base sm:text-xl font-black flex items-center justify-between gap-2">
-                            <span className="text-white" dir={getTextDirection(pair.left)}>{pair.left}</span>
-                            <span className="text-emerald-400 text-xl">↔</span>
-                            <span className="text-amber-300" dir={getTextDirection(pair.right)}>{pair.right}</span>
+                          <div key={pIdx} className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-400 dark:border-emerald-500/40 rounded-xl px-5 py-3 text-base sm:text-xl font-black flex items-center justify-between gap-2">
+                            <span className="text-slate-900 dark:text-white" dir={getTextDirection(pair.left)}>{pair.left}</span>
+                            <span className="text-emerald-600 dark:text-emerald-400 text-xl">↔</span>
+                            <span className="text-amber-700 dark:text-amber-300" dir={getTextDirection(pair.right)}>{pair.right}</span>
                           </div>
                         ))}
                       </div>
                     ) : isOrderingType ? (
                       <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-5xl mx-auto">
                         {currentQ.orderItems!.map((step, sIdx) => (
-                          <span key={sIdx} className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl px-5 py-2.5 text-lg sm:text-2xl font-black text-white flex items-center gap-2">
-                            <span className="text-emerald-400 tabular-nums">{sIdx + 1}.</span>
+                          <span key={sIdx} className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-400 dark:border-emerald-500/40 rounded-xl px-5 py-2.5 text-lg sm:text-2xl font-black text-emerald-950 dark:text-white flex items-center gap-2">
+                            <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">{sIdx + 1}.</span>
                             <span dir={getTextDirection(step)}>{step}</span>
                           </span>
                         ))}
                       </div>
                     ) : (
                       <div className="space-y-1.5">
-                        <h3 className="text-3xl sm:text-4xl lg:text-5xl font-black text-emerald-200" dir={getTextDirection(currentQ.options[currentQ.correctIndex])}>
+                        <h3 className="text-3xl sm:text-4xl lg:text-5xl font-black text-emerald-700 dark:text-emerald-200" dir={getTextDirection(currentQ.options[currentQ.correctIndex])}>
                           {currentQ.options[currentQ.correctIndex]}
                         </h3>
                         {currentQ.optionsAr?.[currentQ.correctIndex] &&
                           currentQ.optionsAr[currentQ.correctIndex] !== currentQ.options[currentQ.correctIndex] && (
-                            <p className="text-lg sm:text-xl font-bold text-emerald-300" dir="rtl">
+                            <p className="text-lg sm:text-xl font-bold text-emerald-800 dark:text-emerald-300" dir="rtl">
                               {currentQ.optionsAr[currentQ.correctIndex]}
                             </p>
                           )}
@@ -3489,10 +3512,10 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             </div>
 
                             <div className="space-y-1.5">
-                              <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                              <div className="w-full h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                                 <div
                                   style={{ width: `${Math.max(count > 0 ? 12 : 0, pct)}%` }}
-                                  className={`h-full rounded-full transition-all duration-500 ${isCorrect ? 'bg-emerald-400' : color.bg.split(' ')[0]}`}
+                                  className={`h-full rounded-full transition-all duration-500 ${isCorrect ? 'bg-emerald-500 dark:bg-emerald-400' : color.bg.split(' ')[0]}`}
                                 />
                               </div>
                               {showReviewAnswers && pickers.length > 0 && (
@@ -3501,14 +3524,14 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                                     <span
                                       key={pl.id}
                                       className={`text-xs font-bold px-2 py-0.5 rounded-lg ${
-                                        isCorrect ? 'bg-emerald-500/20 text-emerald-200' : 'bg-slate-800 text-slate-300'
+                                        isCorrect ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-200' : 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-300'
                                       }`}
                                     >
                                       {pl.avatar} {pl.nickname}
                                     </span>
                                   ))}
                                   {pickers.length > 6 && (
-                                    <span className="text-xs font-bold text-slate-400">+{pickers.length - 6}</span>
+                                    <span className="text-xs font-bold text-slate-600 dark:text-slate-400">+{pickers.length - 6}</span>
                                   )}
                                 </div>
                               )}
@@ -3672,10 +3695,10 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <div className="text-[11px] sm:text-base font-black text-slate-900 dark:text-white truncate max-w-full">
                         {sortedPlayers[1].nickname}
                       </div>
-                      <div className="text-sm text-amber-300 font-mono font-black tabular-nums">
+                      <div className="text-sm text-slate-700 dark:text-amber-300 font-mono font-black tabular-nums">
                         {sortedPlayers[1].score}
                       </div>
-                      <div className="w-full bg-slate-700 border-2 border-slate-400 h-28 sm:h-32 rounded-t-2xl flex flex-col items-center justify-center font-black text-2xl sm:text-3xl text-white shadow-lg">
+                      <div className="w-full bg-gradient-to-b from-slate-200 to-slate-400 dark:from-slate-700 dark:to-slate-800 border-2 border-slate-300 dark:border-slate-400 h-28 sm:h-32 rounded-t-2xl flex flex-col items-center justify-center font-black text-2xl sm:text-3xl text-slate-900 dark:text-white shadow-lg">
                         <span>2 🥈</span>
                       </div>
                     </div>
@@ -3708,7 +3731,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <div className="text-xs sm:text-sm text-amber-800 dark:text-amber-300 font-mono font-black tabular-nums">
                         {sortedPlayers[2].score}
                       </div>
-                      <div className="w-full bg-amber-900/90 border-2 border-amber-600 h-20 sm:h-24 rounded-t-2xl flex flex-col items-center justify-center font-black text-2xl text-amber-100 shadow-lg">
+                      <div className="w-full bg-gradient-to-b from-amber-200 to-amber-400 dark:from-amber-900/90 dark:to-amber-950 border-2 border-amber-400 dark:border-amber-600 h-20 sm:h-24 rounded-t-2xl flex flex-col items-center justify-center font-black text-2xl text-amber-950 dark:text-amber-100 shadow-lg">
                         <span>3 🥉</span>
                       </div>
                     </div>
@@ -4270,30 +4293,30 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-400 mb-1">الدورة</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">الدورة</label>
                 <select
                   value={cupCourseId}
                   onChange={(e) => setCupCourseId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
                 >
-                  <option value="">{courses[0]?.name || 'عام'}</option>
+                  <option value="" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{courses[0]?.name || 'عام'}</option>
                   {courses.map((c) => (
-                    <option key={c.id} value={c.id}>
+                    <option key={c.id} value={c.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                       {c.name}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="block font-bold text-slate-400 mb-1">مدة التحدي</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-400 mb-1">مدة التحدي</label>
                 <select
                   value={cupDurationDays}
                   onChange={(e) => setCupDurationDays(Number(e.target.value))}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
                 >
-                  <option value={2}>يومان</option>
-                  <option value={3}>3 أيام</option>
-                  <option value={7}>أسبوع</option>
+                  <option value={2} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">يومان</option>
+                  <option value={3} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">3 أيام</option>
+                  <option value={7} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">أسبوع</option>
                 </select>
               </div>
             </div>
@@ -4366,16 +4389,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
           onClick={() => setShowPreviewModal(false)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl text-white overflow-hidden"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl text-slate-900 dark:text-white overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950 flex-wrap gap-2">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <Search className="w-4 h-4 text-violet-400" />
+                <Search className="w-4 h-4 text-violet-600 dark:text-violet-400" />
                 <h3 className="font-black text-sm">
                   استوديو معاينة وتعديل أسئلة المسابقة ({draftQuestions.length} سؤال)
                 </h3>
-                <span className="hidden sm:inline-block text-[10px] font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-600/40 px-2 py-0.5 rounded-md">
+                <span className="hidden sm:inline-block text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-600/40 px-2 py-0.5 rounded-md">
                   حفظ تلقائي لبيانات كل نوع عند التبديل
                 </span>
               </div>
@@ -4392,7 +4415,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     );
                     onShowToast('تم ضبط الزمن الذكي المناسب لكل سؤال حسب نوعه وصعوبته', 'success');
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-bold cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-100 dark:bg-amber-500/20 hover:bg-amber-200 dark:hover:bg-amber-500/30 border border-amber-300 dark:border-amber-400/50 text-amber-800 dark:text-amber-200 text-xs font-bold cursor-pointer"
                   title="ضبط زمن مناسب تلقائياً لكل سؤال حسب نوعه وطوله"
                 >
                   ⏱️ زمن ذكي للكل
@@ -4419,7 +4442,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPreviewModal(false)}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                  className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -4430,7 +4453,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               {draftQuestions.map((q, idx) => {
                 const recommendedSec = computeRecommendedQuestionTime(q);
                 return (
-                <div key={q.id || idx} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                <div key={q.id || idx} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 flex-1 min-w-[220px]">
                       <span className="w-7 h-7 rounded-full bg-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0">
@@ -4446,7 +4469,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           );
                         }}
                         dir="auto"
-                        className="flex-1 bg-slate-900 border border-slate-700 focus:border-violet-400 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold text-white outline-none"
+                        className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:border-violet-400 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-900 dark:text-white outline-none"
                         placeholder="نص السؤال..."
                       />
                     </div>
@@ -4462,17 +4485,17 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             )
                           );
                         }}
-                        className="bg-slate-900 border border-violet-500/50 rounded-lg px-2 py-1 text-[11px] font-bold text-violet-200"
+                        className="bg-white dark:bg-slate-900 border border-violet-400 dark:border-violet-500/50 rounded-lg px-2 py-1 text-[11px] font-bold text-violet-800 dark:text-violet-200"
                       >
-                        <option value="mcq">اختيار متعدد (MCQ)</option>
-                        <option value="true_false">صح / خطأ</option>
-                        <option value="fill_blank">أكمل الفراغ</option>
-                        <option value="short_answer">إجابة قصيرة</option>
-                        <option value="word_bank">بنك كلمات (سحب وإفلات)</option>
-                        <option value="matching">توصيل أزواج</option>
-                        <option value="ordering">ترتيب خطوات</option>
-                        <option value="puzzle">لغز تسلسل</option>
-                        <option value="poll">استطلاع رأي</option>
+                        <option value="mcq" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">اختيار متعدد (MCQ)</option>
+                        <option value="true_false" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">صح / خطأ</option>
+                        <option value="fill_blank" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">أكمل الفراغ</option>
+                        <option value="short_answer" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">إجابة قصيرة</option>
+                        <option value="word_bank" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">بنك كلمات (سحب وإفلات)</option>
+                        <option value="matching" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">توصيل أزواج</option>
+                        <option value="ordering" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">ترتيب خطوات</option>
+                        <option value="puzzle" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">لغز تسلسل</option>
+                        <option value="poll" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">استطلاع رأي</option>
                       </select>
 
                       <select
@@ -4486,10 +4509,10 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           );
                         }}
                         title={`الزمن المقترح لهذا النوع: ${recommendedSec} ثانية`}
-                        className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-amber-300"
+                        className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300"
                       >
                         {Array.from(new Set([10, 15, 20, 25, 30, 40, 45, 60, 90, recommendedSec])).sort((a, b) => a - b).map((sec) => (
-                          <option key={sec} value={sec}>
+                          <option key={sec} value={sec} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                             {sec}ث {sec === recommendedSec ? '(مقترح)' : ''}
                           </option>
                         ))}

@@ -8,7 +8,8 @@ import {
   Send,
   Eye,
   Trash2,
-  Maximize2
+  Maximize2,
+  RefreshCw
 } from 'lucide-react';
 
 export interface TrainerRaisedHand {
@@ -331,10 +332,25 @@ export const TrainerLabInboxDrawer: React.FC<TrainerLabInboxDrawerProps> = ({
                       className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col"
                     >
                       <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between gap-2 text-xs">
-                        <span className="font-black text-slate-900 dark:text-white truncate">
-                          {sc.studentName} {sc.isLive ? '· بث حي' : '· لقطة شاشة'}
-                        </span>
+                        <div className="min-w-0">
+                          <div className="font-black text-slate-900 dark:text-white truncate">
+                            {sc.studentName} {sc.isLive ? '· بث حي' : '· لقطة شاشة'}
+                          </div>
+                          {sc.updatedAt > 0 && (
+                            <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              آخر تحديث: {new Date(sc.updatedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                            </div>
+                          )}
+                        </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onRequestStudentScreen(sc.studentCode)}
+                            className="p-1 rounded-lg bg-sky-100 hover:bg-sky-200 dark:bg-sky-900/50 dark:hover:bg-sky-800 text-sky-800 dark:text-sky-200 cursor-pointer"
+                            title="تحديث / طلب لقطة جديدة"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => onReplyStudent(sc.studentCode, sc.studentName, 'ماشي تمام — شفت شاشتك 👍')}
@@ -374,10 +390,23 @@ export const TrainerLabInboxDrawer: React.FC<TrainerLabInboxDrawerProps> = ({
           onClick={() => setZoomedScreen(null)}
         >
           <div className="flex items-center justify-between text-white mb-3" onClick={(e) => e.stopPropagation()}>
-            <div className="text-sm font-black">
-              شاشة الطالب: {zoomedScreen.studentName} ({zoomedScreen.studentCode})
+            <div className="text-sm font-black flex items-center gap-2">
+              <span>شاشة الطالب: {zoomedScreen.studentName} ({zoomedScreen.studentCode})</span>
+              {zoomedScreen.updatedAt > 0 && (
+                <span className="text-xs font-mono text-slate-300">
+                  · {new Date(zoomedScreen.updatedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onRequestStudentScreen(zoomedScreen.studentCode)}
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>تحديث اللقطة</span>
+              </button>
               <button
                 type="button"
                 onClick={() => onReplyStudent(zoomedScreen.studentCode, zoomedScreen.studentName, 'ماشي تمام — ممتاز 👍')}

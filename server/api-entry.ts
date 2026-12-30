@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import fs from "fs";
 import path from "path";
@@ -35,8 +35,19 @@ app.use((req, res, next) => {
   next();
 });
 
-// Verify secure database connection & integrity on startup (guarded for serverless)
-const isServerless = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+// Verify secure database connection & integrity on startup (guarded for serverless & Cloudflare Workers)
+const isCloudflareWorker = Boolean(
+  process.env.CLOUDFLARE_WORKERS ||
+  process.env.CF_PAGES ||
+  typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+  (typeof navigator !== 'undefined' && /Cloudflare-Workers/i.test(navigator.userAgent || ''))
+);
+const isServerless = Boolean(
+  isCloudflareWorker ||
+  process.env.VERCEL ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME ||
+  process.env.VERCEL_ENV
+);
 if (!isServerless) {
   try {
     secureDb.verifyIntegrity();
@@ -45,6 +56,18 @@ if (!isServerless) {
     console.warn('[Serverless Startup Notice]', e?.message || e);
   }
 }
+
+// Fast zero-hydration pulse endpoint for connectivity probes and Cloudflare Worker verification
+app.get(['/pulse', '/api/pulse'], (_req, res) => {
+  res.json({
+    success: true,
+    ok: true,
+    service: 'Nagah Core Backend',
+    runtime: isCloudflareWorker ? 'cloudflare-workers' : isServerless ? 'serverless' : 'node',
+    hydrated: db.isHydrated(),
+    timestamp: new Date().toISOString()
+  });
+});
 
 // Health check endpoints
 app.get(['/health', '/api/health'], async (_req, res) => {
@@ -55,10 +78,12 @@ app.get(['/health', '/api/health'], async (_req, res) => {
   let memDataKeys: string[] = [];
 
   try {
-    const bPath = path.join(process.cwd(), 'data', 'database.json');
-    const tPath = path.join(os.tmpdir(), 'nagah_data', 'database.json');
-    if (fs.existsSync(bPath)) { hasBundledData = true; bundledDataSize = fs.statSync(bPath).size; }
-    if (fs.existsSync(tPath)) { hasTmpData = true; tmpDataSize = fs.statSync(tPath).size; }
+    if (!isCloudflareWorker) {
+      const bPath = path.join(process.cwd(), 'data', 'database.json');
+      const tPath = path.join(os.tmpdir(), 'nagah_data', 'database.json');
+      if (fs.existsSync(bPath)) { hasBundledData = true; bundledDataSize = fs.statSync(bPath).size; }
+      if (fs.existsSync(tPath)) { hasTmpData = true; tmpDataSize = fs.statSync(tPath).size; }
+    }
 
     if (db) {
       memDataKeys = Object.keys(db.getData() || {});
@@ -71,9 +96,9 @@ app.get(['/health', '/api/health'], async (_req, res) => {
     status: 'ok',
     service: 'Nagah Management System',
     environment: process.env.NODE_ENV || 'production',
+    runtime: isCloudflareWorker ? 'cloudflare-workers' : isServerless ? 'serverless' : 'node',
     serverless: isServerless,
     database: 'active',
-    cwd: process.cwd(),
     hasBundledData,
     bundledDataSize,
     hasTmpData,
@@ -92,7 +117,7 @@ app.use((req, res, next) => {
     origin: allowedOrigin ? allowedOrigin : false,
     credentials: Boolean(allowedOrigin),
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-user-role', 'x-user-id', 'x-branch-id', 'x-trainer-id', 'x-trainee-id', 'x-fresh', 'X-Requested-With']
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Idempotency-Key', 'x-user-role', 'x-user-id', 'x-branch-id', 'x-trainer-id', 'x-trainee-id', 'x-fresh', 'X-Requested-With']
   })(req, res, next);
 });
 
@@ -175,6 +200,9 @@ app.use((req, res, next) => {
 
 // Ensure database state is hydrated from cloud Firestore (skips local-only real-time routes to eliminate cold quota waste)
 app.use(async (req, res, next) => {
+  if (req.method === 'OPTIONS') {
+    return next();
+  }
   try {
     const urlPath = (req.url || '').replace(/^\/api/, '');
     const needsColdHydrationForLab =
@@ -186,6 +214,7 @@ app.use(async (req, res, next) => {
     const isLocalOnlyRoute =
       !needsColdHydrationForLab && (
         urlPath.startsWith('/health') ||
+        urlPath.startsWith('/pulse') ||
         urlPath.startsWith('/lab/') ||
         urlPath.startsWith('/lab-agents/') ||
         urlPath.startsWith('/devices') ||
@@ -204,12 +233,14 @@ app.use(async (req, res, next) => {
       );
 
     if ((!isLocalOnlyRoute && (!db.isHydrated() || req.method === 'GET')) || (needsColdHydrationForLab && !db.isHydrated())) {
-      const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';
+      // Only honor force-fresh when authenticated; ensureHydrated still enforces 30s cooldown & 1-doc sync_meta check
+      const isAuthenticatedStaff = Boolean((req as any).user && (req as any).user.role && (req as any).user.role !== 'student');
+      const isFresh = isAuthenticatedStaff && (req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true');
       const hydratePromise = db.ensureHydrated(isFresh).catch((err) => {
         console.warn('[Hydration Background Notice]', err?.message || err);
       });
       if (isServerless) {
-        // Hard 4.5s cap on serverless so slow Firestore cold starts never trigger FUNCTION_INVOCATION_TIMEOUT
+        // Hard 4.5s cap on serverless so slow Firestore cold starts never trigger invocation timeout
         let timer: ReturnType<typeof setTimeout> | null = null;
         await Promise.race([
           hydratePromise,

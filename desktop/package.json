@@ -1,7 +1,7 @@
 {
   "name": "nagah",
-  "version": "1.4.0",
-  "description": "Nagah - منصة النجاح بالكامل (المدير + بوابة المدربين + وضع المعمل المحلي LAN والسحابي Vercel)",
+  "version": "1.4.1",
+  "description": "Nagah - منصة النجاح بالكامل (الإدارة + بوابة المدربين + الوضع المحلي ووضع السحابة)",
   "main": "main.cjs",
   "author": "Nagah Training Center",
   "license": "PRIVATE",

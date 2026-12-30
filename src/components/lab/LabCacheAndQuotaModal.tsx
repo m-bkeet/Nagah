@@ -205,7 +205,10 @@ export const LabCacheAndQuotaModal: React.FC<LabCacheAndQuotaModalProps> = ({
   const fsInfo = quotaData?.firestore;
   const fsRemote = quotaData?.firestoreRemote;
   const aiInfo = quotaData?.geminiAi;
-  const vercelHost = typeof window !== 'undefined' && /(^|\.)Cloud\.app$/i.test(window.location.hostname || '');
+  const isCloudHost =
+    typeof window !== 'undefined' &&
+    !isElectronApp &&
+    !/^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(window.location.hostname || '');
 
   return (
     <div
@@ -228,7 +231,7 @@ export const LabCacheAndQuotaModal: React.FC<LabCacheAndQuotaModalProps> = ({
                 مركز صيانة المعمل · السرعة والكاش وحماية الكوتا
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                البيئة الحالية: {isElectronApp ? 'تطبيق الويندوز المحلي (.exe)' : vercelHost ? 'سحابي (Cloud)' : 'سيرفر محلي / شبكة السنتر (LAN)'}
+                البيئة الحالية: {isElectronApp ? 'الوضع المحلي (.exe)' : isCloudHost ? 'وضع السحابة' : 'الوضع المحلي (LAN)'}
               </p>
             </div>
           </div>

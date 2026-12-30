@@ -560,14 +560,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       {/* Minimal Silent Dual-PIN Secret Gate (Admin PIN -> login, Lab PIN -> lab directly) */}
       {showSecretGateModal && (
         <div
-          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-white/60 dark:bg-slate-900/55 backdrop-blur-sm animate-fadeIn"
           dir="rtl"
           onClick={() => setShowSecretGateModal(false)}
         >
           <form
             onSubmit={handleSubmitSecretPin}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4 relative text-center"
+            className="w-full max-w-xs bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-slate-700 rounded-3xl shadow-2xl shadow-slate-900/15 p-6 space-y-4 relative text-center"
           >
             <button
               type="button"
@@ -605,7 +605,7 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
                 setSecretPinError('');
               }}
               placeholder="••••"
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 rounded-2xl py-3 px-4 text-center text-lg font-mono tracking-widest text-slate-900 dark:text-white outline-none"
+              className="w-full bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 focus:border-amber-500 rounded-2xl py-3 px-4 text-center text-lg font-mono tracking-widest text-slate-900 dark:text-white outline-none"
             />
 
             <button
@@ -642,8 +642,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
       {/* Support / Issue Modal */}
       {showIssueModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-4 sm:p-6 space-y-3 relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-white/60 dark:bg-slate-900/55 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setShowIssueModal(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl shadow-slate-900/15 p-4 sm:p-6 space-y-3 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               onClick={() => setShowIssueModal(false)}
               className="absolute top-4 left-4 p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white"

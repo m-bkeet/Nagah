@@ -1,4 +1,4 @@
-﻿import type { Server as HttpServer } from 'http';
+import type { Server as HttpServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifySessionToken, STAFF_ROLES } from './securityMiddleware.ts';
 import {
@@ -18,6 +18,7 @@ import {
   gradeWordBankAnswer,
   resolveEffectiveAnswerSeconds
 } from '../src/utils/nagahHootHelpers.ts';
+import { computeSmartQuestionSeconds } from '../src/utils/smartQuestionTimer.ts';
 
 import {
   BroadcastTargetScope,
@@ -90,9 +91,11 @@ export interface FinalRevisionQuestionPayload {
   id: string;
   text: string;
   textAr: string;
-  type: 'mcq' | 'true_false';
+  type: 'mcq' | 'true_false' | 'complete' | 'short_answer';
   options: Array<{ key: string; label: string; labelAr?: string }>;
   correctAnswer: string;
+  acceptedAnswers?: string[];
+  difficulty?: string;
   explanationAr?: string;
   thinkingSeconds: number;
 }
@@ -112,6 +115,17 @@ export interface FinalRevisionRescueAnswer {
   answer: string;
   isCorrect: boolean;
   ts: number;
+}
+
+export interface FinalRevisionGroupProgress {
+  groupTotalPoints: number;
+  todayTotalPoints: number;
+  studentTodayPoints: number;
+  studentRank: number | null;
+  totalRankedStudents: number;
+  gapToFirst: number;
+  leaderName?: string;
+  leaderPoints?: number;
 }
 
 export interface FinalRevisionRoomState {
@@ -141,6 +155,11 @@ export interface FinalRevisionRoomState {
   rescuePoints: number;
   rescueCountdownSec: number;
   rescueEndsAt: number;
+  autoFlow?: boolean;
+  questionDurationSec?: number;
+  questionCountdownSec?: number;
+  questionEndsAt?: number;
+  groupProgress?: FinalRevisionGroupProgress | null;
   spotlightAnswer: { answer: string; isCorrect: boolean; ts: number } | null;
   cheers: FinalRevisionCheerEntry[];
   rescueAnswers: Record<string, FinalRevisionRescueAnswer>;
@@ -167,6 +186,11 @@ let revisionRoom: FinalRevisionRoomState = {
   rescuePoints: 5,
   rescueCountdownSec: 0,
   rescueEndsAt: 0,
+  autoFlow: false,
+  questionDurationSec: 0,
+  questionCountdownSec: 0,
+  questionEndsAt: 0,
+  groupProgress: null,
   spotlightAnswer: null,
   cheers: [],
   rescueAnswers: {},
@@ -290,19 +314,53 @@ function normalizeQuestionPayload(raw: any): FinalRevisionQuestionPayload | null
       labelAr: opt?.labelAr ? String(opt.labelAr) : (typeof rawOptionsAr[idx] === 'string' ? rawOptionsAr[idx] : undefined)
     };
   });
+  const rawType = String(q.type || 'mcq').toLowerCase().trim();
+  const normalizedType: FinalRevisionQuestionPayload['type'] =
+    rawType === 'true_false' || rawType === 'tf'
+      ? 'true_false'
+      : rawType === 'complete' || rawType === 'fill_blank' || rawType === 'fill_blanks'
+      ? 'complete'
+      : rawType === 'short_answer'
+      ? 'short_answer'
+      : 'mcq';
+
   return {
     id: String(q.id || q.questionId || `q_${Date.now()}`),
     text,
     textAr,
-    type: q.type === 'true_false' ? 'true_false' : 'mcq',
+    type: normalizedType,
     options: normalizedOptions,
     correctAnswer: String(q.correctAnswer || '').trim(),
+    acceptedAnswers: Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers.map((a: any) => String(a || '').trim()).filter(Boolean) : undefined,
+    difficulty: q.difficulty ? String(q.difficulty) : undefined,
     explanationAr: q.explanationAr ? String(q.explanationAr) : undefined,
     thinkingSeconds: Math.max(3, Math.min(20, Number(q.thinkingSeconds) || 5))
   };
 }
 
 function sanitizeRevisionStateForRole(role: 'trainer' | 'student') {
+  // Deterministically transition question_spotlight timeout -> rescue_countdown on serverless polls
+  if (
+    revisionRoom.isActive &&
+    (revisionRoom.stage === 'question_spotlight' || revisionRoom.stage === 'spotlight_question') &&
+    revisionRoom.questionEndsAt &&
+    revisionRoom.questionEndsAt > 0
+  ) {
+    const remQ = Math.ceil((revisionRoom.questionEndsAt - Date.now()) / 1000);
+    if (remQ <= 0 && revisionRoom.autoFlow && revisionRoom.question) {
+      clearRevisionCountdownTimer();
+      revisionRoom.questionCountdownSec = 0;
+      revisionRoom.questionEndsAt = 0;
+      revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
+      revisionRoom.stage = 'rescue_countdown';
+      const thinkSec = Math.max(3, Math.min(15, Number(revisionRoom.question.thinkingSeconds || 4)));
+      revisionRoom.rescueCountdownSec = thinkSec;
+      revisionRoom.rescueEndsAt = Date.now() + thinkSec * 1000;
+    } else {
+      revisionRoom.questionCountdownSec = Math.max(0, remQ);
+    }
+  }
+
   // Deterministically transition rescue_countdown -> rescue_open on serverless polls if countdown elapsed
   if (
     revisionRoom.isActive &&
@@ -430,6 +488,11 @@ export function setRevisionStateFromCloud(remote: any, fallbackUpdatedAt = 0) {
     rescuePoints: Number(remote.rescuePoints || 5),
     rescueCountdownSec: Number(remote.rescueCountdownSec || 0),
     rescueEndsAt: Number(remote.rescueEndsAt || 0),
+    autoFlow: Boolean(remote.autoFlow),
+    questionDurationSec: Number(remote.questionDurationSec || 0),
+    questionCountdownSec: Number(remote.questionCountdownSec || 0),
+    questionEndsAt: Number(remote.questionEndsAt || 0),
+    groupProgress: remote.groupProgress || null,
     spotlightAnswer: normalizedAns,
     cheers: Array.isArray(remote.cheers) ? remote.cheers.slice(-40) : [],
     rescueAnswers: (remote.rescueAnswers || remote.peerRescueAnswers || {}) as Record<string, FinalRevisionRescueAnswer>,
@@ -459,6 +522,34 @@ function getRescuePointsForQuestionType(qType?: string): number {
   if (t === 'true_false' || t === 'tf') return 1;
   if (t === 'complete' || t === 'fill_blanks' || t === 'fill_blank' || t === 'short_answer') return 7;
   return 5;
+}
+
+function startRevisionQuestionCountdown(seconds: number) {
+  clearRevisionCountdownTimer();
+  const clamped = Math.max(10, Math.min(90, Math.round(seconds || 20)));
+  revisionRoom.questionDurationSec = clamped;
+  revisionRoom.questionCountdownSec = clamped;
+  revisionRoom.questionEndsAt = Date.now() + clamped * 1000;
+  revisionCountdownTimer = setInterval(() => {
+    if (!revisionRoom.isActive || (revisionRoom.stage !== 'question_spotlight' && revisionRoom.stage !== 'spotlight_question')) {
+      clearRevisionCountdownTimer();
+      return;
+    }
+    const rem = Math.max(0, Math.ceil(((revisionRoom.questionEndsAt || 0) - Date.now()) / 1000));
+    revisionRoom.questionCountdownSec = rem;
+    if (rem <= 0) {
+      clearRevisionCountdownTimer();
+      revisionRoom.questionEndsAt = 0;
+      if (revisionRoom.autoFlow && revisionRoom.question) {
+        revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
+        startRevisionRescueCountdown(revisionRoom.question.thinkingSeconds || 4);
+      } else {
+        broadcastRevisionState();
+      }
+    } else {
+      broadcastLabEvent('revision:tick', { questionCountdownSec: rem, stage: revisionRoom.stage });
+    }
+  }, 1000);
 }
 
 function startRevisionRescueCountdown(seconds: number) {
@@ -516,6 +607,11 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
       rescueAnswers: {},
       cheers: [],
       helpersAwarded: false,
+      autoFlow: typeof data.autoFlow === 'boolean' ? data.autoFlow : Boolean(revisionRoom.autoFlow),
+      questionDurationSec: 0,
+      questionCountdownSec: 0,
+      questionEndsAt: 0,
+      groupProgress: data.groupProgress && typeof data.groupProgress === 'object' ? data.groupProgress : revisionRoom.groupProgress,
       displayLang: data.displayLang === 'ar' ? 'ar' : data.displayLang === 'en' ? 'en' : revisionRoom.displayLang || 'en',
       autoRead: typeof data.autoRead === 'boolean' ? data.autoRead : Boolean(revisionRoom.autoRead),
       readPulseAt: Number(revisionRoom.readPulseAt || 0),
@@ -552,6 +648,8 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
       rescueAnswers: {},
       cheers: [],
       helpersAwarded: false,
+      autoFlow: typeof data.autoFlow === 'boolean' ? data.autoFlow : Boolean(revisionRoom.autoFlow),
+      groupProgress: data.groupProgress && typeof data.groupProgress === 'object' ? data.groupProgress : revisionRoom.groupProgress,
       updatedAt: Date.now()
     };
     broadcastRevisionState();
@@ -586,10 +684,18 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
       rescuePoints: Math.max(1, Math.min(50, Number(data.rescuePoints) || 5)),
       rescueCountdownSec: 0,
       rescueEndsAt: 0,
+      autoFlow: typeof data.autoFlow === 'boolean' ? data.autoFlow : Boolean(revisionRoom.autoFlow),
+      questionDurationSec: 0,
+      questionCountdownSec: 0,
+      questionEndsAt: 0,
+      groupProgress: data.groupProgress && typeof data.groupProgress === 'object' ? data.groupProgress : revisionRoom.groupProgress,
       spotlightAnswer: null,
       cheers: [],
       rescueAnswers: {},
       helpersAwarded: false,
+      displayLang: revisionRoom.displayLang || 'en',
+      autoRead: Boolean(revisionRoom.autoRead),
+      readPulseAt: Number(revisionRoom.readPulseAt || 0),
       updatedAt: Date.now()
     };
     broadcastRevisionState();
@@ -618,6 +724,12 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
     revisionRoom.rescueAnswers = {};
     revisionRoom.cheers = [];
     revisionRoom.helpersAwarded = false;
+    if (typeof data.autoFlow === 'boolean') {
+      revisionRoom.autoFlow = data.autoFlow;
+    }
+    if (data.groupProgress && typeof data.groupProgress === 'object') {
+      revisionRoom.groupProgress = data.groupProgress;
+    }
     if (data.displayLang === 'ar' || data.displayLang === 'en') {
       revisionRoom.displayLang = data.displayLang;
     }
@@ -627,6 +739,20 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
     if (revisionRoom.autoRead) {
       revisionRoom.readPulseAt = Date.now();
     }
+    const smartSec = Math.max(
+      10,
+      Math.min(
+        90,
+        Number(data.smartDurationSec) ||
+          computeSmartQuestionSeconds({
+            prompt: revisionRoom.displayLang === 'ar' && normalizedQ.textAr ? normalizedQ.textAr : normalizedQ.text || normalizedQ.textAr,
+            options: normalizedQ.options.map((o) => (revisionRoom.displayLang === 'ar' && o.labelAr ? o.labelAr : o.label)),
+            type: normalizedQ.type,
+            difficulty: normalizedQ.difficulty
+          })
+      )
+    );
+    startRevisionQuestionCountdown(smartSec);
     broadcastRevisionState();
     return sanitizeRevisionStateForRole('trainer');
   }
@@ -637,6 +763,12 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
     }
     if (typeof data.autoRead === 'boolean') {
       revisionRoom.autoRead = data.autoRead;
+    }
+    if (typeof data.autoFlow === 'boolean') {
+      revisionRoom.autoFlow = data.autoFlow;
+    }
+    if (data.groupProgress && typeof data.groupProgress === 'object') {
+      revisionRoom.groupProgress = data.groupProgress;
     }
     broadcastRevisionState();
     return sanitizeRevisionStateForRole('trainer');
@@ -704,6 +836,7 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
 
   if (event === 'revision:close') {
     clearRevisionCountdownTimer();
+    const closeTs = Date.now();
     revisionRoom = {
       isActive: false,
       roomId: '',
@@ -727,13 +860,65 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
       displayLang: revisionRoom.displayLang || 'en',
       autoRead: Boolean(revisionRoom.autoRead),
       readPulseAt: 0,
-      updatedAt: Date.now()
+      updatedAt: closeTs
     };
-    broadcastRevisionState();
+    broadcastRevisionState(closeTs);
+    broadcastLabEvent('lab:wheel', null);
+    if (currentScreenState.isSharing) {
+      broadcastLabEvent('lab:screen_state', { ...currentScreenState, updatedAt: closeTs }, 'student');
+      if (latestScreenFrame) {
+        broadcastLabEvent(
+          'lab:screen_frame',
+          {
+            frame: latestScreenFrame,
+            sourceType: currentScreenState.sourceType,
+            slideIndex: currentScreenState.slideIndex,
+            totalSlides: currentScreenState.totalSlides,
+            restoreFromWheel: true
+          },
+          'student'
+        );
+      }
+    }
     return sanitizeRevisionStateForRole('trainer');
   }
 
   return sanitizeRevisionStateForRole('trainer');
+}
+
+export function syncRevisionWheelWithCodes(leftCodes?: string[], opts?: { resetAll?: boolean }) {
+  if (opts?.resetAll || !Array.isArray(leftCodes)) {
+    if (revisionRoom.isActive || revisionRoom.stage !== 'idle' || revisionRoom.wheelStudents.length > 0) {
+      applyRevisionTrainerAction('revision:close', {});
+    }
+    return;
+  }
+  const normalizedLeft = new Set(
+    leftCodes.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean)
+  );
+  if (normalizedLeft.size === 0) return;
+
+  const beforeLen = revisionRoom.wheelStudents.length;
+  const remaining = revisionRoom.wheelStudents.filter(
+    (s) => !normalizedLeft.has(String(s?.code || '').trim().toUpperCase())
+  );
+  const spotCode = String(revisionRoom.spotlightStudent?.code || '').trim().toUpperCase();
+  const spotlightLeft = Boolean(spotCode && normalizedLeft.has(spotCode));
+
+  if (remaining.length === beforeLen && !spotlightLeft) return;
+
+  revisionRoom.wheelStudents = remaining;
+  if (spotlightLeft && revisionRoom.stage === 'picked') {
+    revisionRoom.spotlightStudent = null;
+    revisionRoom.stage = remaining.length > 0 ? 'wheel_ready' : 'idle';
+  }
+  if (remaining.length === 0) {
+    applyRevisionTrainerAction('revision:close', {});
+    return;
+  }
+  if (revisionRoom.isActive) {
+    broadcastRevisionState();
+  }
 }
 
 export function applyRevisionStudentAction(
@@ -786,15 +971,29 @@ export function applyRevisionStudentAction(
       return sanitizeRevisionStateForRole('student');
     }
     const chosen = String(data.answer || '').trim();
-    const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
+    const acceptedList = Array.from(
+      new Set(
+        [
+          String(revisionRoom.question.correctAnswer || '').trim(),
+          ...(Array.isArray(revisionRoom.question.acceptedAnswers) ? revisionRoom.question.acceptedAnswers : [])
+        ].filter(Boolean)
+      )
+    );
+    const isCorrect =
+      revisionRoom.question.type === 'complete' || revisionRoom.question.type === 'short_answer'
+        ? gradeFlexibleShortAnswer(chosen, acceptedList).isCorrect
+        : acceptedList.some((a) => chosen.toLowerCase() === a.toLowerCase());
     revisionRoom.spotlightAnswer = { answer: chosen, isCorrect, ts: Date.now() };
+    clearRevisionCountdownTimer();
+    revisionRoom.questionCountdownSec = 0;
+    revisionRoom.questionEndsAt = 0;
     if (isCorrect) {
       revisionRoom.stage = 'spotlight_correct';
       broadcastRevisionState();
     } else {
       // Wrong answer: show sad face + 3-second "ÙÙƒÙ‘Ø±!" countdown, then auto-unlock choices for classmates with type-based rescue points (1/5/7)
       revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
-      startRevisionRescueCountdown(3);
+      startRevisionRescueCountdown(revisionRoom.question.thinkingSeconds || 4);
     }
     return sanitizeRevisionStateForRole('student');
   }
@@ -824,7 +1023,18 @@ export function applyRevisionStudentAction(
       return sanitizeRevisionStateForRole('student');
     }
     const chosen = String(data.answer || '').trim();
-    const isCorrect = chosen.toLowerCase() === String(revisionRoom.question.correctAnswer || '').trim().toLowerCase();
+    const acceptedList = Array.from(
+      new Set(
+        [
+          String(revisionRoom.question.correctAnswer || '').trim(),
+          ...(Array.isArray(revisionRoom.question.acceptedAnswers) ? revisionRoom.question.acceptedAnswers : [])
+        ].filter(Boolean)
+      )
+    );
+    const isCorrect =
+      revisionRoom.question.type === 'complete' || revisionRoom.question.type === 'short_answer'
+        ? gradeFlexibleShortAnswer(chosen, acceptedList).isCorrect
+        : acceptedList.some((a) => chosen.toLowerCase() === a.toLowerCase());
     revisionRoom.rescueAnswers[senderCode] = {
       studentCode: senderCode,
       studentName: senderName,
@@ -2139,7 +2349,9 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
     questions: role === 'trainer' ? r.questions : undefined,
     players: playersArray,
     teamStandings,
+    totalPlayersCount: playersArray.length,
     responsesCount: Object.keys(r.answeredThisQuestion).length,
+    remainingCount: Math.max(0, playersArray.length - Object.keys(r.answeredThisQuestion).length),
     answeredPlayerIds: Object.keys(r.answeredThisQuestion),
     answerBreakdown: role === 'trainer' || isRevealedOrBeyond ? r.answerBreakdown : [0, 0, 0, 0],
     questionStats: role === 'trainer' || r.stage === 'podium' ? r.questionStats || {} : undefined,
@@ -4396,6 +4608,7 @@ export function clearLabConnectedStudents(branchId?: string) {
     c.studentCode = undefined;
     c.studentName = undefined;
   });
+  syncRevisionWheelWithCodes(undefined, { resetAll: true });
   broadcastLabStatsByBranch();
 }
 
@@ -4419,6 +4632,7 @@ export function evictLabStudentByCode(studentCode: string, reason = 'seat_replac
       removedAny = true;
     }
   });
+  syncRevisionWheelWithCodes([targetUpper]);
   if (removedAny) {
     broadcastLabStatsByBranch();
   }
@@ -5921,6 +6135,18 @@ export function initLabWebSocket(server: HttpServer) {
         }
       }
       // Keep raised hands & screenshots alive across brief WS reconnects/tab updates
+      if (meta.role === 'student' && meta.studentCode) {
+        const departed = String(meta.studentCode).trim().toUpperCase();
+        const stillOnline = Array.from(clients).some(
+          (other) =>
+            other.role === 'student' &&
+            other.ws.readyState === WebSocket.OPEN &&
+            String(other.studentCode || '').trim().toUpperCase() === departed
+        );
+        if (!stillOnline) {
+          syncRevisionWheelWithCodes([departed]);
+        }
+      }
       broadcastLabStatsByBranch();
     });
 
@@ -5939,6 +6165,16 @@ export function initLabWebSocket(server: HttpServer) {
       if (c.ws.readyState !== WebSocket.OPEN || c.isAlive === false) {
         clients.delete(c);
         try { c.ws.terminate(); } catch {}
+        if (c.role === 'student' && c.studentCode) {
+          const departed = String(c.studentCode).trim().toUpperCase();
+          const stillOnline = Array.from(clients).some(
+            (other) =>
+              other.role === 'student' &&
+              other.ws.readyState === WebSocket.OPEN &&
+              String(other.studentCode || '').trim().toUpperCase() === departed
+          );
+          if (!stillOnline) syncRevisionWheelWithCodes([departed]);
+        }
         broadcastLabStatsByBranch();
         return;
       }

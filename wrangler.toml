@@ -1,0 +1,18 @@
+name = "t-nagah"
+main = "cloudflare/worker.js"
+compatibility_date = "2025-09-15"
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/ws/*", "/share/*", "/health", "/pulse"]
+
+# Required Cloudflare Worker Secrets (Settings -> Variables and Secrets):
+#   FIREBASE_CLIENT_EMAIL  = Firebase Service Account client_email
+#   FIREBASE_PRIVATE_KEY   = Firebase Service Account private_key
+#   GEMINI_API_KEY         = Google Gemini API key for AI features
+#   SESSION_SECRET         = Strong random secret for signing auth sessions
+#
+# Optional:
+#   API_ORIGIN             = Leave EMPTY to run the full built-in Express backend directly on Cloudflare Workers!

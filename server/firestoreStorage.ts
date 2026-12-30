@@ -1,4 +1,4 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
@@ -72,7 +72,7 @@ function parseDotEnvFallback(): Record<string, string> {
 }
 
 function resolveServiceAccountCredentials(): { clientEmail: string; privateKey: string } | null {
-  if (cachedServiceAccountCreds !== undefined) return cachedServiceAccountCreds;
+  if (cachedServiceAccountCreds) return cachedServiceAccountCreds;
   try {
     const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
     if (rawJson) {
@@ -86,7 +86,7 @@ function resolveServiceAccountCredentials(): { clientEmail: string; privateKey: 
       }
     }
     const gacPath = (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim();
-    if (gacPath && fs.existsSync(gacPath)) {
+    if (gacPath && typeof fs.existsSync === 'function' && fs.existsSync(gacPath)) {
       const parsed = JSON.parse(fs.readFileSync(gacPath, 'utf-8'));
       if (parsed?.client_email && parsed?.private_key) {
         cachedServiceAccountCreds = {
@@ -112,7 +112,6 @@ function resolveServiceAccountCredentials(): { clientEmail: string; privateKey: 
   } catch (err) {
     console.warn('[FirestoreStorage] Failed to parse service account credentials:', err);
   }
-  cachedServiceAccountCreds = null;
   return null;
 }
 

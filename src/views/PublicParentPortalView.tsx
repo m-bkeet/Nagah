@@ -30,6 +30,7 @@ import { detectStudentGender, getPortalShellClass } from '../utils/portalThemeHe
 import { PlatformGuideModal } from '../components/PlatformGuideModal';
 import { buildFourSectionPresetData, printStandardizedPaperExam } from '../utils/examPrintHelper';
 import { buildRevisionBookletHtml, printHtmlAsA4Iframe, detectBookletPackForStudent, buildGradeMatchedPaperExamHtml } from '../utils/bookletPrintHelper';
+import { getPublicBaseUrl } from '../utils/urlHelper';
 
 interface ChildRecord extends Trainee {
   courseName: string;
@@ -1191,7 +1192,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 📱 روابط التحميل المباشرة:
 🤖 للأندرويد (Google Play): https://play.google.com/store/apps/details?id=com.nagah.center
 🍎 للأيفون (App Store): https://apps.apple.com/app/id164783389
-💻 لويندوز والكمبيوتر (PWA): ${window.location.origin}
+💻 لويندوز والكمبيوتر (PWA): ${getPublicBaseUrl()}
 
 سجّل دخول ابنك بكود الطالب واستمتع بتجربة تعلم ممتازة! ✨`;
 
@@ -1199,7 +1200,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       navigator.share({
         title: 'بوابة الطالب - مركز النجاح',
         text: shareText,
-        url: window.location.origin
+        url: getPublicBaseUrl()
       }).catch(() => {
         navigator.clipboard.writeText(shareText);
         showParentToast('📋 تم نسخ رابط ونص تحميل التطبيق بنجاح! يمكنك مشاركته مع العائلة والطلاب على واتساب وفيسبوك.', 'success');

@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build:static": "vite build",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node -e \"const fs=require('fs');fs.copyFileSync('dist/server.cjs','server.cjs.tmp');fs.renameSync('server.cjs.tmp','server.cjs')\" && esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js",
+    "build:worker": "node scripts/build-worker.mjs",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node -e \"const fs=require('fs');fs.copyFileSync('dist/server.cjs','server.cjs.tmp');fs.renameSync('server.cjs.tmp','server.cjs')\" && esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js && node scripts/build-worker.mjs",
     "start": "node server.cjs",
     "lint": "vite build --mode development --outDir .vite-lint-tmp && rm -rf .vite-lint-tmp"
   },

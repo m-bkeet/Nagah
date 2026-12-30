@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl" style="min-height: 100%; overflow-x: hidden; overflow-y: auto; background-color: #ffffff; color: #0f172a;">
+<html lang="ar" dir="rtl" style="min-height: 100%; overflow-x: hidden; overflow-y: auto; background-color: #f8fafc; color: #0f172a;">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
@@ -10,27 +10,27 @@
     <meta name="author" content="النجاح للتدريب والاستشارات" />
     <meta name="application-name" content="النجاح للتدريب والاستشارات" />
     <meta http-equiv="content-language" content="ar" />
-    <link rel="canonical" href="https://ngah.vercel.app/" />
-    <link rel="alternate" hreflang="ar" href="https://ngah.vercel.app/" />
-    <link rel="alternate" hreflang="x-default" href="https://ngah.vercel.app/" />
+    <link rel="canonical" href="https://t.nagah.workers.dev/" />
+    <link rel="alternate" hreflang="ar" href="https://t.nagah.workers.dev/" />
+    <link rel="alternate" hreflang="x-default" href="https://t.nagah.workers.dev/" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="ar_AR" />
     <meta property="og:locale:alternate" content="en_US" />
-    <meta property="og:url" content="https://ngah.vercel.app/" />
+    <meta property="og:url" content="https://t.nagah.workers.dev/" />
     <meta property="og:site_name" content="النجاح للتدريب والاستشارات" />
     <meta property="og:title" content="النجاح للتدريب والاستشارات" />
     <meta property="og:description" content="منصة النجاح للتدريب والاستشارات للتدريب وتكنولوجيا المعلومات ICT واللغات والاختبارات التفاعلية والشهادات الرقمية وبوابات الطلاب وأولياء الأمور والمدربين." />
-    <meta property="og:image" content="https://ngah.vercel.app/icon-512.png?v=2" />
+    <meta property="og:image" content="https://t.nagah.workers.dev/icon-512.png?v=2" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="512" />
     <meta property="og:image:height" content="512" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="النجاح للتدريب والاستشارات" />
     <meta name="twitter:description" content="منصة النجاح للتدريب والاستشارات للتدريب والاستشارات وتكنولوجيا المعلومات ICT والاختبارات التفاعلية والشهادات الرقمية." />
-    <meta name="twitter:image" content="https://ngah.vercel.app/icon-512.png?v=2" />
+    <meta name="twitter:image" content="https://t.nagah.workers.dev/icon-512.png?v=2" />
     <!-- Google Search Console verification tag -->
     <meta name="google-site-verification" content="Y99dbxFWK-y5Khic6Gp9XGVc45uXQGlU7Etq9VSQqUc" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f8fafc" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -163,7 +163,7 @@
             "مركز النجاح للتدريب والاستشارات",
             "منصة النجاح"
           ],
-          "url": "https://ngah.vercel.app/",
+          "url": "https://t.nagah.workers.dev/",
           "inLanguage": "ar"
         },
         {
@@ -175,14 +175,14 @@
             "النجاح بوك",
             "Nagah Training & Consulting"
           ],
-          "url": "https://ngah.vercel.app/",
+          "url": "https://t.nagah.workers.dev/",
           "logo": {
             "@type": "ImageObject",
-            "url": "https://ngah.vercel.app/icon-512.png?v=2",
+            "url": "https://t.nagah.workers.dev/icon-512.png?v=2",
             "width": 512,
             "height": 512
           },
-          "image": "https://ngah.vercel.app/icon-512.png?v=2",
+          "image": "https://t.nagah.workers.dev/icon-512.png?v=2",
           "description": "النجاح للتدريب والاستشارات — منصة تعليمية وتدريبية متكاملة تقدم دورات تكنولوجيا المعلومات ICT واللغات والاستشارات والاختبارات التفاعلية والشهادات الرقمية الموثقة للطلاب وأولياء الأمور والمدربين.",
           "availableLanguage": ["ar", "en"],
           "areaServed": {
@@ -204,29 +204,52 @@
     }
     </script>
   </head>
-  <body class="antialiased font-sans selection:bg-amber-500/30 selection:text-amber-800" style="min-height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0; padding: 0; background-color: #ffffff; color: #0f172a;">
+  <body class="antialiased font-sans selection:bg-amber-500/30 selection:text-amber-800" style="min-height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0; padding: 0; background-color: #f8fafc; color: #0f172a;">
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('nagah_theme_id') || 'light_mode';
+          var isDark = t === 'dark_mode' || t === 'night_charcoal_gold';
+          var bg = isDark ? '#0f172a' : '#f8fafc';
+          var fg = isDark ? '#f1f5f9' : '#0f172a';
+          document.documentElement.style.backgroundColor = bg;
+          document.documentElement.style.color = fg;
+          document.body.style.backgroundColor = bg;
+          document.body.style.color = fg;
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+            document.body.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+            document.body.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root">
-      <div id="nagah-initial-loader" style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #ffffff; color: #0f172a; font-family: 'Cairo', sans-serif; text-align: center; padding: 20px;">
-        <div style="width: 64px; height: 64px; border-radius: 20px; background: rgba(245, 158, 11, 0.15); border: 2px solid rgba(245, 158, 11, 0.4); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+      <div id="nagah-initial-loader" style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(160deg, #ffffff 0%, #f8fafc 55%, #eef2ff 100%); color: #0f172a; font-family: 'Cairo', sans-serif; text-align: center; padding: 20px;">
+        <div style="width: 64px; height: 64px; border-radius: 20px; background: rgba(245, 158, 11, 0.14); border: 2px solid rgba(245, 158, 11, 0.35); display: flex; align-items: center; justify-content: center; margin-bottom: 18px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);">
           <div style="width: 24px; height: 24px; border: 3px solid #f59e0b; border-top-color: transparent; border-radius: 50%; animation: nagahSpin 0.8s linear infinite;"></div>
         </div>
-        <h1 style="font-size: 20px; font-weight: 800; margin: 0 0 6px 0; color: #0f172a;">النجاح للتدريب والاستشارات</h1>
-        <p style="font-size: 13px; color: #b45309; font-weight: 700; margin: 0 0 6px 0;">منصة التدريب وتكنولوجيا المعلومات ICT واللغات والاستشارات</p>
-        <p style="font-size: 12px; color: #64748b; margin: 0 0 10px 0; max-width: 520px;">بوابات الطلاب وأولياء الأمور والمدربين، الاختبارات التفاعلية، الشهادات الرقمية الموثقة، والنجاح بوك — متاحة عبر الإنترنت للجميع.</p>
+        <h1 style="font-size: 20px; font-weight: 800; margin: 0 0 6px 0; color: inherit;">النجاح للتدريب والاستشارات</h1>
+        <p style="font-size: 13px; color: #b45309; font-weight: 700; margin: 0 0 6px 0;">جارٍ تجهيز الشاشة والبيانات...</p>
+        <p style="font-size: 12px; color: #64748b; margin: 0 0 10px 0; max-width: 520px;">بوابات الطلاب وأولياء الأمور والمدربين، الاختبارات التفاعلية، الشهادات الرقمية الموثقة، والنجاح بوك.</p>
         <nav aria-label="روابط البوابات" style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; font-size: 11px; margin-bottom: 10px;">
           <a href="/student-portal" style="color: #475569; text-decoration: none;">بوابة الطلاب</a>
           <a href="/parent-portal" style="color: #475569; text-decoration: none;">بوابة أولياء الأمور</a>
           <a href="/trainer-portal" style="color: #475569; text-decoration: none;">بوابة المدربين</a>
           <a href="/interactive-exam" style="color: #475569; text-decoration: none;">الاختبارات التفاعلية</a>
         </nav>
-        <div style="font-size: 11px; color: #94a3b8;">جاري التحميل...</div>
         <div id="nagah-troubleshoot" style="display: none; margin-top: 24px;">
-          <button onclick="nagahForceReload()" style="padding: 10px 20px; border-radius: 12px; background: #f59e0b; color: #000; font-weight: bold; border: none; cursor: pointer; font-family: 'Cairo', sans-serif; font-size: 14px;">
+          <button onclick="nagahForceReload()" style="padding: 10px 20px; border-radius: 12px; background: #f59e0b; color: #0f172a; font-weight: bold; border: none; cursor: pointer; font-family: 'Cairo', sans-serif; font-size: 14px;">
             تحديث المنصة الآن 🔄
           </button>
         </div>
         <style>
           @keyframes nagahSpin { to { transform: rotate(360deg); } }
+          html.dark #nagah-initial-loader { background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%) !important; color: #f1f5f9 !important; }
+          html.dark #nagah-initial-loader a { color: #cbd5e1 !important; }
+          html.dark #nagah-initial-loader p { color: #cbd5e1 !important; }
         </style>
       </div>
     </div>

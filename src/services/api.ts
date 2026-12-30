@@ -1,5 +1,6 @@
 import { cloudDb } from './cloudDatabase';
 import { offlineSyncQueue } from './offlineSyncQueue';
+import { resolvePlatformApiUrl, getPlatformApiFallbackUrl } from '../config/platformLinks';
 import {
   User,
   Branch,
@@ -42,7 +43,8 @@ const isRetiredEphemeralHost = (val: string) => {
     lower.includes('ais-dev-') ||
     lower.includes('ais-pre-') ||
     lower.includes('7wkppak7c63am6ebvulppu') ||
-    lower.includes('nagah-ms.Cloud.app')
+    lower.includes('nagah-ms.vercel.app') ||
+    lower.includes('nagah-ms.cloud.app')
   );
 };
 
@@ -56,11 +58,11 @@ const getApiBaseUrl = () => {
       /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
       /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
       /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host);
-    // Any web/LAN origin serving the SPA directly uses same-origin /api
+    // Any web/LAN origin serving the SPA directly uses same-origin /api unless an external backend is explicitly configured
     if (isPrivateLan || proto === 'http:' || proto === 'https:') {
       const rawEnv = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL;
       const cleanEnv = typeof rawEnv === 'string' ? rawEnv.trim() : '';
-      if (!cleanEnv || cleanEnv.startsWith('/') || isPrivateLan || host.includes('Cloud.app') || host.includes('netlify.app') || isRetiredEphemeralHost(cleanEnv)) {
+      if (!cleanEnv || cleanEnv.startsWith('/') || isPrivateLan || host.includes('vercel.app') || host.includes('netlify.app') || isRetiredEphemeralHost(cleanEnv)) {
         return '/api';
       }
     }
@@ -148,13 +150,41 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
     } catch {}
   }
 
-  const targetBase = BASE_URL;
+  const resolvedFromLinks = resolvePlatformApiUrl(endpoint);
+  const targetUrl =
+    resolvedFromLinks.startsWith('http://') || resolvedFromLinks.startsWith('https://')
+      ? resolvedFromLinks
+      : `${BASE_URL}${endpoint}`;
+
+  const sameOriginUrl = `${BASE_URL}${endpoint}`;
 
   try {
-    const response = await fetch(`${targetBase}${endpoint}`, {
-      ...options,
-      headers
-    });
+    let response: Response;
+    try {
+      response = await fetch(targetUrl, {
+        ...options,
+        headers
+      });
+    } catch (fetchErr: any) {
+      // If a custom/external API URL threw a network/CORS/Mixed-Content error, automatically fall back to same-origin /api
+      if (targetUrl !== sameOriginUrl) {
+        response = await fetch(sameOriginUrl, {
+          ...options,
+          headers
+        });
+      } else {
+        throw fetchErr;
+      }
+    }
+
+    const initialContentType = (response.headers.get('content-type') || '').toLowerCase();
+    const isHtmlSpaFallback = initialContentType.includes('text/html');
+    if (response.status === 405 || isHtmlSpaFallback) {
+      const fallbackUrl = getPlatformApiFallbackUrl(endpoint);
+      if (fallbackUrl && fallbackUrl !== targetUrl) {
+        response = await fetch(fallbackUrl, { ...options, headers });
+      }
+    }
 
     // Handle 429 Rate Limit / Resource Exhausted with exponential backoff retry
     if (response.status === 429 && retryCount < 3) {
@@ -167,6 +197,10 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
     const contentType = response.headers.get('content-type');
     const isJson = contentType && contentType.includes('application/json');
 
+    if (response.ok && contentType && contentType.toLowerCase().includes('text/html')) {
+      throw new Error('الخادم الوسيط أعاد صفحة HTML بدلاً من API JSON — تأكد من توجيه مسارات /api/* في Cloudflare Worker إلى الخادم الأصلي.');
+    }
+
     if (!response.ok) {
       if (
         response.status === 401 &&
@@ -177,6 +211,10 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
         !endpoint.includes('/auth/verify-trainer-passcode')
       ) {
         window.dispatchEvent(new CustomEvent('nagah_auth_expired'));
+      }
+
+      if (response.status === 405) {
+        throw new Error('خطأ 405 (Method Not Allowed): الخادم الوسيط أو Cloudflare Worker يرفض طلبات POST — يجب تمرير /api/* إلى السيرفر الأصلي.');
       }
 
       let errMsg = 'حدث خطأ في الاتصال بالخادم';
@@ -2393,12 +2431,26 @@ export const api = {
     });
   },
 
-  flushPendingSync: (keepalive = false) =>
-    request<{ success: boolean; flushed: string[]; failed: string[]; totalWrites: number }>('/system/flush-pending-sync', {
-      method: 'POST',
-      body: '{}',
-      ...(keepalive ? { keepalive: true } : {})
-    }),
+  flushPendingSync: async (keepalive = false) => {
+    if (typeof window !== 'undefined') {
+      const staffToken =
+        sessionStorage.getItem('success_v7_token') ||
+        localStorage.getItem('success_v7_token') ||
+        localStorage.getItem('token');
+      if (!staffToken) {
+        return { success: false, flushed: [], failed: [], totalWrites: 0 };
+      }
+    }
+    try {
+      return await request<{ success: boolean; flushed: string[]; failed: string[]; totalWrites: number }>('/system/flush-pending-sync', {
+        method: 'POST',
+        body: '{}',
+        ...(keepalive ? { keepalive: true } : {})
+      });
+    } catch {
+      return { success: false, flushed: [], failed: [], totalWrites: 0 };
+    }
+  },
 
   syncAllStudentPhotos: () =>
     request<{

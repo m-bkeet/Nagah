@@ -21,11 +21,16 @@ import {
 } from 'lucide-react';
 import { useCenter } from '../context/CenterContext';
 import {
-  DEFAULT_VERCEL_URL,
+  DEFAULT_CLOUD_URL,
   LIVE_LAB_SERVER_URL,
   getLiveLabServerUrl,
-  getVercelBaseUrl
+  getCloudBaseUrl
 } from '../utils/urlHelper';
+import {
+  getPlatformLinkSettings,
+  isLocalOrPrivateUrl,
+  isRetiredCloudHost
+} from '../config/platformLinks';
 import { buildNagahLabStudentBat } from '../utils/labBatGenerator';
 
 interface PortalsQuickMenuProps {
@@ -61,52 +66,49 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const resolveLanOrigin = (): string => {
+    const savedLinks = getPlatformLinkSettings();
+    const configuredLan = (savedLinks.lanBaseUrl || savedLinks.localBaseUrl || '').replace(/\/+$/, '');
     if (typeof window !== 'undefined') {
       const port = window.location.port || '3000';
       if (isPrivateLanIp(serverIp)) {
         return `http://${serverIp.trim()}:${port}`;
       }
+      if (configuredLan && !/127\.0\.0\.1|localhost/i.test(configuredLan)) {
+        return configuredLan;
+      }
       if (isPrivateLanIp(window.location.hostname)) {
         return window.location.origin.replace(/\/+$/, '');
       }
-      if (/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
-        return window.location.origin.replace(/\/+$/, '');
-      }
-      return getLiveLabServerUrl().replace(/\/+$/, '') || LIVE_LAB_SERVER_URL;
+      return configuredLan || getLiveLabServerUrl().replace(/\/+$/, '') || LIVE_LAB_SERVER_URL;
     }
-    return LIVE_LAB_SERVER_URL;
+    return configuredLan || LIVE_LAB_SERVER_URL;
+  };
+
+  const resolveSafeCloudOrigin = (): string => {
+    const savedLinks = getPlatformLinkSettings();
+    if (savedLinks.cloudBaseUrl && !isLocalOrPrivateUrl(savedLinks.cloudBaseUrl) && !isRetiredCloudHost(savedLinks.cloudBaseUrl)) {
+      return savedLinks.cloudBaseUrl.replace(/\/+$/, '');
+    }
+    const settingsDomain =
+      settings?.customDomain && !isLocalOrPrivateUrl(settings.customDomain) && !isRetiredCloudHost(settings.customDomain)
+        ? settings.customDomain.replace(/\/+$/, '')
+        : '';
+    if (settingsDomain) return settingsDomain;
+    return getCloudBaseUrl() || DEFAULT_CLOUD_URL;
   };
 
   const [platformOrigin, setPlatformOrigin] = useState<string>(() => resolveLanOrigin());
-
-  const [vercelDomain, setVercelDomain] = useState<string>(() => {
-    const settingsDomain =
-      settings?.customDomain && !settings.customDomain.includes('nagah-ms.Cloud.app')
-        ? settings.customDomain.replace(/\/+$/, '')
-        : '';
-    if (typeof window !== 'undefined') {
-      const resolved = getVercelBaseUrl();
-      if (resolved && !resolved.includes('nagah-ms.Cloud.app')) {
-        return resolved;
-      }
-    }
-    return settingsDomain || DEFAULT_VERCEL_URL;
-  });
+  const [cloudDomain, setCloudDomain] = useState<string>(() => resolveSafeCloudOrigin());
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    const syncDomains = () => {
       setPlatformOrigin(resolveLanOrigin());
-      const saved = localStorage.getItem('nagah_custom_vercel_url')?.trim();
-      if (saved && saved.includes('nagah-ms.Cloud.app')) {
-        localStorage.removeItem('nagah_custom_vercel_url');
-      }
-      if (window.location.origin.includes('Cloud.app') && !window.location.origin.includes('nagah-ms.Cloud.app')) {
-        setVercelDomain(window.location.origin.replace(/\/+$/, ''));
-      } else if (settings?.customDomain && !settings.customDomain.includes('nagah-ms.Cloud.app')) {
-        setVercelDomain(settings.customDomain.replace(/\/+$/, ''));
-      } else {
-        setVercelDomain(getVercelBaseUrl());
-      }
+      setCloudDomain(resolveSafeCloudOrigin());
+    };
+    syncDomains();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('nagah-links-updated', syncDomains);
+      return () => window.removeEventListener('nagah-links-updated', syncDomains);
     }
   }, [settings?.customDomain, serverIp]);
 
@@ -218,11 +220,21 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     }
   ];
 
-  const getBaseForMode = (mode: 'platform' | 'Cloud') =>
-    (mode === 'Cloud' ? vercelDomain : platformOrigin).replace(/\/+$/, '');
+  const isExternalSharePortal = (portalId: string) =>
+    ['parent_portal', 'student_portal', 'interactive_exam', 'student_registration', 'trainer_registration', 'public_home'].includes(portalId);
 
-  const getFullUrl = (portal: PortalItem, mode: 'platform' | 'Cloud') =>
-    `${getBaseForMode(mode)}${portal.queryPath}`;
+  const getBaseForMode = (mode: 'platform' | 'Cloud', forceCloud = false) =>
+    (forceCloud || mode === 'Cloud' ? cloudDomain : platformOrigin).replace(/\/+$/, '');
+
+  const getFullUrl = (portal: PortalItem, mode: 'platform' | 'Cloud', forceExternalCloud = false) => {
+    const mustUseCloud = forceExternalCloud || (mode === 'Cloud');
+    const base = getBaseForMode(mode, mustUseCloud);
+    // Guarantee external portals never leak 127.0.0.1 / localhost / 192.168.x.x on external sharing
+    if (forceExternalCloud && isLocalOrPrivateUrl(base)) {
+      return `${cloudDomain.replace(/\/+$/, '')}${portal.queryPath}`;
+    }
+    return `${base}${portal.queryPath}`;
+  };
 
   const copyText = async (text: string, key: string, toastMsg: string) => {
     try {
@@ -248,9 +260,9 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
   };
 
   const handleCopyUrl = async (portal: PortalItem, specificMode?: 'platform' | 'Cloud') => {
-    const targetMode = specificMode || domainMode;
-    const url = getFullUrl(portal, targetMode);
-    const modeLabel = targetMode === 'Cloud' ? 'Cloud' : 'السيرفر المباشر';
+    const targetMode = specificMode || (isExternalSharePortal(portal.id) ? 'Cloud' : domainMode);
+    const url = getFullUrl(portal, targetMode, isExternalSharePortal(portal.id) && targetMode === 'Cloud');
+    const modeLabel = targetMode === 'Cloud' ? 'وضع السحابة' : 'الوضع المحلي';
     await copyText(url, `${portal.id}-${targetMode}`, `تم نسخ رابط "${portal.title}" (${modeLabel}) بنجاح!`);
   };
 
@@ -260,7 +272,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
   };
 
   const handleShareWhatsApp = (portal: PortalItem) => {
-    const url = getFullUrl(portal, domainMode);
+    // External WhatsApp sharing ALWAYS uses public Cloud URL (never 127.0.0.1 / localhost / 192.168.x.x)
+    const url = getFullUrl(portal, 'Cloud', true);
     const centerName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
     const message = encodeURIComponent(
       `🌟 *${centerName}*\n\n` +
@@ -268,16 +281,21 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       `${portal.subtitle}\n\n` +
       `🔗 *رابط الدخول المباشر:*\n${url}`
     );
-    window.open(`https://api.whatsapp.com/send?text=${message}`, '_blank');
+    const a = document.createElement('a');
+    a.href = `https://api.whatsapp.com/send?text=${message}`;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   const handleCopyAllLinks = async () => {
     const centerName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
-    const modeTitle = domainMode === 'Cloud' ? 'Cloud' : 'المنصة المباشرة';
-    let text = `🌟 *دليل روابط وبوابات ${centerName} (${modeTitle})* 🌟\n\n`;
+    let text = `🌟 *دليل روابط وبوابات ${centerName} (وضع السحابة)* 🌟\n\n`;
     portals.forEach((p, index) => {
       text += `${index + 1}️⃣ *${p.title}*\n`;
-      text += `🔗 ${getFullUrl(p, domainMode)}\n\n`;
+      text += `🔗 ${getFullUrl(p, 'Cloud', true)}\n\n`;
     });
     text += `✨ تم إعداد هذه الروابط لتسهيل الوصول المباشر لكافة بوابات المركز.`;
     await copyText(text, 'all-links', 'تم نسخ دليل جميع الروابط بالكامل بنجاح!');
@@ -410,7 +428,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>الشبكة المحلية (LAN)</span>
+            <span>الوضع المحلي</span>
           </button>
 
           <button
@@ -423,7 +441,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>رابط فيرسل (أونلاين)</span>
+            <span>وضع السحابة</span>
           </button>
         </div>
       </div>

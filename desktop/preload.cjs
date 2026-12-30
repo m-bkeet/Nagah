@@ -12,7 +12,10 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   restartLocalServer: () => ipcRenderer.invoke('nagah:restart-local-server'),
   copyText: (text) => ipcRenderer.invoke('nagah:copy-text', text),
   copyLabUrl: () => ipcRenderer.invoke('nagah:copy-lab-url'),
+  getAppVersion: () => ipcRenderer.invoke('nagah:get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('nagah:check-for-updates'),
+  checkForUpdatesSilent: () => ipcRenderer.invoke('nagah:check-for-updates-silent'),
+  startUpdate: (downloadUrl) => ipcRenderer.invoke('nagah:start-update', downloadUrl),
   getReleaseStatus: () => ipcRenderer.invoke('nagah:get-release-status'),
   onUpdateProgress: (cb) => {
     const handler = (_event, payload) => {

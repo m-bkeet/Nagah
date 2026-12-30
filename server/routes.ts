@@ -1,4 +1,4 @@
-﻿import {
+import {
   authMiddleware,
   requireAuth,
   requireRole,
@@ -57,6 +57,7 @@ import {
   getLabConnectedStudents,
   clearLabConnectedStudents,
   evictLabStudentByCode,
+  syncRevisionWheelWithCodes,
   getLabWsStats,
   registerNagahHootStateChangeHook,
   registerExamProgressHandler,
@@ -12291,6 +12292,73 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       });
     } catch {}
 
+    // Automatically award achievement badges & trophy for high / full / top scores (NO self-issued certificates; certificates remain teacher/admin-only)
+    const earnedBadges: any[] = [];
+    let isTopScore = false;
+    try {
+      const sameExamResults = (db.getData().examResults || []).filter((r: any) => String(r?.examId) === String(exam.id));
+      const maxPrevPct = sameExamResults.reduce((mx: number, r: any) => Math.max(mx, Number(r?.percentage || 0)), 0);
+      isTopScore = passed && percentage > 0 && percentage >= maxPrevPct;
+
+      if (student?.id && passed) {
+        if (!Array.isArray(db.getData().badges)) db.getData().badges = [];
+        const badgesList = db.getData().badges;
+        const isPerfect = percentage >= 100 || (totalMarks > 0 && earnedScore >= totalMarks);
+        const badgeSpec = isPerfect
+          ? {
+              id: `badge-exam-trophy-perfect-${exam.id}-${student.id}`,
+              title: `كأس الدرجة النهائية (100%) — ${exam.title}`,
+              icon: '🏆',
+              category: 'exam_trophy'
+            }
+          : isTopScore && percentage >= 85
+          ? {
+              id: `badge-exam-trophy-top-${exam.id}-${student.id}`,
+              title: `كأس الأعلى درجة — ${exam.title}`,
+              icon: '👑',
+              category: 'exam_trophy'
+            }
+          : percentage >= 90
+          ? {
+              id: `badge-exam-gold-${exam.id}-${student.id}`,
+              title: `وسام التفوق الذهبي (${percentage}%) — ${exam.title}`,
+              icon: '🥇',
+              category: 'exam_badge'
+            }
+          : percentage >= 80
+          ? {
+              id: `badge-exam-silver-${exam.id}-${student.id}`,
+              title: `وسام الإنجاز المتميز (${percentage}%) — ${exam.title}`,
+              icon: '🥈',
+              category: 'exam_badge'
+            }
+          : null;
+
+        if (badgeSpec) {
+          const alreadyHas = badgesList.some((b: any) => b?.id === badgeSpec.id);
+          const badgeEntry: any = {
+            id: badgeSpec.id,
+            traineeId: student.id,
+            traineeCode: studentCode,
+            traineeName: studentFullName,
+            title: badgeSpec.title,
+            description: `مُنح تلقائياً لإنجاز اختبار "${exam.title}" بدرجة ${earnedScore}/${totalMarks} (${percentage}%).`,
+            icon: badgeSpec.icon,
+            category: badgeSpec.category,
+            examId: exam.id,
+            branchId: student.branchId || exam.branchId || 'branch-1',
+            awardedAt: new Date().toISOString(),
+            awardedBy: 'نظام التقييم التفاعلي'
+          };
+          if (!alreadyHas) {
+            badgesList.unshift(badgeEntry);
+            db.markCollectionsDirty(['badges']).catch(() => {});
+          }
+          earnedBadges.push(badgeEntry);
+        }
+      }
+    } catch {}
+
     res.json({
       success: true,
       result: newResult,
@@ -12300,6 +12368,8 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
       percentage,
       rating,
       passed,
+      isTopScore,
+      earnedBadges,
       answerReview,
       traineeName: studentFullName,
       traineeCode: studentCode
@@ -16726,12 +16796,20 @@ apiRouter.post('/devices/clear-all', requireRole(STAFF_ROLES), async (req: Reque
   recentPulseStudents.clear();
   labRecentLoginAtCache.clear();
   clearLabConnectedStudents();
+  activeLabWheel = null;
+  labCloudLocalWheelClearedAt = resetTs;
+  applyRevisionTrainerAction('revision:close', {});
+  broadcastLabEvent('lab:wheel', null);
   db.saveLocalOnly().catch(() => {});
   if (shouldSyncLabToCloud()) {
     await patchLabCloudState((state) => {
       state.devices = [];
       state.recentPulseStudents = [];
       state.lastResetAt = resetTs;
+      state.activeWheel = null;
+      state.activeWheelUpdatedAt = resetTs;
+      state.revisionState = { isActive: false, roomId: '', stage: 'idle', phase: 'idle', wheelStudents: [], spotlightStudent: null, question: null, updatedAt: resetTs };
+      state.revisionStateUpdatedAt = resetTs;
       if (!state.leftStudents || typeof state.leftStudents !== 'object') state.leftStudents = {};
       labLeftStudentsCache.forEach((ts, code) => {
         if (ts >= resetTs) state.leftStudents![code] = ts;
@@ -16780,15 +16858,34 @@ apiRouter.post('/agent/leave', async (req: Request, res: Response) => {
     labRecentLoginAtCache.delete(c);
     labLeftStudentsCache.set(c, leaveTs);
   });
+  if (leftCodes.size > 0) {
+    syncRevisionWheelWithCodes(Array.from(leftCodes));
+    if (activeLabWheel && Array.isArray(activeLabWheel.items)) {
+      const remainingItems = activeLabWheel.items.filter(
+        (it: any) => !leftCodes.has(String(it?.id || it?.code || '').trim().toUpperCase())
+      );
+      if (remainingItems.length === 0) {
+        activeLabWheel = null;
+        labCloudLocalWheelClearedAt = leaveTs;
+        broadcastLabEvent('lab:wheel', null);
+      } else if (remainingItems.length !== activeLabWheel.items.length) {
+        activeLabWheel = { ...activeLabWheel, items: remainingItems, updatedAt: leaveTs };
+        broadcastLabEvent('lab:wheel', activeLabWheel);
+      }
+    }
+  }
   if (changed) {
     db.saveLocalOnly().catch(() => {});
   }
   if (shouldSyncLabToCloud()) {
+    const wheelSnap = activeLabWheel;
     await patchLabCloudState((state) => {
       if (!state.leftStudents || typeof state.leftStudents !== 'object') state.leftStudents = {};
       leftCodes.forEach((c) => {
         state.leftStudents![c] = leaveTs;
       });
+      state.activeWheel = wheelSnap;
+      state.activeWheelUpdatedAt = leaveTs;
       state.devices = (state.devices || []).map((dev: any) => {
         const matchDevice = deviceId && (dev.deviceId === deviceId || dev.id === deviceId);
         const matchTrainee =
@@ -18428,6 +18525,20 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
       allowedTraineeIds: [acc.id],
       fullName: acc.visitorName ? `${acc.visitorName} (دخول مؤقت)` : `${acc.label} [مؤقت]`
     });
+    const tempStudentProfile = {
+      id: acc.id,
+      code: acc.code,
+      fullName: acc.visitorName || acc.label,
+      courseName: acc.lectureTitle || 'دورة تجريبية مؤقتة — منصة النجاح',
+      groupName: acc.groupName || acc.labName || 'TEMP-ACCESS',
+      branchId: acc.branchId,
+      points: 0,
+      totalPoints: 0,
+      remainingAmount: 0,
+      paidAmount: 0,
+      feeAmount: 0,
+      isSandboxTest: true
+    };
     return res.json({
       success: true,
       isSandboxTest: true,
@@ -18443,20 +18554,8 @@ apiRouter.post('/student/login', portalAuthRateLimiter, async (req: Request, res
         expiresAt: acc.expiresAt,
         isSandbox: acc.isSandbox
       },
-      trainee: {
-        id: acc.id,
-        code: acc.code,
-        fullName: acc.visitorName || acc.label,
-        courseName: acc.lectureTitle || 'دورة تجريبية مؤقتة — منصة النجاح',
-        groupName: acc.groupName || acc.labName || 'TEMP-ACCESS',
-        branchId: acc.branchId,
-        points: 0,
-        totalPoints: 0,
-        remainingAmount: 0,
-        paidAmount: 0,
-        feeAmount: 0,
-        isSandboxTest: true
-      },
+      student: tempStudentProfile,
+      trainee: tempStudentProfile,
       group: acc.groupId ? { id: acc.groupId, name: acc.groupName || acc.labName } : null,
       course: null,
       attendance: [],
@@ -22944,6 +23043,24 @@ apiRouter.post('/lab/wheel/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async
     labCloudLocalWheelClearedAt = now;
     // Emit immediately to all connected WebSocket screens so Firestore latency/quota never stalls closing
     broadcastLabEvent('lab:wheel', null);
+    const activeScreen = getLabScreenState();
+    if (activeScreen?.isSharing) {
+      broadcastLabEvent('lab:screen_state', { ...activeScreen, updatedAt: now }, 'student');
+      const cachedFrame = getLabLatestScreenFrame();
+      if (cachedFrame) {
+        broadcastLabEvent(
+          'lab:screen_frame',
+          {
+            frame: cachedFrame,
+            sourceType: activeScreen.sourceType,
+            slideIndex: activeScreen.slideIndex,
+            totalSlides: activeScreen.totalSlides,
+            restoreFromWheel: true
+          },
+          'student'
+        );
+      }
+    }
     if (shouldSyncLabToCloud()) {
       void patchLabCloudState((state) => {
         state.activeWheel = null;

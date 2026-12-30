@@ -173,6 +173,51 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number>(1800); // 30 mins default
   const [startTime, setStartTime] = useState<number>(0);
   const [confirmUnansweredOpen, setConfirmUnansweredOpen] = useState<boolean>(false);
+  const [offlineSyncState, setOfflineSyncState] = useState<'synced' | 'queued' | 'syncing'>('synced');
+  const [examCachedOffline, setExamCachedOffline] = useState<boolean>(false);
+
+  // Automatic background sync for offline exam attempts when mobile reconnects to internet
+  useEffect(() => {
+    const PENDING_EXAM_SYNC_KEY = 'nagah_pending_exam_submissions_v1';
+    const flushPendingExamSubmissions = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const raw = localStorage.getItem(PENDING_EXAM_SYNC_KEY);
+        if (!raw) return;
+        const queue = JSON.parse(raw);
+        if (!Array.isArray(queue) || queue.length === 0) return;
+        setOfflineSyncState('syncing');
+        const remaining: any[] = [];
+        let syncedCount = 0;
+        for (const item of queue) {
+          try {
+            const res = await api.submitPublicExam(item.examId, item.payload);
+            if (res && res.success) {
+              syncedCount++;
+            } else {
+              remaining.push(item);
+            }
+          } catch {
+            remaining.push(item);
+          }
+        }
+        if (remaining.length === 0) {
+          localStorage.removeItem(PENDING_EXAM_SYNC_KEY);
+          setOfflineSyncState('synced');
+          if (syncedCount > 0) {
+            showExamToast(`✅ تمت مزامنة ${syncedCount} محاولة اختبار محفوظة محلياً مع الخادم تلقائياً!`, 'success');
+          }
+        } else {
+          localStorage.setItem(PENDING_EXAM_SYNC_KEY, JSON.stringify(remaining));
+          setOfflineSyncState('queued');
+        }
+      } catch {}
+    };
+
+    flushPendingExamSubmissions();
+    window.addEventListener('online', flushPendingExamSubmissions);
+    return () => window.removeEventListener('online', flushPendingExamSubmissions);
+  }, []);
   const [shuffleActiveBadge, setShuffleActiveBadge] = useState<boolean>(false);
   // Display mode: 'paper' = full official printable sheet, 'step' = one question at a time
   const [examViewMode, setExamViewMode] = useState<'paper' | 'step'>('paper');
@@ -456,7 +501,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       passingMarks: 30,
       icon: '⚡',
       badge: 'تحدي مباشر',
-      description: 'مسابقة حية للمتدربين لقياس سرعة البديهة والمهارات التقنية مع إصدار شهادة فورية.'
+      description: 'مسابقة حية للمتدربين لقياس سرعة البديهة والمهارات التقنية مع أوسمة وكؤوس فورية وتصحيح لحظي.'
     }
   ];
 
@@ -649,7 +694,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           };
 
           // Persist sanitized questions + sealed answer keys locally for instant offline submit & next load
-          saveOfflineExamBundle(mergedExam, enrichedQuestions).catch(() => {});
+          saveOfflineExamBundle(mergedExam, enrichedQuestions)
+            .then(() => setExamCachedOffline(true))
+            .catch(() => {});
 
           const safeQuestionsForState = enrichedQuestions.map((q: any) => {
             if (isPreviewMode) return q;
@@ -1458,10 +1505,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         } catch (e) {}
       }
 
-      // 2. Sync asynchronously to server & cloud (or enqueue in Quota Gateway Outbox if offline/429/503)
+      // 2. Sync asynchronously to server & cloud (or queue locally for automatic sync on reconnect)
+      setOfflineSyncState('syncing');
       api.submitPublicExam(examId, submitPayload)
         .then((srvRes: any) => {
           if (srvRes && srvRes.success) {
+            setOfflineSyncState('synced');
             const srvRev = Array.isArray(srvRes.answerReview) ? srvRes.answerReview : [];
             const emptySrvKeys =
               Number(srvRes.score) === 0 &&
@@ -1469,11 +1518,22 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               srvRev.every((rv: any) => !String(rv?.correctAnswer || '').trim() && !Array.isArray(rv?.keywords));
             if (!emptySrvKeys) {
               persistSubmittedExamLocally(srvRes);
-              setSubmissionResult((prev: any) => (prev ? srvRes : prev));
+              setSubmissionResult((prev: any) => (prev ? { ...prev, ...srvRes } : prev));
             }
           }
         })
         .catch(() => {
+          setOfflineSyncState('queued');
+          try {
+            const PENDING_EXAM_SYNC_KEY = 'nagah_pending_exam_submissions_v1';
+            const existingRaw = localStorage.getItem(PENDING_EXAM_SYNC_KEY);
+            const existingQueue = existingRaw ? JSON.parse(existingRaw) : [];
+            const nextQueue = Array.isArray(existingQueue)
+              ? existingQueue.filter((q: any) => !(q?.examId === examId && q?.payload?.traineeCode === submitPayload.traineeCode))
+              : [];
+            nextQueue.push({ examId, payload: submitPayload, queuedAt: new Date().toISOString() });
+            localStorage.setItem(PENDING_EXAM_SYNC_KEY, JSON.stringify(nextQueue.slice(-20)));
+          } catch {}
           enqueueQuotaItem({
             endpoint: `/api/public/exams/${encodeURIComponent(examId)}/submit`,
             method: 'POST',
@@ -1482,7 +1542,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             priority: 'high',
             studentCode: submitPayload.traineeCode || undefined
           });
-          showExamToast('✅ تم تصحيح اختبارك وحفظ الدرجة محلياً فوراً — سيتم رفعها للسحابة تلقائياً!', 'info');
+          showExamToast('✅ تم تصحيح اختبارك وحفظ الدرجة محلياً فوراً — ستتم المزامنة تلقائياً عند توفر الاتصال!', 'info');
         });
       return;
     }
@@ -1587,9 +1647,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     }
   };
 
-  // Unified, Harmonious Theme Styles (NO white patches on dark background!)
+  // Unified, Harmonious Theme Styles (balanced soft slate, no stark black flash)
   const containerClasses = isDarkMode
-    ? 'dark bg-slate-950 text-slate-100'
+    ? 'dark bg-slate-900 text-slate-100'
     : 'bg-slate-50 text-slate-900';
 
   const cardClasses = isDarkMode
@@ -3221,6 +3281,110 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               </p>
             </div>
           </div>
+
+          {/* Automatic Trophy & Achievement Badges (No self-issued student certificates) */}
+          {(() => {
+            const pct = Number(submissionResult.percentage || 0);
+            const isPerfect = pct >= 100 || (Number(submissionResult.totalMarks) > 0 && Number(submissionResult.score) >= Number(submissionResult.totalMarks));
+            const isTop = Boolean(submissionResult.isTopScore);
+            const br = submissionResult.behavioralReport || submissionResult.result?.behavioralReport;
+            const autoAwards: { icon: string; title: string; subtitle: string; tone: string }[] = [];
+
+            if (isPerfect) {
+              autoAwards.push({
+                icon: '🏆',
+                title: 'كأس الدرجة النهائية (100%)',
+                subtitle: 'أداء مثالي بلا أخطاء',
+                tone: 'bg-gradient-to-br from-amber-50 to-yellow-100 dark:from-amber-950/50 dark:to-yellow-900/30 border-amber-400 text-amber-900 dark:text-amber-200'
+              });
+            }
+            if (isTop && !isPerfect) {
+              autoAwards.push({
+                icon: '👑',
+                title: 'كأس الأعلى درجة في الاختبار',
+                subtitle: 'المركز الأول على مستوى المجموعة',
+                tone: 'bg-gradient-to-br from-amber-50 to-orange-100 dark:from-amber-950/50 dark:to-orange-900/30 border-amber-400 text-amber-900 dark:text-amber-200'
+              });
+            }
+            if (pct >= 90) {
+              autoAwards.push({
+                icon: '🥇',
+                title: 'وسام التفوق الذهبي',
+                subtitle: 'تجاوز نسبة 90% بامتياز',
+                tone: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+              });
+            } else if (pct >= 80) {
+              autoAwards.push({
+                icon: '🥈',
+                title: 'وسام الإنجاز المتميز',
+                subtitle: 'تجاوز نسبة 80% بنجاح',
+                tone: 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-700 text-sky-900 dark:text-sky-200'
+              });
+            } else if (submissionResult.passed) {
+              autoAwards.push({
+                icon: '⭐',
+                title: 'وسام اجتياز الاختبار',
+                subtitle: 'إتمام الاختبار بنجاح',
+                tone: 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 text-indigo-900 dark:text-indigo-200'
+              });
+            }
+            if (br && Number(br.intuitionScore) >= 85 && Number(br.focusWarnings || 0) === 0) {
+              autoAwards.push({
+                icon: '⚡',
+                title: 'وسام سرعة البديهة والتركيز',
+                subtitle: 'تركيز كامل بدون تشتت',
+                tone: 'bg-purple-50 dark:bg-purple-950/40 border-purple-300 dark:border-purple-700 text-purple-900 dark:text-purple-200'
+              });
+            }
+
+            return (
+              <div className="space-y-2.5">
+                {autoAwards.length > 0 && (
+                  <div className={`p-4 rounded-2xl border space-y-2.5 ${isDarkMode ? 'bg-slate-800/70 border-amber-500/30' : 'bg-amber-50/50 border-amber-200'}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                        <Award className="w-4 h-4 text-amber-500" />
+                        <span>الأوسمة والكؤوس المكتسبة تلقائياً</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                        +{autoAwards.length} إنجاز
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {autoAwards.map((aw, idx) => (
+                        <div key={idx} className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${aw.tone}`}>
+                          <span className="text-2xl shrink-0">{aw.icon}</span>
+                          <div className="min-w-0 text-right">
+                            <p className="text-xs font-black truncate">{aw.title}</p>
+                            <p className="text-[10px] opacity-80 truncate">{aw.subtitle}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className={`px-3.5 py-2.5 rounded-xl border text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 ${
+                  offlineSyncState === 'queued'
+                    ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}>
+                  <span>
+                    {offlineSyncState === 'queued'
+                      ? '💾 محفوظة محلياً على جهازك — ستتم المزامنة مع الخادم تلقائياً فور عودة الاتصال.'
+                      : offlineSyncState === 'syncing'
+                      ? '🔄 جاري مزامنة النتيجة مع الخادم...'
+                      : examCachedOffline
+                      ? '✅ تم حفظ الاختبار محلياً ومزامنة نتيجتك بنجاح.'
+                      : '✅ تم رصد النتيجة والأوسمة في سجلك بنجاح.'}
+                  </span>
+                  <span className="text-[10px] opacity-80">
+                    شهادات التقدير الرسمية تُصدر عبر المعلم / الإدارة فقط.
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Behavioral, Speed & Intuition Report Card */}
           {(submissionResult.behavioralReport || submissionResult.result?.behavioralReport) && (() => {

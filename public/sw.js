@@ -56,10 +56,19 @@ const PRECACHE_ASSETS = [
   '/favicon.ico?v=3'
 ];
 
+function isPreviewOrigin() {
+  try {
+    const host = (self.location && self.location.hostname ? self.location.hostname : '').toLowerCase();
+    return host.includes('ais-dev-') || host.includes('ais-pre-');
+  } catch {
+    return false;
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS);
+      return Promise.allSettled(PRECACHE_ASSETS.map((url) => cache.add(url)));
     }).then(() => self.skipWaiting())
   );
 });
@@ -199,7 +208,7 @@ self.addEventListener('fetch', (event) => {
                   safeCachePut(event.request, networkResponse);
                 }
               })
-              .catch(());
+              .catch(() => {});
             return cachedResponse;
           }
           return fetch(event.request)

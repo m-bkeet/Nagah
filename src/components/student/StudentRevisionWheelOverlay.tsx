@@ -226,9 +226,35 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
 
   return (
     <div
-      className="fixed inset-0 z-[260] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[260] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center gap-4 p-3 sm:p-5 overflow-y-auto"
       dir="rtl"
     >
+      {/* RIGHT WIDE-SCREEN PROGRESS SIDEBAR (Auto-hidden on < xl) */}
+      {arenaState?.groupProgress && (
+        <aside className="hidden xl:flex flex-col gap-3 w-64 shrink-0 bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-700/60 rounded-3xl p-4 shadow-2xl">
+          <div className="text-xs font-black text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+            <Trophy className="w-4 h-4 text-amber-500" />
+            <span>مستوى تقدم المجموعة</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-1">
+            <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">إجمالي النقاط التراكمي للمجموعة</div>
+            <div className="text-2xl font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+              {Number(arenaState.groupProgress.groupTotalPoints || 0)} ⭐
+            </div>
+          </div>
+          <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-1">
+            <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">مكاسب المجموعة اليوم</div>
+            <div className="text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+              +{Number(arenaState.groupProgress.todayTotalPoints || 0)} نقطة
+            </div>
+          </div>
+          {arenaState.groupProgress.leaderName && (
+            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-black text-amber-900 dark:text-amber-200">
+              🥇 المتصدر: {arenaState.groupProgress.leaderName} ({Number(arenaState.groupProgress.leaderPoints || 0)})
+            </div>
+          )}
+        </aside>
+      )}
       {/* Floating Balloons Celebration on Peer Rescue Success */}
       {showRescueBalloons && (
         <div className="pointer-events-none fixed inset-0 overflow-hidden z-[270]">
@@ -586,6 +612,18 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       {question.type === 'mcq' ? 'اختيار من متعدد' : 'صح وخطأ'}
                     </span>
 
+                    {phase === 'question_spotlight' && Number(arenaState?.questionCountdownSec || 0) > 0 && (
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-xs font-black tabular-nums border ${
+                          Number(arenaState.questionCountdownSec) <= 5
+                            ? 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 animate-pulse'
+                            : 'bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                        }`}
+                      >
+                        ⏱️ {arenaState.questionCountdownSec} ث
+                      </span>
+                    )}
+
                     {question.textAr && (
                       <button
                         type="button"
@@ -685,14 +723,14 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                         : rawOptionsAr[idx] || canonicalOpt
                       : canonicalOpt;
 
+                  const isRoundRevealed = phase === 'spotlight_correct' || phase === 'round_summary';
                   const isWinnerReveal =
                     phase === 'spotlight_correct' &&
                     String(canonicalOpt).trim().toLowerCase() === String(question.correctAnswer || '').trim().toLowerCase();
 
-                  const isMyRescueCorrect =
-                    Boolean(myRescueEntry) && myRescueEntry.answer === canonicalOpt && myRescueEntry.isCorrect;
-                  const isMyRescueWrong =
-                    Boolean(myRescueEntry) && myRescueEntry.answer === canonicalOpt && !myRescueEntry.isCorrect;
+                  const isMyRescueSelected = Boolean(myRescueEntry) && myRescueEntry.answer === canonicalOpt;
+                  const isMyRescueCorrect = isRoundRevealed && isMyRescueSelected && myRescueEntry.isCorrect;
+                  const isMyRescueWrong = isRoundRevealed && isMyRescueSelected && !myRescueEntry.isCorrect;
                   const isSpotWin = isWinnerReveal && isMeSpotlight && spotlightAnswerStr === canonicalOpt;
 
                   let btnStyle =
@@ -702,6 +740,9 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                     btnStyle = 'bg-emerald-600 border-emerald-500 text-white shadow-lg';
                   } else if (isMyRescueWrong) {
                     btnStyle = 'bg-rose-600 border-rose-500 text-white';
+                  } else if (isMyRescueSelected) {
+                    // Anti-cheat: keep card styling neutral before reveal, only show subtle dot
+                    btnStyle = 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white cursor-not-allowed';
                   } else if (!canAnswerNow) {
                     btnStyle =
                       'bg-slate-100/80 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 opacity-80 cursor-not-allowed';
@@ -713,10 +754,16 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       type="button"
                       disabled={!canAnswerNow}
                       onClick={() => handleOptionClick(canonicalOpt)}
-                      className={`p-3.5 sm:p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-between gap-2 ${
+                      className={`relative p-3.5 sm:p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-between gap-2 ${
                         activeLang === 'ar' ? 'text-right' : 'text-left'
                       } ${canAnswerNow ? 'cursor-pointer active:scale-[0.98]' : ''} ${btnStyle}`}
                     >
+                      {isMyRescueSelected && !isRoundRevealed && (
+                        <span
+                          className="w-2 h-2 rounded-full bg-indigo-500 dark:bg-indigo-300 shrink-0"
+                          aria-label="اختيارك مسجل بسرية"
+                        />
+                      )}
                       <span className="flex items-start gap-1.5 min-w-0 flex-1 text-start">
                         {!canAnswerNow && !isWinnerReveal && !myRescueEntry && (
                           <Lock className="w-3.5 h-3.5 opacity-60 shrink-0 mt-1" />
@@ -744,6 +791,35 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
           )}
         </div>
       </div>
+
+      {/* LEFT WIDE-SCREEN PROGRESS SIDEBAR (Auto-hidden on < xl) */}
+      {arenaState?.groupProgress && (
+        <aside className="hidden xl:flex flex-col gap-3 w-64 shrink-0 bg-white dark:bg-slate-900 border-2 border-amber-200 dark:border-amber-700/60 rounded-3xl p-4 shadow-2xl">
+          <div className="text-xs font-black text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 text-amber-500" />
+            <span>ترتيب البطل وموقفه</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1">
+            <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">الترتيب الحالي بالمجموعة</div>
+            <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
+              {arenaState.groupProgress.studentRank
+                ? `#${arenaState.groupProgress.studentRank} من ${arenaState.groupProgress.totalRankedStudents}`
+                : 'بانتظار التقييم'}
+            </div>
+          </div>
+          <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-1">
+            <div className="text-[11px] font-bold text-amber-800 dark:text-amber-200">الفارق عن المركز الأول</div>
+            <div className="text-xl font-black text-amber-700 dark:text-amber-300 tabular-nums">
+              {Number(arenaState.groupProgress.gapToFirst || 0) === 0
+                ? 'في الصدارة! 👑'
+                : `${Number(arenaState.groupProgress.gapToFirst)} نقطة`}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-black text-emerald-800 dark:text-emerald-200">
+            تقدم البطل اليوم: +{Number(arenaState.groupProgress.studentTodayPoints || 0)} نقطة
+          </div>
+        </aside>
+      )}
     </div>
   );
 };

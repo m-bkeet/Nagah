@@ -108,9 +108,14 @@ import { hasPermission } from './utils/permissions';
 import { ShieldAlert, LayoutDashboard, Loader2 } from 'lucide-react';
 
 const ViewLoadingFallback = () => (
-  <div className="flex flex-col items-center justify-center min-h-[50vh] p-6 text-slate-500 animate-fadeIn">
-    <Loader2 className="w-8 h-8 text-amber-500 animate-spin mb-3" />
-    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">جارٍ تجهيز الشاشة والبيانات...</span>
+  <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center p-6 bg-gradient-to-br from-white via-slate-50/40 to-amber-50/35 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 text-slate-700 dark:text-slate-200 transition-colors animate-fadeIn">
+    <div className="flex flex-col items-center gap-3 px-7 py-6 rounded-3xl bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shadow-lg backdrop-blur-md">
+      <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-amber-500 animate-spin" />
+      </div>
+      <span className="text-sm font-black text-slate-800 dark:text-slate-100">جارٍ تجهيز الشاشة والبيانات...</span>
+      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">النجاح للتدريب والاستشارات</span>
+    </div>
   </div>
 );
 
@@ -629,9 +634,11 @@ const AppContent: React.FC = () => {
   // Authentication check
   if (isLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-white dark:bg-slate-950 text-slate-900 dark:text-white gap-4">
-        <div className="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-semibold tracking-wider text-amber-600 dark:text-amber-300">جاري تحميل نظام النجاح...</p>
+      <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-gradient-to-br from-white via-slate-50/40 to-amber-50/35 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 text-slate-900 dark:text-slate-100 gap-4">
+        <div className="flex flex-col items-center gap-3 px-7 py-6 rounded-3xl bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shadow-lg">
+          <div className="w-11 h-11 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
+          <p className="text-sm font-black tracking-wide text-slate-800 dark:text-amber-300">جارٍ تجهيز الشاشة والبيانات...</p>
+        </div>
       </div>
     );
   }

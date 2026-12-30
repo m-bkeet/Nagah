@@ -283,7 +283,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>
               {isLocalZero
-                ? 'هذه النسخة تعمل محلياً أو أعيد تشغيلها؛ الاستهلاك الفعلي المجمّع (فيرسيل + المشترك + التطوير) يظهر في لوحة Firebase.'
+                ? 'هذه النسخة تعمل في الوضع المحلي أو أعيد تشغيلها؛ الاستهلاك الفعلي المجمّع (وضع السحابة + المحلي) يظهر في لوحة Firebase.'
                 : 'العداد أعلاه لهذه النسخة فقط. الإجمالي المجمّع لكل الروابط داخل لوحة Firebase.'}
             </span>
           </div>

@@ -1,4 +1,4 @@
-﻿import crypto from 'crypto';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -131,8 +131,22 @@ export function getAllowedCorsOrigin(originHeader?: string, requestHost?: string
     return originHeader;
   }
 
-  // Strictly allow only exact production origin (never wildcard *.Cloud.app with credentials)
-  if (parsed.protocol === 'https:' && hostname === 'ngah.Cloud.app') {
+  // Explicitly allow verified Cloudflare Worker & Vercel production origins (never wildcard '*' with credentials)
+  const explicitAllowedHosts = new Set([
+    'ngah.vercel.app',
+    't.nagah.workers.dev',
+    'nagah.workers.dev'
+  ]);
+  for (const envKey of ['CLOUDFLARE_WORKER_URL', 'PUBLIC_APP_URL', 'APP_URL', 'VERCEL_URL']) {
+    const rawVal = String(process.env[envKey] || '').trim();
+    if (!rawVal) continue;
+    try {
+      const normalized = rawVal.startsWith('http') ? rawVal : `https://${rawVal}`;
+      explicitAllowedHosts.add(new URL(normalized).hostname.toLowerCase());
+    } catch {}
+  }
+
+  if (parsed.protocol === 'https:' && explicitAllowedHosts.has(hostname)) {
     return originHeader;
   }
 

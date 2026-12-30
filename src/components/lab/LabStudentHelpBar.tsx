@@ -200,7 +200,8 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
       flashToast('تم إيقاف مشاركة شاشتك');
       return;
     }
-    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+    if (desktopBridge && typeof window !== 'undefined' && window.parent && window.parent !== window) {
       try {
         window.parent.postMessage(
           { source: 'nagah-kiosk', action: 'screen_share_toggle', active: true, studentCode, studentName },
@@ -265,8 +266,12 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
         stopScreenShare();
       });
       flashToast('🖥️ شاشتك معروضة للمدرب الآن');
-    } catch {
-      // Cancelled by student
+    } catch (err: any) {
+      const errName = String(err?.name || '');
+      if (errName === 'NotAllowedError' || errName === 'SecurityError') {
+        setIsHelpOpen(true);
+        flashToast('⚠️ تعذّر بث الشاشة الحية من هذه النافذة — يمكنك رفع أو لصق لقطة شاشة لإرسالها للمدرب');
+      }
     }
   };
 

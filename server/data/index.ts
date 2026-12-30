@@ -38,10 +38,10 @@ import {
 function createRepo<T extends { id: string }>(key: string) {
   return {
     async getAll(forceFresh = false): Promise<T[]> {
-      if (forceFresh) {
-        await db.ensureHydrated(true).catch(() => {});
-      } else if (!db.isHydrated()) {
+      if (!db.isHydrated()) {
         await db.ensureHydrated(false).catch(() => {});
+      } else if (forceFresh) {
+        await db.ensureHydrated(true).catch(() => {});
       }
       const memData = db.getData() as any;
       if (!memData || !Array.isArray(memData[key])) {

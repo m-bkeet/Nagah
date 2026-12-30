@@ -91,7 +91,10 @@ app.use((req, res, next) => {
       res.header("Vary", "Origin");
     }
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, x-branch-id, x-fresh");
+    res.header(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, X-Requested-With, X-Idempotency-Key, x-user-role, x-user-id, x-branch-id, x-trainer-id, x-trainee-id, x-fresh"
+    );
   } else if (PWA_PUBLIC_PATHS.has(req.path)) {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -194,7 +197,7 @@ app.use(express.urlencoded({ extended: true, limit: "100mb" }));
 // Public Dynamic OpenGraph Social Preview Images & /share/* routes (must be accessible to WhatsApp/Facebook crawlers without auth)
 registerOgPreviewRoutes(app);
 
-// Instant non-blocking Health Check Endpoint (MUST run before /api hydration middleware so local LAN & Electron detect startup in <50ms even offline)
+// Instant non-blocking Health & Pulse Endpoints (MUST run before /api hydration middleware so local LAN, Cloudflare & Electron detect startup in <50ms)
 app.get("/api/health", (_req, res) => {
   sendResponse(res, true, {
     service: "Nagah Core Backend",
@@ -204,6 +207,16 @@ app.get("/api/health", (_req, res) => {
     aiProvider: aiClient ? "Google Gemini Active" : "Configured (API Key Required)",
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || "development",
+  });
+});
+
+app.get("/api/pulse", (_req, res) => {
+  res.json({
+    success: true,
+    ok: true,
+    service: "Nagah Core Backend",
+    hydrated: db.isHydrated(),
+    timestamp: new Date().toISOString(),
   });
 });
 

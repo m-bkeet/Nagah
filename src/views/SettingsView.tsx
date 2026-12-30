@@ -4,6 +4,13 @@ import { readExcelFileSheets } from '../utils/excelHelper';
 import { useCenter } from '../context/CenterContext';
 import { ElectronicPaymentWidget } from '../components/ElectronicPaymentWidget';
 import { getPublicParentPortalUrl, getPublicStudentPortalUrl } from '../utils/urlHelper';
+import {
+  CloudDomainEntry,
+  DEFAULT_CLOUD_BASE_URL,
+  getPlatformLinkSettings,
+  isLocalOrPrivateUrl,
+  savePlatformLinkSettings
+} from '../config/platformLinks';
 import { useAuth } from '../context/AuthContext';
 import { ALL_PERMISSIONS } from '../utils/permissions';
 import { api } from '../services/api';
@@ -100,6 +107,134 @@ export const SettingsView: React.FC = () => {
     traineeCodePrefix: 'A',
     rolePermissions: []
   });
+
+  const initialPlatformLinks = getPlatformLinkSettings();
+  const [cloudDomains, setCloudDomains] = useState<CloudDomainEntry[]>(() => initialPlatformLinks.cloudDomains || []);
+  const [activeCloudDomainId, setActiveCloudDomainId] = useState<string>(() => initialPlatformLinks.activeCloudDomainId || 'cloudflare');
+  const [newDomainLabel, setNewDomainLabel] = useState('');
+  const [newDomainUrl, setNewDomainUrl] = useState('');
+  const [linkCloudUrl, setLinkCloudUrl] = useState<string>(() => initialPlatformLinks.cloudBaseUrl || DEFAULT_CLOUD_BASE_URL);
+  const [linkLanUrl, setLinkLanUrl] = useState<string>(() => initialPlatformLinks.lanBaseUrl || initialPlatformLinks.localBaseUrl || 'http://192.168.1.10:3000');
+  const [linkApiUrl, setLinkApiUrl] = useState<string>(() => initialPlatformLinks.apiBaseUrl || '');
+
+  const persistDomainSettings = async (
+    nextDomains: CloudDomainEntry[],
+    nextActiveId: string,
+    toastMsg: string
+  ) => {
+    const cleanLan = linkLanUrl.trim().replace(/\/+$/, '');
+    const cleanApi = linkApiUrl.trim().replace(/\/+$/, '');
+    const saved = savePlatformLinkSettings({
+      cloudDomains: nextDomains,
+      activeCloudDomainId: nextActiveId,
+      lanBaseUrl: cleanLan || 'http://192.168.1.10:3000',
+      localBaseUrl: cleanLan || 'http://192.168.1.10:3000',
+      apiBaseUrl: cleanApi
+    });
+    setCloudDomains(saved.cloudDomains || []);
+    setActiveCloudDomainId(saved.activeCloudDomainId || 'cloudflare');
+    setLinkCloudUrl(saved.cloudBaseUrl);
+    setLinkLanUrl(saved.lanBaseUrl || saved.localBaseUrl);
+    setLinkApiUrl(saved.apiBaseUrl || '');
+    setSettings((prev) => ({ ...prev, customDomain: saved.cloudBaseUrl }));
+    try {
+      await api.updateSettings({ ...settings, customDomain: saved.cloudBaseUrl });
+    } catch {}
+    showToast(toastMsg, 'success');
+  };
+
+  const handleToggleCloudDomain = async (domainId: string) => {
+    const target = cloudDomains.find((d) => d.id === domainId);
+    if (!target) return;
+    const enabledCount = cloudDomains.filter((d) => d.enabled).length;
+    if (target.enabled && enabledCount <= 1) {
+      showToast('يجب بقاء دومين واحد على الأقل مفعّلاً لوضع السحابة.', 'error');
+      return;
+    }
+    const nextDomains = cloudDomains.map((d) =>
+      d.id === domainId ? { ...d, enabled: !d.enabled } : d
+    );
+    const nextActiveId =
+      activeCloudDomainId === domainId && target.enabled
+        ? (nextDomains.find((d) => d.enabled)?.id || 'cloudflare')
+        : activeCloudDomainId;
+    await persistDomainSettings(
+      nextDomains,
+      nextActiveId,
+      target.enabled
+        ? `تم إغلاق النطاق (${target.label}) وتحديث جميع الروابط تلقائياً ✓`
+        : `تم فتح وتفعيل النطاق (${target.label}) ✓`
+    );
+  };
+
+  const handleSelectActiveDomain = async (domainId: string) => {
+    const target = cloudDomains.find((d) => d.id === domainId);
+    if (!target) return;
+    const nextDomains = cloudDomains.map((d) =>
+      d.id === domainId ? { ...d, enabled: true } : d
+    );
+    await persistDomainSettings(
+      nextDomains,
+      domainId,
+      `تم تفعيل (${target.label}) كدومين رئيسي — تم تحديث كل روابط المنصة القديمة والجديدة فوراً ✓`
+    );
+  };
+
+  const handleUpdateDomainUrl = (domainId: string, nextUrl: string) => {
+    setCloudDomains((prev) =>
+      prev.map((d) => (d.id === domainId ? { ...d, url: nextUrl } : d))
+    );
+    if (domainId === activeCloudDomainId) {
+      setLinkCloudUrl(nextUrl);
+    }
+  };
+
+  const handleAddCustomDomain = async () => {
+    const cleanUrl = newDomainUrl.trim().replace(/\/+$/, '');
+    if (!cleanUrl || isLocalOrPrivateUrl(cleanUrl)) {
+      showToast('أدخل رابط HTTPS عام صحيح للدومين الجديد (بدون 127.0.0.1 أو 192.168).', 'error');
+      return;
+    }
+    const normalizedUrl = cleanUrl.startsWith('http') ? cleanUrl : `https://${cleanUrl}`;
+    const id = `custom_${Date.now().toString(36)}`;
+    const label = newDomainLabel.trim() || `دومين مخصص (${cloudDomains.length + 1})`;
+    const nextDomains: CloudDomainEntry[] = [
+      ...cloudDomains,
+      { id, label, url: normalizedUrl, enabled: true, provider: 'custom' }
+    ];
+    setNewDomainLabel('');
+    setNewDomainUrl('');
+    await persistDomainSettings(
+      nextDomains,
+      id,
+      `تمت إضافة وتفعيل الدومين الجديد (${label}) في كل روابط المنصة ✓`
+    );
+  };
+
+  const handleDeleteCustomDomain = async (domainId: string) => {
+    const target = cloudDomains.find((d) => d.id === domainId);
+    if (!target || target.id === 'cloudflare' || target.id === 'vercel') return;
+    const nextDomains = cloudDomains.filter((d) => d.id !== domainId);
+    const nextActiveId =
+      activeCloudDomainId === domainId
+        ? (nextDomains.find((d) => d.enabled)?.id || 'cloudflare')
+        : activeCloudDomainId;
+    await persistDomainSettings(nextDomains, nextActiveId, `تم حذف النطاق (${target.label}) ✓`);
+  };
+
+  const handleSaveLinksAndDomains = async () => {
+    const activeEntry = cloudDomains.find((d) => d.id === activeCloudDomainId) || cloudDomains.find((d) => d.enabled);
+    const cleanCloud = (activeEntry?.url || linkCloudUrl).trim().replace(/\/+$/, '');
+    if (!cleanCloud || isLocalOrPrivateUrl(cleanCloud)) {
+      showToast('رابط السحابة العام يجب أن يكون رابط HTTPS عام صالحاً (ممنوع 127.0.0.1 أو localhost أو 192.168.x.x).', 'error');
+      return;
+    }
+    await persistDomainSettings(
+      cloudDomains,
+      activeEntry?.id || activeCloudDomainId,
+      'تم حفظ وتحديث جميع روابط النطاقات القديمة والجديدة فوراً ✓'
+    );
+  };
 
   const availablePermissions = ALL_PERMISSIONS;
 
@@ -1789,9 +1924,190 @@ export const SettingsView: React.FC = () => {
                       </div>
                     </div>
 
+                    {/* Dedicated Links & Domains Management Section (inside existing Settings tab — no extra tabs) */}
+                    <div className="col-span-1 md:col-span-2 bg-gradient-to-br from-indigo-50/70 via-white to-sky-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 p-4 rounded-2xl space-y-3.5 shadow-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-xl bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                            <Globe className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                              إدارة الروابط والنطاقات (تبديل الدومينات وفتح/قفل Vercel)
+                            </h4>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              بدّل بين النطاقات أو أضف دومين ثالث أو أغلق/افتح Vercel — وبمجرد التبديل تتحدث كل الروابط القديمة والجديدة (التحقق، الاستعلامات، البوابات، وواتساب) أوتوماتيكياً.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleSaveLinksAndDomains}
+                          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>حفظ وتحديث كل الروابط</span>
+                        </button>
+                      </div>
+
+                      {/* Multi-Domain Switcher & Open/Close Controls */}
+                      <div className="space-y-2">
+                        {cloudDomains.map((domain) => {
+                          const isActive = domain.id === activeCloudDomainId && domain.enabled;
+                          const isCustom = domain.id !== 'cloudflare' && domain.id !== 'vercel';
+                          return (
+                            <div
+                              key={domain.id}
+                              className={`p-3 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center gap-2.5 ${
+                                isActive
+                                  ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700'
+                                  : domain.enabled
+                                    ? 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                                    : 'bg-slate-100/70 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 opacity-75'
+                              }`}
+                            >
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-xs font-black text-slate-900 dark:text-white">
+                                    {domain.label}
+                                  </span>
+                                  {isActive ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
+                                      الرئيسي النشط الآن ✓
+                                    </span>
+                                  ) : domain.enabled ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
+                                      مفتوح (احتياطي)
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                                      مغلق حالياً
+                                    </span>
+                                  )}
+                                </div>
+                                <input
+                                  type="url"
+                                  dir="ltr"
+                                  value={domain.url}
+                                  onChange={(e) => handleUpdateDomainUrl(domain.id, e.target.value)}
+                                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-900 dark:text-slate-100 font-mono text-xs font-bold focus:border-indigo-500 focus:outline-none"
+                                />
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                                {!isActive && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectActiveDomain(domain.id)}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer transition-colors"
+                                  >
+                                    تفعيل كرئيسي
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleCloudDomain(domain.id)}
+                                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors border ${
+                                    domain.enabled
+                                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                                      : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800'
+                                  }`}
+                                >
+                                  {domain.enabled ? 'إغلاق' : 'فتح وتفعيل'}
+                                </button>
+                                {isCustom && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCustomDomain(domain.id)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-rose-100 text-slate-700 hover:text-rose-700 dark:bg-slate-800 dark:text-slate-300 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    حذف
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {/* Add a 3rd / custom domain */}
+                        <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-800/60 border border-dashed border-indigo-300 dark:border-indigo-700 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="اسم الدومين (مثلاً: دومين خاص)"
+                            value={newDomainLabel}
+                            onChange={(e) => setNewDomainLabel(e.target.value)}
+                            className="sm:w-44 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 font-bold focus:border-indigo-500 focus:outline-none"
+                          />
+                          <input
+                            type="url"
+                            dir="ltr"
+                            placeholder="https://nagah.example.com"
+                            value={newDomainUrl}
+                            onChange={(e) => setNewDomainUrl(e.target.value)}
+                            className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 font-bold focus:border-indigo-500 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleAddCustomDomain}
+                            className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer shrink-0"
+                          >
+                            + إضافة وتفعيل دومين
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
+                        <div className="space-y-1">
+                          <label className="block text-slate-700 dark:text-slate-200 font-bold text-xs">
+                            🖥️ رابط المعمل الداخلي (الوضع المحلي)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="url"
+                              dir="ltr"
+                              placeholder="http://192.168.1.10:3000"
+                              value={linkLanUrl}
+                              onChange={(e) => setLinkLanUrl(e.target.value)}
+                              className="flex-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono text-xs font-bold focus:border-emerald-500 focus:outline-none"
+                            />
+                            {settings.primaryCenterIp && (
+                              <button
+                                type="button"
+                                onClick={() => setLinkLanUrl(`http://${settings.primaryCenterIp}:3000`)}
+                                className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold shrink-0 cursor-pointer"
+                                title="نسخ من عنوان IP الأساسي"
+                              >
+                                من IP
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                            مخصص لأجهزة الطلاب داخل المعمل فقط ولا يظهر في روابط المشاركة الخارجية.
+                          </p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="block text-slate-700 dark:text-slate-200 font-bold text-xs">
+                            🔗 رابط السيرفر الخلفي للبيانات (اختياري)
+                          </label>
+                          <input
+                            type="url"
+                            dir="ltr"
+                            placeholder="يُترك فارغاً عند ربط Cloudflare Worker مباشرة"
+                            value={linkApiUrl}
+                            onChange={(e) => setLinkApiUrl(e.target.value)}
+                            className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 font-mono text-xs font-bold focus:border-indigo-500 focus:outline-none"
+                          />
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                            يُستخدم فقط إذا كان الخادم الخلفي على رابط منفصل عن رابط الواجهة.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="col-span-1 md:col-span-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl space-y-2">
                       <label className="block text-slate-800 dark:text-slate-100 font-bold text-xs">
-                        🌐 عنوان IP الأساسي لشبكة السنتر (Primary Center IP للمزامنة التلقائية الصامتة)
+                        🌐 عنوان IP الأساسي لشبكة السنتر (Primary Center IP للوضع المحلي)
                       </label>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -1809,6 +2125,11 @@ export const SettingsView: React.FC = () => {
                               const res = await api.savePrimaryCenterIp({ useCurrent: true });
                               if (res?.primaryCenterIp) {
                                 setSettings((prev) => ({ ...prev, primaryCenterIp: res.primaryCenterIp }));
+                                setLinkLanUrl(`http://${res.primaryCenterIp}:3000`);
+                                savePlatformLinkSettings({
+                                  lanBaseUrl: `http://${res.primaryCenterIp}:3000`,
+                                  localBaseUrl: `http://${res.primaryCenterIp}:3000`
+                                });
                                 showToast(`تم تثبيت الآي بي الأساسي للسنتر: ${res.primaryCenterIp}`, 'success');
                               }
                             } catch {
@@ -1821,7 +2142,7 @@ export const SettingsView: React.FC = () => {
                         </button>
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        داخل شبكة السنتر (LAN) يتم تشغيل الحصص والمزامنة المجمعة تلقائياً بصفر استهلاك للسحابة؛ وخارج السنتر تظهر رسالة اختيار التحميل.
+                        داخل شبكة السنتر (الوضع المحلي) يتم تشغيل الحصص والمزامنة المجمعة تلقائياً بصفر استهلاك للسحابة؛ وخارج السنتر يعمل وضع السحابة تلقائياً.
                       </p>
                     </div>
 
@@ -2233,10 +2554,10 @@ export const SettingsView: React.FC = () => {
 
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
               <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                🌐 وضع التشغيل المزدوج (LAN + Cloud):
+                🌐 وضع التشغيل المزدوج (الوضع المحلي + وضع السحابة):
               </span>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                يعمل المعمل محلياً بأقصى سرعة وصفر استهلاك للكوتة، بينما تتزامن بيانات الطلاب والمدربين مع السحابة وVercel تلقائياً.
+                يعمل المعمل في الوضع المحلي بأقصى سرعة وصفر استهلاك للكوتة، بينما تتزامن بيانات الطلاب والمدربين مع وضع السحابة تلقائياً.
               </p>
             </div>
           </div>

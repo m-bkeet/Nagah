@@ -54,6 +54,10 @@ import { getGradeShortCode, isArabicTrackGroup } from '../../utils/groupHierarch
 import { speakRevisionQuestion, stopRevisionSpeech } from '../../utils/revisionSpeech';
 import { getPublicBaseUrl } from '../../utils/urlHelper';
 import {
+  computeSmartQuestionSeconds,
+  buildGroupProgressSnapshot
+} from '../../utils/smartQuestionTimer';
+import {
   getDeterministicRevisionModelId,
   saveExamsToLocalVault,
   saveLocalExamQuestions
@@ -69,10 +73,21 @@ export interface RevisionStudentItem {
   raw?: any;
 }
 
+export type RevisionAudienceMode = 'lab_online_only' | 'current_group' | 'course_all' | 'course_group';
+
+export interface RevisionCourseGroupOption {
+  id: string;
+  name: string;
+  courseId?: string;
+  students: RevisionStudentItem[];
+}
+
 interface FinalRevisionStudioProps {
   pack?: RevisionPack | null;
   students: RevisionStudentItem[];
   extraOnlineStudents?: RevisionStudentItem[];
+  courseGroups?: RevisionCourseGroupOption[];
+  wheelResetSignal?: number;
   onAddGuestStudent?: (student: RevisionStudentItem) => void;
   groupId?: string;
   groupName?: string;
@@ -167,6 +182,8 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
   pack = null,
   students,
   extraOnlineStudents = [],
+  courseGroups = [],
+  wheelResetSignal = 0,
   onAddGuestStudent,
   groupId = '',
   groupName = '',
@@ -246,6 +263,8 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
       pack={effectivePack}
       students={students}
       extraOnlineStudents={extraOnlineStudents}
+      courseGroups={courseGroups}
+      wheelResetSignal={wheelResetSignal}
       onAddGuestStudent={onAddGuestStudent}
       groupId={groupId}
       groupName={groupName}
@@ -269,6 +288,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   pack,
   students,
   extraOnlineStudents = [],
+  courseGroups = [],
+  wheelResetSignal = 0,
   onAddGuestStudent,
   groupId = '',
   groupName = '',
@@ -365,6 +386,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   const [awardedRoundKey, setAwardedRoundKey] = useState<string>('');
   const [isWheelPresentationOpen, setIsWheelPresentationOpen] = useState<boolean>(false);
   const [autoReadMode, setAutoReadMode] = useState<boolean>(false);
+  const [autoFlowMode, setAutoFlowMode] = useState<boolean>(false);
+  const [todayPointsByCode, setTodayPointsByCode] = useState<Record<string, number>>({});
+  const [audienceFilter, setAudienceFilter] = useState<RevisionAudienceMode>('lab_online_only');
+  const [selectedFilterGroupId, setSelectedFilterGroupId] = useState<string>(() => groupId || '');
   const autoCreditedKeysRef = useRef<Set<string>>(new Set());
 
   const activeStage = stages[stageIndex] || stages[0];
@@ -591,8 +616,12 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               confetti({ particleCount: 70, spread: 70, origin: { y: 0.6 } });
             } catch {}
           }
-        } else if (event === 'revision:tick' && typeof data?.rescueCountdownSec === 'number') {
-          setLiveArena((prev: any) => ({ ...prev, rescueCountdownSec: data.rescueCountdownSec }));
+        } else if (event === 'revision:tick') {
+          setLiveArena((prev: any) => ({
+            ...prev,
+            ...(typeof data?.rescueCountdownSec === 'number' ? { rescueCountdownSec: data.rescueCountdownSec } : {}),
+            ...(typeof data?.questionCountdownSec === 'number' ? { questionCountdownSec: data.questionCountdownSec } : {})
+          }));
         } else if (event === 'revision:cheer_burst' && data) {
           const gift = Number(data.giftPoints) || 0;
           const entry = {
@@ -661,6 +690,12 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       if (autoCreditedKeysRef.current.has(dedupeKey)) return;
       autoCreditedKeysRef.current.add(dedupeKey);
       const upper = String(studentCode || '').trim().toUpperCase();
+      if (upper && points > 0) {
+        setTodayPointsByCode((prev) => ({
+          ...prev,
+          [upper]: (prev[upper] || 0) + points
+        }));
+      }
       const match = [...students, ...localGuests].find(
         (s) => String(s.code || s.id).trim().toUpperCase() === upper
       );
@@ -738,6 +773,64 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     };
   }, []);
 
+  const onlineLabCodesSet = useMemo(() => {
+    const s = new Set<string>();
+    students.forEach((st) => {
+      if (st.isOnlineInLab) {
+        const c = String(st.code || st.id).trim().toUpperCase();
+        if (c) s.add(c);
+      }
+    });
+    (extraOnlineStudents || []).forEach((st) => {
+      if (st.isOnlineInLab !== false) {
+        const c = String(st.code || st.id).trim().toUpperCase();
+        if (c) s.add(c);
+      }
+    });
+    (courseGroups || []).forEach((g) => {
+      (g.students || []).forEach((st) => {
+        if (st.isOnlineInLab) {
+          const c = String(st.code || st.id).trim().toUpperCase();
+          if (c) s.add(c);
+        }
+      });
+    });
+    return s;
+  }, [students, extraOnlineStudents, courseGroups]);
+
+  // Keep selectedFilterGroupId valid when group/course changes
+  useEffect(() => {
+    if (groupId && (!selectedFilterGroupId || !courseGroups.some((g) => g.id === selectedFilterGroupId))) {
+      setSelectedFilterGroupId(groupId);
+    } else if (!selectedFilterGroupId && courseGroups.length > 0) {
+      setSelectedFilterGroupId(courseGroups[0].id);
+    }
+  }, [groupId, courseGroups, selectedFilterGroupId]);
+
+  // Auto-prune guests who disconnected / logged out from lab devices
+  useEffect(() => {
+    setLocalGuests((prev) => {
+      if (prev.length === 0) return prev;
+      const baseCodes = new Set(students.map((s) => String(s.code || s.id).trim().toUpperCase()));
+      const filtered = prev.filter((g) => {
+        const c = String(g.code || g.id).trim().toUpperCase();
+        return c && !baseCodes.has(c) && onlineLabCodesSet.has(c);
+      });
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [onlineLabCodesSet, students]);
+
+  // Auto-empty wheel, reset history & close live wheel when lab resets or group/course changes
+  useEffect(() => {
+    setLocalGuests([]);
+    setPickedCodesHistory([]);
+    setIsWheelPresentationOpen(false);
+    setLiveArena((prev: any) => (prev?.phase && prev.phase !== 'idle' ? { phase: 'idle' } : prev));
+    if (wheelResetSignal > 0) {
+      sendRevisionHostAction('revision:close', {});
+    }
+  }, [wheelResetSignal, groupId, courseId, sendRevisionHostAction]);
+
   const allMergedStudents = useMemo(() => {
     const byCode = new Map<string, RevisionStudentItem>();
     [...students, ...localGuests].forEach((s) => {
@@ -758,14 +851,87 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     });
   }, [extraOnlineStudents, allMergedStudents]);
 
+  const filteredAudiencePool = useMemo(() => {
+    const dedupeByCode = (list: RevisionStudentItem[]) => {
+      const map = new Map<string, RevisionStudentItem>();
+      list.forEach((s) => {
+        const k = String(s.code || s.id || s.fullName).trim().toUpperCase();
+        if (k && !map.has(k)) map.set(k, s);
+      });
+      return Array.from(map.values());
+    };
+
+    if (audienceFilter === 'lab_online_only') {
+      // Strictly live connected lab devices in current group + same-course online guests (ZERO offline fallback!)
+      const liveFromGroup = allMergedStudents.filter((s) => {
+        const c = String(s.code || s.id).trim().toUpperCase();
+        return Boolean(s.isOnlineInLab || (c && onlineLabCodesSet.has(c)));
+      });
+      return dedupeByCode([...liveFromGroup, ...(extraOnlineStudents || [])]);
+    }
+
+    if (audienceFilter === 'course_all') {
+      const mergedCourseStudents: RevisionStudentItem[] = [];
+      (courseGroups || []).forEach((g) => {
+        (g.students || []).forEach((st) => mergedCourseStudents.push(st));
+      });
+      allMergedStudents.forEach((st) => mergedCourseStudents.push(st));
+      return dedupeByCode(mergedCourseStudents);
+    }
+
+    if (audienceFilter === 'course_group') {
+      const targetGroup = (courseGroups || []).find((g) => g.id === selectedFilterGroupId);
+      if (targetGroup) return dedupeByCode(targetGroup.students || []);
+      return dedupeByCode(allMergedStudents);
+    }
+
+    // 'current_group'
+    return dedupeByCode(allMergedStudents);
+  }, [audienceFilter, allMergedStudents, extraOnlineStudents, onlineLabCodesSet, courseGroups, selectedFilterGroupId]);
+
   const wheelStudents = useMemo(() => {
-    const base = allMergedStudents.filter((s) => s.code || s.fullName);
-    const presentOrOnline = base.filter((s) => s.isOnlineInLab || s.isPresent);
-    const pool = presentOrOnline.length >= 2 ? presentOrOnline : base;
-    if (!excludePicked) return pool;
-    const unpicked = pool.filter((s) => !pickedCodesHistory.includes(String(s.code || s.id).toUpperCase()));
-    return unpicked.length > 0 ? unpicked : pool;
-  }, [allMergedStudents, excludePicked, pickedCodesHistory]);
+    const base = filteredAudiencePool.filter((s) => s.code || s.fullName);
+    if (base.length === 0) return [];
+    if (!excludePicked) return base;
+    const unpicked = base.filter((s) => !pickedCodesHistory.includes(String(s.code || s.id).toUpperCase()));
+    return unpicked.length > 0 ? unpicked : base;
+  }, [filteredAudiencePool, excludePicked, pickedCodesHistory]);
+
+  // If live lab empties completely while wheel overlay is active on student screens, close & clear automatically
+  useEffect(() => {
+    const activePhase = String(liveArena?.phase || liveArena?.stage || 'idle');
+    if (
+      audienceFilter === 'lab_online_only' &&
+      filteredAudiencePool.length === 0 &&
+      ['wheel_ready', 'spinning', 'picked'].includes(activePhase)
+    ) {
+      setIsWheelPresentationOpen(false);
+      sendRevisionHostAction('revision:close', {});
+    }
+  }, [audienceFilter, filteredAudiencePool.length, liveArena?.phase, liveArena?.stage, sendRevisionHostAction]);
+
+  const handleCloseWheelArena = useCallback(() => {
+    stopRevisionSpeech();
+    setIsWheelPresentationOpen(false);
+    sendRevisionHostAction('revision:close', {});
+    if (isBroadcastingSlide && subView === 'wheel') {
+      setSubView('split');
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nagah:restore_presentation_after_wheel'));
+    }
+  }, [sendRevisionHostAction, isBroadcastingSlide, subView]);
+
+  useEffect(() => {
+    if (!isWheelPresentationOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleCloseWheelArena();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isWheelPresentationOpen, handleCloseWheelArena]);
 
   const handleAddOnlineGuestToWheel = (guest: RevisionStudentItem) => {
     setLocalGuests((prev) => {
@@ -870,6 +1036,35 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     [wheelStudents]
   );
 
+  const groupProgressSnapshot = useMemo(() => {
+    const spCode = String(
+      liveArena?.spotlightStudent?.studentCode || liveArena?.spotlightStudent?.code || ''
+    )
+      .trim()
+      .toUpperCase();
+    return buildGroupProgressSnapshot({
+      students: allMergedStudents.map((s) => ({
+        code: String(s.code || s.id || '').trim().toUpperCase(),
+        id: s.id,
+        name: s.fullName,
+        points: Number(s.raw?.totalPoints ?? s.raw?.points ?? 0) + (todayPointsByCode[String(s.code || s.id || '').trim().toUpperCase()] || 0)
+      })),
+      todayPointsByCode,
+      spotlightCode: spCode
+    });
+  }, [allMergedStudents, todayPointsByCode, liveArena?.spotlightStudent]);
+
+  const rankedLeaderboard = useMemo(() => {
+    return [...allMergedStudents]
+      .map((s) => {
+        const code = String(s.code || s.id || '').trim().toUpperCase();
+        const todayPts = todayPointsByCode[code] || 0;
+        const cumulative = Number(s.raw?.totalPoints ?? s.raw?.points ?? 0) + todayPts;
+        return { code, name: s.fullName, cumulative, todayPts };
+      })
+      .sort((a, b) => b.cumulative - a.cumulative || a.name.localeCompare(b.name, 'ar'));
+  }, [allMergedStudents, todayPointsByCode]);
+
   const handleBroadcastOpenWheel = useCallback((openPresentation = true) => {
     if (wheelStudents.length === 0) {
       onShowToast('لا يوجد طلاب في المجموعة الحالية لبث العجلة', 'warning');
@@ -883,6 +1078,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       wheelRotation,
       displayLang: questionLang,
       autoRead: autoReadMode,
+      autoFlow: autoFlowMode,
+      groupProgress: groupProgressSnapshot,
       unitNumber: activeUnit.unitNumber,
       lessonNumber: activeLesson.lessonNumber,
       lessonTitleAr: activeLesson.titleAr,
@@ -968,13 +1165,20 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     }, 3200);
   };
 
-  const handleBroadcastQuestionToSpotlight = (q: RevisionQuestion) => {
+  const handleBroadcastQuestionToSpotlight = useCallback((q: RevisionQuestion) => {
     if (!liveArena?.spotlightStudent?.studentCode) {
       onShowToast('قم بتدوير العجلة لاختيار الطالب البطل أولاً', 'warning');
       return;
     }
     setUsedQuestionIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
     setAwardedRoundKey('');
+    const promptForTimer = questionLang === 'ar' && q.textAr ? q.textAr : q.text;
+    const optsForTimer = questionLang === 'ar' && q.optionsAr?.length ? q.optionsAr : q.options;
+    const smartDurationSec = computeSmartQuestionSeconds({
+      prompt: promptForTimer,
+      options: optsForTimer,
+      type: q.type
+    });
     sendRevisionHostAction('revision:show_question', {
       questionId: q.id,
       type: q.type,
@@ -985,6 +1189,9 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       correctAnswer: q.correctAnswer,
       explanationAr: q.explanationAr,
       thinkingSeconds: q.thinkingSeconds,
+      smartDurationSec,
+      autoFlow: autoFlowMode,
+      groupProgress: groupProgressSnapshot,
       displayLang: questionLang,
       autoRead: autoReadMode,
       unitNumber: q.unit,
@@ -999,8 +1206,20 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       const txt = questionLang === 'ar' && q.textAr ? q.textAr : q.text;
       speakRevisionQuestion(txt, questionLang).catch(() => {});
     }
-    onShowToast(`تم بث السؤال لجميع الشاشات (الإجابة مفعّلة للبطل ${liveArena.spotlightStudent.studentName} فقط)`, 'success');
-  };
+    onShowToast(`تم بث السؤال بوقت ذكي (${smartDurationSec} ث) للبطل ${liveArena.spotlightStudent.studentName}`, 'success');
+  }, [
+    liveArena?.spotlightStudent,
+    onShowToast,
+    questionLang,
+    sendRevisionHostAction,
+    autoFlowMode,
+    groupProgressSnapshot,
+    autoReadMode,
+    activeLesson.titleAr,
+    groupId,
+    groupName,
+    pack.gradeKey
+  ]);
 
   const handleAwardSpotlightWin = () => {
     const sp = liveArena?.spotlightStudent;
@@ -1049,16 +1268,43 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     );
   };
 
-  const handleFinishRoundAndNext = () => {
+  const handleFinishRoundAndNext = useCallback(() => {
     stopRevisionSpeech();
     sendRevisionHostAction('revision:finish_round', {
       wheelStudents: serializeWheelRoster(),
-      wheelRotation
+      wheelRotation,
+      groupProgress: groupProgressSnapshot
     });
     if (selectedQuestionIdx + 1 < lessonQuestions.length) {
       setSelectedQuestionIdx(selectedQuestionIdx + 1);
     }
-  };
+  }, [sendRevisionHostAction, serializeWheelRoster, wheelRotation, groupProgressSnapshot, selectedQuestionIdx, lessonQuestions.length]);
+
+  // Auto-Flow Wheel Orchestration: picked -> broadcast next question -> spotlight_correct -> celebrate & return to wheel
+  useEffect(() => {
+    if (!autoFlowMode) return;
+    const activePhase = String(liveArena?.phase || liveArena?.stage || 'idle');
+    if (activePhase === 'picked' && activeQuestion && liveArena?.spotlightStudent?.studentCode) {
+      const t = window.setTimeout(() => {
+        handleBroadcastQuestionToSpotlight(activeQuestion);
+      }, 1800);
+      return () => window.clearTimeout(t);
+    }
+    if (activePhase === 'spotlight_correct') {
+      const t = window.setTimeout(() => {
+        handleFinishRoundAndNext();
+      }, 4500);
+      return () => window.clearTimeout(t);
+    }
+  }, [
+    autoFlowMode,
+    liveArena?.phase,
+    liveArena?.stage,
+    liveArena?.spotlightStudent?.studentCode,
+    activeQuestion,
+    handleBroadcastQuestionToSpotlight,
+    handleFinishRoundAndNext
+  ]);
 
   const peerRescueList = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>);
   const correctRescuers = peerRescueList.filter((a) => a.isCorrect);
@@ -1386,12 +1632,93 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      const next = !autoFlowMode;
+                      setAutoFlowMode(next);
+                      sendRevisionHostAction('revision:set_options', { autoFlow: next });
+                      onShowToast(next ? '⚡ تم تفعيل التشغيل التلقائي للعجلة (Auto-Flow)' : 'تم إيقاف التشغيل التلقائي للعجلة', 'info');
+                    }}
+                    className={`px-2.5 py-2 rounded-xl border text-xs font-black flex items-center gap-1 cursor-pointer ${
+                      autoFlowMode
+                        ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                    title="تلقائي: اختيار الطالب ← عرض السؤال الذكي ← تهنئة ← العجلة"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>{autoFlowMode ? 'Auto-Flow: يعمل' : 'Auto-Flow'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setPickedCodesHistory([])}
                     className="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-bold cursor-pointer"
                     title="إعادة إتاحة جميع الطلاب في العجلة"
                   >
                     تصفير ({pickedCodesHistory.length})
                   </button>
+                </div>
+
+                {/* Explicit 4-Mode Stage-Isolated Audience Filter */}
+                <div className="w-full p-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5 text-[10px] font-black text-slate-600 dark:text-slate-300">
+                    <span>نطاق طلاب العجلة ({pack.gradeLabel}):</span>
+                    <span className="font-mono text-indigo-600 dark:text-indigo-400">
+                      {filteredAudiencePool.length} طالب
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {(
+                      [
+                        { id: 'lab_online_only', label: 'الحاضرون بالمعمل فقط' },
+                        { id: 'current_group', label: 'المجموعة الحالية' },
+                        { id: 'course_all', label: 'كل طلاب الدورة فقط' },
+                        { id: 'course_group', label: 'مجموعة محددة بالدورة' }
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setAudienceFilter(opt.id);
+                          setPickedCodesHistory([]);
+                        }}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-colors ${
+                          audienceFilter === opt.id
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {audienceFilter === 'course_group' && (
+                    <select
+                      value={selectedFilterGroupId}
+                      onChange={(e) => {
+                        setSelectedFilterGroupId(e.target.value);
+                        setPickedCodesHistory([]);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-black text-slate-800 dark:text-slate-100"
+                    >
+                      {courseGroups.length === 0 ? (
+                        <option value={groupId} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                          {groupName || 'المجموعة الحالية'}
+                        </option>
+                      ) : (
+                        courseGroups.map((g) => (
+                          <option key={g.id} value={g.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                            {g.name} ({g.students.length} طالب)
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  )}
+                  {audienceFilter === 'lab_online_only' && filteredAudiencePool.length === 0 && (
+                    <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 text-center pt-0.5">
+                      العجلة فارغة حالياً — بانتظار دخول طلاب {pack.gradeLabel} إلى المعمل
+                    </p>
+                  )}
                 </div>
 
                 <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 cursor-pointer">
@@ -1443,7 +1770,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     {liveArena?.phase && liveArena.phase !== 'idle' && (
                       <button
                         type="button"
-                        onClick={() => sendRevisionHostAction('revision:close', {})}
+                        onClick={handleCloseWheelArena}
                         className="text-[10px] font-black text-rose-600 hover:underline cursor-pointer"
                       >
                         إغلاق المسابقة
@@ -2227,6 +2554,25 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   </button>
                 </div>
 
+                {/* Auto-Flow Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !autoFlowMode;
+                    setAutoFlowMode(next);
+                    sendRevisionHostAction('revision:set_options', { autoFlow: next });
+                    onShowToast(next ? '⚡ التشغيل التلقائي للعجلة مفعّل (Auto-Flow)' : 'تم إيقاف التشغيل التلقائي للعجلة', 'info');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1 cursor-pointer ${
+                    autoFlowMode
+                      ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{autoFlowMode ? 'Auto-Flow: يعمل' : 'Auto-Flow'}</span>
+                </button>
+
                 {/* Auto Read Toggle */}
                 <button
                   type="button"
@@ -2270,11 +2616,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                 {/* Close / Exit Presentation */}
                 <button
                   type="button"
-                  onClick={() => {
-                    stopRevisionSpeech();
-                    setIsWheelPresentationOpen(false);
-                    sendRevisionHostAction('revision:close', {});
-                  }}
+                  onClick={handleCloseWheelArena}
                   className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-700 border border-slate-200 dark:border-slate-700 text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Minimize2 className="w-3.5 h-3.5" />
@@ -2417,8 +2759,47 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   )}
                 </div>
               ) : (
-                /* STAGE 2: DOCKED CORNER WHEEL + ENLARGED STUDENT SPOTLIGHT & LIVE QUESTION */
-                <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 max-w-7xl mx-auto w-full items-start">
+                /* STAGE 2: DOCKED CORNER WHEEL + ENLARGED STUDENT SPOTLIGHT & TWO WIDE-SCREEN PROGRESS SIDEBARS */
+                <div className="flex-1 w-full flex items-start justify-center gap-4">
+                  {/* RIGHT WIDE-SCREEN PROGRESS SIDEBAR (Auto-hidden on < xl) */}
+                  <aside className="hidden xl:flex flex-col gap-3 w-64 shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-md">
+                    <div className="text-xs font-black text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                      <Trophy className="w-4 h-4 text-amber-500" />
+                      <span>مؤشر تقدم المجموعة</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="p-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-center">
+                        <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">التراكمي</div>
+                        <div className="text-lg font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+                          {groupProgressSnapshot.groupTotalPoints}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
+                        <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">تقدم اليوم</div>
+                        <div className="text-lg font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          +{groupProgressSnapshot.todayTotalPoints}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <div className="text-[11px] font-black text-slate-500 dark:text-slate-400">أوائل المجموعة:</div>
+                      {rankedLeaderboard.slice(0, 6).map((item, idx) => (
+                        <div
+                          key={item.code || idx}
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 ${
+                            item.code === String(spStudent?.studentCode || '').toUpperCase()
+                              ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-950 dark:text-amber-100 border border-amber-300'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <span className="truncate">#{idx + 1} {shortFirstName(item.name)}</span>
+                          <span className="font-mono font-black shrink-0">{item.cumulative}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </aside>
+
+                <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 max-w-6xl w-full items-start">
                   {/* Left/Side Docked Mini Wheel Corner Card */}
                   <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-md flex flex-col items-center gap-3">
                     <div className="text-xs font-black text-indigo-600 dark:text-indigo-400">
@@ -2648,10 +3029,24 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     {(activePromptText || liveQ) && (
                       <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 shadow-xl space-y-5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-black">
-                            {(liveQ?.type || activeQuestion?.type) === 'mcq' ? 'اختيار من متعدد' : 'صح أم خطأ'}
-                            {phase === 'question_spotlight' ? ' · الإجابة متاحة للبطل فقط والبقية مقفولة' : ''}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-black">
+                              {(liveQ?.type || activeQuestion?.type) === 'mcq' ? 'اختيار من متعدد' : 'صح أم خطأ'}
+                              {phase === 'question_spotlight' ? ' · الإجابة متاحة للبطل فقط والبقية مقفولة' : ''}
+                            </span>
+                            {phase === 'question_spotlight' && Number(liveArena?.questionCountdownSec || 0) > 0 && (
+                              <span
+                                className={`px-3 py-1 rounded-xl text-xs font-black tabular-nums inline-flex items-center gap-1 border ${
+                                  Number(liveArena.questionCountdownSec) <= 5
+                                    ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-200 animate-pulse'
+                                    : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200'
+                                }`}
+                              >
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>العدّاد الذكي: {liveArena.questionCountdownSec} ث</span>
+                              </span>
+                            )}
+                          </div>
                           <button
                             type="button"
                             onClick={() => handleReadAloudQuestion(activePromptText || '', questionLang, Boolean(liveQ))}
@@ -2699,6 +3094,64 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       </div>
                     )}
                   </div>
+                </div>
+
+                  {/* LEFT WIDE-SCREEN PROGRESS SIDEBAR (Auto-hidden on < xl) */}
+                  {(() => {
+                    const spCodeUpper = String(spStudent?.studentCode || '').trim().toUpperCase();
+                    const spRankIdx = rankedLeaderboard.findIndex((item) => item.code === spCodeUpper);
+                    const spRankEntry = spRankIdx >= 0 ? rankedLeaderboard[spRankIdx] : null;
+                    const spRank = spRankIdx >= 0 ? spRankIdx + 1 : 0;
+                    const topCumulative = rankedLeaderboard[0]?.cumulative || 0;
+                    const spCumulative = spRankEntry?.cumulative ?? (spStudent as any)?.points ?? 0;
+                    const spGapToFirst = spRank > 1 ? Math.max(0, topCumulative - spCumulative) : 0;
+                    const spTodayPoints = spCodeUpper ? (todayPointsByCode[spCodeUpper] || 0) : 0;
+                    return (
+                      <aside className="hidden xl:flex flex-col gap-3 w-64 shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-md">
+                        <div className="text-xs font-black text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                          <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+                          <span>ترتيب البطل ونقاطه</span>
+                        </div>
+                        <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
+                          <div className="text-sm font-black text-slate-900 dark:text-white truncate">
+                            {spStudent?.studentName || 'الطالب المختار'}
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            {spRank > 0
+                              ? `الترتيب الحالي: #${spRank} من ${groupProgressSnapshot.totalRanked}`
+                              : 'خارج التصنيف الحالي'}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-center">
+                            <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">نقاط اليوم</div>
+                            <div className="text-lg font-black text-amber-700 dark:text-amber-300 tabular-nums">
+                              +{spTodayPoints}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-2xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800 text-center">
+                            <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">التراكمي</div>
+                            <div className="text-lg font-black text-violet-700 dark:text-violet-300 tabular-nums">
+                              {spCumulative}
+                            </div>
+                          </div>
+                        </div>
+                        <div
+                          className={`p-2.5 rounded-2xl border text-center text-xs font-black ${
+                            spRank === 1
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                              : 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200'
+                          }`}
+                        >
+                          {spRank === 1
+                            ? '🏆 متصدر المجموعة حالياً'
+                            : spRank > 1
+                            ? `الفارق عن الأول: ${spGapToFirst} نقطة`
+                            : 'بانتظار احتساب النقاط'}
+                        </div>
+                      </aside>
+                    );
+                  })()}
                 </div>
               )}
             </div>

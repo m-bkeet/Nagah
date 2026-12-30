@@ -9,6 +9,22 @@ const crypto = require('crypto');
 const { spawn, execSync } = require('child_process');
 const { runGoogleOAuthLoopback, isLoopbackOAuthConfigured } = require('./googleOAuthLoopback.cjs');
 
+// Single Instance Lock: prevent duplicate desktop processes and port 3000 conflicts
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    try {
+      if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    } catch {}
+  });
+}
+
 let cachedMachineFingerprint = null;
 function computeHardwareFingerprint() {
   if (cachedMachineFingerprint) return cachedMachineFingerprint;
@@ -58,7 +74,7 @@ try {
 }
 
 const DEFAULT_PORT = 3000;
-const DEFAULT_CLOUD_URL = 'https://ngah.vercel.app';
+const DEFAULT_CLOUD_URL = 'https://t.nagah.workers.dev';
 const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-config.json');
 const HUB_STATE_FILE = () => path.join(app.getPath('userData'), 'hub-state.json');
 // Legacy/default local data location. Item 15: a custom storage folder can be chosen
@@ -1278,58 +1294,147 @@ function compareSemverStr(a, b) {
   return 0;
 }
 
-async function fetchFallbackManifestStatus() {
-  try {
-    const cfg = readConfig();
-    const rawBase = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL || 'https://ngah.vercel.app').replace(/\/$/, '');
-    const base = isDeadEphemeralUrl(rawBase) ? DEFAULT_CLOUD_URL : rawBase;
-    const resp = await fetch(`${base}/api/lab-agents/manifest?app=nagah`, {
-      method: 'GET',
-      signal: AbortSignal.timeout(2000)
-    });
-    if (!resp.ok) return null;
-    const data = await resp.json().catch(() => null);
-    if (!data?.manifest?.version) return null;
-    return data.manifest;
-  } catch {
-    return null;
+function parseChangelogLines(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((line) => String(line || '').trim()).filter(Boolean);
   }
+  if (typeof raw === 'string') {
+    return raw
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[\s\-*•]+/, '').trim())
+      .filter(Boolean)
+      .slice(0, 12);
+  }
+  return [];
 }
 
-let manualUpdateCheckRequested = false;
+async function fetchRemoteVersionMetadata() {
+  const cfg = readConfig();
+  const rawBase = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL).replace(/\/$/, '');
+  const base = isDeadEphemeralUrl(rawBase) ? DEFAULT_CLOUD_URL : rawBase;
+
+  // 1) Primary lightweight check: static /version.json (0% Firestore/API quota)
+  try {
+    const resp = await fetch(`${base}/version.json?ts=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3500)
+    });
+    if (resp.ok) {
+      const data = await resp.json().catch(() => null);
+      if (data?.version) {
+        const changelog = parseChangelogLines(data.changelog || data.releaseNotes || data.notes);
+        return {
+          version: String(data.version).replace(/^v/i, '').trim(),
+          releasedAt: data.releasedAt || data.publishedAt || null,
+          changelog,
+          releaseNotes: changelog.join('\n') || String(data.releaseNotes || data.notes || ''),
+          downloadUrl: data.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
+          preservePaths: Array.isArray(data.preservePaths) ? data.preservePaths : ['data', 'backups', '.env']
+        };
+      }
+    }
+  } catch {}
+
+  // 2) Secondary check: GitHub Releases API
+  try {
+    const ghResp = await fetch('https://api.github.com/repos/m-bkeet/Nagah/releases/latest', {
+      method: 'GET',
+      headers: {
+        Accept: 'application/vnd.github.v3+json',
+        'User-Agent': 'Nagah-Desktop-Updater'
+      },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (ghResp.ok) {
+      const gh = await ghResp.json().catch(() => null);
+      const tag = String(gh?.tag_name || '').replace(/^v/i, '').trim();
+      if (tag) {
+        const changelog = parseChangelogLines(gh?.body);
+        return {
+          version: tag,
+          releasedAt: gh?.published_at || gh?.created_at || null,
+          changelog,
+          releaseNotes: changelog.join('\n') || String(gh?.name || ''),
+          downloadUrl: gh?.html_url || 'https://github.com/m-bkeet/Nagah/releases/latest',
+          preservePaths: ['data', 'backups', '.env']
+        };
+      }
+    }
+  } catch {}
+
+  // 3) Legacy fallback: platform manifest endpoint
+  try {
+    const resp = await fetch(`${base}/api/lab-agents/manifest?app=nagah`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(2500)
+    });
+    if (resp.ok) {
+      const data = await resp.json().catch(() => null);
+      if (data?.manifest?.version) {
+        const changelog = parseChangelogLines(data.manifest.changelog || data.manifest.notes);
+        return {
+          version: String(data.manifest.version).replace(/^v/i, '').trim(),
+          releasedAt: data.manifest.releasedAt || data.manifest.publishedAt || null,
+          changelog,
+          releaseNotes: changelog.join('\n') || String(data.manifest.notes || ''),
+          downloadUrl: data.manifest.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
+          preservePaths: ['data', 'backups', '.env']
+        };
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+let userApprovedAutoInstall = false;
+let latestCachedUpdateMeta = null;
 
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
   const cfg = readConfig();
   if (cfg.autoCheckUpdates === false) return;
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.disableDifferentialDownload = false; // Fast blockmap delta updates (only changed bytes!)
+  // Require explicit single-click user approval in the update modal before downloading/installing
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.disableDifferentialDownload = false; // Fast blockmap delta updates
   autoUpdater.allowDowngrade = false;
   autoUpdater.fullChangelog = false;
 
   autoUpdater.on('checking-for-update', () => {
     emitUpdateProgress({
       updatePhase: 'verifying',
-      downloadProgressPct: 8,
+      downloadProgressPct: 5,
       tooltipText: 'جارٍ التحقق الصامت من التحديثات...',
       bannerVisible: false
     });
   });
 
   autoUpdater.on('update-available', (info) => {
-    saveRollbackSnapshot('before-download');
+    const nextVer = String(info?.version || '').replace(/^v/i, '').trim();
+    const changelog = parseChangelogLines(info?.releaseNotes);
+    latestCachedUpdateMeta = {
+      ...(latestCachedUpdateMeta || {}),
+      version: nextVer || latestCachedUpdateMeta?.version || null,
+      releasedAt: info?.releaseDate || latestCachedUpdateMeta?.releasedAt || null,
+      changelog: changelog.length > 0 ? changelog : (latestCachedUpdateMeta?.changelog || []),
+      downloadUrl: latestCachedUpdateMeta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+    };
     emitUpdateProgress({
-      updatePhase: 'downloading',
-      downloadProgressPct: 12,
-      stagedVersion: info?.version || null,
-      tooltipText: `جارٍ تنزيل التحديث بالخلفية (${info?.version || 'جديد'})...`,
-      bannerVisible: false
+      updatePhase: 'available',
+      downloadProgressPct: 0,
+      stagedVersion: nextVer || null,
+      releasedAt: latestCachedUpdateMeta.releasedAt,
+      changelog: latestCachedUpdateMeta.changelog,
+      downloadUrl: latestCachedUpdateMeta.downloadUrl,
+      tooltipText: `تحديث متاح (v${nextVer || 'جديد'}) — اضغط للمراجعة والموافقة`,
+      bannerVisible: true
     });
   });
 
   autoUpdater.on('update-not-available', () => {
-    manualUpdateCheckRequested = false;
+    userApprovedAutoInstall = false;
     emitUpdateProgress({
       updatePhase: 'idle',
       downloadProgressPct: 100,
@@ -1346,42 +1451,35 @@ function setupAutoUpdater() {
     emitUpdateProgress({
       updatePhase: 'downloading',
       downloadProgressPct: pct,
-      tooltipText: `تنزيل صامت بالخلفية ${pct}%${speedSuffix}`,
-      bannerVisible: false
+      stagedVersion: latestCachedUpdateMeta?.version || null,
+      tooltipText: `جارٍ تنزيل التحديث ${pct}%${speedSuffix}`,
+      bannerVisible: true
     });
   });
 
-  autoUpdater.on('update-downloaded', async (info) => {
+  autoUpdater.on('update-downloaded', (info) => {
+    // Save rollback metadata only; NEVER touches data/, backups/, or .env
     saveRollbackSnapshot('before-install');
-    autoUpdater.autoInstallOnAppQuit = true;
     emitUpdateProgress({
       updatePhase: 'installed',
       downloadProgressPct: 100,
-      stagedVersion: info?.version || null,
-      tooltipText: `تم تجهيز التحديث (${info?.version || ''}) صامتاً — يُطبّق تلقائياً بدون مقاطعة`,
-      bannerVisible: false
+      stagedVersion: info?.version || latestCachedUpdateMeta?.version || null,
+      tooltipText: `اكتمل تنزيل الإصدار (${info?.version || ''}) — جارٍ التثبيت وإعادة التشغيل...`,
+      bannerVisible: true
     });
-    // Silent background staging after initial approval (autoCheckUpdates !== false):
-    // Zero interrupting confirmation dialogs during sessions; only prompt if user explicitly clicked manual Check for Updates!
-    if (manualUpdateCheckRequested) {
-      manualUpdateCheckRequested = false;
-      const res = await dialog.showMessageBox({
-        type: 'info',
-        title: 'التحديث جاهز للتطبيق الفوري',
-        message: `تم تنزيل الإصدار (${info?.version || ''}) بالخلفية.`,
-        detail: 'سيُطبّق تلقائياً صامتاً عند إغلاق التطبيق، أو اضغط للتطبيق الآن.',
-        buttons: ['تطبيق الآن', 'تلقائياً بالخلفية عند الإغلاق'],
-        defaultId: 0
-      });
-      if (res.response === 0) {
-        stopLocalServer();
+    if (userApprovedAutoInstall) {
+      userApprovedAutoInstall = false;
+      setTimeout(() => {
+        try {
+          stopLocalServer();
+        } catch {}
         autoUpdater.quitAndInstall(true, true);
-      }
+      }, 650);
     }
   });
 
   autoUpdater.on('error', (err) => {
-    manualUpdateCheckRequested = false;
+    userApprovedAutoInstall = false;
     const msg = String(err?.message || err);
     console.warn('[AutoUpdater]', msg);
     emitUpdateProgress({
@@ -1395,134 +1493,142 @@ function setupAutoUpdater() {
 
 async function triggerUpdateCheck(manual = false) {
   const cfg = readConfig();
-  if (!manual && cfg.autoCheckUpdates === false) {
-    return { ok: true, currentVersion: app.getVersion(), latestVersion: app.getVersion(), updateAvailable: false };
-  }
-  if (manual) manualUpdateCheckRequested = true;
   const currentVersion = app.getVersion();
-  // Zero-cloud-quota policy: silent startup checks talk ONLY to GitHub Releases via electron-updater (0% Vercel/Firestore quota).
-  if (!manual && (!autoUpdater || !app.isPackaged)) {
+  if (!manual && cfg.autoCheckUpdates === false) {
     return { ok: true, currentVersion, latestVersion: currentVersion, updateAvailable: false };
   }
+
+  // Always check lightweight version.json / GitHub Releases metadata for exact date/time + changelog
+  const meta = await fetchRemoteVersionMetadata();
+  const metaHasUpdate = Boolean(meta?.version && compareSemverStr(meta.version, currentVersion) > 0);
+  if (meta) {
+    latestCachedUpdateMeta = meta;
+  }
+
   if (!autoUpdater || !app.isPackaged) {
-    const manifest = await fetchFallbackManifestStatus();
-    if (manifest && compareSemverStr(manifest.version, currentVersion) > 0) {
+    if (metaHasUpdate) {
       emitUpdateProgress({
-        updatePhase: 'verifying',
-        downloadProgressPct: 100,
-        stagedVersion: manifest.version,
-        tooltipText: `يتوفر إصدار جديد (${manifest.version})`,
+        updatePhase: 'available',
+        downloadProgressPct: 0,
+        stagedVersion: meta.version,
+        releasedAt: meta.releasedAt,
+        changelog: meta.changelog,
+        downloadUrl: meta.downloadUrl,
+        tooltipText: `تحديث متاح (v${meta.version})`,
         bannerVisible: true
       });
-      if (manual && mainWindow) {
-        dialog.showMessageBox(mainWindow, {
-          type: 'info',
-          title: 'تحديث جديد متاح',
-          message: `يتوفر إصدار جديد (${manifest.version}) مقارنة بإصدارك الحالي (${currentVersion}).`,
-          detail: 'التثبيت التلقائي يعمل بعد تشغيل نسخة الـ .exe المثبتة.'
-        });
-      }
       return {
         ok: true,
         currentVersion,
-        latestVersion: manifest.version,
+        latestVersion: meta.version,
         updateAvailable: true,
-        releaseNotes: manifest.notes || undefined,
-        downloadUrl: manifest.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+        releasedAt: meta.releasedAt,
+        changelog: meta.changelog,
+        releaseNotes: meta.releaseNotes,
+        downloadUrl: meta.downloadUrl,
+        preservePaths: meta.preservePaths
       };
     }
-    if (manual && mainWindow) {
-      emitUpdateProgress({
-        updatePhase: 'idle',
-        downloadProgressPct: 100,
-        tooltipText: `الإصدار ${currentVersion} محدّث`,
-        bannerVisible: false
-      });
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'التحديث التلقائي',
-        message: `أنت على أحدث إصدار متاح (${currentVersion}). يعمل التحديث التلقائي الصامت عبر GitHub Releases في نسخة الـ .exe المثبتة.`
-      });
-    }
-    return { ok: true, currentVersion, latestVersion: currentVersion, updateAvailable: false };
+    emitUpdateProgress({
+      updatePhase: 'idle',
+      downloadProgressPct: 100,
+      stagedVersion: null,
+      tooltipText: `الإصدار ${currentVersion} محدّث`,
+      bannerVisible: false
+    });
+    return {
+      ok: true,
+      currentVersion,
+      latestVersion: meta?.version || currentVersion,
+      updateAvailable: false,
+      releasedAt: meta?.releasedAt || null,
+      changelog: meta?.changelog || []
+    };
   }
+
   try {
     const result = await autoUpdater.checkForUpdates();
-    const remoteVer = String(result?.updateInfo?.version || '').trim();
-    const hasUpdate = Boolean(remoteVer && compareSemverStr(remoteVer, currentVersion) > 0);
+    const remoteVer = String(result?.updateInfo?.version || '').replace(/^v/i, '').trim();
+    const updaterHasUpdate = Boolean(remoteVer && compareSemverStr(remoteVer, currentVersion) > 0);
+    const effectiveLatest =
+      updaterHasUpdate && (!metaHasUpdate || compareSemverStr(remoteVer, meta.version) >= 0)
+        ? remoteVer
+        : metaHasUpdate
+          ? meta.version
+          : remoteVer || currentVersion;
+    const hasUpdate = Boolean(effectiveLatest && compareSemverStr(effectiveLatest, currentVersion) > 0);
+    const changelog =
+      (meta?.changelog && meta.changelog.length > 0 ? meta.changelog : null) ||
+      parseChangelogLines(result?.updateInfo?.releaseNotes);
+    const releasedAt = meta?.releasedAt || result?.updateInfo?.releaseDate || null;
+    const downloadUrl = meta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest';
+
     if (hasUpdate) {
+      latestCachedUpdateMeta = { version: effectiveLatest, releasedAt, changelog, downloadUrl };
+      emitUpdateProgress({
+        updatePhase: 'available',
+        downloadProgressPct: 0,
+        stagedVersion: effectiveLatest,
+        releasedAt,
+        changelog,
+        downloadUrl,
+        tooltipText: `تحديث متاح (v${effectiveLatest})`,
+        bannerVisible: true
+      });
       return {
         ok: true,
         currentVersion,
-        latestVersion: remoteVer,
+        latestVersion: effectiveLatest,
         updateAvailable: true,
-        releaseNotes: typeof result?.updateInfo?.releaseNotes === 'string' ? result.updateInfo.releaseNotes : undefined,
-        downloadUrl: 'https://github.com/m-bkeet/Nagah/releases/latest'
+        releasedAt,
+        changelog,
+        releaseNotes: changelog.join('\n') || (typeof result?.updateInfo?.releaseNotes === 'string' ? result.updateInfo.releaseNotes : ''),
+        downloadUrl,
+        preservePaths: ['data', 'backups', '.env'],
+        canAutoInstall: updaterHasUpdate
       };
     }
-    if (manual && mainWindow) {
-      const manifest = await fetchFallbackManifestStatus();
-      if (manifest && compareSemverStr(manifest.version, currentVersion) > 0) {
-        dialog.showMessageBox(mainWindow, {
-          type: 'info',
-          title: 'إصدار جديد قيد النشر',
-          message: `المنصة تعلن عن الإصدار (${manifest.version}) لكن ملف التحديث (latest.yml) لم يكتمل رفعه على GitHub Releases بعد.`
-        });
-        return {
-          ok: true,
-          currentVersion,
-          latestVersion: manifest.version,
-          updateAvailable: true,
-          releaseNotes: manifest.notes || undefined,
-          downloadUrl: manifest.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
-        };
-      } else {
-        dialog.showMessageBox(mainWindow, {
-          type: 'info',
-          title: 'أنت على أحدث إصدار',
-          message: `لا توجد تحديثات جديدة حالياً (الإصدار ${currentVersion}).`
-        });
-      }
-    }
-    return { ok: true, currentVersion, latestVersion: remoteVer || currentVersion, updateAvailable: false };
+
+    return {
+      ok: true,
+      currentVersion,
+      latestVersion: effectiveLatest,
+      updateAvailable: false,
+      releasedAt,
+      changelog
+    };
   } catch (err) {
     const errMsg = String(err?.message || err);
-    const is404 = errMsg.includes('404') || errMsg.includes('latest.yml');
-    const manifest = is404 ? await fetchFallbackManifestStatus() : null;
-    const manifestHasUpdate = Boolean(manifest && compareSemverStr(manifest.version, currentVersion) > 0);
-    if (manifestHasUpdate) {
+    if (metaHasUpdate) {
       emitUpdateProgress({
-        updatePhase: 'failed',
+        updatePhase: 'available',
         downloadProgressPct: 0,
-        stagedVersion: manifest.version,
-        tooltipText: `الإصدار ${manifest.version} بانتظار رفع حزمة GitHub Releases`,
-        bannerVisible: false
+        stagedVersion: meta.version,
+        releasedAt: meta.releasedAt,
+        changelog: meta.changelog,
+        downloadUrl: meta.downloadUrl,
+        tooltipText: `تحديث متاح (v${meta.version})`,
+        bannerVisible: true
       });
-    } else {
-      emitUpdateProgress({
-        updatePhase: 'failed',
-        downloadProgressPct: 0,
-        tooltipText: is404 ? 'لا يوجد ملف إصدار latest.yml بعد' : 'تعذر التحقق من التحديثات',
-        bannerVisible: false
-      });
-    }
-    if (manual && mainWindow) {
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'التحقق من التحديثات',
-        message: is404
-          ? manifestHasUpdate
-            ? `يتوفر الإصدار (${manifest.version}) على المنصة السحابية، لكن ملف التحديث (latest.yml) لم يُنشر في GitHub Releases بعد.`
-            : 'لم يتم العثور على ملف التحديث (latest.yml) في إصدارات GitHub Releases بعد.\n\nبمجرد نشر إصدار (Release) جديد على GitHub، سيتمكن التطبيق من تحديث نفسه تلقائياً.'
-          : `تعذر التحقق من التحديثات: ${errMsg}`
-      });
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion: meta.version,
+        updateAvailable: true,
+        releasedAt: meta.releasedAt,
+        changelog: meta.changelog,
+        releaseNotes: meta.releaseNotes,
+        downloadUrl: meta.downloadUrl,
+        preservePaths: meta.preservePaths,
+        canAutoInstall: false
+      };
     }
     return {
       ok: false,
       currentVersion,
-      latestVersion: manifestHasUpdate ? manifest.version : currentVersion,
-      updateAvailable: manifestHasUpdate,
-      downloadUrl: manifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
+      latestVersion: currentVersion,
+      updateAvailable: false,
+      downloadUrl: 'https://github.com/m-bkeet/Nagah/releases/latest',
       error: errMsg
     };
   }
@@ -1664,7 +1770,35 @@ function registerIpc() {
     clipboard.writeText(String(text || ''));
     return true;
   });
+  ipcMain.handle('nagah:get-app-version', () => app.getVersion());
   ipcMain.handle('nagah:check-for-updates', () => triggerUpdateCheck(true));
+  ipcMain.handle('nagah:check-for-updates-silent', () => triggerUpdateCheck(false));
+  ipcMain.handle('nagah:start-update', async (_e, fallbackUrl) => {
+    const safeFallback = normalizeUrl(fallbackUrl || latestCachedUpdateMeta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest');
+    if (autoUpdater && app.isPackaged) {
+      try {
+        userApprovedAutoInstall = true;
+        saveRollbackSnapshot('before-download');
+        emitUpdateProgress({
+          updatePhase: 'downloading',
+          downloadProgressPct: 5,
+          stagedVersion: latestCachedUpdateMeta?.version || null,
+          tooltipText: 'جارٍ بدء تنزيل التحديث الآمن...',
+          bannerVisible: true
+        });
+        await autoUpdater.checkForUpdates();
+        await autoUpdater.downloadUpdate();
+        return { ok: true, mode: 'auto_updater' };
+      } catch (err) {
+        userApprovedAutoInstall = false;
+        console.warn('[AutoUpdater] start-update fallback:', err?.message || err);
+      }
+    }
+    if (safeFallback) {
+      shell.openExternal(safeFallback);
+    }
+    return { ok: true, mode: 'external_download', url: safeFallback };
+  });
   ipcMain.handle('nagah:get-release-status', () => {
     const cfg = readConfig();
     return {
@@ -2337,7 +2471,7 @@ function startBubbleKeepAlive() {
       bubbleWindow.setAlwaysOnTop(true, 'screen-saver', 1);
       bubbleWindow.moveTop();
     } catch {}
-  }, 2500);
+  }, 5000);
 }
 
 function getBubbleBottomLeftDockBounds(targetSize = 64) {
@@ -2669,6 +2803,7 @@ function ensureHealthyDesktopShortcut() {
 }
 
 app.whenReady().then(async () => {
+  if (!gotSingleInstanceLock) return;
   ensureHealthyDesktopShortcut();
   const currentCfg = readConfig();
   const appVer = app.getVersion();
@@ -2683,9 +2818,10 @@ app.whenReady().then(async () => {
   buildAppMenu();
   setupAutoUpdater();
   await navigateToActiveMode();
-  // Watch for mid-session LAN IP changes (DHCP / Wi-Fi switch) and refresh LAN discovery + renderer
+  // Lightweight LAN IP watcher (every 60s, skips while minimized/destroyed to reduce CPU wakeups)
   let lastKnownLanIpsKey = getLanIps().join(',');
   setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized()) return;
     const nextIps = getLanIps();
     const nextKey = nextIps.join(',');
     if (nextKey && nextKey !== lastKnownLanIpsKey) {
@@ -2693,23 +2829,21 @@ app.whenReady().then(async () => {
       const port = readConfig().port || DEFAULT_PORT;
       const lanUrl = `http://${nextIps[0]}:${port}`;
       writeHubState({ lastLanUrl: lanUrl, lanIps: nextIps });
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents
-          .executeJavaScript(
-            `window.dispatchEvent(new CustomEvent('nagah-lan-ip-changed', { detail: ${JSON.stringify({ ips: nextIps, lanUrl })} }));`
-          )
-          .catch(() => {});
-      }
+      mainWindow.webContents
+        .executeJavaScript(
+          `window.dispatchEvent(new CustomEvent('nagah-lan-ip-changed', { detail: ${JSON.stringify({ ips: nextIps, lanUrl })} }));`
+        )
+        .catch(() => {});
     }
-  }, 20000);
+  }, 60000);
 
-  // Startup + periodic fast differential update checks strictly against GitHub Releases (0% Vercel/Firestore quota)
+  // Startup + low-frequency update check via version.json / GitHub Releases (no heavy background polling)
   setTimeout(() => {
     triggerUpdateCheck(false).catch(() => {});
-  }, 5000);
+  }, 8000);
   setInterval(() => {
     triggerUpdateCheck(false).catch(() => {});
-  }, 30 * 60 * 1000);
+  }, 2 * 60 * 60 * 1000);
 });
 
 app.on('before-quit', (event) => {
