@@ -1,0 +1,290 @@
+2026-12-30T23:48:34.384Z	Initializing build environment...
+2026-12-30T23:49:04.145Z	Success: Finished initializing build environment
+2026-12-30T23:49:05.479Z	Cloning repository...
+2026-12-30T23:49:13.109Z	Restoring from dependencies cache
+2026-12-30T23:49:13.111Z	Restoring from build output cache
+2026-12-30T23:49:13.115Z	Detected the following tools from environment: npm@10.9.2, nodejs@24.22.1
+2026-12-30T23:49:13.580Z	Installing project dependencies: npm clean-install --progress=false
+2026-12-30T23:49:32.173Z	
+2026-12-30T23:49:32.173Z	added 561 packages, and audited 568 packages in 18s
+2026-12-30T23:49:32.173Z	
+2026-12-30T23:49:32.173Z	73 packages are looking for funding
+2026-12-30T23:49:32.174Z	  run `npm fund` for details
+2026-12-30T23:49:32.178Z	
+2026-12-30T23:49:32.178Z	6 vulnerabilities (5 moderate, 1 high)
+2026-12-30T23:49:32.178Z	
+2026-12-30T23:49:32.178Z	To address issues that do not require attention, run:
+2026-12-30T23:49:32.178Z	  npm audit fix
+2026-12-30T23:49:32.181Z	
+2026-12-30T23:49:32.181Z	To address all issues, run:
+2026-12-30T23:49:32.181Z	  npm audit fix --force
+2026-12-30T23:49:32.182Z	
+2026-12-30T23:49:32.182Z	Run `npm audit` for details.
+2026-12-30T23:49:32.641Z	Executing user build command: npm run build
+2026-12-30T23:49:32.881Z	
+2026-12-30T23:49:32.881Z	> nagah-training-center@1.4.0 build
+2026-12-30T23:49:32.882Z	> vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node -e "const fs=require('fs');fs.copyFileSync('dist/server.cjs','server.cjs.tmp');fs.renameSync('server.cjs.tmp','server.cjs')" && esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js
+2026-12-30T23:49:32.882Z	
+2026-12-30T23:49:33.190Z	vite v7.3.8 building client environment for production...
+2026-12-30T23:49:33.297Z	transforming...
+2026-12-30T23:49:46.394Z	✓ 2555 modules transformed.
+2026-12-30T23:49:48.090Z	rendering chunks...
+2026-12-30T23:49:49.870Z	computing gzip size...
+2026-12-30T23:49:50.772Z	dist/index.html                                               22.65 kB │ gzip:   5.79 kB
+2026-12-30T23:49:50.772Z	dist/assets/podium_rank2_frame_1798090903229-Du0t7d52.jpg    532.45 kB
+2026-12-30T23:49:50.772Z	dist/assets/podium_rank3_frame_1798090916414-CkSRvILT.jpg    584.63 kB
+2026-12-30T23:49:50.773Z	dist/assets/podium_rank1_frame_1798090903970-CGftJh56.jpg    610.82 kB
+2026-12-30T23:49:50.773Z	dist/assets/nagah_book_hero_1798090903614-C3eNo7MQ.jpg       785.72 kB
+2026-12-30T23:49:50.773Z	dist/assets/pdf.worker.min-CIqJB0yW.mjs                    1,271.92 kB
+2026-12-30T23:49:50.773Z	dist/assets/index-CwcmKrcT.css                             1,700.11 kB │ gzip: 100.10 kB
+2026-12-30T23:49:50.773Z	dist/assets/PwaUpdateToast-Dt4e6TM2.js                         0.05 kB │ gzip:   0.07 kB
+2026-12-30T23:49:50.774Z	dist/assets/pdf.worker.min-Dpq20OXK.js                         0.07 kB │ gzip:   0.09 kB
+2026-12-30T23:49:50.774Z	dist/assets/normalizeDigits-CVMA3C0G.js                        0.24 kB │ gzip:   0.20 kB
+2026-12-30T23:49:50.774Z	dist/assets/LocalQrCode-BAyltcSF.js                            0.52 kB │ gzip:   0.38 kB
+2026-12-30T23:49:50.775Z	dist/assets/activeGroupSync-O3nFP_6-.js                        0.54 kB │ gzip:   0.30 kB
+2026-12-30T23:49:50.775Z	dist/assets/googleDriveHelper-CXZW9vYy.js                      0.83 kB │ gzip:   0.42 kB
+2026-12-30T23:49:50.775Z	dist/assets/sessionEventsService-DWF7qakr.js                   0.83 kB │ gzip:   0.37 kB
+2026-12-30T23:49:50.775Z	dist/assets/OfficialSealBadge-D_Rsp4HO.js                      0.97 kB │ gzip:   0.59 kB
+2026-12-30T23:49:50.775Z	dist/assets/timeFormat-CeTNixGe.js                             1.11 kB │ gzip:   0.64 kB
+2026-12-30T23:49:50.775Z	dist/assets/numberToArabicWords-KLjLi8Uf.js                    1.11 kB │ gzip:   0.55 kB
+2026-12-30T23:49:50.775Z	dist/assets/urlHelper-BIx2-7I2.js                              1.38 kB │ gzip:   0.61 kB
+2026-12-30T23:49:50.775Z	dist/assets/qrHelper-gVjzNBSh.js                               1.49 kB │ gzip:   0.85 kB
+2026-12-30T23:49:50.776Z	dist/assets/IdleSleepWatcher-tLnva8mp.js                       1.64 kB │ gzip:   0.88 kB
+2026-12-30T23:49:50.776Z	dist/assets/revisionSpeech-BzQ8MuD_.js                         2.53 kB │ gzip:   1.15 kB
+2026-12-30T23:49:50.776Z	dist/assets/excelHelper-BNCKJS7f.js                            2.68 kB │ gzip:   1.23 kB
+2026-12-30T23:49:50.776Z	dist/assets/labRealtimeClient-BDVIZmZK.js                      2.87 kB │ gzip:   1.20 kB
+2026-12-30T23:49:50.776Z	dist/assets/RemoteUpdatePromptBanner-D1ekNr_R.js               3.18 kB │ gzip:   1.28 kB
+2026-12-30T23:49:50.786Z	dist/assets/groupHierarchy-xUKtH9r2.js                         3.39 kB │ gzip:   1.36 kB
+2026-12-30T23:49:50.786Z	dist/assets/CelebrationBalloonsOverlay-DWMadNSp.js             3.40 kB │ gzip:   1.64 kB
+2026-12-30T23:49:50.786Z	dist/assets/NagahStarMedallion-vDTyZJ0z.js                     3.61 kB │ gzip:   1.32 kB
+2026-12-30T23:49:50.786Z	dist/assets/broadcastScope-N_8YdfXp.js                         3.63 kB │ gzip:   1.23 kB
+2026-12-30T23:49:50.786Z	dist/assets/trainerSplitUtils-C87ABJmb.js                      3.68 kB │ gzip:   1.59 kB
+2026-12-30T23:49:50.786Z	dist/assets/labBatGenerator-DG8CLjs5.js                        3.68 kB │ gzip:   1.37 kB
+2026-12-30T23:49:50.786Z	dist/assets/AuditLogsView-BKU3G0ri.js                          3.94 kB │ gzip:   1.56 kB
+2026-12-30T23:49:50.786Z	dist/assets/autoDualBackupVault-Dob292f7.js                    4.42 kB │ gzip:   1.78 kB
+2026-12-30T23:49:50.787Z	dist/assets/captureUtils-qppThjQN.js                           4.67 kB │ gzip:   1.69 kB
+2026-12-30T23:49:50.787Z	dist/assets/nagahLocalWorkspace-C_LyHOxT.js                    5.34 kB │ gzip:   2.45 kB
+2026-12-30T23:49:50.787Z	dist/assets/quotaGatewayService-COj6q4hZ.js                    5.49 kB │ gzip:   2.15 kB
+2026-12-30T23:49:50.787Z	dist/assets/AdminPasscodeModal-DoDB6jrP.js                     5.55 kB │ gzip:   2.34 kB
+2026-12-30T23:49:50.787Z	dist/assets/LocalVaultConsentModal-CEmMNrLR.js                 5.89 kB │ gzip:   2.45 kB
+2026-12-30T23:49:50.787Z	dist/assets/SessionCelebrationOverlay-DXnCt8Xe.js              6.21 kB │ gzip:   2.44 kB
+2026-12-30T23:49:50.787Z	dist/assets/AutoLocalBackupWatcher-CZ187dU6.js                 6.67 kB │ gzip:   2.57 kB
+2026-12-30T23:49:50.787Z	dist/assets/GlobalSearchModal-DpIoWNMt.js                      9.24 kB │ gzip:   2.28 kB
+2026-12-30T23:49:50.787Z	dist/assets/PlatformGuideModal-otwrIMD4.js                     9.78 kB │ gzip:   3.29 kB
+2026-12-30T23:49:50.787Z	dist/assets/PublicTrainerRegistrationView-B89EOPIi.js         10.14 kB │ gzip:   2.71 kB
+2026-12-30T23:49:50.787Z	dist/assets/confetti.module-oQXWb4Lk.js                       10.67 kB │ gzip:   4.28 kB
+2026-12-30T23:49:50.787Z	dist/assets/BarcodeAttendanceScannerModal-DeL7rZEN.js         10.75 kB │ gzip:   3.87 kB
+2026-12-30T23:49:50.787Z	dist/assets/ModalAutoFitController-Z_VAg9AG.js                13.37 kB │ gzip:   4.25 kB
+2026-12-30T23:49:50.787Z	dist/assets/MobileShortcutPromptModal-CQ-wDGHp.js             13.80 kB │ gzip:   4.59 kB
+2026-12-30T23:49:50.787Z	dist/assets/CloudQuotaMonitorModal-HotrZss8.js                13.86 kB │ gzip:   4.11 kB
+2026-12-30T23:49:50.787Z	dist/assets/LabAgentInstallerModal-CjPySPOw.js                15.16 kB │ gzip:   4.55 kB
+2026-12-30T23:49:50.787Z	dist/assets/DesktopUpdateCenterModal-Dar10vI8.js              15.32 kB │ gzip:   4.53 kB
+2026-12-30T23:49:50.787Z	dist/assets/NagahAiDeveloperView-fKtbnNsK.js                  15.34 kB │ gzip:   4.12 kB
+2026-12-30T23:49:50.787Z	dist/assets/LoginView-C5vZi9ol.js                             15.37 kB │ gzip:   4.71 kB
+2026-12-30T23:49:50.787Z	dist/assets/SmartGroupDispatchModal-3N_FKpQb.js               15.39 kB │ gzip:   4.45 kB
+2026-12-30T23:49:50.787Z	dist/assets/AppDownloadPopupModal-DbHk-O9n.js                 15.97 kB │ gzip:   5.03 kB
+2026-12-30T23:49:50.787Z	dist/assets/AiAssistantsModal-hNMS1tut.js                     16.42 kB │ gzip:   5.06 kB
+2026-12-30T23:49:50.787Z	dist/assets/PortalControlModal-C6I6OAsy.js                    17.00 kB │ gzip:   4.49 kB
+2026-12-30T23:49:50.787Z	dist/assets/GoogleDriveBookImporterModal-B8IwnLBn.js          17.07 kB │ gzip:   5.59 kB
+2026-12-30T23:49:50.787Z	dist/assets/PortalsQuickMenu-C6hnZ9V7.js                      17.56 kB │ gzip:   5.35 kB
+2026-12-30T23:49:50.787Z	dist/assets/paymentUtils-FHW5bgdN.js                          18.09 kB │ gzip:   6.44 kB
+2026-12-30T23:49:50.787Z	dist/assets/CurriculumPlanModal-BHJFacv5.js                   18.14 kB │ gzip:   5.58 kB
+2026-12-30T23:49:50.788Z	dist/assets/ReportsView-W9NGsncr.js                           18.23 kB │ gzip:   5.24 kB
+2026-12-30T23:49:50.788Z	dist/assets/AllInOneLessonPlanModal-DmcM-NHQ.js               18.25 kB │ gzip:   4.43 kB
+2026-12-30T23:49:50.788Z	dist/assets/SubstituteTrainerModal-k7GDYcTJ.js                18.75 kB │ gzip:   5.10 kB
+2026-12-30T23:49:50.788Z	dist/assets/NightBeforeExamPlanner-DjSnfF4p.js                19.38 kB │ gzip:   6.14 kB
+2026-12-30T23:49:50.788Z	dist/assets/examPrintHelper-DWBvdesR.js                       19.59 kB │ gzip:   6.47 kB
+2026-12-30T23:49:50.788Z	dist/assets/KahootGameModal-C6psQF2q.js                       19.88 kB │ gzip:   6.01 kB
+2026-12-30T23:49:50.788Z	dist/assets/CertificateA4Sheet-DdgmTGxh.js                    20.85 kB │ gzip:   5.67 kB
+2026-12-30T23:49:50.788Z	dist/assets/laptopLocalStorage-BcixNEcS.js                    21.01 kB │ gzip:   7.28 kB
+2026-12-30T23:49:50.788Z	dist/assets/LatestSessionSummaryCard-BfDb4L_P.js              21.36 kB │ gzip:   6.36 kB
+2026-12-30T23:49:50.788Z	dist/assets/PublicHomeView-BdfAQink.js                        22.70 kB │ gzip:   6.26 kB
+2026-12-30T23:49:50.788Z	dist/assets/examReportPrintHelper-A1d0Topi.js                 24.67 kB │ gzip:   6.52 kB
+2026-12-30T23:49:50.788Z	dist/assets/OfficialReceiptModal-BziC2kBI.js                  25.02 kB │ gzip:   6.25 kB
+2026-12-30T23:49:50.788Z	dist/assets/browser-DBVv-fCF.js                               25.40 kB │ gzip:   9.97 kB
+2026-12-30T23:49:50.788Z	dist/assets/StudentPhotoCropperModal-iYddFHGZ.js              26.83 kB │ gzip:   7.17 kB
+2026-12-30T23:49:50.788Z	dist/assets/teaching-draw-engines-C68L-uEJ.js                 28.46 kB │ gzip:  10.87 kB
+2026-12-30T23:49:50.788Z	dist/assets/PublicRegistrationView-DTaGqu6v.js                29.76 kB │ gzip:   7.58 kB
+2026-12-30T23:49:50.788Z	dist/assets/GoogleSheetsHubModal-DWc7NRo0.js                  31.88 kB │ gzip:   8.41 kB
+2026-12-30T23:49:50.788Z	dist/assets/AIHomeworkScannerModal-Dsv2GRtF.js                32.34 kB │ gzip:   8.51 kB
+2026-12-30T23:49:50.788Z	dist/assets/CourseGroupMaterialsModal-CB1qMznx.js             33.24 kB │ gzip:   7.93 kB
+2026-12-30T23:49:50.789Z	dist/assets/googleDrive-tv3HNz0X.js                           34.43 kB │ gzip:  10.13 kB
+2026-12-30T23:49:50.789Z	dist/assets/PublicVerificationView-eJ3drX69.js                35.03 kB │ gzip:   9.56 kB
+2026-12-30T23:49:50.789Z	dist/assets/SessionCeremonyModal-1Qe8LNqj.js                  42.20 kB │ gzip:  10.95 kB
+2026-12-30T23:49:50.789Z	dist/assets/LabScheduleView-DMjqFo5E.js                       44.28 kB │ gzip:   9.83 kB
+2026-12-30T23:49:50.793Z	dist/assets/MessagesView-C7A06GeH.js                          44.73 kB │ gzip:  10.15 kB
+2026-12-30T23:49:50.794Z	dist/assets/SmartWhiteboardModal-aoe_v6ys.js                  47.17 kB │ gzip:  13.78 kB
+2026-12-30T23:49:50.794Z	dist/assets/bookletPrintHelper-CMwMo7HA.js                    47.61 kB │ gzip:  10.63 kB
+2026-12-30T23:49:50.794Z	dist/assets/certificatePrintHelper-65KX57p8.js                48.90 kB │ gzip:  12.70 kB
+2026-12-30T23:49:50.794Z	dist/assets/LectureExcellenceCertificateModal-Dq2jq2J7.js     53.73 kB │ gzip:  14.32 kB
+2026-12-30T23:49:50.794Z	dist/assets/ProgramsView-Cltxhzpo.js                          55.50 kB │ gzip:   8.90 kB
+2026-12-30T23:49:50.794Z	dist/assets/SmartFortuneWheelModal-C8oPVrh_.js                56.16 kB │ gzip:  15.41 kB
+2026-12-30T23:49:50.794Z	dist/assets/DashboardView-mfdO30mV.js                         58.86 kB │ gzip:  12.18 kB
+2026-12-30T23:49:50.794Z	dist/assets/vendor-lucide-BgO24YF6.js                         64.64 kB │ gzip:  20.18 kB
+2026-12-30T23:49:50.794Z	dist/assets/CoursesView-KPW4BCzD.js                           75.64 kB │ gzip:  14.94 kB
+2026-12-30T23:49:50.794Z	dist/assets/PointsView-8IXKOjWM.js                            76.88 kB │ gzip:  17.49 kB
+2026-12-30T23:49:50.794Z	dist/assets/sec1IctTerm1-m40ZnEl6.js                          82.40 kB │ gzip:  23.45 kB
+2026-12-30T23:49:50.794Z	dist/assets/PrintModal-DwMukmg5.js                            86.87 kB │ gzip:  22.09 kB
+2026-12-30T23:49:50.794Z	dist/assets/BranchesView-DHn5uNrn.js                          87.49 kB │ gzip:  17.13 kB
+2026-12-30T23:49:50.794Z	dist/assets/LectureRecapManager-Df3Dd8wd.js                   90.49 kB │ gzip:  21.92 kB
+2026-12-30T23:49:50.794Z	dist/assets/HomeworksView-BSH4Obql.js                        103.32 kB │ gzip:  21.72 kB
+2026-12-30T23:49:50.794Z	dist/assets/NagahHootPlayerArena-DYVNOtuh.js                 105.50 kB │ gzip:  24.30 kB
+2026-12-30T23:49:50.794Z	dist/assets/TrainersView-CpTvM49r.js                         112.88 kB │ gzip:  21.43 kB
+2026-12-30T23:49:50.795Z	dist/assets/CertificatesView-CNihhpp-.js                     115.69 kB │ gzip:  24.65 kB
+2026-12-30T23:49:50.795Z	dist/assets/GroupsView-C93mfD6B.js                           120.00 kB │ gzip:  18.82 kB
+2026-12-30T23:49:50.795Z	dist/assets/vendor-excel-BsvsrnbY.js                         123.51 kB │ gzip:  34.76 kB
+2026-12-30T23:49:50.795Z	dist/assets/vendor-motion-DIhsLGJo.js                        126.69 kB │ gzip:  41.66 kB
+2026-12-30T23:49:50.795Z	dist/assets/curriculumRegistry-C7ZGNT4V.js                   146.31 kB │ gzip:  33.50 kB
+2026-12-30T23:49:50.795Z	dist/assets/SettingsView-D04v3hIN.js                         150.66 kB │ gzip:  28.95 kB
+2026-12-30T23:49:50.795Z	dist/assets/PublicExcellenceWall-CzaZr-4w.js                 151.61 kB │ gzip:  41.32 kB
+2026-12-30T23:49:50.795Z	dist/assets/PublicParentPortalView-BvuDrAJS.js               153.21 kB │ gzip:  32.67 kB
+2026-12-30T23:49:50.795Z	dist/assets/vendor-react-BBEHyorY.js                         192.65 kB │ gzip:  60.43 kB
+2026-12-30T23:49:50.795Z	dist/assets/sec2BaccalaureateQuestionBank-Bae8fJ3b.js        203.61 kB │ gzip:  55.34 kB
+2026-12-30T23:49:50.795Z	dist/assets/FloatingTeachingToolsOverlay-C83HrTP7.js         207.71 kB │ gzip:  52.81 kB
+2026-12-30T23:49:50.795Z	dist/assets/KahootStudio-CdPbq0vY.js                         211.13 kB │ gzip:  51.59 kB
+2026-12-30T23:49:50.795Z	dist/assets/StudentKioskView-CaBEgQaZ.js                     220.23 kB │ gzip:  57.97 kB
+2026-12-30T23:49:50.795Z	dist/assets/ExamsView-Ho_EdVx2.js                            226.64 kB │ gzip:  51.02 kB
+2026-12-30T23:49:50.795Z	dist/assets/index-qiIYziVI.js                                262.22 kB │ gzip:  69.76 kB
+2026-12-30T23:49:50.796Z	dist/assets/PublicInteractiveExamView-CfZYRlU6.js            281.24 kB │ gzip:  77.41 kB
+2026-12-30T23:49:50.796Z	dist/assets/FinanceView-0IEgzWg3.js                          287.01 kB │ gzip:  57.65 kB
+2026-12-30T23:49:50.796Z	dist/assets/vendor-export-CjjsgCki.js                        311.78 kB │ gzip:  82.49 kB
+2026-12-30T23:49:50.796Z	dist/assets/PublicTrainerPortalView-C1cNFVBg.js              317.44 kB │ gzip:  69.40 kB
+2026-12-30T23:49:50.796Z	dist/assets/PublicStudentPortalView-BtXdon5J.js              342.68 kB │ gzip:  79.10 kB
+2026-12-30T23:49:50.796Z	dist/assets/TraineesView-DbANSFP3.js                         439.40 kB │ gzip:  92.06 kB
+2026-12-30T23:49:50.796Z	dist/assets/pdf-DnloWjiT.js                                  451.89 kB │ gzip: 135.88 kB
+2026-12-30T23:49:50.796Z	dist/assets/localExamsVault-BW1elzb2.js                      543.47 kB │ gzip: 151.33 kB
+2026-12-30T23:49:50.796Z	dist/assets/InteractiveSessionsView-Hwk7ZLdK.js              647.72 kB │ gzip: 153.74 kB
+2026-12-30T23:49:50.796Z	✓ built in 17.55s
+2026-12-30T23:49:51.185Z	
+2026-12-30T23:49:51.189Z	  dist/server.cjs      4.2mb ⚠️
+2026-12-30T23:49:51.190Z	  dist/server.cjs.map  6.6mb
+2026-12-30T23:49:51.190Z	
+2026-12-30T23:49:51.190Z	⚡ Done in 242ms
+2026-12-30T23:49:51.422Z	
+2026-12-30T23:49:51.422Z	  api/index.js  4.2mb ⚠️
+2026-12-30T23:49:51.422Z	
+2026-12-30T23:49:51.422Z	⚡ Done in 182ms
+2026-12-30T23:49:51.438Z	Success: Build command completed
+2026-12-30T23:49:52.612Z	Executing user deploy command: npx wrangler deploy
+2026-12-30T23:49:53.712Z	npm warn exec The following package was not found and will be installed: wrangler@4.177.0
+2026-12-30T23:50:09.302Z	
+2026-12-30T23:50:09.302Z	 ⛅️ wrangler 4.177.0
+2026-12-30T23:50:09.302Z	────────────────────
+2026-12-30T23:50:10.610Z	▲ [WARNING] Suspicious assignment to defined constant "process.env.NODE_ENV" [assign-to-define]
+2026-12-30T23:50:10.610Z	
+2026-12-30T23:50:10.610Z	    cloudflare/worker-entry.ts:20:4:
+2026-12-30T23:50:10.610Z	      20 │     process.env.NODE_ENV = 'production';
+2026-12-30T23:50:10.610Z	         ╵     ~~~~~~~~~~~~~~~~~~~~
+2026-12-30T23:50:10.610Z	
+2026-12-30T23:50:10.610Z	  The expression "process.env.NODE_ENV" has been configured to be replaced with a constant using the "define" feature. If this expression is supposed to be a compile-time constant, then it doesn't make sense to assign to it here. Or if this expression is supposed to change at run-time, this "define" substitution should be removed.
+2026-12-30T23:50:10.611Z	
+2026-12-30T23:50:10.611Z	
+2026-12-30T23:50:12.392Z	🌀 Building list of assets...
+2026-12-30T23:50:12.398Z	✨ Read 504 files from the assets directory /opt/buildhome/repo/dist
+2026-12-30T23:50:13.202Z	🌀 Starting asset upload...
+2026-12-30T23:50:14.582Z	🌀 Found 70 new or modified static assets to upload. Proceeding with upload...
+2026-12-30T23:50:14.582Z	+ /assets/OfficialSealBadge-D_Rsp4HO.js
+2026-12-30T23:50:14.583Z	+ /assets/RemoteUpdatePromptBanner-D1ekNr_R.js
+2026-12-30T23:50:14.583Z	+ /assets/nagahLocalWorkspace-C_LyHOxT.js
+2026-12-30T23:50:14.583Z	+ /assets/SessionCelebrationOverlay-DXnCt8Xe.js
+2026-12-30T23:50:14.583Z	+ /assets/PublicTrainerRegistrationView-B89EOPIi.js
+2026-12-30T23:50:14.583Z	+ /assets/CloudQuotaMonitorModal-HotrZss8.js
+2026-12-30T23:50:14.583Z	+ /assets/AiAssistantsModal-hNMS1tut.js
+2026-12-30T23:50:14.583Z	+ /assets/ReportsView-W9NGsncr.js
+2026-12-30T23:50:14.583Z	+ /assets/KahootGameModal-C6psQF2q.js
+2026-12-30T23:50:14.583Z	+ /assets/PublicHomeView-BdfAQink.js
+2026-12-30T23:50:14.583Z	+ /assets/PublicRegistrationView-DTaGqu6v.js
+2026-12-30T23:50:14.583Z	+ /assets/CourseGroupMaterialsModal-CB1qMznx.js
+2026-12-30T23:50:14.583Z	+ /assets/LabScheduleView-DMjqFo5E.js
+2026-12-30T23:50:14.583Z	+ /assets/LectureExcellenceCertificateModal-Dq2jq2J7.js
+2026-12-30T23:50:14.583Z	+ /assets/DashboardView-mfdO30mV.js
+2026-12-30T23:50:14.583Z	+ /assets/PrintModal-DwMukmg5.js
+2026-12-30T23:50:14.583Z	+ /assets/HomeworksView-BSH4Obql.js
+2026-12-30T23:50:14.583Z	+ /assets/GroupsView-C93mfD6B.js
+2026-12-30T23:50:14.583Z	+ /assets/PublicParentPortalView-BvuDrAJS.js
+2026-12-30T23:50:14.583Z	+ /assets/StudentKioskView-CaBEgQaZ.js
+2026-12-30T23:50:14.583Z	+ /assets/PublicInteractiveExamView-CfZYRlU6.js
+2026-12-30T23:50:14.583Z	+ /assets/PublicStudentPortalView-BtXdon5J.js
+2026-12-30T23:50:14.583Z	+ /assets/InteractiveSessionsView-Hwk7ZLdK.js
+2026-12-30T23:50:14.583Z	+ /server.cjs.map
+2026-12-30T23:50:14.583Z	+ /assets/urlHelper-BIx2-7I2.js
+2026-12-30T23:50:14.584Z	+ /assets/AuditLogsView-BKU3G0ri.js
+2026-12-30T23:50:14.584Z	+ /assets/AdminPasscodeModal-DoDB6jrP.js
+2026-12-30T23:50:14.584Z	+ /assets/AutoLocalBackupWatcher-CZ187dU6.js
+2026-12-30T23:50:14.584Z	+ /assets/BarcodeAttendanceScannerModal-DeL7rZEN.js
+2026-12-30T23:50:14.584Z	+ /assets/NagahAiDeveloperView-fKtbnNsK.js
+2026-12-30T23:50:14.584Z	+ /assets/PortalControlModal-C6I6OAsy.js
+2026-12-30T23:50:14.584Z	+ /assets/AllInOneLessonPlanModal-DmcM-NHQ.js
+2026-12-30T23:50:14.584Z	+ /assets/CertificateA4Sheet-DdgmTGxh.js
+2026-12-30T23:50:14.585Z	+ /assets/OfficialReceiptModal-BziC2kBI.js
+2026-12-30T23:50:14.585Z	+ /assets/GoogleSheetsHubModal-DWc7NRo0.js
+2026-12-30T23:50:14.585Z	+ /assets/PublicVerificationView-eJ3drX69.js
+2026-12-30T23:50:14.585Z	+ /assets/MessagesView-C7A06GeH.js
+2026-12-30T23:50:14.585Z	+ /assets/ProgramsView-Cltxhzpo.js
+2026-12-30T23:50:14.585Z	+ /assets/CoursesView-KPW4BCzD.js
+2026-12-30T23:50:14.585Z	+ /assets/BranchesView-DHn5uNrn.js
+2026-12-30T23:50:14.585Z	+ /assets/TrainersView-CpTvM49r.js
+2026-12-30T23:50:14.585Z	+ /assets/SettingsView-D04v3hIN.js
+2026-12-30T23:50:14.585Z	+ /assets/FloatingTeachingToolsOverlay-C83HrTP7.js
+2026-12-30T23:50:14.585Z	+ /assets/ExamsView-Ho_EdVx2.js
+2026-12-30T23:50:14.585Z	+ /assets/FinanceView-0IEgzWg3.js
+2026-12-30T23:50:14.585Z	+ /assets/TraineesView-DbANSFP3.js
+2026-12-30T23:50:14.585Z	+ /assets/index-CwcmKrcT.css
+2026-12-30T23:50:14.585Z	+ /assets/IdleSleepWatcher-tLnva8mp.js
+2026-12-30T23:50:14.586Z	+ /assets/autoDualBackupVault-Dob292f7.js
+2026-12-30T23:50:14.586Z	+ /assets/LocalVaultConsentModal-CEmMNrLR.js
+2026-12-30T23:50:14.586Z	+ /assets/GlobalSearchModal-DpIoWNMt.js
+2026-12-30T23:50:14.586Z	+ /assets/MobileShortcutPromptModal-CQ-wDGHp.js
+2026-12-30T23:50:14.586Z	+ /assets/LoginView-C5vZi9ol.js
+2026-12-30T23:50:14.586Z	+ /assets/PortalsQuickMenu-C6hnZ9V7.js
+2026-12-30T23:50:14.586Z	+ /assets/NightBeforeExamPlanner-DjSnfF4p.js
+2026-12-30T23:50:14.586Z	+ /index.html
+2026-12-30T23:50:14.586Z	+ /assets/StudentPhotoCropperModal-iYddFHGZ.js
+2026-12-30T23:50:14.586Z	+ /assets/AIHomeworkScannerModal-Dsv2GRtF.js
+2026-12-30T23:50:14.587Z	+ /assets/SessionCeremonyModal-1Qe8LNqj.js
+2026-12-30T23:50:14.587Z	+ /assets/SmartWhiteboardModal-aoe_v6ys.js
+2026-12-30T23:50:14.587Z	+ /assets/SmartFortuneWheelModal-C8oPVrh_.js
+2026-12-30T23:50:14.587Z	+ /assets/PointsView-8IXKOjWM.js
+2026-12-30T23:50:14.587Z	+ /assets/LectureRecapManager-Df3Dd8wd.js
+2026-12-30T23:50:14.587Z	+ /assets/CertificatesView-CNihhpp-.js
+2026-12-30T23:50:14.587Z	+ /assets/PublicExcellenceWall-CzaZr-4w.js
+2026-12-30T23:50:14.587Z	+ /assets/KahootStudio-CdPbq0vY.js
+2026-12-30T23:50:14.587Z	+ /assets/index-qiIYziVI.js
+2026-12-30T23:50:14.587Z	+ /assets/PublicTrainerPortalView-C1cNFVBg.js
+2026-12-30T23:50:14.587Z	+ /assets/localExamsVault-BW1elzb2.js
+2026-12-30T23:50:14.587Z	+ /server.cjs
+2026-12-30T23:50:17.350Z	Uploaded 23 of 70 assets
+2026-12-30T23:50:18.241Z	Uploaded 46 of 70 assets
+2026-12-30T23:50:18.315Z	Uploaded 70 of 70 assets
+2026-12-30T23:50:18.316Z	✨ Success! Uploaded 70 files (425 already uploaded) (3.73 sec)
+2026-12-30T23:50:18.316Z	
+2026-12-30T23:50:18.609Z	Total Upload: 8800.64 KiB / gzip: 1654.41 KiB
+2026-12-30T23:50:21.448Z	Your Worker has access to the following bindings:
+2026-12-30T23:50:21.449Z	Binding            Resource      
+2026-12-30T23:50:21.449Z	env.ASSETS         Assets        
+2026-12-30T23:50:21.449Z	
+2026-12-30T23:50:21.852Z	
+2026-12-30T23:50:21.852Z	Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
+2026-12-30T23:50:21.853Z	
+2026-12-30T23:50:21.855Z	✘ [ERROR] A request to the Cloudflare API (/accounts/18ab892852890325bd333b0398e6d71d/workers/scripts/t/versions) failed.
+2026-12-30T23:50:21.855Z	
+2026-12-30T23:50:21.855Z	  Uncaught TypeError: require_streams(...) is not a function
+2026-12-30T23:50:21.855Z	    at null.<anonymous> (file:///opt/buildhome/repo/node_modules/iconv-lite/lib/index.js:144:9) in node_modules/iconv-lite/lib/index.js
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (worker-entry.js:24:52) in __require2
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (file:///opt/buildhome/repo/node_modules/raw-body/index.js:18:13) in node_modules/raw-body/index.js
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (worker-entry.js:24:52) in __require2
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (file:///opt/buildhome/repo/node_modules/body-parser/lib/read.js:16:15) in node_modules/body-parser/lib/read.js
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (worker-entry.js:24:52) in __require2
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (file:///opt/buildhome/repo/node_modules/body-parser/lib/types/json.js:19:12) in node_modules/body-parser/lib/types/json.js
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (worker-entry.js:24:52) in __require2
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (file:///opt/buildhome/repo/node_modules/body-parser/index.js:141:16) in loadParser
+2026-12-30T23:50:21.856Z	    at null.<anonymous> (file:///opt/buildhome/repo/node_modules/body-parser/index.js:122:12) in get
+2026-12-30T23:50:21.856Z	   [code: 10021]
+2026-12-30T23:50:21.856Z	  To learn more about this error, visit: https://developers.cloudflare.com/workers/observability/errors/#validation-errors-10021
+2026-12-30T23:50:21.856Z	
+2026-12-30T23:50:21.856Z	  
+2026-12-30T23:50:21.856Z	  If you think this is a bug, please open an issue at: https://github.com/cloudflare/workers-sdk/issues/new/choose
+2026-12-30T23:50:21.856Z	
+2026-12-30T23:50:21.856Z	
+2026-12-30T23:50:21.872Z	🪵  Logs were written to "/opt/buildhome/.config/.wrangler/logs/wrangler-2026-12-30_23-50-09_195.log"
+2026-12-30T23:50:21.975Z	Failed: error occurred while running deploy command

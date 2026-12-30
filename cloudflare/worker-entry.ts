@@ -16,9 +16,6 @@ import app from '../server/api-entry';
 // Mark runtime before first request so server/db.ts uses lean in-memory + Firestore mode
 if (typeof process !== 'undefined' && process.env) {
   process.env.CLOUDFLARE_WORKERS = '1';
-  if (!process.env.NODE_ENV) {
-    process.env.NODE_ENV = 'production';
-  }
 }
 
 const INTERNAL_PORT = 3000;
