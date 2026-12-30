@@ -1,1083 +1,1762 @@
 @import "tailwindcss";
 
-@theme {
-  --color-slate-550: #55647a;
-  --color-slate-650: #3d4b5f;
-  --color-slate-750: #293548;
-  --color-slate-850: #172033;
-  --color-gray-550: #5a6372;
-  --color-gray-650: #434b59;
-  --color-gray-750: #2d3542;
-  --color-gray-850: #19202b;
+:root {
+  font-family: 'Cairo', 'Tajawal', 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  color-scheme: dark;
+  
+  /* Master Sovereign Velvet Slate Medium Palette */
+  --bg-main: #1b2434;
+  --bg-surface: #233045;
+  --bg-subtle: #2c3b52;
+  
+  --text-main: #F8FAFC;
+  --text-muted: #CBD5E1;
+  --text-subtle: #94A3B8;
+  
+  --border-main: #364761;
+  --border-strong: #475a78;
+
+  /* Refined Brand Accents */
+  --accent-primary: #6366F1;
+  --accent-primary-hover: #4F46E5;
+  --accent-primary-light: #202b42;
+  
+  --accent-amber: #F59E0B;
+  --accent-amber-light: #382708;
+  
+  --accent-teal: #14B8A6;
+  --accent-teal-light: #0d3838;
+  
+  --accent-emerald: #10B981;
+  --accent-emerald-light: #064E3B;
 }
 
-@variant dark (&:where(.dark, .dark *));
-
-@layer base {
-  @keyframes pulse-slow {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.7; transform: scale(0.98); }
-  }
-  .animate-pulse-slow {
-    animation: pulse-slow 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  }
-
-  :root,
-  [data-theme="light"],
-  [data-theme="light_mode"],
-  [data-color-mode="light"],
-  .light {
-    color-scheme: light;
-    --theme-bg-main: #ffffff;
-    --theme-bg-gradient-start: #ffffff;
-    --theme-bg-gradient-mid: #ffffff;
-    --theme-bg-gradient-end: #f8fafc;
-    --theme-bg-header: rgba(255, 255, 255, 0.98);
-    --theme-bg-sidebar: #ffffff;
-    --theme-bg-card: #ffffff;
-    --theme-bg-card-hover: #faf5ff;
-    --theme-bg-card-subtle: #ffffff;
-    --theme-bg-input: #ffffff;
-    --theme-bg-input-focus: #ffffff;
-    --theme-border: #e2e8f0;
-    --theme-border-subtle: #f1f5f9;
-    --theme-border-hover: #cbd5e1;
-    --theme-text-primary: #0f172a;
-    --theme-text-secondary: #334155;
-    --theme-text-muted: #64748b;
-    --theme-text-disabled: #94a3b8;
-    --theme-accent: #7c3aed;
-    --theme-accent-hover: #6d28d9;
-    --theme-accent-light: rgba(124, 58, 237, 0.08);
-    --theme-accent-text: #6d28d9;
-    --theme-accent-glow: rgba(124, 58, 237, 0.15);
-    --theme-secondary-accent: #f59e0b;
-    --theme-gold-tone: #d97706;
-    --theme-shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
-    --theme-shadow-dropdown: 0 10px 25px -5px rgba(15, 23, 42, 0.1), 0 8px 10px -6px rgba(15, 23, 42, 0.05);
-
-    --color-primary-navy: #ffffff;
-    --color-primary-dark: #ffffff;
-    --color-accent-gold: #d97706;
-    --color-accent-gold-light: #f59e0b;
-    --color-accent-purple: #7c3aed;
-    --sat: env(safe-area-inset-top, 0px);
-    --sab: env(safe-area-inset-bottom, 0px);
-    --sal: env(safe-area-inset-left, 0px);
-    --sar: env(safe-area-inset-right, 0px);
-  }
-
-  [data-theme="dark"],
-  [data-theme="dark_mode"],
-  .dark {
-    color-scheme: dark;
-    --theme-bg-main: #080a14;
-    --theme-bg-gradient-start: #0c0f1f;
-    --theme-bg-gradient-mid: #121026;
-    --theme-bg-gradient-end: #080a14;
-    --theme-bg-header: rgba(15, 17, 34, 0.95);
-    --theme-bg-sidebar: rgba(15, 17, 34, 0.98);
-    --theme-bg-card: rgba(20, 22, 44, 0.88);
-    --theme-bg-card-hover: rgba(36, 32, 68, 0.95);
-    --theme-bg-card-subtle: rgba(15, 17, 34, 0.65);
-    --theme-bg-input: #0c0f1f;
-    --theme-bg-input-focus: #181534;
-    --theme-border: rgba(124, 58, 237, 0.35);
-    --theme-border-subtle: rgba(51, 65, 85, 0.7);
-    --theme-border-hover: rgba(245, 158, 11, 0.7);
-    --theme-text-primary: #f8fafc;
-    --theme-text-secondary: #cbd5e1;
-    --theme-text-muted: #94a3b8;
-    --theme-text-disabled: #64748b;
-    --theme-accent: #7c3aed;
-    --theme-accent-hover: #6d28d9;
-    --theme-accent-light: rgba(124, 58, 237, 0.2);
-    --theme-accent-text: #c084fc;
-    --theme-accent-glow: rgba(124, 58, 237, 0.45);
-    --theme-secondary-accent: #fbbf24;
-    --theme-gold-tone: #fbbf24;
-    --theme-shadow-card: 0 4px 25px -2px rgba(0, 0, 0, 0.5);
-    --theme-shadow-dropdown: 0 10px 25px -5px rgba(0, 0, 0, 0.7);
-
-    --color-primary-navy: #0b1022;
-    --color-primary-dark: #070914;
-    --color-accent-gold: #f59e0b;
-    --color-accent-gold-light: #fbbf24;
-    --color-accent-purple: #7c3aed;
-  }
-
-  html, body {
-    min-height: 100%;
-    height: auto;
-    width: 100%;
-    max-width: 100vw;
-    margin: 0;
-    padding: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-x: none;
-    -webkit-overflow-scrolling: touch;
-    touch-action: manipulation;
-    background-color: var(--theme-bg-main);
-    color: var(--theme-text-primary);
-    transition: background-color 0.2s ease, color 0.2s ease;
-  }
-
-  #root {
-    min-height: 100dvh;
-    width: 100%;
-    max-width: 100vw;
-    margin: 0;
-    padding: 0;
-  }
-
-  .safe-bottom {
-    padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
-  }
-  .safe-top {
-    padding-top: max(0.375rem, env(safe-area-inset-top, 0px));
-  }
-}
-
-/* =========================================================================
-   3D LUMINOUS & GLASSMORPHIC DESIGN SYSTEM
-   Supports clean, luminous aesthetic in both Light & Dark modes
-   ========================================================================= */
-
-.light,
-[data-theme="light"],
-[data-theme="light_mode"],
-[data-color-mode="light"],
-[data-theme="day_rose_gold"],
-[data-theme="day_ivory_champagne"] {
-  background-color: #f8fafc;
-  color: #0f172a;
-}
-
-.dark,
-[data-theme="dark"],
-[data-theme="dark_mode"],
-[data-color-mode="dark"] {
-  background-color: #080a14;
-  color: #f8fafc;
-}
-
-/* 3D Glass Elevation and Glowing Borders with Stereoscopic Depth */
-.glass-card-3d {
-  position: relative;
-  background: linear-gradient(140deg, rgba(255, 255, 255, 0.99) 0%, rgba(248, 250, 252, 0.97) 45%, rgba(241, 245, 249, 0.95) 100%);
-  border: 1.5px solid rgba(203, 213, 225, 0.9);
-  box-shadow: 
-    0 1px 2px 0 rgba(15, 23, 42, 0.04),
-    0 10px 30px -4px rgba(99, 102, 241, 0.08),
-    0 18px 38px -8px rgba(245, 158, 11, 0.07),
-    0 0 16px -2px rgba(99, 102, 241, 0.08),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 1),
-    inset 0 -2px 3px 0 rgba(203, 213, 225, 0.5);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.22s ease;
-}
-
-.dark .glass-card-3d {
-  background: linear-gradient(145deg, rgba(24, 30, 56, 0.94) 0%, rgba(15, 22, 42, 0.97) 50%, rgba(10, 14, 28, 0.99) 100%);
-  border: 1.5px solid rgba(139, 92, 246, 0.42);
-  box-shadow: 
-    0 4px 10px -2px rgba(0, 0, 0, 0.6),
-    0 18px 42px -6px rgba(0, 0, 0, 0.85),
-    0 0 28px -4px rgba(139, 92, 246, 0.32),
-    0 0 16px -3px rgba(245, 158, 11, 0.22),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -2px 3px 0 rgba(139, 92, 246, 0.3);
-}
-
-.glass-card-3d:hover {
-  transform: translateY(-3px) scale(1.003);
-  border-color: rgba(245, 158, 11, 0.55);
-  box-shadow: 
-    0 3px 8px 0 rgba(15, 23, 42, 0.06),
-    0 18px 40px -6px rgba(99, 102, 241, 0.14),
-    0 0 30px -3px rgba(245, 158, 11, 0.18),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 2px 0 rgba(245, 158, 11, 0.3);
-}
-
-.dark .glass-card-3d:hover {
-  transform: translateY(-3px) scale(1.003);
-  border-color: rgba(245, 158, 11, 0.65);
-  box-shadow: 
-    0 24px 50px -8px rgba(0, 0, 0, 0.9),
-    0 0 42px -2px rgba(139, 92, 246, 0.45),
-    0 0 26px -2px rgba(245, 158, 11, 0.38),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.28);
-}
-
-/* 3D Luminous Glow Modifiers */
-.luminous-glow-amber {
-  box-shadow: 
-    0 4px 22px -2px rgba(245, 158, 11, 0.22),
-    0 0 20px -2px rgba(245, 158, 11, 0.25),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.9);
-}
-.dark .luminous-glow-amber {
-  box-shadow: 
-    0 8px 30px -2px rgba(0, 0, 0, 0.75),
-    0 0 32px -2px rgba(245, 158, 11, 0.42),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.22);
-}
-
-.luminous-glow-purple {
-  box-shadow: 
-    0 4px 22px -2px rgba(124, 58, 237, 0.20),
-    0 0 20px -2px rgba(124, 58, 237, 0.25),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.9);
-}
-.dark .luminous-glow-purple {
-  box-shadow: 
-    0 8px 30px -2px rgba(0, 0, 0, 0.75),
-    0 0 32px -2px rgba(124, 58, 237, 0.45),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.22);
-}
-
-.luminous-glow-emerald {
-  box-shadow: 
-    0 4px 22px -2px rgba(16, 185, 129, 0.20),
-    0 0 20px -2px rgba(16, 185, 129, 0.25),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.9);
-}
-.dark .luminous-glow-emerald {
-  box-shadow: 
-    0 8px 30px -2px rgba(0, 0, 0, 0.75),
-    0 0 32px -2px rgba(16, 185, 129, 0.45),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.22);
-}
-
-/* Lightweight crisp popups: zero heavy backdrop-blur or hidden/dimmed background */
-.backdrop-blur,
-.backdrop-blur-xs,
-.backdrop-blur-sm,
-.backdrop-blur-md,
-.backdrop-blur-lg,
-.backdrop-blur-xl,
-.backdrop-blur-2xl,
-.backdrop-blur-3xl,
-[class*="backdrop-blur"] {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-/* Keep fixed overlay scrims completely transparent so the page behind stays fully visible and unhidden */
-div[class*="fixed"][class*="inset-0"]:not(.portal-root-shell):not(.student-portal-shell) {
-  background-color: transparent !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-/* Modals: White dialog box in Light Mode */
-.light .modal-dialog-box,
-.light .modal-window,
-.light [role="dialog"] > div:not([class*="fixed"]) {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-  border-color: #e2e8f0 !important;
-  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25) !important;
-}
-
-/* =========================================================================
-   DARK / NIGHT MODE REFINEMENT
-   ========================================================================= */
-
-.dark,
-[data-theme="dark"],
-[data-theme="dark_mode"],
-[data-color-mode="dark"] {
-  background-color: #080a14 !important;
+/* ★ 0.0. Sovereign Velvet Slate (الهوية السيادية المتوسطة الفاخرة - التصميم الافتراضي المعتمد) */
+[data-theme="slate-executive"],
+html[data-theme="slate-executive"] body,
+body {
+  background-color: #1b2434 !important;
   color: #f8fafc !important;
-
-  ::-webkit-scrollbar-track {
-    background: rgba(15, 23, 42, 0.6) !important;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: rgba(124, 58, 237, 0.35) !important;
-    border-radius: 9999px !important;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(124, 58, 237, 0.6) !important;
-  }
 }
 
-/* Mobile-First Responsive Utility Classes */
-.pb-safe {
-  padding-bottom: max(1rem, var(--sab, 0px));
+[data-theme="slate-executive"] .bg-white,
+[data-theme="slate-executive"] .bg-white\/80,
+[data-theme="slate-executive"] .bg-white\/90,
+[data-theme="slate-executive"] .bg-white\/95,
+[data-theme="slate-executive"] .bg-slate-900,
+[data-theme="slate-executive"] .bg-slate-900\/80,
+[data-theme="slate-executive"] .bg-slate-900\/90,
+[data-theme="slate-executive"] .bg-slate-950,
+[data-theme="slate-executive"] .bg-slate-950\/70,
+[data-theme="slate-executive"] .bg-slate-950\/80,
+[data-theme="slate-executive"] .bg-\[\#0f172a\],
+[data-theme="slate-executive"] .bg-\[\#0f172a\]\/70,
+[data-theme="slate-executive"] .bg-\[\#0f172a\]\/80,
+[data-theme="slate-executive"] .bg-\[\#070b14\],
+[data-theme="slate-executive"] .bg-\[\#0b1329\],
+[data-theme="slate-executive"] .bg-\[\#0b1329\]\/70,
+[data-theme="slate-executive"] .bg-\[\#0b1329\]\/80,
+[data-theme="slate-executive"] footer,
+[data-theme="slate-executive"] header,
+[data-theme="slate-executive"] aside {
+  background-color: #233045 !important;
 }
 
-.pt-safe {
-  padding-top: max(0.5rem, var(--sat, 0px));
+[data-theme="slate-executive"] .bg-slate-50,
+[data-theme="slate-executive"] .bg-slate-50\/50,
+[data-theme="slate-executive"] .bg-slate-50\/70,
+[data-theme="slate-executive"] .bg-slate-50\/80,
+[data-theme="slate-executive"] .bg-slate-100,
+[data-theme="slate-executive"] .bg-slate-100\/80,
+[data-theme="slate-executive"] .bg-slate-200,
+[data-theme="slate-executive"] .bg-slate-800,
+[data-theme="slate-executive"] .bg-slate-800\/60,
+[data-theme="slate-executive"] .bg-slate-800\/80 {
+  background-color: #2c3b52 !important;
 }
 
-.touch-target {
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+[data-theme="slate-executive"] .hover\:bg-slate-50:hover,
+[data-theme="slate-executive"] .hover\:bg-slate-100:hover,
+[data-theme="slate-executive"] .hover\:bg-slate-100\/80:hover,
+[data-theme="slate-executive"] .hover\:bg-slate-800:hover,
+[data-theme="slate-executive"] .hover\:bg-slate-700:hover {
+  background-color: #384b68 !important;
 }
 
-.mobile-table-wrapper {
-  width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+[data-theme="slate-executive"] .text-slate-900,
+[data-theme="slate-executive"] .text-slate-800,
+[data-theme="slate-executive"] .text-slate-100,
+[data-theme="slate-executive"] .text-white {
+  color: #ffffff !important;
 }
 
-/* Custom Scrollbar Defaults */
+[data-theme="slate-executive"] .text-slate-700,
+[data-theme="slate-executive"] .text-slate-600,
+[data-theme="slate-executive"] .text-slate-300 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="slate-executive"] .text-slate-500,
+[data-theme="slate-executive"] .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+[data-theme="slate-executive"] .border-slate-100,
+[data-theme="slate-executive"] .border-slate-200,
+[data-theme="slate-executive"] .border-slate-200\/80,
+[data-theme="slate-executive"] .border-slate-200\/90,
+[data-theme="slate-executive"] .border-slate-300,
+[data-theme="slate-executive"] .border-slate-700,
+[data-theme="slate-executive"] .border-slate-700\/60,
+[data-theme="slate-executive"] .border-slate-700\/70,
+[data-theme="slate-executive"] .border-slate-700\/80,
+[data-theme="slate-executive"] .border-slate-800,
+[data-theme="slate-executive"] .border-slate-800\/80 {
+  border-color: #364761 !important;
+}
+
+[data-theme="slate-executive"] .divide-slate-100 > * + *,
+[data-theme="slate-executive"] .divide-slate-200 > * + *,
+[data-theme="slate-executive"] .divide-slate-700 > * + *,
+[data-theme="slate-executive"] .divide-slate-800 > * + * {
+  border-color: #364761 !important;
+}
+
+[data-theme="slate-executive"] .bg-indigo-600,
+[data-theme="slate-executive"] .bg-indigo-700 {
+  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="slate-executive"] .hover\:bg-indigo-700:hover,
+[data-theme="slate-executive"] .hover\:bg-indigo-800:hover {
+  background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%) !important;
+}
+
+[data-theme="slate-executive"] .text-indigo-600,
+[data-theme="slate-executive"] .text-indigo-700 {
+  color: #818cf8 !important;
+}
+
+[data-theme="slate-executive"] .bg-indigo-50,
+[data-theme="slate-executive"] .bg-indigo-50\/60,
+[data-theme="slate-executive"] .bg-indigo-100 {
+  background-color: #202b42 !important;
+  color: #c7d2fe !important;
+}
+
+[data-theme="slate-executive"] input,
+[data-theme="slate-executive"] select,
+[data-theme="slate-executive"] textarea {
+  background-color: #1e293b !important;
+  color: #ffffff !important;
+  border-color: #3d506d !important;
+}
+
+[data-theme="slate-executive"] input:focus,
+[data-theme="slate-executive"] select:focus,
+[data-theme="slate-executive"] textarea:focus {
+  border-color: #f59e0b !important;
+  outline: none !important;
+}
+
+/* Dark Mode - Soft Executive Slate Dark */
+[data-theme="dark"],
+.dark {
+  color-scheme: dark;
+  --bg-main: #0F172A;
+  --bg-surface: #1E293B;
+  --bg-subtle: #334155;
+  
+  --text-main: #F8FAFC;
+  --text-muted: #94A3B8;
+  --text-subtle: #64748B;
+  
+  --border-main: #334155;
+  --border-strong: #475569;
+
+  --accent-primary: #6366F1;
+  --accent-primary-hover: #4F46E5;
+  --accent-primary-light: #1E1B4B;
+  
+  --accent-amber: #F59E0B;
+  --accent-amber-light: #451A03;
+  
+  --accent-teal: #14B8A6;
+  --accent-teal-light: #042F2E;
+  
+  --accent-emerald: #10B981;
+  --accent-emerald-light: #064E3B;
+}
+
+/* Warm Ivory / Pearl Theme */
+[data-theme="warm-ivory"] {
+  --bg-main: #FBF9F5;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F3EFEA;
+  --text-main: #1C1917;
+  --text-muted: #78716C;
+  --border-main: #E7E2DA;
+}
+
+/* Mystic Twilight, Rose & Soft Gold Theme */
+[data-theme="mystic-rose-gold"] {
+  color-scheme: dark;
+  --bg-main: #110D1D;
+  --bg-surface: #1C152E;
+  --bg-subtle: #292042;
+  
+  --text-main: #FFF1F2;
+  --text-muted: #D1C4E9;
+  --text-subtle: #9F8FB8;
+  
+  --border-main: #382B56;
+  --border-strong: #4F3D78;
+
+  --accent-primary: #F43F5E;
+  --accent-primary-hover: #E11D48;
+  --accent-primary-light: #381226;
+  
+  --accent-rose: #FB7185;
+  --accent-gold: #FBBF24;
+  --accent-gold-light: #452A08;
+
+  --accent-amber: #F59E0B;
+  --accent-amber-light: #3D2406;
+}
+
+/* =========================================================================
+   Nagah Theme System Overrides & Comprehensive Color Engine
+   ========================================================================= */
+
+/* ★ 0.1. Celestial Cyan Sky & Gold (السماوي الرمادي المذهب - خلفية سماوية رمادية متوسطة هادئة تماماً بدون أي سواد) */
+[data-theme="celestial-cyan-sky"],
+html[data-theme="celestial-cyan-sky"] body {
+  background-color: #2a3b50 !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="celestial-cyan-sky"] .bg-white {
+  background-color: #384c66 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .bg-slate-50,
+[data-theme="celestial-cyan-sky"] .bg-slate-50\/50,
+[data-theme="celestial-cyan-sky"] .bg-slate-50\/70,
+[data-theme="celestial-cyan-sky"] .bg-slate-50\/80 {
+  background-color: #30435a !important;
+}
+
+[data-theme="celestial-cyan-sky"] .bg-slate-100,
+[data-theme="celestial-cyan-sky"] .bg-slate-100\/80,
+[data-theme="celestial-cyan-sky"] .bg-slate-200 {
+  background-color: #425875 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .hover\:bg-slate-50:hover,
+[data-theme="celestial-cyan-sky"] .hover\:bg-slate-100:hover,
+[data-theme="celestial-cyan-sky"] .hover\:bg-slate-100\/80:hover {
+  background-color: #4d6687 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .text-slate-900,
+[data-theme="celestial-cyan-sky"] .text-slate-800 {
+  color: #ffffff !important;
+}
+
+[data-theme="celestial-cyan-sky"] .text-slate-700,
+[data-theme="celestial-cyan-sky"] .text-slate-600 {
+  color: #e2e8f0 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .text-slate-500,
+[data-theme="celestial-cyan-sky"] .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .border-slate-100,
+[data-theme="celestial-cyan-sky"] .border-slate-200,
+[data-theme="celestial-cyan-sky"] .border-slate-200\/80,
+[data-theme="celestial-cyan-sky"] .border-slate-200\/90,
+[data-theme="celestial-cyan-sky"] .border-slate-300 {
+  border-color: #4d6687 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .divide-slate-100 > * + *,
+[data-theme="celestial-cyan-sky"] .divide-slate-200 > * + * {
+  border-color: #4d6687 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .bg-indigo-600,
+[data-theme="celestial-cyan-sky"] .bg-indigo-700 {
+  background-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="celestial-cyan-sky"] .text-indigo-600,
+[data-theme="celestial-cyan-sky"] .text-indigo-700 {
+  color: #38bdf8 !important;
+}
+
+[data-theme="celestial-cyan-sky"] .bg-indigo-50,
+[data-theme="celestial-cyan-sky"] .bg-indigo-50\/60,
+[data-theme="celestial-cyan-sky"] .bg-indigo-100 {
+  background-color: #27384d !important;
+  color: #bae6fd !important;
+}
+
+[data-theme="celestial-cyan-sky"] input,
+[data-theme="celestial-cyan-sky"] select,
+[data-theme="celestial-cyan-sky"] textarea {
+  background-color: #27374b !important;
+  color: #ffffff !important;
+  border-color: #4d6687 !important;
+}
+
+/* ★ 0.2. Slate Platinum Balanced (الرصاصي البلاتيني المتوسط - لون رصاصي هادئ متوسط بدون سواد) */
+[data-theme="slate-platinum"],
+html[data-theme="slate-platinum"] body {
+  background-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="slate-platinum"] .bg-white {
+  background-color: #475569 !important;
+}
+
+[data-theme="slate-platinum"] .bg-slate-50,
+[data-theme="slate-platinum"] .bg-slate-50\/50,
+[data-theme="slate-platinum"] .bg-slate-50\/70,
+[data-theme="slate-platinum"] .bg-slate-50\/80 {
+  background-color: #3b4b61 !important;
+}
+
+[data-theme="slate-platinum"] .bg-slate-100,
+[data-theme="slate-platinum"] .bg-slate-100\/80,
+[data-theme="slate-platinum"] .bg-slate-200 {
+  background-color: #52637a !important;
+}
+
+[data-theme="slate-platinum"] .hover\:bg-slate-50:hover,
+[data-theme="slate-platinum"] .hover\:bg-slate-100:hover {
+  background-color: #5d708a !important;
+}
+
+[data-theme="slate-platinum"] .text-slate-900,
+[data-theme="slate-platinum"] .text-slate-800 {
+  color: #ffffff !important;
+}
+
+[data-theme="slate-platinum"] .text-slate-700,
+[data-theme="slate-platinum"] .text-slate-600 {
+  color: #e2e8f0 !important;
+}
+
+[data-theme="slate-platinum"] .text-slate-500,
+[data-theme="slate-platinum"] .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="slate-platinum"] .border-slate-100,
+[data-theme="slate-platinum"] .border-slate-200,
+[data-theme="slate-platinum"] .border-slate-300 {
+  border-color: #5b6f8a !important;
+}
+
+[data-theme="slate-platinum"] .divide-slate-100 > * + *,
+[data-theme="slate-platinum"] .divide-slate-200 > * + * {
+  border-color: #5b6f8a !important;
+}
+
+[data-theme="slate-platinum"] .bg-indigo-600,
+[data-theme="slate-platinum"] .bg-indigo-700 {
+  background-color: #6366f1 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="slate-platinum"] .text-indigo-600 {
+  color: #a5b4fc !important;
+}
+
+[data-theme="slate-platinum"] input,
+[data-theme="slate-platinum"] select,
+[data-theme="slate-platinum"] textarea {
+  background-color: #303d50 !important;
+  color: #ffffff !important;
+  border-color: #5b6f8a !important;
+}
+
+/* ★ 1. Slate Gold Executive Pro (اللون المنسوخ والمطابق تماماً للمشروع الأصلي) */
+[data-theme="slate-gold-pro"],
+html[data-theme="slate-gold-pro"] body {
+  background-color: #070b14 !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="slate-gold-pro"] .bg-white {
+  background-color: #1e293b !important;
+}
+
+[data-theme="slate-gold-pro"] .bg-slate-50,
+[data-theme="slate-gold-pro"] .bg-slate-50\/50,
+[data-theme="slate-gold-pro"] .bg-slate-50\/70,
+[data-theme="slate-gold-pro"] .bg-slate-50\/80 {
+  background-color: #131d31 !important;
+}
+
+[data-theme="slate-gold-pro"] .bg-slate-100,
+[data-theme="slate-gold-pro"] .bg-slate-100\/80,
+[data-theme="slate-gold-pro"] .bg-slate-200 {
+  background-color: #27354f !important;
+}
+
+[data-theme="slate-gold-pro"] .hover\:bg-slate-50:hover,
+[data-theme="slate-gold-pro"] .hover\:bg-slate-100:hover,
+[data-theme="slate-gold-pro"] .hover\:bg-slate-100\/80:hover {
+  background-color: #314263 !important;
+}
+
+[data-theme="slate-gold-pro"] .text-slate-900,
+[data-theme="slate-gold-pro"] .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+[data-theme="slate-gold-pro"] .text-slate-700,
+[data-theme="slate-gold-pro"] .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="slate-gold-pro"] .text-slate-500,
+[data-theme="slate-gold-pro"] .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+[data-theme="slate-gold-pro"] .border-slate-100,
+[data-theme="slate-gold-pro"] .border-slate-200,
+[data-theme="slate-gold-pro"] .border-slate-200\/80,
+[data-theme="slate-gold-pro"] .border-slate-200\/90,
+[data-theme="slate-gold-pro"] .border-slate-300 {
+  border-color: #334155 !important;
+}
+
+[data-theme="slate-gold-pro"] .divide-slate-100 > * + *,
+[data-theme="slate-gold-pro"] .divide-slate-200 > * + * {
+  border-color: #334155 !important;
+}
+
+[data-theme="slate-gold-pro"] .bg-indigo-600,
+[data-theme="slate-gold-pro"] .bg-indigo-700 {
+  background-color: #4f46e5 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="slate-gold-pro"] .hover\:bg-indigo-700:hover,
+[data-theme="slate-gold-pro"] .hover\:bg-indigo-800:hover {
+  background-color: #4338ca !important;
+}
+
+[data-theme="slate-gold-pro"] .text-indigo-600,
+[data-theme="slate-gold-pro"] .text-indigo-700 {
+  color: #818cf8 !important;
+}
+
+[data-theme="slate-gold-pro"] .bg-indigo-50,
+[data-theme="slate-gold-pro"] .bg-indigo-50\/60,
+[data-theme="slate-gold-pro"] .bg-indigo-100 {
+  background-color: #1e1b4b !important;
+  color: #c7d2fe !important;
+}
+
+[data-theme="slate-gold-pro"] .border-indigo-100,
+[data-theme="slate-gold-pro"] .border-indigo-200 {
+  border-color: #3730a3 !important;
+}
+
+[data-theme="slate-gold-pro"] input,
+[data-theme="slate-gold-pro"] select,
+[data-theme="slate-gold-pro"] textarea {
+  background-color: #151f33 !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+
+/* ★ 2. Celestial Slate & Gold (السماوي الرصاصي المذهب - رمادي سماوي مريح جداً متوسط) */
+[data-theme="celestial-gold"],
+html[data-theme="celestial-gold"] body {
+  background-color: #162032 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="celestial-gold"] .bg-white {
+  background-color: #212e45 !important;
+}
+
+[data-theme="celestial-gold"] .bg-slate-50,
+[data-theme="celestial-gold"] .bg-slate-50\/50,
+[data-theme="celestial-gold"] .bg-slate-50\/70,
+[data-theme="celestial-gold"] .bg-slate-50\/80 {
+  background-color: #19253b !important;
+}
+
+[data-theme="celestial-gold"] .bg-slate-100,
+[data-theme="celestial-gold"] .bg-slate-100\/80,
+[data-theme="celestial-gold"] .bg-slate-200 {
+  background-color: #2b3b57 !important;
+}
+
+[data-theme="celestial-gold"] .hover\:bg-slate-50:hover,
+[data-theme="celestial-gold"] .hover\:bg-slate-100:hover {
+  background-color: #35496c !important;
+}
+
+[data-theme="celestial-gold"] .text-slate-900,
+[data-theme="celestial-gold"] .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+[data-theme="celestial-gold"] .text-slate-700,
+[data-theme="celestial-gold"] .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="celestial-gold"] .text-slate-500,
+[data-theme="celestial-gold"] .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+[data-theme="celestial-gold"] .border-slate-100,
+[data-theme="celestial-gold"] .border-slate-200,
+[data-theme="celestial-gold"] .border-slate-300 {
+  border-color: #384b6d !important;
+}
+
+[data-theme="celestial-gold"] .bg-indigo-600,
+[data-theme="celestial-gold"] .bg-indigo-700 {
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="celestial-gold"] .text-indigo-600 {
+  color: #38bdf8 !important;
+}
+
+[data-theme="celestial-gold"] input,
+[data-theme="celestial-gold"] select,
+[data-theme="celestial-gold"] textarea {
+  background-color: #1b273d !important;
+  color: #f1f5f9 !important;
+  border-color: #384b6d !important;
+}
+
+/* ★ 3. Titanium Slate Neutral (الرمادي الرصاصي التيتانيوم - متوازن ومريح للعين) */
+[data-theme="titanium-slate"],
+html[data-theme="titanium-slate"] body {
+  background-color: #1b212d !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="titanium-slate"] .bg-white {
+  background-color: #262e3e !important;
+}
+
+[data-theme="titanium-slate"] .bg-slate-50 {
+  background-color: #202735 !important;
+}
+
+[data-theme="titanium-slate"] .bg-slate-100 {
+  background-color: #303a4d !important;
+}
+
+[data-theme="titanium-slate"] .hover\:bg-slate-50:hover,
+[data-theme="titanium-slate"] .hover\:bg-slate-100:hover {
+  background-color: #3b475e !important;
+}
+
+[data-theme="titanium-slate"] .text-slate-900,
+[data-theme="titanium-slate"] .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+[data-theme="titanium-slate"] .text-slate-600,
+[data-theme="titanium-slate"] .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="titanium-slate"] .border-slate-200 {
+  border-color: #3e4b63 !important;
+}
+
+[data-theme="titanium-slate"] .bg-indigo-600 {
+  background-color: #4f46e5 !important;
+}
+
+[data-theme="titanium-slate"] input,
+[data-theme="titanium-slate"] select,
+[data-theme="titanium-slate"] textarea {
+  background-color: #202736 !important;
+  color: #f1f5f9 !important;
+  border-color: #3e4b63 !important;
+}
+
+/* 1. Royal Sovereign Prestige Theme (النمط الملكي القياسي المتدرج - متوازن وفخم مستوحى من اللوجو) */
+[data-theme="royal-sovereign"],
+html[data-theme="royal-sovereign"] body {
+  background-color: #121829 !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="royal-sovereign"] .bg-white {
+  background-color: #1b233a !important;
+}
+
+[data-theme="royal-sovereign"] .bg-slate-50,
+[data-theme="royal-sovereign"] .bg-slate-50\/50,
+[data-theme="royal-sovereign"] .bg-slate-50\/70,
+[data-theme="royal-sovereign"] .bg-slate-50\/80 {
+  background-color: #151c30 !important;
+}
+
+[data-theme="royal-sovereign"] .bg-slate-100,
+[data-theme="royal-sovereign"] .bg-slate-100\/80,
+[data-theme="royal-sovereign"] .bg-slate-200 {
+  background-color: #242e4d !important;
+}
+
+[data-theme="royal-sovereign"] .hover\:bg-slate-50:hover,
+[data-theme="royal-sovereign"] .hover\:bg-slate-100:hover,
+[data-theme="royal-sovereign"] .hover\:bg-slate-100\/80:hover {
+  background-color: #2c385c !important;
+}
+
+[data-theme="royal-sovereign"] .text-slate-900,
+[data-theme="royal-sovereign"] .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+[data-theme="royal-sovereign"] .text-slate-700,
+[data-theme="royal-sovereign"] .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="royal-sovereign"] .text-slate-500,
+[data-theme="royal-sovereign"] .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+[data-theme="royal-sovereign"] .border-slate-100,
+[data-theme="royal-sovereign"] .border-slate-200,
+[data-theme="royal-sovereign"] .border-slate-200\/80,
+[data-theme="royal-sovereign"] .border-slate-200\/90,
+[data-theme="royal-sovereign"] .border-slate-300 {
+  border-color: #2d3a5e !important;
+}
+
+[data-theme="royal-sovereign"] .divide-slate-100 > * + *,
+[data-theme="royal-sovereign"] .divide-slate-200 > * + * {
+  border-color: #2d3a5e !important;
+}
+
+[data-theme="royal-sovereign"] .bg-indigo-600,
+[data-theme="royal-sovereign"] .bg-indigo-700,
+[data-theme="royal-sovereign"] .bg-violet-600,
+[data-theme="royal-sovereign"] .bg-violet-700 {
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 50%, #7c3aed 100%) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="royal-sovereign"] .hover\:bg-indigo-700:hover,
+[data-theme="royal-sovereign"] .hover\:bg-indigo-800:hover {
+  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%) !important;
+}
+
+[data-theme="royal-sovereign"] .text-indigo-600,
+[data-theme="royal-sovereign"] .text-indigo-700 {
+  color: #818cf8 !important;
+}
+
+[data-theme="royal-sovereign"] .bg-indigo-50,
+[data-theme="royal-sovereign"] .bg-indigo-50\/60,
+[data-theme="royal-sovereign"] .bg-indigo-100 {
+  background-color: #232c4a !important;
+  color: #c7d2fe !important;
+}
+
+[data-theme="royal-sovereign"] .border-indigo-100,
+[data-theme="royal-sovereign"] .border-indigo-200 {
+  border-color: #3f4e7c !important;
+}
+
+[data-theme="royal-sovereign"] input,
+[data-theme="royal-sovereign"] select,
+[data-theme="royal-sovereign"] textarea {
+  background-color: #161e34 !important;
+  color: #f8fafc !important;
+  border-color: #2e3a5f !important;
+}
+
+/* 2. Light Turquoise Breeze (التركواز الفيروزي النقي - خلفية فاتحة ومريحة) */
+[data-theme="turquoise-light"],
+html[data-theme="turquoise-light"] body {
+  background-color: #f0fdfa !important;
+  color: #042f2e !important;
+}
+
+[data-theme="turquoise-light"] .bg-white {
+  background-color: #ffffff !important;
+}
+
+[data-theme="turquoise-light"] .bg-slate-50,
+[data-theme="turquoise-light"] .bg-slate-50\/50,
+[data-theme="turquoise-light"] .bg-slate-50\/70,
+[data-theme="turquoise-light"] .bg-slate-50\/80 {
+  background-color: #e6fffa !important;
+}
+
+[data-theme="turquoise-light"] .bg-slate-100,
+[data-theme="turquoise-light"] .bg-slate-100\/80,
+[data-theme="turquoise-light"] .bg-slate-200 {
+  background-color: #ccfbf1 !important;
+}
+
+[data-theme="turquoise-light"] .hover\:bg-slate-50:hover,
+[data-theme="turquoise-light"] .hover\:bg-slate-100:hover {
+  background-color: #d1fae5 !important;
+}
+
+[data-theme="turquoise-light"] .text-slate-900,
+[data-theme="turquoise-light"] .text-slate-800 {
+  color: #042f2e !important;
+}
+
+[data-theme="turquoise-light"] .text-slate-700,
+[data-theme="turquoise-light"] .text-slate-600 {
+  color: #115e59 !important;
+}
+
+[data-theme="turquoise-light"] .text-slate-500,
+[data-theme="turquoise-light"] .text-slate-400 {
+  color: #14b8a6 !important;
+}
+
+[data-theme="turquoise-light"] .border-slate-100,
+[data-theme="turquoise-light"] .border-slate-200,
+[data-theme="turquoise-light"] .border-slate-300 {
+  border-color: #99f6e4 !important;
+}
+
+[data-theme="turquoise-light"] .divide-slate-100 > * + *,
+[data-theme="turquoise-light"] .divide-slate-200 > * + * {
+  border-color: #99f6e4 !important;
+}
+
+[data-theme="turquoise-light"] .bg-indigo-600,
+[data-theme="turquoise-light"] .bg-indigo-700 {
+  background-color: #0d9488 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="turquoise-light"] .hover\:bg-indigo-700:hover {
+  background-color: #0f766e !important;
+}
+
+[data-theme="turquoise-light"] .text-indigo-600,
+[data-theme="turquoise-light"] .text-indigo-700 {
+  color: #0d9488 !important;
+}
+
+[data-theme="turquoise-light"] .bg-indigo-50 {
+  background-color: #ccfbf1 !important;
+  color: #042f2e !important;
+}
+
+[data-theme="turquoise-light"] .border-indigo-200 {
+  border-color: #5eead4 !important;
+}
+
+/* 3. Light Rose Pearl & Silk (الروز الملكي الحريري - خلفية فاتحة ناعمة) */
+[data-theme="rose-light"],
+html[data-theme="rose-light"] body {
+  background-color: #fff1f2 !important;
+  color: #4c0519 !important;
+}
+
+[data-theme="rose-light"] .bg-white {
+  background-color: #ffffff !important;
+}
+
+[data-theme="rose-light"] .bg-slate-50,
+[data-theme="rose-light"] .bg-slate-50\/50 {
+  background-color: #ffe4e6 !important;
+}
+
+[data-theme="rose-light"] .bg-slate-100 {
+  background-color: #fecdd3 !important;
+}
+
+[data-theme="rose-light"] .hover\:bg-slate-50:hover,
+[data-theme="rose-light"] .hover\:bg-slate-100:hover {
+  background-color: #fda4af !important;
+}
+
+[data-theme="rose-light"] .text-slate-900,
+[data-theme="rose-light"] .text-slate-800 {
+  color: #4c0519 !important;
+}
+
+[data-theme="rose-light"] .text-slate-700,
+[data-theme="rose-light"] .text-slate-600 {
+  color: #881337 !important;
+}
+
+[data-theme="rose-light"] .text-slate-500,
+[data-theme="rose-light"] .text-slate-400 {
+  color: #e11d48 !important;
+}
+
+[data-theme="rose-light"] .border-slate-100,
+[data-theme="rose-light"] .border-slate-200,
+[data-theme="rose-light"] .border-slate-300 {
+  border-color: #fecdd3 !important;
+}
+
+[data-theme="rose-light"] .divide-slate-100 > * + *,
+[data-theme="rose-light"] .divide-slate-200 > * + * {
+  border-color: #fecdd3 !important;
+}
+
+[data-theme="rose-light"] .bg-indigo-600,
+[data-theme="rose-light"] .bg-indigo-700 {
+  background-color: #e11d48 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="rose-light"] .hover\:bg-indigo-700:hover {
+  background-color: #be123c !important;
+}
+
+[data-theme="rose-light"] .text-indigo-600,
+[data-theme="rose-light"] .text-indigo-700 {
+  color: #e11d48 !important;
+}
+
+[data-theme="rose-light"] .bg-indigo-50 {
+  background-color: #ffe4e6 !important;
+  color: #881337 !important;
+}
+
+[data-theme="rose-light"] .border-indigo-200 {
+  border-color: #fda4af !important;
+}
+
+/* 4. Light Imperial Gold & Champagne (الذهبي والشمبانيا الملكي - خلفية فاتحة راقية) */
+[data-theme="gold-light"],
+html[data-theme="gold-light"] body {
+  background-color: #fffdf5 !important;
+  color: #451a03 !important;
+}
+
+[data-theme="gold-light"] .bg-white {
+  background-color: #ffffff !important;
+}
+
+[data-theme="gold-light"] .bg-slate-50,
+[data-theme="gold-light"] .bg-slate-50\/50 {
+  background-color: #fef9ee !important;
+}
+
+[data-theme="gold-light"] .bg-slate-100 {
+  background-color: #fef3c7 !important;
+}
+
+[data-theme="gold-light"] .hover\:bg-slate-50:hover,
+[data-theme="gold-light"] .hover\:bg-slate-100:hover {
+  background-color: #fde68a !important;
+}
+
+[data-theme="gold-light"] .text-slate-900,
+[data-theme="gold-light"] .text-slate-800 {
+  color: #451a03 !important;
+}
+
+[data-theme="gold-light"] .text-slate-700,
+[data-theme="gold-light"] .text-slate-600 {
+  color: #78350f !important;
+}
+
+[data-theme="gold-light"] .text-slate-500,
+[data-theme="gold-light"] .text-slate-400 {
+  color: #b45309 !important;
+}
+
+[data-theme="gold-light"] .border-slate-100,
+[data-theme="gold-light"] .border-slate-200,
+[data-theme="gold-light"] .border-slate-300 {
+  border-color: #fde68a !important;
+}
+
+[data-theme="gold-light"] .divide-slate-100 > * + *,
+[data-theme="gold-light"] .divide-slate-200 > * + * {
+  border-color: #fde68a !important;
+}
+
+[data-theme="gold-light"] .bg-indigo-600,
+[data-theme="gold-light"] .bg-indigo-700 {
+  background: linear-gradient(135deg, #d97706, #b45309) !important;
+  color: #ffffff !important;
+}
+
+[data-theme="gold-light"] .hover\:bg-indigo-700:hover {
+  background: #b45309 !important;
+}
+
+[data-theme="gold-light"] .text-indigo-600,
+[data-theme="gold-light"] .text-indigo-700 {
+  color: #d97706 !important;
+}
+
+[data-theme="gold-light"] .bg-indigo-50 {
+  background-color: #fef3c7 !important;
+  color: #78350f !important;
+}
+
+[data-theme="gold-light"] .border-indigo-200 {
+  border-color: #fcd34d !important;
+}
+
+/* 1. Turquoise Lagoon Theme (التركواز الفيروزي الساحر - خلفية تركوازية عميقة ساحرة) */
+[data-theme="turquoise-lagoon"],
+html[data-theme="turquoise-lagoon"] body {
+  background-color: #04232c !important;
+  color: #f0fdfa !important;
+}
+
+[data-theme="turquoise-lagoon"] .bg-white {
+  background-color: #083846 !important;
+}
+
+[data-theme="turquoise-lagoon"] .bg-slate-50,
+[data-theme="turquoise-lagoon"] .bg-slate-50\/50,
+[data-theme="turquoise-lagoon"] .bg-slate-50\/70,
+[data-theme="turquoise-lagoon"] .bg-slate-50\/80 {
+  background-color: #062c37 !important;
+}
+
+[data-theme="turquoise-lagoon"] .bg-slate-100,
+[data-theme="turquoise-lagoon"] .bg-slate-100\/80,
+[data-theme="turquoise-lagoon"] .bg-slate-200 {
+  background-color: #0c4454 !important;
+}
+
+[data-theme="turquoise-lagoon"] .hover\:bg-slate-50:hover,
+[data-theme="turquoise-lagoon"] .hover\:bg-slate-100:hover,
+[data-theme="turquoise-lagoon"] .hover\:bg-slate-100\/80:hover {
+  background-color: #105265 !important;
+}
+
+[data-theme="turquoise-lagoon"] .text-slate-900,
+[data-theme="turquoise-lagoon"] .text-slate-800 {
+  color: #f0fdfa !important;
+}
+
+[data-theme="turquoise-lagoon"] .text-slate-700,
+[data-theme="turquoise-lagoon"] .text-slate-600 {
+  color: #ccfbf1 !important;
+}
+
+[data-theme="turquoise-lagoon"] .text-slate-500,
+[data-theme="turquoise-lagoon"] .text-slate-400 {
+  color: #99f6e4 !important;
+}
+
+[data-theme="turquoise-lagoon"] .border-slate-100,
+[data-theme="turquoise-lagoon"] .border-slate-200,
+[data-theme="turquoise-lagoon"] .border-slate-200\/80,
+[data-theme="turquoise-lagoon"] .border-slate-200\/90,
+[data-theme="turquoise-lagoon"] .border-slate-300 {
+  border-color: #155e75 !important;
+}
+
+[data-theme="turquoise-lagoon"] .divide-slate-100 > * + *,
+[data-theme="turquoise-lagoon"] .divide-slate-200 > * + * {
+  border-color: #155e75 !important;
+}
+
+[data-theme="turquoise-lagoon"] .bg-indigo-600,
+[data-theme="turquoise-lagoon"] .bg-indigo-700,
+[data-theme="turquoise-lagoon"] .bg-violet-600,
+[data-theme="turquoise-lagoon"] .bg-violet-700 {
+  background-color: #0d9488 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="turquoise-lagoon"] .hover\:bg-indigo-700:hover,
+[data-theme="turquoise-lagoon"] .hover\:bg-indigo-800:hover {
+  background-color: #0f766e !important;
+}
+
+[data-theme="turquoise-lagoon"] .text-indigo-600,
+[data-theme="turquoise-lagoon"] .text-indigo-700 {
+  color: #2dd4bf !important;
+}
+
+[data-theme="turquoise-lagoon"] .bg-indigo-50,
+[data-theme="turquoise-lagoon"] .bg-indigo-50\/60,
+[data-theme="turquoise-lagoon"] .bg-indigo-100 {
+  background-color: #134e4a !important;
+  color: #ccfbf1 !important;
+}
+
+[data-theme="turquoise-lagoon"] .border-indigo-100,
+[data-theme="turquoise-lagoon"] .border-indigo-200 {
+  border-color: #115e59 !important;
+}
+
+[data-theme="turquoise-lagoon"] input,
+[data-theme="turquoise-lagoon"] select,
+[data-theme="turquoise-lagoon"] textarea {
+  background-color: #062b35 !important;
+  color: #f0fdfa !important;
+  border-color: #155e75 !important;
+}
+
+/* 2. Velvet Rose Theme (الروز المخملي الملكي - خلفية روز دافئة وعميقة) */
+[data-theme="velvet-rose"],
+html[data-theme="velvet-rose"] body {
+  background-color: #1e0814 !important;
+  color: #fff1f2 !important;
+}
+
+[data-theme="velvet-rose"] .bg-white {
+  background-color: #2d0d20 !important;
+}
+
+[data-theme="velvet-rose"] .bg-slate-50,
+[data-theme="velvet-rose"] .bg-slate-50\/50,
+[data-theme="velvet-rose"] .bg-slate-50\/70,
+[data-theme="velvet-rose"] .bg-slate-50\/80 {
+  background-color: #17050f !important;
+}
+
+[data-theme="velvet-rose"] .bg-slate-100,
+[data-theme="velvet-rose"] .bg-slate-100\/80,
+[data-theme="velvet-rose"] .bg-slate-200 {
+  background-color: #3b112a !important;
+}
+
+[data-theme="velvet-rose"] .hover\:bg-slate-50:hover,
+[data-theme="velvet-rose"] .hover\:bg-slate-100:hover,
+[data-theme="velvet-rose"] .hover\:bg-slate-100\/80:hover {
+  background-color: #491735 !important;
+}
+
+[data-theme="velvet-rose"] .text-slate-900,
+[data-theme="velvet-rose"] .text-slate-800 {
+  color: #fff1f2 !important;
+}
+
+[data-theme="velvet-rose"] .text-slate-700,
+[data-theme="velvet-rose"] .text-slate-600 {
+  color: #ffe4e6 !important;
+}
+
+[data-theme="velvet-rose"] .text-slate-500,
+[data-theme="velvet-rose"] .text-slate-400 {
+  color: #fecdd3 !important;
+}
+
+[data-theme="velvet-rose"] .border-slate-100,
+[data-theme="velvet-rose"] .border-slate-200,
+[data-theme="velvet-rose"] .border-slate-200\/80,
+[data-theme="velvet-rose"] .border-slate-200\/90,
+[data-theme="velvet-rose"] .border-slate-300 {
+  border-color: #501839 !important;
+}
+
+[data-theme="velvet-rose"] .divide-slate-100 > * + *,
+[data-theme="velvet-rose"] .divide-slate-200 > * + * {
+  border-color: #501839 !important;
+}
+
+[data-theme="velvet-rose"] .bg-indigo-600,
+[data-theme="velvet-rose"] .bg-indigo-700,
+[data-theme="velvet-rose"] .bg-violet-600,
+[data-theme="velvet-rose"] .bg-violet-700 {
+  background-color: #e11d48 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="velvet-rose"] .hover\:bg-indigo-700:hover,
+[data-theme="velvet-rose"] .hover\:bg-indigo-800:hover {
+  background-color: #be123c !important;
+}
+
+[data-theme="velvet-rose"] .text-indigo-600,
+[data-theme="velvet-rose"] .text-indigo-700 {
+  color: #fb7185 !important;
+}
+
+[data-theme="velvet-rose"] .bg-indigo-50,
+[data-theme="velvet-rose"] .bg-indigo-50\/60,
+[data-theme="velvet-rose"] .bg-indigo-100 {
+  background-color: #3b0d23 !important;
+  color: #fecdd3 !important;
+}
+
+[data-theme="velvet-rose"] .border-indigo-100,
+[data-theme="velvet-rose"] .border-indigo-200 {
+  border-color: #63163c !important;
+}
+
+[data-theme="velvet-rose"] input,
+[data-theme="velvet-rose"] select,
+[data-theme="velvet-rose"] textarea {
+  background-color: #1c0713 !important;
+  color: #fff1f2 !important;
+  border-color: #501839 !important;
+}
+
+/* 3. Royal Gold Theme (الذهبي الإمبراطوري الملكي - خلفية ذهبية فاخرة وعميقة) */
+[data-theme="royal-gold"],
+html[data-theme="royal-gold"] body {
+  background-color: #181102 !important;
+  color: #fffbeb !important;
+}
+
+[data-theme="royal-gold"] .bg-white {
+  background-color: #281e05 !important;
+}
+
+[data-theme="royal-gold"] .bg-slate-50,
+[data-theme="royal-gold"] .bg-slate-50\/50,
+[data-theme="royal-gold"] .bg-slate-50\/70,
+[data-theme="royal-gold"] .bg-slate-50\/80 {
+  background-color: #130d01 !important;
+}
+
+[data-theme="royal-gold"] .bg-slate-100,
+[data-theme="royal-gold"] .bg-slate-100\/80,
+[data-theme="royal-gold"] .bg-slate-200 {
+  background-color: #362908 !important;
+}
+
+[data-theme="royal-gold"] .hover\:bg-slate-50:hover,
+[data-theme="royal-gold"] .hover\:bg-slate-100:hover,
+[data-theme="royal-gold"] .hover\:bg-slate-100\/80:hover {
+  background-color: #44340c !important;
+}
+
+[data-theme="royal-gold"] .text-slate-900,
+[data-theme="royal-gold"] .text-slate-800 {
+  color: #fffbeb !important;
+}
+
+[data-theme="royal-gold"] .text-slate-700,
+[data-theme="royal-gold"] .text-slate-600 {
+  color: #fef3c7 !important;
+}
+
+[data-theme="royal-gold"] .text-slate-500,
+[data-theme="royal-gold"] .text-slate-400 {
+  color: #fde68a !important;
+}
+
+[data-theme="royal-gold"] .border-slate-100,
+[data-theme="royal-gold"] .border-slate-200,
+[data-theme="royal-gold"] .border-slate-200\/80,
+[data-theme="royal-gold"] .border-slate-200\/90,
+[data-theme="royal-gold"] .border-slate-300 {
+  border-color: #57410c !important;
+}
+
+[data-theme="royal-gold"] .divide-slate-100 > * + *,
+[data-theme="royal-gold"] .divide-slate-200 > * + * {
+  border-color: #57410c !important;
+}
+
+[data-theme="royal-gold"] .bg-indigo-600,
+[data-theme="royal-gold"] .bg-indigo-700,
+[data-theme="royal-gold"] .bg-violet-600,
+[data-theme="royal-gold"] .bg-violet-700 {
+  background-color: #d97706 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="royal-gold"] .hover\:bg-indigo-700:hover,
+[data-theme="royal-gold"] .hover\:bg-indigo-800:hover {
+  background-color: #b45309 !important;
+}
+
+[data-theme="royal-gold"] .text-indigo-600,
+[data-theme="royal-gold"] .text-indigo-700 {
+  color: #fbbf24 !important;
+}
+
+[data-theme="royal-gold"] .bg-indigo-50,
+[data-theme="royal-gold"] .bg-indigo-50\/60,
+[data-theme="royal-gold"] .bg-indigo-100 {
+  background-color: #382305 !important;
+  color: #fef3c7 !important;
+}
+
+[data-theme="royal-gold"] .border-indigo-100,
+[data-theme="royal-gold"] .border-indigo-200 {
+  border-color: #6a440a !important;
+}
+
+[data-theme="royal-gold"] input,
+[data-theme="royal-gold"] select,
+[data-theme="royal-gold"] textarea {
+  background-color: #170f02 !important;
+  color: #fffbeb !important;
+  border-color: #57410c !important;
+}
+
+/* 4. Mystic Rose & Soft Gold Theme (الغسق السحري والروز الذهبي) */
+[data-theme="mystic-rose-gold"],
+html[data-theme="mystic-rose-gold"] body {
+  background-color: #0d081a !important;
+  color: #fff1f2 !important;
+}
+
+[data-theme="mystic-rose-gold"] .bg-white {
+  background-color: #19112c !important;
+}
+
+[data-theme="mystic-rose-gold"] .bg-slate-50,
+[data-theme="mystic-rose-gold"] .bg-slate-50\/50,
+[data-theme="mystic-rose-gold"] .bg-slate-50\/70,
+[data-theme="mystic-rose-gold"] .bg-slate-50\/80 {
+  background-color: #120b22 !important;
+}
+
+[data-theme="mystic-rose-gold"] .bg-slate-100,
+[data-theme="mystic-rose-gold"] .bg-slate-100\/80,
+[data-theme="mystic-rose-gold"] .bg-slate-200 {
+  background-color: #24193d !important;
+}
+
+[data-theme="mystic-rose-gold"] .hover\:bg-slate-50:hover,
+[data-theme="mystic-rose-gold"] .hover\:bg-slate-100:hover,
+[data-theme="mystic-rose-gold"] .hover\:bg-slate-100\/80:hover {
+  background-color: #2d1f4b !important;
+}
+
+[data-theme="mystic-rose-gold"] .text-slate-900,
+[data-theme="mystic-rose-gold"] .text-slate-800 {
+  color: #fff1f2 !important;
+}
+
+[data-theme="mystic-rose-gold"] .text-slate-700,
+[data-theme="mystic-rose-gold"] .text-slate-600 {
+  color: #e5daf5 !important;
+}
+
+[data-theme="mystic-rose-gold"] .text-slate-500,
+[data-theme="mystic-rose-gold"] .text-slate-400 {
+  color: #b5a4d6 !important;
+}
+
+[data-theme="mystic-rose-gold"] .border-slate-100,
+[data-theme="mystic-rose-gold"] .border-slate-200,
+[data-theme="mystic-rose-gold"] .border-slate-200\/80,
+[data-theme="mystic-rose-gold"] .border-slate-200\/90,
+[data-theme="mystic-rose-gold"] .border-slate-300 {
+  border-color: #3b2a59 !important;
+}
+
+[data-theme="mystic-rose-gold"] .divide-slate-100 > * + *,
+[data-theme="mystic-rose-gold"] .divide-slate-200 > * + * {
+  border-color: #3b2a59 !important;
+}
+
+/* Mystic Rose & Soft Gold Primary Elements */
+[data-theme="mystic-rose-gold"] .bg-indigo-600,
+[data-theme="mystic-rose-gold"] .bg-indigo-700,
+[data-theme="mystic-rose-gold"] .bg-violet-600,
+[data-theme="mystic-rose-gold"] .bg-violet-700 {
+  background-color: #e11d48 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="mystic-rose-gold"] .hover\:bg-indigo-700:hover,
+[data-theme="mystic-rose-gold"] .hover\:bg-indigo-800:hover,
+[data-theme="mystic-rose-gold"] .hover\:bg-violet-700:hover {
+  background-color: #be123c !important;
+}
+
+[data-theme="mystic-rose-gold"] .text-indigo-600,
+[data-theme="mystic-rose-gold"] .text-indigo-700,
+[data-theme="mystic-rose-gold"] .text-violet-600,
+[data-theme="mystic-rose-gold"] .text-violet-700 {
+  color: #fb7185 !important;
+}
+
+[data-theme="mystic-rose-gold"] .bg-indigo-50,
+[data-theme="mystic-rose-gold"] .bg-indigo-50\/60,
+[data-theme="mystic-rose-gold"] .bg-indigo-50\/70,
+[data-theme="mystic-rose-gold"] .bg-indigo-100,
+[data-theme="mystic-rose-gold"] .bg-violet-50 {
+  background-color: #381226 !important;
+  color: #fecdd3 !important;
+}
+
+[data-theme="mystic-rose-gold"] .text-indigo-900,
+[data-theme="mystic-rose-gold"] .text-violet-900 {
+  color: #ffe4e6 !important;
+}
+
+[data-theme="mystic-rose-gold"] .border-indigo-100,
+[data-theme="mystic-rose-gold"] .border-indigo-200,
+[data-theme="mystic-rose-gold"] .border-indigo-200\/80,
+[data-theme="mystic-rose-gold"] .border-violet-200 {
+  border-color: #6c1a3b !important;
+}
+
+[data-theme="mystic-rose-gold"] input,
+[data-theme="mystic-rose-gold"] select,
+[data-theme="mystic-rose-gold"] textarea {
+  background-color: #171028 !important;
+  color: #fff1f2 !important;
+  border-color: #433166 !important;
+}
+
+/* 2. Warm Ivory & Pearl Theme (العاجي الدافئ والفاخر) */
+[data-theme="warm-ivory"],
+html[data-theme="warm-ivory"] body {
+  background-color: #fbf8f3 !important;
+  color: #1c1917 !important;
+}
+
+/* End of Theme Overrides */
+
+[data-theme="warm-ivory"] .bg-white {
+  background-color: #ffffff !important;
+}
+
+[data-theme="warm-ivory"] .bg-slate-50,
+[data-theme="warm-ivory"] .bg-slate-50\/50 {
+  background-color: #f5f0e6 !important;
+}
+
+[data-theme="warm-ivory"] .bg-slate-100 {
+  background-color: #ede5d8 !important;
+}
+
+[data-theme="warm-ivory"] .text-slate-900,
+[data-theme="warm-ivory"] .text-slate-800 {
+  color: #292524 !important;
+}
+
+[data-theme="warm-ivory"] .text-slate-600,
+[data-theme="warm-ivory"] .text-slate-700 {
+  color: #57534e !important;
+}
+
+[data-theme="warm-ivory"] .text-slate-500,
+[data-theme="warm-ivory"] .text-slate-400 {
+  color: #78716c !important;
+}
+
+[data-theme="warm-ivory"] .border-slate-100,
+[data-theme="warm-ivory"] .border-slate-200,
+[data-theme="warm-ivory"] .border-slate-300 {
+  border-color: #e5ded3 !important;
+}
+
+[data-theme="warm-ivory"] .bg-indigo-600,
+[data-theme="warm-ivory"] .bg-indigo-700 {
+  background-color: #b45309 !important;
+}
+
+[data-theme="warm-ivory"] .text-indigo-600,
+[data-theme="warm-ivory"] .text-indigo-700 {
+  color: #d97706 !important;
+}
+
+[data-theme="warm-ivory"] .bg-indigo-50 {
+  background-color: #fef3c7 !important;
+  color: #78350f !important;
+}
+
+[data-theme="warm-ivory"] .border-indigo-200 {
+  border-color: #fde68a !important;
+}
+
+/* 3. Emerald Growth Theme (الزمردي التدريبي الحيوي) */
+[data-theme="emerald-nature"],
+html[data-theme="emerald-nature"] body {
+  background-color: #f0fdf4 !important;
+  color: #064e3b !important;
+}
+
+[data-theme="emerald-nature"] .bg-slate-50 {
+  background-color: #e8faee !important;
+}
+
+[data-theme="emerald-nature"] .bg-slate-100 {
+  background-color: #dcfce7 !important;
+}
+
+[data-theme="emerald-nature"] .text-slate-900,
+[data-theme="emerald-nature"] .text-slate-800 {
+  color: #064e3b !important;
+}
+
+[data-theme="emerald-nature"] .text-slate-600,
+[data-theme="emerald-nature"] .text-slate-700 {
+  color: #047857 !important;
+}
+
+[data-theme="emerald-nature"] .border-slate-200 {
+  border-color: #bbf7d0 !important;
+}
+
+[data-theme="emerald-nature"] .bg-indigo-600,
+[data-theme="emerald-nature"] .bg-indigo-700 {
+  background-color: #059669 !important;
+}
+
+[data-theme="emerald-nature"] .text-indigo-600,
+[data-theme="emerald-nature"] .text-indigo-700 {
+  color: #059669 !important;
+}
+
+[data-theme="emerald-nature"] .bg-indigo-50 {
+  background-color: #d1fae5 !important;
+  color: #064e3b !important;
+}
+
+[data-theme="emerald-nature"] .border-indigo-200 {
+  border-color: #a7f3d0 !important;
+}
+
+/* 4. Amber Gold Theme (الكهرماني الذهبي) */
+[data-theme="amber-gold"],
+html[data-theme="amber-gold"] body {
+  background-color: #fffbeb !important;
+  color: #451a03 !important;
+}
+
+[data-theme="amber-gold"] .bg-slate-50 {
+  background-color: #fef7da !important;
+}
+
+[data-theme="amber-gold"] .bg-slate-100 {
+  background-color: #fef3c7 !important;
+}
+
+[data-theme="amber-gold"] .text-slate-900 {
+  color: #451a03 !important;
+}
+
+[data-theme="amber-gold"] .text-slate-600 {
+  color: #92400e !important;
+}
+
+[data-theme="amber-gold"] .border-slate-200 {
+  border-color: #fde68a !important;
+}
+
+[data-theme="amber-gold"] .bg-indigo-600 {
+  background-color: #d97706 !important;
+}
+
+[data-theme="amber-gold"] .text-indigo-600 {
+  color: #d97706 !important;
+}
+
+[data-theme="amber-gold"] .bg-indigo-50 {
+  background-color: #fef3c7 !important;
+  color: #78350f !important;
+}
+
+[data-theme="amber-gold"] .border-indigo-200 {
+  border-color: #fcd34d !important;
+}
+
+/* 5. Royal Indigo Theme (النيلي الملوكي) */
+[data-theme="royal-indigo"],
+html[data-theme="royal-indigo"] body {
+  background-color: #eef2ff !important;
+  color: #1e1b4b !important;
+}
+
+[data-theme="royal-indigo"] .bg-slate-50 {
+  background-color: #e0e7ff !important;
+}
+
+[data-theme="royal-indigo"] .border-slate-200 {
+  border-color: #c7d2fe !important;
+}
+
+[data-theme="royal-indigo"] .bg-indigo-600 {
+  background-color: #4338ca !important;
+}
+
+/* 6. Dark Slate Executive Theme (الليلي التنفيذي الداكن) */
+[data-theme="dark"],
+[data-theme="dark-slate"],
+.dark,
+html.dark body {
+  background-color: #0b0f19 !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .bg-white,
+[data-theme="dark-slate"] .bg-white,
+.dark .bg-white {
+  background-color: #141c2e !important;
+}
+
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark-slate"] .bg-slate-50,
+.dark .bg-slate-50 {
+  background-color: #0e1626 !important;
+}
+
+[data-theme="dark"] .bg-slate-100,
+[data-theme="dark-slate"] .bg-slate-100,
+.dark .bg-slate-100 {
+  background-color: #1c273d !important;
+}
+
+[data-theme="dark"] .hover\:bg-slate-50:hover,
+[data-theme="dark-slate"] .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-50:hover {
+  background-color: #24324d !important;
+}
+
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800,
+[data-theme="dark-slate"] .text-slate-900,
+.dark .text-slate-900 {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .text-slate-700,
+[data-theme="dark"] .text-slate-600,
+[data-theme="dark-slate"] .text-slate-600,
+.dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .text-slate-500,
+[data-theme="dark"] .text-slate-400,
+[data-theme="dark-slate"] .text-slate-500,
+.dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .border-slate-100,
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-300,
+[data-theme="dark-slate"] .border-slate-200,
+.dark .border-slate-200 {
+  border-color: #283750 !important;
+}
+
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea,
+[data-theme="dark-slate"] input,
+.dark input {
+  background-color: #131b2c !important;
+  color: #f8fafc !important;
+  border-color: #2f405c !important;
+}
+
+/* =========================================================================
+   Accent Color Specific Overrides
+   ========================================================================= */
+[data-accent="rose-gold"] .bg-indigo-600,
+[data-accent="rose-gold"] .bg-violet-600 {
+  background: linear-gradient(135deg, #f43f5e, #e11d48) !important;
+  color: #ffffff !important;
+}
+[data-accent="rose-gold"] .text-indigo-600 {
+  color: #fb7185 !important;
+}
+
+[data-accent="turquoise"] .bg-indigo-600,
+[data-accent="turquoise"] .bg-violet-600 {
+  background-color: #0d9488 !important;
+  color: #ffffff !important;
+}
+[data-accent="turquoise"] .text-indigo-600 {
+  color: #2dd4bf !important;
+}
+
+[data-accent="gold"] .bg-indigo-600,
+[data-accent="gold"] .bg-violet-600 {
+  background: linear-gradient(135deg, #d97706, #b45309) !important;
+  color: #ffffff !important;
+}
+[data-accent="gold"] .text-indigo-600 {
+  color: #fbbf24 !important;
+}
+
+[data-accent="rose"] .bg-indigo-600,
+[data-accent="rose"] .bg-violet-600 {
+  background-color: #e11d48 !important;
+}
+[data-accent="rose"] .text-indigo-600 {
+  color: #e11d48 !important;
+}
+
+[data-accent="amber"] .bg-indigo-600,
+[data-accent="amber"] .bg-violet-600 {
+  background-color: #d97706 !important;
+}
+[data-accent="amber"] .text-indigo-600 {
+  color: #d97706 !important;
+}
+
+[data-accent="emerald"] .bg-indigo-600,
+[data-accent="emerald"] .bg-violet-600 {
+  background-color: #059669 !important;
+}
+[data-accent="emerald"] .text-indigo-600 {
+  color: #059669 !important;
+}
+
+[data-accent="cyan"] .bg-indigo-600,
+[data-accent="cyan"] .bg-violet-600 {
+  background-color: #0891b2 !important;
+}
+[data-accent="cyan"] .text-indigo-600 {
+  color: #0891b2 !important;
+}
+
+[data-accent="violet"] .bg-indigo-600,
+[data-accent="violet"] .bg-violet-600 {
+  background-color: #7c3aed !important;
+}
+[data-accent="violet"] .text-indigo-600 {
+  color: #7c3aed !important;
+}
+
+body {
+  background-color: var(--bg-main, #F8FAFC);
+  color: var(--text-main, #0F172A);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+/* Smooth directional support */
+[dir="rtl"] {
+  text-align: right;
+}
+
+[dir="ltr"] {
+  text-align: left;
+}
+
+/* Dyslexia friendly font support */
+.font-dyslexic {
+  font-family: 'Comic Sans MS', 'OpenDyslexic', 'Trebuchet MS', sans-serif !important;
+  letter-spacing: 0.05em;
+  word-spacing: 0.1em;
+  line-height: 1.8 !important;
+}
+
+/* High Contrast Mode */
+.high-contrast {
+  filter: contrast(120%);
+}
+
+.high-contrast button {
+  border-width: 2px !important;
+}
+
+/* Simplified / Focus Mode */
+.focus-mode-active {
+  backdrop-filter: blur(8px);
+}
+
+/* Elegant light scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: #F1F5F9;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(217, 119, 6, 0.4);
+  background: #CBD5E1;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(217, 119, 6, 0.8);
+  background: #94A3B8;
+}
+
+/* Print Styles for Receipts and ID Cards */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-receipt, #printable-receipt *, #printable-id-card, #printable-id-card * {
+    visibility: visible;
+  }
+  #printable-receipt, #printable-id-card {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
 }
 
 /* =========================================================================
-   PLATFORM-WIDE SOFT-TINTED 3D INTERACTIVE DESIGN SYSTEM (Screen Only)
-   Harmonizes all cards, rectangles, tabs, selects & buttons in Light & Dark
+   Mobile Safe Area, Touch & Responsive Utilities
    ========================================================================= */
-@media screen {
-  /* Subtle tinted ambient canvas so white 3D cards pop softly in Light Mode */
-  html:not(.dark) body,
-  .light body {
-    background: linear-gradient(180deg, #f4f7fc 0%, #eef3fb 50%, #f5f3ff 100%);
-  }
-
-  /* 1. Soft 3D Elevated Cards & Rectangles Across Every View */
-  main :is(.rounded-2xl, .rounded-3xl):where(.border):not(.no-3d):not(.certificate-print-sheet):not(.print-certificate-sheet):not(input):not(select):not(textarea):not(button):not(table):not(thead):not(tbody):not(tr) {
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.92),
-      0 3px 0 rgba(148, 163, 184, 0.22),
-      0 10px 24px -10px rgba(79, 70, 229, 0.14);
-    transition: box-shadow 0.22s ease, transform 0.22s ease, border-color 0.22s ease;
-  }
-
-  /* Subtle soft pastel top-to-bottom sheen for neutral white cards in Light Mode */
-  html:not(.dark) main :is(.rounded-2xl, .rounded-3xl).bg-white:where(.border):not(.no-3d):not(.certificate-print-sheet):not(.print-certificate-sheet):not(button):not(input):not(select):not(textarea) {
-    background-image: linear-gradient(180deg, #ffffff 0%, #f8faff 68%, #f1f5fe 100%);
-    border-color: rgba(199, 210, 254, 0.85);
-    border-bottom-color: rgba(165, 180, 252, 0.95);
-  }
-
-  /* Matching soft luminous 3D slate cards in Dark Mode */
-  .dark main :is(.rounded-2xl, .rounded-3xl):where(.border):not(.no-3d):not(.certificate-print-sheet):not(.print-certificate-sheet):not(input):not(select):not(textarea):not(button) {
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      0 3px 0 rgba(2, 6, 23, 0.65),
-      0 12px 26px -10px rgba(99, 102, 241, 0.22);
-  }
-
-  .dark main :is(.rounded-2xl, .rounded-3xl):where(.dark\:bg-slate-900, .dark\:bg-slate-900\/90, .dark\:bg-slate-900\/85, .dark\:bg-slate-900\/80, .bg-slate-900, .dark\:bg-slate-850, .dark\:bg-slate-850\/90, .dark\:bg-slate-850\/80, .dark\:bg-slate-850\/60, .dark\:bg-slate-800, .dark\:bg-slate-800\/80):where(.border):not(.no-3d):not([class*="bg-gradient-"]):not(button):not(input):not(select):not(textarea) {
-    background-image: linear-gradient(180deg, rgba(30, 38, 66, 0.92) 0%, rgba(19, 25, 46, 0.95) 65%, rgba(14, 19, 36, 0.98) 100%);
-    border-color: rgba(129, 140, 248, 0.24);
-    border-bottom-color: rgba(99, 102, 241, 0.36);
-  }
-
-  /* 2. Balanced Tactile 3D Buttons & Tabs (Symmetric Top Highlight + Bottom Depth + Soft Color) */
-  :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full) {
-    border-width: 1px;
-    box-shadow:
-      inset 0 2px 1px rgba(255, 255, 255, 0.58),
-      inset 0 -2px 2px rgba(15, 23, 42, 0.14),
-      0 3px 6px -2px rgba(15, 23, 42, 0.16),
-      0 1px 2px rgba(15, 23, 42, 0.08);
-    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, filter 0.16s ease, background-color 0.16s ease;
-  }
-
-  .dark :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full) {
-    box-shadow:
-      inset 0 1.5px 1px rgba(255, 255, 255, 0.18),
-      inset 0 -2px 2px rgba(2, 6, 23, 0.48),
-      0 4px 10px -3px rgba(0, 0, 0, 0.52);
-  }
-
-  :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full):hover {
-    transform: translateY(-1.5px);
-    filter: brightness(1.03);
-    box-shadow:
-      inset 0 2px 1px rgba(255, 255, 255, 0.68),
-      inset 0 -2px 2px rgba(15, 23, 42, 0.16),
-      0 6px 12px -3px rgba(79, 70, 229, 0.2),
-      0 2px 4px rgba(15, 23, 42, 0.08);
-  }
-
-  .dark :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full):hover {
-    filter: brightness(1.08);
-    box-shadow:
-      inset 0 1.5px 1px rgba(255, 255, 255, 0.24),
-      inset 0 -2px 2px rgba(2, 6, 23, 0.52),
-      0 7px 14px -4px rgba(129, 140, 248, 0.28);
-  }
-
-  :is(main, header, nav, aside) button:not(:disabled):not(.no-3d):not(.bg-transparent):not(.absolute):not(.fixed):where(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full):active {
-    transform: translateY(1px) scale(0.985);
-    box-shadow:
-      inset 0 2px 3px rgba(15, 23, 42, 0.18),
-      0 1px 2px rgba(15, 23, 42, 0.08);
-  }
-
-  /* 3. Soft Harmonious Pastel Cycling for Neutral Inactive Tab/Button Rows */
-  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 1) {
-    background-image: linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%);
-    border-color: rgba(125, 211, 252, 0.72);
-    border-bottom-color: rgba(56, 189, 248, 0.78);
-    color: #0c4a6e;
-  }
-  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 2) {
-    background-image: linear-gradient(180deg, #eef2ff 0%, #e0e7ff 100%);
-    border-color: rgba(165, 180, 252, 0.75);
-    border-bottom-color: rgba(129, 140, 248, 0.8);
-    color: #1e1b4b;
-  }
-  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 3) {
-    background-image: linear-gradient(180deg, #f0fdfa 0%, #ccfbf1 100%);
-    border-color: rgba(94, 234, 212, 0.72);
-    border-bottom-color: rgba(45, 212, 191, 0.78);
-    color: #134e4a;
-  }
-  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 4) {
-    background-image: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
-    border-color: rgba(252, 211, 77, 0.78);
-    border-bottom-color: rgba(245, 158, 11, 0.75);
-    color: #78350f;
-  }
-  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 5) {
-    background-image: linear-gradient(180deg, #f5f3ff 0%, #ede9fe 100%);
-    border-color: rgba(196, 181, 253, 0.75);
-    border-bottom-color: rgba(167, 139, 250, 0.8);
-    color: #2e1065;
-  }
-  html:not(.dark) main button:not(:disabled):where(.bg-white, .bg-slate-50, .bg-slate-100):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n) {
-    background-image: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
-    border-color: rgba(253, 164, 175, 0.72);
-    border-bottom-color: rgba(251, 113, 133, 0.76);
-    color: #881337;
-  }
-
-  /* Matching Dark Mode Soft Luminous Tints for Neutral Inactive Buttons/Tabs */
-  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 1) {
-    background-image: linear-gradient(180deg, rgba(14, 116, 144, 0.24) 0%, rgba(12, 74, 110, 0.32) 100%);
-    border-color: rgba(56, 189, 248, 0.32);
-    border-bottom-color: rgba(14, 165, 233, 0.5);
-    color: #bae6fd;
-  }
-  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 2) {
-    background-image: linear-gradient(180deg, rgba(79, 70, 229, 0.24) 0%, rgba(49, 46, 129, 0.34) 100%);
-    border-color: rgba(129, 140, 248, 0.34);
-    border-bottom-color: rgba(99, 102, 241, 0.52);
-    color: #c7d2fe;
-  }
-  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 3) {
-    background-image: linear-gradient(180deg, rgba(15, 118, 110, 0.24) 0%, rgba(19, 78, 74, 0.32) 100%);
-    border-color: rgba(45, 212, 191, 0.32);
-    border-bottom-color: rgba(20, 184, 166, 0.5);
-    color: #99f6e4;
-  }
-  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 4) {
-    background-image: linear-gradient(180deg, rgba(180, 83, 9, 0.24) 0%, rgba(120, 53, 15, 0.32) 100%);
-    border-color: rgba(251, 191, 36, 0.32);
-    border-bottom-color: rgba(245, 158, 11, 0.5);
-    color: #fde68a;
-  }
-  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n + 5) {
-    background-image: linear-gradient(180deg, rgba(109, 40, 217, 0.24) 0%, rgba(76, 29, 149, 0.34) 100%);
-    border-color: rgba(167, 139, 250, 0.34);
-    border-bottom-color: rgba(139, 92, 246, 0.52);
-    color: #ddd6fe;
-  }
-  .dark main button:not(:disabled):where(.dark\:bg-slate-800, .dark\:bg-slate-850, .dark\:bg-slate-900, .bg-slate-800, .bg-slate-900):where(.rounded-xl, .rounded-2xl):not(.no-3d):nth-of-type(6n) {
-    background-image: linear-gradient(180deg, rgba(190, 18, 60, 0.22) 0%, rgba(136, 19, 55, 0.32) 100%);
-    border-color: rgba(251, 113, 133, 0.32);
-    border-bottom-color: rgba(244, 63, 94, 0.5);
-    color: #fecdd3;
-  }
-
-  /* 4. Elevated 3D Dropdown Selects (main solid selects only — never header/transparent selects) */
-  main select:not(.no-3d):not(.bg-transparent) {
-    border-bottom-width: 3px;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.7),
-      0 2px 0 rgba(99, 102, 241, 0.16);
-    transition: border-color 0.18s ease, box-shadow 0.18s ease;
-  }
-
-  .dark main select:not(.no-3d):not(.bg-transparent) {
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      0 2px 0 rgba(2, 6, 23, 0.55);
-  }
-
-  /* Fallback smooth feedback for non-positioned buttons */
-  button:not(:disabled):not(.absolute):not(.fixed),
-  .btn:not(:disabled):not(.absolute):not(.fixed) {
-    transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, filter 0.15s ease;
-  }
-
-  button:not(:disabled):not(.absolute):not(.fixed):hover,
-  .btn:not(:disabled):not(.absolute):not(.fixed):hover {
-    transform: translateY(-1px);
-  }
-
-  button:not(:disabled):not(.absolute):not(.fixed):active,
-  .btn:not(:disabled):not(.absolute):not(.fixed):active {
-    transform: translateY(1px) scale(0.985);
-  }
-
-  /* 5. Nagah Book Joyful Celebration Animations */
-  @keyframes nagah-confetti-fall {
-    0% {
-      transform: translate3d(0, -10vh, 0) rotate(0deg) scale(1);
-      opacity: 1;
-    }
-    80% {
-      opacity: 1;
-    }
-    100% {
-      transform: translate3d(var(--confetti-drift, 24px), 105vh, 0) rotate(720deg) scale(0.85);
-      opacity: 0;
-    }
-  }
-
-  @keyframes nagah-float-gentle {
-    0%, 100% {
-      transform: translateY(0px);
-    }
-    50% {
-      transform: translateY(-5px);
-    }
-  }
-
-  @keyframes nagah-shimmer-sweep {
-    0% {
-      transform: translateX(-120%) skewX(-18deg);
-    }
-    100% {
-      transform: translateX(220%) skewX(-18deg);
-    }
-  }
-
-  .nagah-confetti-piece {
-    position: fixed;
-    top: 0;
-    z-index: 9999;
-    pointer-events: none;
-    animation: nagah-confetti-fall var(--confetti-duration, 2.8s) cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
-  }
-
-  .nagah-float-gold {
-    animation: nagah-float-gentle 3.4s ease-in-out infinite;
-  }
-
-  .nagah-float-silver {
-    animation: nagah-float-gentle 4s ease-in-out 0.35s infinite;
-  }
-
-  .nagah-float-bronze {
-    animation: nagah-float-gentle 4.4s ease-in-out 0.7s infinite;
-  }
-
-  .nagah-podium-shimmer::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
-    animation: nagah-shimmer-sweep 4.8s ease-in-out infinite;
-    pointer-events: none;
-  }
-
-  /* 6. Gender-Adaptive Pearlescent Ripple Portal Shells (Light + Dark Modes) */
-  .portal-pearl-female {
-    background-color: #fff9fb !important;
-    background-image:
-      radial-gradient(ellipse 85% 58% at 12% 8%, rgba(251, 207, 232, 0.72) 0%, transparent 56%),
-      radial-gradient(ellipse 75% 52% at 88% 16%, rgba(255, 228, 236, 0.78) 0%, transparent 54%),
-      radial-gradient(ellipse 90% 60% at 50% 60%, rgba(253, 242, 248, 0.85) 0%, transparent 62%),
-      radial-gradient(ellipse 70% 50% at 18% 92%, rgba(245, 208, 254, 0.45) 0%, transparent 55%),
-      linear-gradient(135deg, #fffdfd 0%, #fff0f6 38%, #fef6fa 68%, #ffffff 100%) !important;
-    transition: background-image 0.35s ease, background-color 0.35s ease;
-  }
-  .dark .portal-pearl-female {
-    background-color: #130b18 !important;
-    background-image:
-      radial-gradient(ellipse 80% 55% at 14% 10%, rgba(236, 72, 153, 0.22) 0%, transparent 58%),
-      radial-gradient(ellipse 70% 50% at 86% 18%, rgba(190, 24, 93, 0.2) 0%, transparent 56%),
-      radial-gradient(ellipse 85% 60% at 52% 88%, rgba(126, 34, 206, 0.16) 0%, transparent 60%),
-      linear-gradient(145deg, #170d1e 0%, #120b18 48%, #0c0914 100%) !important;
-  }
-
-  .portal-pearl-male {
-    background-color: #f6fbff !important;
-    background-image:
-      radial-gradient(ellipse 85% 58% at 14% 8%, rgba(186, 230, 253, 0.72) 0%, transparent 56%),
-      radial-gradient(ellipse 75% 52% at 88% 16%, rgba(219, 234, 254, 0.78) 0%, transparent 54%),
-      radial-gradient(ellipse 90% 60% at 50% 60%, rgba(240, 249, 255, 0.85) 0%, transparent 62%),
-      radial-gradient(ellipse 70% 50% at 82% 92%, rgba(199, 210, 254, 0.45) 0%, transparent 55%),
-      linear-gradient(135deg, #fbfdff 0%, #eaf6ff 38%, #f3f9ff 68%, #ffffff 100%) !important;
-    transition: background-image 0.35s ease, background-color 0.35s ease;
-  }
-  .dark .portal-pearl-male {
-    background-color: #07101f !important;
-    background-image:
-      radial-gradient(ellipse 80% 55% at 14% 10%, rgba(56, 189, 248, 0.2) 0%, transparent 58%),
-      radial-gradient(ellipse 70% 50% at 86% 18%, rgba(37, 99, 235, 0.22) 0%, transparent 56%),
-      radial-gradient(ellipse 85% 60% at 52% 88%, rgba(14, 165, 233, 0.14) 0%, transparent 60%),
-      linear-gradient(145deg, #0a172c 0%, #071122 48%, #060b16 100%) !important;
-  }
-
-  .portal-pearl-neutral {
-    background-color: #f9fafd !important;
-    background-image:
-      radial-gradient(ellipse 80% 55% at 14% 8%, rgba(224, 231, 255, 0.6) 0%, transparent 56%),
-      radial-gradient(ellipse 75% 50% at 86% 14%, rgba(207, 250, 254, 0.55) 0%, transparent 54%),
-      radial-gradient(ellipse 85% 58% at 50% 88%, rgba(252, 231, 243, 0.42) 0%, transparent 60%),
-      linear-gradient(135deg, #ffffff 0%, #f4f7fe 48%, #f8f5ff 100%) !important;
-    transition: background-image 0.35s ease, background-color 0.35s ease;
-  }
-  .dark .portal-pearl-neutral {
-    background-color: #080d1a !important;
-    background-image:
-      radial-gradient(ellipse 80% 55% at 14% 10%, rgba(99, 102, 241, 0.18) 0%, transparent 58%),
-      radial-gradient(ellipse 70% 50% at 86% 18%, rgba(14, 165, 233, 0.14) 0%, transparent 56%),
-      linear-gradient(145deg, #0c1224 0%, #080d1a 52%, #060913 100%) !important;
-  }
-
-  /* Balanced pillowy 3D bevel for explicit multi-color portal tab buttons (top highlight + bottom shade) */
-  .portal-tab-3d {
-    border-width: 1px;
-    box-shadow:
-      inset 0 2px 1.5px rgba(255, 255, 255, 0.62),
-      inset 0 -2px 2px rgba(15, 23, 42, 0.14),
-      0 3px 7px -2px rgba(15, 23, 42, 0.16),
-      0 1px 2px rgba(15, 23, 42, 0.08);
-    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, filter 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
-  }
-  .portal-tab-3d:hover {
-    transform: translateY(-1.5px);
-    filter: brightness(1.03);
-    box-shadow:
-      inset 0 2.5px 1.5px rgba(255, 255, 255, 0.72),
-      inset 0 -2px 2px rgba(15, 23, 42, 0.16),
-      0 6px 14px -3px rgba(15, 23, 42, 0.2),
-      0 2px 4px rgba(15, 23, 42, 0.08);
-  }
-  .portal-tab-3d:active {
-    transform: translateY(1px) scale(0.985);
-    box-shadow:
-      inset 0 2px 3px rgba(15, 23, 42, 0.18),
-      0 1px 2px rgba(15, 23, 42, 0.08);
-  }
-  .dark .portal-tab-3d {
-    box-shadow:
-      inset 0 1.5px 1px rgba(255, 255, 255, 0.2),
-      inset 0 -2px 2.5px rgba(2, 6, 23, 0.5),
-      0 4px 10px -3px rgba(0, 0, 0, 0.52);
-  }
-  .dark .portal-tab-3d:hover {
-    filter: brightness(1.08);
-    box-shadow:
-      inset 0 2px 1.5px rgba(255, 255, 255, 0.26),
-      inset 0 -2px 2.5px rgba(2, 6, 23, 0.55),
-      0 6px 14px -3px rgba(0, 0, 0, 0.6);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .nagah-float-gold,
-    .nagah-float-silver,
-    .nagah-float-bronze,
-    .nagah-podium-shimmer::after,
-    .nagah-confetti-piece {
-      animation: none !important;
-    }
-  }
-
-  /* =========================================================================
-     UNIVERSAL FULLSCREEN, SCROLL & RESPONSIVE MODAL SYSTEM
-     (Mobile, Laptop/DPI-Scaled, Desktop — All Portals)
-     ========================================================================= */
-  .nagah-autofit-backdrop {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    width: 100vw !important;
-    height: var(--nagah-vv-h, 100dvh) !important;
-    max-height: var(--nagah-vv-h, 100dvh) !important;
-    overflow-y: auto !important;
-    overflow-x: hidden !important;
-    padding: 0.625rem !important;
-    box-sizing: border-box !important;
-  }
-
-  .nagah-autofit-dialog {
-    margin: auto !important;
-    min-height: 0 !important;
-    max-height: calc((var(--nagah-vv-h, 100dvh) - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
-    box-sizing: border-box !important;
-  }
-
-  .nagah-autofit-dialog[data-nagah-zoomed="true"] {
-    max-width: calc((100vw - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
-  }
-
-  .nagah-autofit-dialog.nagah-autofit-scrollable-card {
-    overflow-y: auto !important;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .nagah-autofit-dialog.nagah-autofit-flex-card {
-    display: flex !important;
-    flex-direction: column !important;
-    overflow: hidden !important;
-  }
-
-  /* Guarantee scrollable bodies inside modals shrink cleanly while preserving native wheel, trackpad, touch & horizontal zoom scrolling */
-  .fixed.inset-0:not(.print-modal-overlay) .overflow-y-auto,
-  .nagah-autofit-dialog .overflow-y-auto {
-    min-height: 0;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .fixed.inset-0:not(.print-modal-overlay) .overflow-auto,
-  .nagah-autofit-dialog .overflow-auto {
-    min-height: 0;
-    min-width: 0;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  /* Make scrollbars clearly visible inside modals & student arenas on desktop/laptops */
-  .fixed.inset-0 .overflow-y-auto::-webkit-scrollbar,
-  .fixed.inset-0 .overflow-auto::-webkit-scrollbar,
-  .nagah-autofit-dialog::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  /* True edge-to-edge Fullscreen for ANY modal on Mobile, Laptop & Desktop */
-  .nagah-autofit-backdrop.nagah-modal-fs-backdrop,
-  .nagah-autofit-backdrop[data-modal-fullscreen="true"],
-  .fixed.inset-0[data-modal-fullscreen="true"] {
-    padding: 0 !important;
-    align-items: stretch !important;
-    justify-content: stretch !important;
-  }
-
-  .nagah-autofit-dialog.nagah-modal-fs-dialog,
-  .nagah-autofit-dialog[data-modal-fullscreen="true"],
-  [data-modal-fullscreen="true"] > .nagah-autofit-dialog {
-    width: calc(100vw / var(--nagah-modal-zoom, 1)) !important;
-    max-width: calc(100vw / var(--nagah-modal-zoom, 1)) !important;
-    height: calc(var(--nagah-vv-h, 100dvh) / var(--nagah-modal-zoom, 1)) !important;
-    max-height: calc(var(--nagah-vv-h, 100dvh) / var(--nagah-modal-zoom, 1)) !important;
-    border-radius: 0 !important;
-    border-width: 0 !important;
-    margin: 0 !important;
-  }
-
-  /* Smart Horizontal / Landscape Form Modals (avoids tall narrow vertical tunnels) */
-  @media screen and (min-width: 521px) {
-    .nagah-autofit-dialog.nagah-landscape-modal:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
-      width: min(95vw, 1060px) !important;
-      max-width: min(95vw, 1060px) !important;
-    }
-    .nagah-landscape-fields {
-      display: grid !important;
-      grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)) !important;
-      gap: 0.75rem 1rem !important;
-      align-items: start !important;
-    }
-    .nagah-landscape-fields > * {
-      margin-top: 0 !important;
-      margin-bottom: 0 !important;
-    }
-    .nagah-landscape-fields > .nagah-landscape-span-full {
-      grid-column: 1 / -1 !important;
-    }
-  }
-
-  /* Readable form inputs & controls inside modals across ALL screens */
-  .nagah-autofit-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
-  .nagah-autofit-dialog select,
-  .nagah-autofit-dialog textarea {
-    font-size: max(14px, 0.875rem);
-    line-height: 1.45;
-  }
-
-  /* =========================================================================
-     RESPONSIVE MEDIA QUERIES FOR ALL NAGAH PORTALS
-     (Admin, Trainer, Trainee, Student Lab & Public)
-     Phone / Tablet & Small Laptop / 19-inch Monitors / Wide Desktop
-     ========================================================================= */
-
-  /* Mobile Phones (<= 640px) */
-  @media screen and (max-width: 640px) {
-    html {
-      font-size: 14.5px;
-    }
-    html, body, #root {
-      overflow-x: clip;
-      max-width: 100vw;
-    }
-    main {
-      padding-left: 0.625rem !important;
-      padding-right: 0.625rem !important;
-    }
-    .nagah-autofit-backdrop:not(.nagah-modal-fs-backdrop):not([data-modal-fullscreen="true"]) {
-      padding: 0.375rem !important;
-    }
-    .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
-      max-width: calc((100vw - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
-      max-height: calc((var(--nagah-vv-h, 100dvh) - 0.75rem) / var(--nagah-modal-zoom, 1)) !important;
-      border-radius: 1.125rem !important;
-    }
-    /* Prevent iOS Safari zoom-on-tap & keep modal typography crisp on phones */
-    .nagah-autofit-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
-    .nagah-autofit-dialog select,
-    .nagah-autofit-dialog textarea {
-      font-size: max(15px, 0.95rem) !important;
-    }
-    .nagah-autofit-dialog p,
-    .nagah-autofit-dialog label,
-    .nagah-autofit-dialog td,
-    .nagah-autofit-dialog th {
-      font-size: max(13px, 0.82rem);
-    }
-    .modal-dialog-box:not(.nagah-autofit-dialog),
-    .modal-window:not(.nagah-autofit-dialog),
-    [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
-      max-width: calc(100vw - 0.75rem) !important;
-      max-height: calc(var(--nagah-vv-h, 100dvh) - 0.75rem) !important;
-      overflow-y: auto;
-    }
-    .mobile-table-wrapper table {
-      min-width: 560px;
-    }
-  }
-
-  /* Tablets & Laptops (641px - 1366px, including 1080p @ 125%-150% DPI scaling) */
-  @media screen and (min-width: 641px) and (max-width: 1366px) {
-    html {
-      font-size: 14.75px;
-    }
-    main {
-      padding-left: 1rem;
-      padding-right: 1rem;
-    }
-    .nagah-autofit-backdrop:not(.nagah-modal-fs-backdrop):not([data-modal-fullscreen="true"]) {
-      padding: 0.625rem !important;
-    }
-    .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
-      max-height: calc((var(--nagah-vv-h, 100dvh) - 1.25rem) / var(--nagah-modal-zoom, 1)) !important;
-    }
-    .nagah-autofit-dialog p,
-    .nagah-autofit-dialog label,
-    .nagah-autofit-dialog td,
-    .nagah-autofit-dialog th {
-      font-size: max(13px, 0.82rem);
-    }
-    .modal-dialog-box:not(.nagah-autofit-dialog),
-    .modal-window:not(.nagah-autofit-dialog),
-    [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
-      max-height: calc(var(--nagah-vv-h, 100dvh) - 1.5rem) !important;
-      overflow-y: auto;
-    }
-  }
-
-  /* Classic 19-inch Lab Monitors (1280x1024, 1366x768, 1440x900) */
-  @media screen and (min-width: 1280px) and (max-width: 1440px) {
-    html {
-      font-size: 15px;
-    }
-    main {
-      padding-left: 1.25rem;
-      padding-right: 1.25rem;
-    }
-  }
-
-  /* Short Laptop & 19-inch Wide Screens (height <= 800px) */
-  @media screen and (min-width: 1024px) and (max-height: 800px) {
-    html {
-      font-size: 14.5px;
-    }
-    .nagah-autofit-backdrop:not(.nagah-modal-fs-backdrop):not([data-modal-fullscreen="true"]) {
-      padding: 0.5rem !important;
-    }
-    .nagah-autofit-dialog:not(.nagah-modal-fs-dialog):not([data-modal-fullscreen="true"]) {
-      max-height: calc((var(--nagah-vv-h, 100dvh) - 1rem) / var(--nagah-modal-zoom, 1)) !important;
-    }
-    .modal-dialog-box:not(.nagah-autofit-dialog),
-    .modal-window:not(.nagah-autofit-dialog),
-    [role="dialog"] > div:not([class*="fixed"]):not(.nagah-autofit-dialog) {
-      max-height: calc(var(--nagah-vv-h, 100dvh) - 1.25rem) !important;
-      overflow-y: auto;
-    }
-  }
-
-  /* Tall 19-inch 5:4 Lab Monitors (1280x1024) */
-  @media screen and (min-width: 1200px) and (max-width: 1320px) and (min-height: 960px) {
-    html {
-      font-size: 15px;
-    }
-  }
-
-  /* Full HD & Large Desktop Displays (>= 1536px) */
-  @media screen and (min-width: 1536px) {
-    html {
-      font-size: 16px;
-    }
-    .nagah-autofit-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
-    .nagah-autofit-dialog select,
-    .nagah-autofit-dialog textarea {
-      font-size: max(14.5px, 0.9rem);
-    }
-  }
-}
-
-/* Print CSS - High Quality, High Contrast White Background */
-@page a4-landscape {
-  size: A4 landscape;
-  margin: 0;
-}
-
-@media print {
-  @page {
-    margin: 10mm;
-    size: auto;
-  }
-
-  html, body {
-    background: #ffffff !important;
-    background-color: #ffffff !important;
-    color: #000000 !important;
-    font-size: 12pt;
-    margin: 0 !important;
-    padding: 0 !important;
-    width: 100% !important;
-    height: auto !important;
-    overflow: visible !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  #root, #root > div {
-    background: transparent !important;
-    overflow: visible !important;
-    height: auto !important;
-  }
-
-  .no-print,
-  header,
-  aside,
-  nav,
-  .sidebar-container,
-  .toast-container,
-  button:not(.print-include),
-  .modal-topbar {
-    display: none !important;
-  }
-
-  .print-only {
-    display: block !important;
-  }
-
-  .print-modal-overlay {
-    position: static !important;
-    background: transparent !important;
-    backdrop-filter: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    width: 100% !important;
-    height: auto !important;
-    display: block !important;
-    box-shadow: none !important;
-    overflow: visible !important;
-    inset: auto !important;
-    z-index: 99999 !important;
-  }
-
-  .print-modal-box {
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    max-width: 100% !important;
-    width: 100% !important;
-    max-height: none !important;
-    height: auto !important;
-    overflow: visible !important;
-    padding: 0 !important;
-    margin: 0 auto !important;
-  }
-
-  .print-container {
-    padding: 0 !important;
-    margin: 0 !important;
-    width: 100% !important;
-    height: auto !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    overflow: visible !important;
-  }
-
-  .certificate-print-sheet,
-  .print-certificate-sheet {
-    page: a4-landscape;
-    position: static !important;
-    top: auto !important;
-    left: auto !important;
-    right: auto !important;
-    transform: none !important;
-    width: 297mm !important;
-    height: 210mm !important;
-    max-width: 297mm !important;
-    max-height: 210mm !important;
-    min-height: 210mm !important;
-    margin: 0 !important;
-    padding: 5mm !important;
-    box-sizing: border-box !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-    box-shadow: none !important;
-    border-radius: 0 !important;
-    overflow: hidden !important;
-  }
-
-  .visual-a4-sheet {
-    padding: 0 !important;
-  }
-
-  .page-break {
-    page-break-after: always;
-    break-after: page;
-  }
-}
-
-/* 14-inch Laptop Viewport & Windows Taskbar Safe Fit (Zero Outer Horizontal Scroll Creep) */
-html,
-body,
-#root {
-  max-width: 100vw;
+html, body {
   overflow-x: hidden;
+  max-width: 100vw;
+  touch-action: manipulation;
 }
 
-@media (max-height: 820px) and (min-width: 1024px) {
-  .modal-dialog-box {
-    max-height: calc(100dvh - 1.5rem) !important;
-  }
+/* Safe Area Inset Helpers */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
+
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.mb-safe {
+  margin-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Dynamic Viewport Height */
+.min-h-dvh {
+  min-height: 100dvh;
+}
+
+.h-dvh {
+  height: 100dvh;
+}
+
+/* Touch Target Accessibility Target */
+.touch-target {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Responsive Table Inner Scroll Container */
+.responsive-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Responsive Custom Scrollbars for Mobile Bottom Sheets */
+.mobile-sheet-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+

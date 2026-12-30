@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nagah.WindowsAgent.Contracts\Nagah.WindowsAgent.Contracts.csproj" />
+    <ProjectReference Include="..\Nagah.WindowsAgent.Core\Nagah.WindowsAgent.Core.csproj" />
+  </ItemGroup>
+
+</Project>

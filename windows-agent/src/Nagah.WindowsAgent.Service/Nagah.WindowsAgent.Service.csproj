@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Nagah.WindowsAgent.Service</AssemblyName>
+    <RootNamespace>Nagah.WindowsAgent.Service</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Nagah.WindowsAgent.Contracts\AgentContracts.cs" Link="Contracts\AgentContracts.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Configuration\AgentConfiguration.cs" Link="Core\AgentConfiguration.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Services\DeviceIdentityService.cs" Link="Core\DeviceIdentityService.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Services\CommandHandlers.cs" Link="Core\CommandHandlers.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Engine\CommandExecutionEngine.cs" Link="Core\CommandExecutionEngine.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Services\AgentRegistrationService.cs" Link="Core\AgentRegistrationService.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Services\HeartbeatService.cs" Link="Core\HeartbeatService.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Services\StudentSessionService.cs" Link="Core\StudentSessionService.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Core\Services\ScreenCaptureService.cs" Link="Core\ScreenCaptureService.cs" />
+    <Compile Include="..\Nagah.WindowsAgent.Installer\InstallerArchitecture.cs" Link="Installer\InstallerArchitecture.cs" />
+  </ItemGroup>
+</Project>

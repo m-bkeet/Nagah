@@ -6,8 +6,7 @@
 const CACHE_NAME = 'nagah-pwa-v25-safe-response';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
-// Always hand event.respondWith a real Response object (never undefined/null),
-// preventing "TypeError: Failed to convert value to 'Response'".
+// Always hand event.respondWith a real Response object (never undefined/null), preventing "TypeError: Failed to convert value to 'Response'".
 function makeOfflineResponse(kind = 'text', status = 504) {
   if (kind === 'json') {
     return new Response(
@@ -57,86 +56,24 @@ const PRECACHE_ASSETS = [
   '/favicon.ico?v=3'
 ];
 
-function isPreviewOrigin() {
-  try {
-    const h = (self.location && self.location.hostname) || '';
-    return h.indexOf('ais-dev') !== -1 || h.indexOf('ais-pre') !== -1 || h === 'localhost' || h === '127.0.0.1';
-  } catch {
-    return false;
-  }
-}
-
-// Listen for explicit skip waiting request from client
-self.addEventListener('message', (event) => {
-  if (event.data && (event.data.type === 'SKIP_WAITING' || event.data === 'skipWaiting')) {
-    self.skipWaiting();
-  }
-});
-
-// Install Event - Precache core app shell and immediately skip waiting
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  if (isPreviewOrigin()) return;
-  const broadcastProgress = (updatePhase, downloadProgressPct) =>
-    self.clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((list) => {
-        list.forEach((client) => {
-          try {
-            client.postMessage({
-              type: 'SW_PROGRESS',
-              updatePhase,
-              downloadProgressPct,
-              version: CACHE_NAME
-            });
-          } catch {}
-        });
-      })
-      .catch(() => {});
-
   event.waitUntil(
-    broadcastProgress('downloading', 55).then(() =>
-      caches
-        .open(CACHE_NAME)
-        .then((cache) =>
-          cache.addAll(PRECACHE_ASSETS).catch((err) => {
-            console.warn('Pre-cache warning:', err);
-          })
-        )
-        .then(() => broadcastProgress('installing', 92))
-    )
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(ASSETS);
+    }).then(() => self.skipWaiting())
   );
 });
 
-// Activate Event - Clean old caches, self-destruct on preview hosts, and claim all clients immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
-      const preview = isPreviewOrigin();
       return Promise.all(
-        keys.map((key) => {
-          if (preview || key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
+        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
       );
-    }).then(() => self.clients.claim()).then(async () => {
-      const preview = isPreviewOrigin();
-      const clientsList = await self.clients.matchAll({ type: 'window' });
-      clientsList.forEach((client) => {
-        client.postMessage({
-          type: preview ? 'SW_FORCE_RELOAD' : 'SW_ACTIVATED',
-          version: CACHE_NAME
-        });
-      });
-      if (preview && self.registration && typeof self.registration.unregister === 'function') {
-        await self.registration.unregister().catch(() => {});
-      }
-    })
+    }).then(() => self.clients.claim())
   );
 });
 
-// Fetch Event - Strict Network-First for HTML/JS so updates are instantaneous; Cache fallback for offline
 self.addEventListener('fetch', (event) => {
   if (!event.request || event.request.method !== 'GET') return;
   if (!event.request.url || !event.request.url.startsWith('http')) return;
@@ -262,7 +199,7 @@ self.addEventListener('fetch', (event) => {
                   safeCachePut(event.request, networkResponse);
                 }
               })
-              .catch(() => {});
+              .catch(());
             return cachedResponse;
           }
           return fetch(event.request)
@@ -277,53 +214,4 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-});
-
-// Background Sync Handler for offline submissions
-self.addEventListener('sync', (event) => {
-  if (event.tag === 'sync-offline-tasks' || event.tag === 'sync-nagah-data') {
-    event.waitUntil(
-      self.clients.matchAll().then((clients) => {
-        clients.forEach((client) => {
-          client.postMessage({ type: 'SYNC_TRIGGERED' });
-        });
-      })
-    );
-  }
-});
-
-// Push Notifications Handler
-self.addEventListener('push', (event) => {
-  let payload = { title: 'مركز النجاح للتدريب', body: 'تنبيه جديد من المنصة الذكية', icon: '/icon-192.png' };
-  try {
-    if (event.data) payload = event.data.json();
-  } catch {}
-
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: payload.icon || '/icon-192.png',
-      badge: '/icon-192.png',
-      dir: 'rtl',
-      data: payload.url || '/'
-    })
-  );
-});
-
-// Notification Click Handler
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const targetUrl = event.notification.data || '/';
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window' }).then((clients) => {
-      for (const client of clients) {
-        if (client.url === targetUrl && 'focus' in client) {
-          return client.focus();
-        }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-    })
-  );
 });

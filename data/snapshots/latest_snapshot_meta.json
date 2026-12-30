@@ -1,0 +1,32 @@
+{
+  "snapshotId": "SNAP-1787896708889",
+  "snapshotFileName": "nagah_supabase_prod_snapshot_2026-08-28T05-58-28-888Z.sql",
+  "snapshotType": "POSTGRESQL_PRODUCTION_FULL_SCHEMA_AND_DATA_SNAPSHOT",
+  "sourceDatabase": "postgres",
+  "engineVersion": "PostgreSQL 17.6",
+  "createdAt": "2026-08-28T05:58:28.889Z",
+  "sizeBytes": 6237,
+  "linesCount": 105,
+  "sha256": "3335b36e9dbd9dd6876b74abb92806e1823564e9b2deb208716343085c909752",
+  "tablesExported": 15,
+  "totalRowsExported": 0,
+  "tableStats": {
+    "branches": 0,
+    "educational_programs": 0,
+    "courses": 0,
+    "users": 0,
+    "students": 0,
+    "trainers": 0,
+    "student_groups": 0,
+    "group_enrollments": 0,
+    "class_sessions": 0,
+    "session_attendance_records": 0,
+    "payment_receipts": 0,
+    "student_points_transactions": 0,
+    "certificate_templates": 0,
+    "issued_certificates": 0,
+    "audit_logs": 0
+  },
+  "restorable": true,
+  "verificationStatus": "PASS"
+}

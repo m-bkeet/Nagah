@@ -1,0 +1,24 @@
+{
+  "fileName": "Nagah_Full_Database_Center_2026-08-28.xlsx",
+  "fileSize": 4180,
+  "packageType": "EXCEL_SHEET_IMPORT",
+  "sha256": "9bcf31013d63fa21245d31ee86a76a19199f19266a0dea1cd83d11cdc5d2e194",
+  "uploadedAt": "2026-08-28T14:11:40.216Z",
+  "totalRecords": 61,
+  "entities": {
+    "attendance": 6,
+    "courses": 12,
+    "groups": 33,
+    "payments": 2,
+    "students": 6,
+    "trainers": 2
+  },
+  "filesFound": [
+    "attendance.json",
+    "courses.json",
+    "groups.json",
+    "payments.json",
+    "students.json",
+    "trainers.json"
+  ]
+}

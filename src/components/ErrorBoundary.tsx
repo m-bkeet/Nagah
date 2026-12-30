@@ -1,155 +1,91 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { AlertTriangle, RefreshCw, Trash2, Home, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface Props {
   children: ReactNode;
   fallbackTitle?: string;
+  inline?: boolean;
   onReset?: () => void;
 }
 
 interface State {
   hasError: boolean;
   error: Error | null;
-  errorInfo: ErrorInfo | null;
-  showDetails: boolean;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
-    error: null,
-    errorInfo: null,
-    showDetails: false
+    error: null
   };
 
-  public static getDerivedStateFromError(error: Error): Partial<State> {
+  public static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[ErrorBoundary caught error]:', error, errorInfo);
-    this.setState({ errorInfo });
-    // Auto-reload cleanly on stale chunk / dynamic import failure OR duplicate React instance mismatch after server update
-    const msg = error?.message || '';
-    const isStaleBundleError =
-      /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|Cannot read properties of null \(reading '(?:useState|useEffect|useContext|useRef|useMemo|useCallback|useReducer)'\)|Invalid hook call/i.test(
-        msg
-      );
-    if (isStaleBundleError) {
-      try {
-        const lastReloadTs = Number(sessionStorage.getItem('nagah_auto_reload_ts') || '0');
-        if (Date.now() - lastReloadTs > 15000) {
-          sessionStorage.setItem('nagah_auto_reload_ts', String(Date.now()));
-          window.location.reload();
-        }
-      } catch {
-        window.location.reload();
-      }
-    }
+    console.error("Application error captured gracefully:", error, errorInfo);
   }
-
-  private handleReload = () => {
-    try {
-      sessionStorage.removeItem('nagah_auto_reload_ts');
-      sessionStorage.removeItem('chunk_auto_reload');
-    } catch {}
-    window.location.reload();
-  };
-
-  private handleResetCache = () => {
-    try {
-      // Clear potentially corrupt local state
-      localStorage.removeItem('nagah_theme_id');
-      localStorage.removeItem('nagah_is_lab_device');
-      localStorage.removeItem('nagah_device_id');
-      localStorage.removeItem('success_v7_user');
-      localStorage.removeItem('success_v7_token');
-      sessionStorage.clear();
-    } catch (e) {
-      console.warn('Could not clear storage:', e);
-    }
-    window.location.href = window.location.origin;
-  };
-
-  private handleGoHome = () => {
-    this.setState({ hasError: false, error: null, errorInfo: null });
-    window.location.href = window.location.origin;
-  };
 
   public render() {
     if (this.state.hasError) {
-      return (
-        <div 
-          className="min-h-screen w-full flex items-center justify-center p-4 bg-gradient-to-br from-[#0c0f1f] via-[#121026] to-[#080a14] text-slate-100 font-sans"
-          dir="rtl"
-        >
-          <div className="max-w-lg w-full bg-slate-900/90 border-2 border-purple-500/40 rounded-3xl p-6 md:p-8 shadow-2xl shadow-purple-950/50 backdrop-blur-xl text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">
-            
-            {/* Header Icon */}
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-lg shadow-amber-500/10">
-              <AlertTriangle className="w-8 h-8 animate-pulse" />
+      if (this.props.inline) {
+        return (
+          <div className="p-6 bg-amber-50 dark:bg-slate-900/90 border border-amber-200 dark:border-amber-900/50 rounded-2xl text-center space-y-4 my-4 shadow-sm" dir="rtl">
+            <div className="w-12 h-12 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 rounded-xl flex items-center justify-center mx-auto text-xl font-bold">
+              ⚡
             </div>
-
-            {/* Titles */}
-            <div className="space-y-2">
-              <h2 className="text-xl md:text-2xl font-black text-white">
-                {this.props.fallbackTitle || 'استعادة واستقرار النظام 🛡️'}
-              </h2>
-              <p className="text-xs md:text-sm text-slate-300 leading-relaxed font-medium">
-                تم رصد استثناء غير متوقع في واجهة العرض وتم احتواؤه تلقائياً لمنع توقف النظام. يمكنك استئناف العمل فوراً عبر الخيارات التالية:
+            <div>
+              <h3 className="text-base font-black text-slate-800 dark:text-slate-100 mb-1">
+                {this.props.fallbackTitle || 'تنبيه: تعذر تحميل هذه النافذة'}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                تم عزل هذا الخطأ لحماية باقي أجزاء المنصة. يمكنك إعادة المحاولة أو الانتقال لقسم آخر.
               </p>
             </div>
-
-            {/* Action Buttons */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            {this.state.error && (
+              <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 rounded-lg text-[11px] font-mono text-rose-600 dark:text-rose-400 max-h-24 overflow-auto text-left mx-auto max-w-lg">
+                {this.state.error.message || this.state.error.toString()}
+              </div>
+            )}
+            <div className="flex items-center justify-center gap-3">
               <button
-                type="button"
-                onClick={this.handleReload}
-                className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white px-5 py-3 rounded-2xl text-xs font-black shadow-lg shadow-purple-900/30 hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
+                onClick={() => {
+                  this.setState({ hasError: false, error: null });
+                  if (this.props.onReset) this.props.onReset();
+                }}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow transition-all cursor-pointer"
               >
-                <RefreshCw className="w-4 h-4" />
-                <span>إعادة تحميل الصفحة</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={this.handleGoHome}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30 px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer"
-              >
-                <Home className="w-4 h-4" />
-                <span>الرئيسية</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={this.handleResetCache}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/30 px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer"
-                title="مسح الذاكرة المؤقتة التالفة وتسجيل الدخول من جديد"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>مسح الذاكرة</span>
+                🔄 إعادة المحاولة
               </button>
             </div>
+          </div>
+        );
+      }
 
-            {/* Error Technical Details Toggle */}
-            <div className="pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => this.setState({ showDetails: !this.state.showDetails })}
-                className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-slate-200 transition-colors"
-              >
-                <span>التفاصيل الفنية للاستثناء</span>
-                {this.state.showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-
-              {this.state.showDetails && (
-                <div className="mt-3 p-3 bg-slate-950/80 rounded-xl border border-slate-800 text-left font-mono text-[10px] text-rose-300 max-h-40 overflow-y-auto whitespace-pre-wrap leading-relaxed select-all" dir="ltr">
-                  <div className="font-bold text-amber-400 mb-1">{this.state.error?.toString()}</div>
-                  <div className="text-slate-400">{this.state.errorInfo?.componentStack}</div>
-                </div>
-              )}
+      return (
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-6 text-center font-sans" dir="rtl">
+          <div className="max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl">
+            <div className="w-16 h-16 bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold">
+              🛡️
             </div>
-
+            <h2 className="text-lg font-black text-slate-800 dark:text-white mb-2">جدار الأمان والحماية الذكية للواجهة</h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mb-6">
+              تم حماية بياناتك ونظامك من التوقف. يمكنك استئناف العمل فوراً بنقرة واحدة.
+            </p>
+            {this.state.error && (
+              <div className="bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 rounded-lg text-xs font-mono text-rose-600 dark:text-rose-400 mb-6 max-h-32 overflow-auto text-left">
+                {this.state.error.toString()}
+              </div>
+            )}
+            <button
+              onClick={() => {
+                this.setState({ hasError: false, error: null });
+                window.location.reload();
+              }}
+              className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer"
+            >
+              🔄 إعادة تحميل المنصة واستئناف العمل
+            </button>
           </div>
         </div>
       );
@@ -158,3 +94,4 @@ export class ErrorBoundary extends Component<Props, State> {
     return this.props.children;
   }
 }
+
