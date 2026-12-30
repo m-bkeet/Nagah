@@ -1,4 +1,4 @@
-﻿// server/api-entry.ts
+// server/api-entry.ts
 import express6 from "express";
 import cors from "cors";
 import fs20 from "fs";
@@ -135,7 +135,7 @@ async function getFirestoreAdminAccessToken(customScope) {
   if (!creds) {
     if (!loggedMissingServiceAccountWarning) {
       loggedMissingServiceAccountWarning = true;
-      console.warn("[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment \u2014 falling back to Web API key. Configure Service Account env vars on Cloud when nagah_store rules are locked.");
+      console.warn("[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment \xE2\u20AC\u201D falling back to Web API key. Configure Service Account env vars on Cloud when nagah_store rules are locked.");
     }
     return null;
   }
@@ -264,20 +264,20 @@ var QUOTA_THRESHOLDS_PCT = {
 };
 var DOMAIN_QUOTA_CONFIG = {
   // Tier 1 (30% = 6,000 units): Student registration, profiles, counts & issued certificates
-  trainees: { labelAr: "\u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628", dailyWriteLimit: 4500, protected: true, priority: 1 },
-  certificates: { labelAr: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A \u0627\u0644\u0635\u0627\u062F\u0631\u0629", dailyWriteLimit: 1500, protected: true, priority: 1 },
+  trainees: { labelAr: "\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD9\u02C6\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8", dailyWriteLimit: 4500, protected: true, priority: 1 },
+  certificates: { labelAr: "\xD8\xA7\xD9\u201E\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB5\xD8\xA7\xD8\xAF\xD8\xB1\xD8\xA9", dailyWriteLimit: 1500, protected: true, priority: 1 },
   // Tier 2 (25% = 5,000 units): Center finances & receipts (compact JSON only, zero images/PDFs)
-  payments: { labelAr: "\u0627\u0644\u0645\u0627\u0644\u064A\u0627\u062A \u0648\u0633\u0646\u062F\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632", dailyWriteLimit: 5e3, protected: true, priority: 2 },
+  payments: { labelAr: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xB3\xD9\u2020\xD8\xAF\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2", dailyWriteLimit: 5e3, protected: true, priority: 2 },
   // Tier 3 (30% = 6,000 units): Exam/Session Grades (PROTECTED!), Student points (1-unit tpts) & homework completion status
-  grades: { labelAr: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u062F\u0631\u062C\u0627\u062A", dailyWriteLimit: 2500, protected: true, priority: 3 },
-  points: { labelAr: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 (tpts)", dailyWriteLimit: 2500, protected: true, priority: 3 },
-  homework_status: { labelAr: "\u062D\u0627\u0644\u0629 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A \u0641\u0642\u0637", dailyWriteLimit: 1e3, protected: true, priority: 3 },
+  grades: { labelAr: "\xD9\u2020\xD8\xAA\xD8\xA7\xD8\xA6\xD8\xAC \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA7\xD8\xAA", dailyWriteLimit: 2500, protected: true, priority: 3 },
+  points: { labelAr: "\xD9\u2020\xD9\u201A\xD8\xA7\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 (tpts)", dailyWriteLimit: 2500, protected: true, priority: 3 },
+  homework_status: { labelAr: "\xD8\xAD\xD8\xA7\xD9\u201E\xD8\xA9 \xD8\xAA\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8\xD8\xA7\xD8\xAA \xD9\x81\xD9\u201A\xD8\xB7", dailyWriteLimit: 1e3, protected: true, priority: 3 },
   // Tier 4 (15% = 3,000 units): Capped secondary domains â€” auto-deferred to End-of-Day / Friday queue at 70%/85% pressure
-  wall: { labelAr: "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A", dailyWriteLimit: 900, protected: false, priority: 4 },
-  lab_live: { labelAr: "\u0628\u062B \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0639\u0646 \u0628\u064F\u0639\u062F", dailyWriteLimit: 700, protected: false, priority: 4 },
-  system: { labelAr: "\u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", dailyWriteLimit: 600, protected: false, priority: 4 },
-  media: { labelAr: "\u0627\u0644\u0635\u0648\u0631 \u0627\u0644\u0645\u0635\u063A\u0631\u0629 (<512KB)", dailyWriteLimit: 500, protected: false, priority: 4 },
-  attendance: { labelAr: "\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A (\u0627\u0644\u0645\u0639\u0645\u0644 LAN)", dailyWriteLimit: 300, protected: false, priority: 4 }
+  wall: { labelAr: "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD9\u2020\xD8\xB4\xD9\u02C6\xD8\xB1\xD8\xA7\xD8\xAA", dailyWriteLimit: 900, protected: false, priority: 4 },
+  lab_live: { labelAr: "\xD8\xA8\xD8\xAB \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA \xD8\xB9\xD9\u2020 \xD8\xA8\xD9\x8F\xD8\xB9\xD8\xAF", dailyWriteLimit: 700, protected: false, priority: 4 },
+  system: { labelAr: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB2\xD8\xA7\xD9\u2026\xD9\u2020\xD8\xA9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD8\xA7\xD8\xAA", dailyWriteLimit: 600, protected: false, priority: 4 },
+  media: { labelAr: "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB5\xD8\xBA\xD8\xB1\xD8\xA9 (<512KB)", dailyWriteLimit: 500, protected: false, priority: 4 },
+  attendance: { labelAr: "\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD9\u0160 (\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E LAN)", dailyWriteLimit: 300, protected: false, priority: 4 }
 };
 var STUDENT_DAILY_LIMITS = {
   wall_post: 2,
@@ -292,11 +292,11 @@ var DOMAIN_HOURLY_PACING_LIMIT = {
   media: 40
 };
 var ROLE_QUOTA_SHARES = {
-  admin: { labelAr: "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0648\u0627\u0644\u0645\u0646\u0635\u0629", sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
-  trainers: { labelAr: "\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (\u062D\u0633\u0628 \u0639\u062F\u062F \u0627\u0644\u0637\u0644\u0627\u0628)", sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
-  students: { labelAr: "\u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0623\u0648\u0644\u064A\u0627\u0621 \u0627\u0644\u0623\u0645\u0648\u0631", sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
-  lab: { labelAr: "\u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u062C\u0644\u0633\u0627\u062A (\u0645\u062D\u0644\u064A LAN \u0641\u0642\u0637)", sharePct: 0, dailyWriteLimit: 0, canBorrow: false },
-  emergency: { labelAr: "\u0627\u062D\u062A\u064A\u0627\u0637\u064A \u0627\u0644\u0637\u0648\u0627\u0631\u0626", sharePct: 5, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
+  admin: { labelAr: "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD9\u2020\xD8\xB5\xD8\xA9", sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
+  trainers: { labelAr: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8\xD9\u02C6\xD9\u2020 (\xD8\xAD\xD8\xB3\xD8\xA8 \xD8\xB9\xD8\xAF\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8)", sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
+  students: { labelAr: "\xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD9\u02C6\xD8\xA3\xD9\u02C6\xD9\u201E\xD9\u0160\xD8\xA7\xD8\xA1 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2026\xD9\u02C6\xD8\xB1", sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
+  lab: { labelAr: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u201E\xD8\xB3\xD8\xA7\xD8\xAA (\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 LAN \xD9\x81\xD9\u201A\xD8\xB7)", sharePct: 0, dailyWriteLimit: 0, canBorrow: false },
+  emergency: { labelAr: "\xD8\xA7\xD8\xAD\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB7\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u02C6\xD8\xA7\xD8\xB1\xD8\xA6", sharePct: 5, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
 };
 var rolePoolWritesToday = {
   admin: 0,
@@ -359,7 +359,7 @@ function computeDynamicTrainerQuotas(trainers = [], groups = [], trainees = []) 
     const usedWrites = trainerWritesToday[id] || 0;
     return {
       trainerId: id,
-      trainerName: String(tr.name || tr.fullName || "\u0645\u062F\u0631\u0628"),
+      trainerName: String(tr.name || tr.fullName || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"),
       activeStudents,
       sharePct: Number((weight / totalWeighted * 100).toFixed(1)),
       allocatedWrites,
@@ -387,7 +387,7 @@ function computeDynamicGroupQuotas(groups = [], trainees = []) {
     const usedWrites = groupWritesToday[id] || 0;
     return {
       groupId: id,
-      groupName: String(g.name || "\u0645\u062C\u0645\u0648\u0639\u0629"),
+      groupName: String(g.name || "\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9"),
       activeStudents,
       sharePct: Number((weight / totalWeighted * 100).toFixed(1)),
       allocatedWrites,
@@ -457,7 +457,7 @@ function getNextCairoResetTimeLabel() {
       hour12: true
     });
   } catch {
-    return "10:00 \u0635";
+    return "10:00 \xD8\xB5";
   }
 }
 function getNextPacificMidnightUtc(now = /* @__PURE__ */ new Date()) {
@@ -709,7 +709,7 @@ function checkAndConsumeStudentActionQuota(studentKey, kind, options) {
       remaining: Math.max(0, limit - used),
       resetAtCairo,
       nextWindowCairo,
-      message: `\u0627\u0644\u0631\u0641\u0639 \u0627\u0644\u0633\u062D\u0627\u0628\u064A \u0645\u0632\u062F\u062D\u0645 \u062D\u0627\u0644\u064A\u0627\u064B \u0644\u0644\u062D\u0641\u0627\u0638 \u0639\u0644\u0649 \u0643\u0648\u062A\u0627 \u0627\u0644\u062D\u0635\u0635 \u0648\u0627\u0644\u0627\u0645\u062A\u062D\u0627\u0646\u0627\u062A. \u0627\u0644\u0645\u0648\u0639\u062F \u0627\u0644\u0642\u0627\u062F\u0645 \u0644\u0644\u0631\u0641\u0639: \u0627\u0644\u0633\u0627\u0639\u0629 ${nextWindowCairo} \u0628\u062A\u0648\u0642\u064A\u062A \u0627\u0644\u0642\u0627\u0647\u0631\u0629.`
+      message: `\xD8\xA7\xD9\u201E\xD8\xB1\xD9\x81\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD9\u0160 \xD9\u2026\xD8\xB2\xD8\xAF\xD8\xAD\xD9\u2026 \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039 \xD9\u201E\xD9\u201E\xD8\xAD\xD9\x81\xD8\xA7\xD8\xB8 \xD8\xB9\xD9\u201E\xD9\u2030 \xD9\u0192\xD9\u02C6\xD8\xAA\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB5\xD8\xB5 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD9\u2026\xD8\xAA\xD8\xAD\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA. \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u201A\xD8\xA7\xD8\xAF\xD9\u2026 \xD9\u201E\xD9\u201E\xD8\xB1\xD9\x81\xD8\xB9: \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA7\xD8\xB9\xD8\xA9 ${nextWindowCairo} \xD8\xA8\xD8\xAA\xD9\u02C6\xD9\u201A\xD9\u0160\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u201A\xD8\xA7\xD9\u2021\xD8\xB1\xD8\xA9.`
     };
   }
   if (kind === "wall_post" && bucket.lastWallAt && Date.now() - bucket.lastWallAt < 3 * 60 * 1e3) {
@@ -720,18 +720,18 @@ function checkAndConsumeStudentActionQuota(studentKey, kind, options) {
       limit,
       remaining: Math.max(0, limit - used),
       resetAtCairo,
-      message: `\u0627\u0646\u062A\u0638\u0631 ${waitMin} \u062F\u0642\u064A\u0642\u0629 \u0642\u0628\u0644 \u0646\u0634\u0631 \u0645\u0646\u0634\u0648\u0631 \u062C\u062F\u064A\u062F \u0644\u0644\u062D\u0641\u0627\u0638 \u0639\u0644\u0649 \u0633\u0631\u0639\u0629 \u0627\u0644\u0633\u062D\u0627\u0628\u0629.`
+      message: `\xD8\xA7\xD9\u2020\xD8\xAA\xD8\xB8\xD8\xB1 ${waitMin} \xD8\xAF\xD9\u201A\xD9\u0160\xD9\u201A\xD8\xA9 \xD9\u201A\xD8\xA8\xD9\u201E \xD9\u2020\xD8\xB4\xD8\xB1 \xD9\u2026\xD9\u2020\xD8\xB4\xD9\u02C6\xD8\xB1 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF \xD9\u201E\xD9\u201E\xD8\xAD\xD9\x81\xD8\xA7\xD8\xB8 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xB3\xD8\xB1\xD8\xB9\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD8\xA9.`
     };
   }
   if (used >= limit) {
-    const kindLabel = kind === "wall_post" ? "\u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A" : kind === "homework_upload" ? "\u0631\u0641\u0639 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A" : "\u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u0631 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062A";
+    const kindLabel = kind === "wall_post" ? "\xD8\xA7\xD9\u201E\xD9\u2026\xD9\u2020\xD8\xB4\xD9\u02C6\xD8\xB1\xD8\xA7\xD8\xAA" : kind === "homework_upload" ? "\xD8\xB1\xD9\x81\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8\xD8\xA7\xD8\xAA" : "\xD8\xB1\xD9\x81\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB5\xD9\u02C6\xD8\xB1 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD9\u201E\xD9\x81\xD8\xA7\xD8\xAA";
     return {
       allowed: false,
       used,
       limit,
       remaining: 0,
       resetAtCairo,
-      message: `\u0648\u0635\u0644\u062A \u0644\u0644\u062D\u062F \u0627\u0644\u064A\u0648\u0645\u064A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0641\u064A ${kindLabel} (${limit} \u064A\u0648\u0645\u064A\u0627\u064B \u0644\u0643\u0644 \u0637\u0627\u0644\u0628). \u062A\u062A\u062C\u062F\u062F \u0645\u0633\u0627\u062D\u062A\u0643 \u0627\u0644\u0633\u0627\u0639\u0629 ${resetAtCairo} \u0628\u062A\u0648\u0642\u064A\u062A \u0627\u0644\u0642\u0627\u0647\u0631\u0629.`
+      message: `\xD9\u02C6\xD8\xB5\xD9\u201E\xD8\xAA \xD9\u201E\xD9\u201E\xD8\xAD\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u0160\xD9\u02C6\xD9\u2026\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD9\u2026\xD9\u02C6\xD8\xAD \xD9\x81\xD9\u0160 ${kindLabel} (${limit} \xD9\u0160\xD9\u02C6\xD9\u2026\xD9\u0160\xD8\xA7\xD9\u2039 \xD9\u201E\xD9\u0192\xD9\u201E \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8). \xD8\xAA\xD8\xAA\xD8\xAC\xD8\xAF\xD8\xAF \xD9\u2026\xD8\xB3\xD8\xA7\xD8\xAD\xD8\xAA\xD9\u0192 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA7\xD8\xB9\xD8\xA9 ${resetAtCairo} \xD8\xA8\xD8\xAA\xD9\u02C6\xD9\u201A\xD9\u0160\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u201A\xD8\xA7\xD9\u2021\xD8\xB1\xD8\xA9.`
     };
   }
   if (options?.consume !== false) {
@@ -864,7 +864,7 @@ function getCloudQuotaStatus() {
     readBlocked,
     writeBlocked,
     resetAtIso: resetMs > 0 ? new Date(resetMs).toISOString() : null,
-    reason: readBlocked || writeBlocked ? lastQuotaErrorMessage || "\u062A\u0645 \u0627\u0644\u0648\u0635\u0648\u0644 \u0644\u0644\u062D\u062F \u0627\u0644\u064A\u0648\u0645\u064A \u0627\u0644\u0645\u062C\u0627\u0646\u064A \u0644\u0642\u0631\u0627\u0621\u0629/\u0643\u062A\u0627\u0628\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0633\u062D\u0627\u0628\u064A\u0629" : null
+    reason: readBlocked || writeBlocked ? lastQuotaErrorMessage || "\xD8\xAA\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD9\u201E\xD9\u201E\xD8\xAD\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u0160\xD9\u02C6\xD9\u2026\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD8\xA7\xD9\u2020\xD9\u0160 \xD9\u201E\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA9/\xD9\u0192\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xA9 \xD9\u201A\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD9\u0160\xD8\xA9" : null
   };
 }
 function handleQuotaExceeded(err) {
@@ -2236,7 +2236,7 @@ async function loadLiveDeltasFromFirestore(changedDocs) {
             id: dp.tx.id,
             traineeId: dp.id,
             points: Number(dp.tx.p || 0),
-            reason: dp.tx.r || "\u0646\u0634\u0627\u0637 \u062A\u062F\u0631\u064A\u0628\u064A",
+            reason: dp.tx.r || "\xD9\u2020\xD8\xB4\xD8\xA7\xD8\xB7 \xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160",
             date: dp.tx.d || dp.u || (/* @__PURE__ */ new Date()).toISOString(),
             createdAt: dp.tx.d || dp.u || (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -3026,10 +3026,10 @@ function getFirestoreQuotaMetrics() {
     };
   });
   const tierDefs = [
-    { tier: 1, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 1: \u062A\u0633\u062C\u064A\u0644 \u0648\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", policyAr: "30% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (6,000 \u0648\u062D\u062F\u0629) \u2014 \u062A\u062A\u0645\u062F\u062F \u0623\u0648\u0644\u0627\u064B \u0639\u0646\u062F \u0627\u0644\u062D\u0627\u062C\u0629" },
-    { tier: 2, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 2: \u0645\u0627\u0644\u064A\u0627\u062A \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0633\u0646\u062F\u0627\u062A\u0647 (JSON \u0641\u0642\u0637)", policyAr: "25% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (5,000 \u0648\u062D\u062F\u0629) \u2014 \u0627\u0644\u0625\u064A\u0635\u0627\u0644 \u0645\u0646 \u0627\u0644\u0642\u0627\u0644\u0628 \u0628\u062F\u0648\u0646 \u0635\u0648\u0631" },
-    { tier: 3, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 3: \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0648\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u062D\u0627\u0644\u0629 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A", policyAr: "30% \u0645\u062D\u0645\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 (6,000 \u0648\u062D\u062F\u0629) \u2014 \u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0645\u062D\u0645\u064A\u0629 \u0636\u062F \u062A\u0623\u062C\u064A\u0644 \u0627\u0644\u0648\u0633\u0627\u0626\u0637" },
-    { tier: 4, labelAr: "\u0627\u0644\u0623\u0648\u0644\u0648\u064A\u0629 4: \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0648\u0633\u0627\u0626\u0637 \u0648\u0627\u0644\u062D\u0636\u0648\u0631 \u0627\u0644\u0625\u062F\u0627\u0631\u064A", policyAr: "15% \u0645\u0631\u0646\u0629 (3,000 \u0648\u062D\u062F\u0629) \u2014 \u062A\u064F\u0624\u062C\u064E\u0651\u0644 \u0644\u0637\u0627\u0628\u0648\u0631 \u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u064A\u0648\u0645/\u0627\u0644\u062C\u0645\u0639\u0629 \u0639\u0646\u062F 70%/85%" }
+    { tier: 1, labelAr: "\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E\xD9\u02C6\xD9\u0160\xD8\xA9 1: \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD9\u02C6\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA7\xD8\xAA", policyAr: "30% \xD9\u2026\xD8\xAD\xD9\u2026\xD9\u0160\xD8\xA9 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E (6,000 \xD9\u02C6\xD8\xAD\xD8\xAF\xD8\xA9) \xE2\u20AC\u201D \xD8\xAA\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xAF \xD8\xA3\xD9\u02C6\xD9\u201E\xD8\xA7\xD9\u2039 \xD8\xB9\xD9\u2020\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD8\xAC\xD8\xA9" },
+    { tier: 2, labelAr: "\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E\xD9\u02C6\xD9\u0160\xD8\xA9 2: \xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2 \xD9\u02C6\xD8\xB3\xD9\u2020\xD8\xAF\xD8\xA7\xD8\xAA\xD9\u2021 (JSON \xD9\x81\xD9\u201A\xD8\xB7)", policyAr: "25% \xD9\u2026\xD8\xAD\xD9\u2026\xD9\u0160\xD8\xA9 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E (5,000 \xD9\u02C6\xD8\xAD\xD8\xAF\xD8\xA9) \xE2\u20AC\u201D \xD8\xA7\xD9\u201E\xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u201A\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xA8\xD8\xAF\xD9\u02C6\xD9\u2020 \xD8\xB5\xD9\u02C6\xD8\xB1" },
+    { tier: 3, labelAr: "\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E\xD9\u02C6\xD9\u0160\xD8\xA9 3: \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA7\xD8\xAA \xD9\u02C6\xD9\u2020\xD9\u201A\xD8\xA7\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD9\u02C6\xD8\xAD\xD8\xA7\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8\xD8\xA7\xD8\xAA", policyAr: "30% \xD9\u2026\xD8\xAD\xD9\u2026\xD9\u0160\xD8\xA9 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E (6,000 \xD9\u02C6\xD8\xAD\xD8\xAF\xD8\xA9) \xE2\u20AC\u201D \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xAD\xD9\u2026\xD9\u0160\xD8\xA9 \xD8\xB6\xD8\xAF \xD8\xAA\xD8\xA3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB3\xD8\xA7\xD8\xA6\xD8\xB7" },
+    { tier: 4, labelAr: "\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E\xD9\u02C6\xD9\u0160\xD8\xA9 4: \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB3\xD8\xA7\xD8\xA6\xD8\xB7 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD9\u0160", policyAr: "15% \xD9\u2026\xD8\xB1\xD9\u2020\xD8\xA9 (3,000 \xD9\u02C6\xD8\xAD\xD8\xAF\xD8\xA9) \xE2\u20AC\u201D \xD8\xAA\xD9\x8F\xD8\xA4\xD8\xAC\xD9\u017D\xD9\u2018\xD9\u201E \xD9\u201E\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u02C6\xD8\xB1 \xD9\u2020\xD9\u2021\xD8\xA7\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u0160\xD9\u02C6\xD9\u2026/\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2026\xD8\xB9\xD8\xA9 \xD8\xB9\xD9\u2020\xD8\xAF 70%/85%" }
   ];
   const priorityTiers = tierDefs.map((td) => {
     const tierParts = partitions.filter((p) => p.priority === td.tier);
@@ -3390,7 +3390,7 @@ function compactDeviceForLabCloud(d) {
     status: d.status || (d.isOnline ? "online" : "idle"),
     sessionLocked: Boolean(d.sessionLocked || d.status === "locked"),
     focusLocked: Boolean(d.focusLocked),
-    assignedUser: d.assignedUser || "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)",
+    assignedUser: d.assignedUser || "\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E (\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xAD)",
     lastHeartbeat: d.lastHeartbeat || (/* @__PURE__ */ new Date(0)).toISOString(),
     loggedInAt: d.loggedInAt || null,
     leftAt: typeof d.leftAt === "number" ? d.leftAt : void 0,
@@ -3480,7 +3480,7 @@ function sanitizeLabDevicesList(devicesList, lastResetAt, leftStudents) {
       dev.currentTraineeId = null;
       dev.currentTraineeCode = null;
       dev.currentTraineeName = null;
-      dev.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
+      dev.assignedUser = "\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E (\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xAD)";
       dev.ackedActivityId = void 0;
       dev.ackedActivityVersion = void 0;
     }
@@ -3521,7 +3521,7 @@ function sanitizeLabDevicesList(devicesList, lastResetAt, leftStudents) {
       dev.currentTraineeId = null;
       dev.currentTraineeCode = null;
       dev.currentTraineeName = null;
-      dev.assignedUser = "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 (\u0645\u062A\u0627\u062D)";
+      dev.assignedUser = "\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E (\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xAD)";
     }
   }
   return Array.from(byDevId.values()).slice(0, 60);
@@ -3823,7 +3823,7 @@ async function patchLabCloudState(mutator, opts) {
       const reqTs = Number(v.requestedAt || 0);
       if (reqTs > 0 && pruneNow - reqTs <= 3 * 60 * 1e3) {
         cleanPendingScreenReqs[String(k).trim().toUpperCase()] = {
-          trainerName: String(v.trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628").slice(0, 60),
+          trainerName: String(v.trainerName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8").slice(0, 60),
           requestedAt: reqTs
         };
       }
@@ -3887,7 +3887,7 @@ function compactLabAgentCommandsForCloud(commands) {
     idempotencyKey: c.idempotencyKey ? String(c.idempotencyKey) : void 0,
     deviceId: String(c.deviceId),
     branchId: String(c.branchId || "branch-1"),
-    labName: String(c.labName || "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A"),
+    labName: String(c.labName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160"),
     type: String(c.type),
     payload: c.payload && typeof c.payload === "object" ? c.payload : {},
     nonce: String(c.nonce),
@@ -3960,7 +3960,7 @@ async function saveLabAgentsHubCloud(payload, force = false) {
       labSeatLabel: d.labSeatLabel || d.machineName || id,
       branchId: d.branchId || "branch-1",
       branchName: d.branchName || "",
-      labName: d.labName || "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+      labName: d.labName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
       macAddress: d.macAddress || "",
       ipAddress: d.ipAddress || "",
       osVersion: d.osVersion || "",
@@ -4310,7 +4310,7 @@ function resolveLabStoragePaths() {
   if (!isServerlessRuntime2 && process.platform === "win32") {
     if (!cachedLabStorageRoot) {
       const eRoot = "E:\\NagahLab";
-      if (fs3.existsSync("E:\\") && !fs3.existsSync("H:\\\u0645\u0646\u0635\u0629\\NAGAH") && isWritableDirSafe(eRoot)) {
+      if (fs3.existsSync("E:\\") && !fs3.existsSync("H:\\\xD9\u2026\xD9\u2020\xD8\xB5\xD8\xA9\\NAGAH") && isWritableDirSafe(eRoot)) {
         cachedLabStorageRoot = eRoot;
       } else {
         cachedLabStorageRoot = "__FALLBACK__";
@@ -8840,7 +8840,7 @@ var DatabaseManager = class {
     const result = [];
     const normName = (str) => {
       if (!str) return "";
-      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[Ø¤Ø¦]/g, "\u0621").replace(/Ø¹Ø¨Ø¯\s+/g, "\u0639\u0628\u062F").replace(/Ø§Ø¨Ùˆ\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
+      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[ؤئ]/g, "\u0621").replace(/عبد\s+/g, "\u0639\u0628\u062F").replace(/ابو\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
     };
     for (const t of list) {
       if (!t || typeof t !== "object") continue;
@@ -8941,7 +8941,7 @@ var DatabaseManager = class {
       if (!c.groupId && tr?.groupId) c.groupId = tr.groupId;
       if (!c.groupName && (grp?.name || tr?.groupName)) c.groupName = grp?.name || tr?.groupName;
       const ctxText = c.durationText || c.lectureTitle || "";
-      if (isFullScore(ctxText) && /Ø§Ù„Ù…Ø±ÙƒØ²\s*#?[12]/.test(String(c.grade || c.awardTitle || ""))) {
+      if (isFullScore(ctxText) && /المركز\s*#?[12]/.test(String(c.grade || c.awardTitle || ""))) {
         const examName = extractExamTitle(ctxText) || c.courseName || "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631";
         const fullGrade = `\u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0646\u0647\u0627\u0626\u064A\u0629 \u0648\u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0623\u0648\u0644 \u0641\u064A ${examName} (100 \u0646\u0642\u0637\u0629)`;
         c.grade = fullGrade;
@@ -10731,7 +10731,7 @@ var DatabaseManager = class {
     const clean = String(gradeOrCourse).trim();
     const prefixes = this.data.settings.gradePrefixes || {};
     if (prefixes[clean]) return prefixes[clean];
-    const norm = clean.toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\s_\-]/g, "");
+    const norm = clean.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
     if (norm.includes("\u0627\u0639\u062F\u0627\u062F\u064A") || norm.includes("prep") || norm.includes("ictp") || norm.includes("ict-p") || norm.includes("p1") || norm.includes("p2") || norm.includes("p3")) {
       if (norm.includes("\u0627\u0648\u0644") || norm.includes("1") || norm.includes("p1")) return "D";
       if (norm.includes("\u062B\u0627\u0646\u064A") || norm.includes("\u062A\u0627\u0646\u064A") || norm.includes("2") || norm.includes("p2")) return "E";
@@ -10748,7 +10748,7 @@ var DatabaseManager = class {
     if (norm.includes("\u062E\u0627\u0645\u0633") || norm.includes("\u062E\u0627\u0645\u0633\u0647") || norm.includes("5\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A5") || norm.includes("ict5") || norm.includes("grade5") || norm.includes("primary5") || norm === "5" || norm === "\u0635\u06415" || norm.includes("\u0627\u0644\u062E\u0627\u0645\u0633")) return "B";
     if (norm.includes("\u0633\u0627\u062F\u0633") || norm.includes("\u0633\u0627\u062F\u0633\u0647") || norm.includes("\u0633\u0627\u062A\u0647") || norm.includes("6\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A6") || norm.includes("ict6") || norm.includes("grade6") || norm.includes("primary6") || norm === "6" || norm === "\u0635\u06416" || norm.includes("\u0627\u0644\u0633\u0627\u062F\u0633")) return "C";
     for (const [k, v] of Object.entries(prefixes)) {
-      const kNorm = k.toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\s_\-]/g, "");
+      const kNorm = k.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
       if (kNorm === norm) {
         return v;
       }
@@ -11694,7 +11694,7 @@ function signSessionToken(user) {
     trainerId: user.trainerId || void 0,
     traineeId: user.traineeId || void 0,
     allowedTraineeIds: Array.isArray(user.allowedTraineeIds) ? user.allowedTraineeIds : void 0,
-    fullName: user.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+    fullName: user.fullName || "\xD9\u2026\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026",
     scope: user.scope === "lab_student_portal_preview" || user.scope === "lab_kiosk_only" ? user.scope : void 0,
     iat: now,
     exp: now + TOKEN_TTL_MS
@@ -11729,7 +11729,7 @@ function verifySessionToken(token) {
       trainerId: parsed.trainerId,
       traineeId: parsed.traineeId,
       allowedTraineeIds: Array.isArray(parsed.allowedTraineeIds) ? parsed.allowedTraineeIds : void 0,
-      fullName: parsed.fullName || "\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0638\u0627\u0645",
+      fullName: parsed.fullName || "\xD9\u2026\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026",
       scope: parsed.scope === "lab_student_portal_preview" || parsed.scope === "lab_kiosk_only" ? parsed.scope : void 0
     };
   } catch {
@@ -11751,7 +11751,7 @@ function requireAuth(req, res, next) {
   if (!req.user) {
     return res.status(401).json({
       success: false,
-      error: "\u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u062E\u062F\u0645\u0629 (401 Unauthorized)"
+      error: "\xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA3\xD9\u02C6\xD9\u201E\xD8\xA7\xD9\u2039 \xD9\u201E\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 \xD9\u2021\xD8\xB0\xD9\u2021 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xAF\xD9\u2026\xD8\xA9 (401 Unauthorized)"
     });
   }
   return next();
@@ -11761,13 +11761,13 @@ function requireRole(allowedRoles) {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        error: "401 Unauthorized: \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B"
+        error: "401 Unauthorized: \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA3\xD9\u02C6\xD9\u201E\xD8\xA7\xD9\u2039"
       });
     }
     if (req.user.scope === "lab_student_portal_preview" || req.user.scope === "lab_kiosk_only") {
       return res.status(403).json({
         success: false,
-        error: "403 Forbidden: \u062C\u0644\u0633\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0645\u0639\u0632\u0648\u0644\u0629 \u0648\u0644\u0627 \u064A\u0645\u0643\u0646\u0647\u0627 \u0627\u0644\u0648\u0635\u0648\u0644 \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0646\u0638\u0627\u0645"
+        error: "403 Forbidden: \xD8\xAC\xD9\u201E\xD8\xB3\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u2026\xD8\xB9\xD8\xB2\xD9\u02C6\xD9\u201E\xD8\xA9 \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020\xD9\u2021\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026"
       });
     }
     const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
@@ -11776,7 +11776,7 @@ function requireRole(allowedRoles) {
     }
     return res.status(403).json({
       success: false,
-      error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0631\u062F"
+      error: "403 Forbidden: \xD9\u201E\xD9\u0160\xD8\xB3 \xD9\u201E\xD8\xAF\xD9\u0160\xD9\u0192 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u201E\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u02C6\xD8\xB1\xD8\xAF"
     });
   };
 }
@@ -11849,7 +11849,7 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
     if (!user) {
       return res.status(401).json({
         success: false,
-        error: "401 Unauthorized: \u0627\u0646\u062A\u0647\u062A \u062C\u0644\u0633\u0629 \u0627\u0644\u0628\u0648\u0627\u0628\u0629\u060C \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B"
+        error: "401 Unauthorized: \xD8\xA7\xD9\u2020\xD8\xAA\xD9\u2021\xD8\xAA \xD8\xAC\xD9\u201E\xD8\xB3\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9\xD8\u0152 \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xAC\xD8\xAF\xD8\xAF\xD8\xA7\xD9\u2039"
       });
     }
     if (user.scope === "lab_kiosk_only") {
@@ -11857,7 +11857,7 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
       if (expectedRole !== "student" || blockedKioskPaths.some((seg) => req.path.includes(seg))) {
         return res.status(403).json({
           success: false,
-          error: "403 Forbidden: \u062C\u0644\u0633\u0629 \u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0639\u0645\u0644 \u0645\u062E\u0635\u0635\u0629 \u0644\u0623\u0646\u0634\u0637\u0629 \u0627\u0644\u062D\u0635\u0629 \u0641\u0642\u0637 \u2014 \u064A\u0631\u062C\u0649 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0645\u0646 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0637\u0627\u0644\u0628 \u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u062D\u0633\u0627\u0628"
+          error: "403 Forbidden: \xD8\xAC\xD9\u201E\xD8\xB3\xD8\xA9 \xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5\xD8\xA9 \xD9\u201E\xD8\xA3\xD9\u2020\xD8\xB4\xD8\xB7\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB5\xD8\xA9 \xD9\x81\xD9\u201A\xD8\xB7 \xE2\u20AC\u201D \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA8\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD9\u2026\xD9\u2020 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8"
         });
       }
     }
@@ -11865,7 +11865,7 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
       if (expectedRole !== "student" || req.method !== "GET" && !req.path.includes("trainer-student-portal-switch")) {
         return res.status(403).json({
           success: false,
-          error: "403 Forbidden: \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629 \u0644\u0644\u0645\u0639\u0627\u064A\u0646\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0641\u0642\u0637 \u0648\u0644\u0627 \u064A\u064F\u0633\u0645\u062D \u0628\u0627\u0644\u062A\u0639\u062F\u064A\u0644 \u0623\u0648 \u0627\u0644\u0627\u0646\u062A\u0642\u0627\u0644 \u0644\u0628\u0648\u0627\u0628\u0627\u062A \u0623\u062E\u0631\u0649"
+          error: "403 Forbidden: \xD9\u2021\xD8\xB0\xD9\u2021 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u201E\xD8\xB3\xD8\xA9 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xA7\xD9\u0160\xD9\u2020\xD8\xA9 \xD8\xAF\xD8\xA7\xD8\xAE\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\x81\xD9\u201A\xD8\xB7 \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\x8F\xD8\xB3\xD9\u2026\xD8\xAD \xD8\xA8\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB9\xD8\xAF\xD9\u0160\xD9\u201E \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD8\xA7\xD9\u2020\xD8\xAA\xD9\u201A\xD8\xA7\xD9\u201E \xD9\u201E\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA7\xD8\xAA \xD8\xA3\xD8\xAE\xD8\xB1\xD9\u2030"
         });
       }
     }
@@ -11875,7 +11875,7 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
     if (user.role !== expectedRole) {
       return res.status(403).json({
         success: false,
-        error: "403 Forbidden: \u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0633\u0627\u0628"
+        error: "403 Forbidden: \xD9\u201E\xD9\u0160\xD8\xB3 \xD9\u201E\xD8\xAF\xD9\u0160\xD9\u0192 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u201E\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8"
       });
     }
     const targetId = getTargetId ? String(getTargetId(req) || "").trim() : "";
@@ -11885,7 +11885,7 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
         if (!owns) {
           return res.status(403).json({
             success: false,
-            error: "403 Forbidden: \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u062A\u0639\u062F\u064A\u0644 \u0623\u0648 \u0639\u0631\u0636 \u0628\u064A\u0627\u0646\u0627\u062A \u0637\u0627\u0644\u0628 \u0622\u062E\u0631"
+            error: "403 Forbidden: \xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020\xD9\u0192 \xD8\xAA\xD8\xB9\xD8\xAF\xD9\u0160\xD9\u201E \xD8\xA3\xD9\u02C6 \xD8\xB9\xD8\xB1\xD8\xB6 \xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xA2\xD8\xAE\xD8\xB1"
           });
         }
       } else if (expectedRole === "parent") {
@@ -11893,7 +11893,7 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
         if (!owns) {
           return res.status(403).json({
             success: false,
-            error: "403 Forbidden: \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637 \u0628\u062D\u0633\u0627\u0628 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u062D\u0627\u0644\u064A"
+            error: "403 Forbidden: \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB1\xD8\xAA\xD8\xA8\xD8\xB7 \xD8\xA8\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD9\u02C6\xD9\u201E\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2026\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160"
           });
         }
       } else if (expectedRole === "trainer") {
@@ -11901,7 +11901,7 @@ function requirePortalOrStaff(expectedRole, getTargetId) {
         if (!owns) {
           return res.status(403).json({
             success: false,
-            error: "403 Forbidden: \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062F\u0631\u0628 \u0622\u062E\u0631"
+            error: "403 Forbidden: \xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020\xD9\u0192 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 \xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA2\xD8\xAE\xD8\xB1"
           });
         }
       }
@@ -11931,7 +11931,7 @@ function createRateLimiter(maxRequests = 12, windowMs = 5 * 60 * 1e3) {
       res.setHeader("Retry-After", String(retrySec));
       return res.status(429).json({
         success: false,
-        error: `\u062A\u0645 \u062A\u062C\u0627\u0648\u0632 \u0639\u062F\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627. \u064A\u0631\u062C\u0649 \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631 ${retrySec} \u062B\u0627\u0646\u064A\u0629 \u0648\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B.`
+        error: `\xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xAC\xD8\xA7\xD9\u02C6\xD8\xB2 \xD8\xB9\xD8\xAF\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD9\u02C6\xD9\u201E\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD9\u2026\xD9\u02C6\xD8\xAD \xD8\xA8\xD9\u2021\xD8\xA7. \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xA7\xD9\u2020\xD8\xAA\xD8\xB8\xD8\xA7\xD8\xB1 ${retrySec} \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160\xD8\xA9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD9\u02C6\xD9\u201E\xD8\xA9 \xD9\u2026\xD8\xAC\xD8\xAF\xD8\xAF\xD8\xA7\xD9\u2039.`
       });
     }
     return next();
@@ -11939,8 +11939,8 @@ function createRateLimiter(maxRequests = 12, windowMs = 5 * 60 * 1e3) {
 }
 function normalizePortalDigits(str) {
   if (!str) return "";
-  const arabicNumbers = ["\u0660", "\u0661", "\u0662", "\u0663", "\u0664", "\u0665", "\u0666", "\u0667", "\u0668", "\u0669"];
-  const persianNumbers = ["\u06F0", "\u06F1", "\u06F2", "\u06F3", "\u06F4", "\u06F5", "\u06F6", "\u06F7", "\u06F8", "\u06F9"];
+  const arabicNumbers = ["\xD9\xA0", "\xD9\xA1", "\xD9\xA2", "\xD9\xA3", "\xD9\xA4", "\xD9\xA5", "\xD9\xA6", "\xD9\xA7", "\xD9\xA8", "\xD9\xA9"];
+  const persianNumbers = ["\xDB\xB0", "\xDB\xB1", "\xDB\xB2", "\xDB\xB3", "\xDB\xB4", "\xDB\xB5", "\xDB\xB6", "\xDB\xB7", "\xDB\xB8", "\xDB\xB9"];
   return String(str).replace(/[Ù -Ù©]/g, (d) => String(arabicNumbers.indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String(persianNumbers.indexOf(d))).trim();
 }
 function cleanPortalPhoneDigits(phone) {
@@ -12052,7 +12052,7 @@ async function runDataIntegrityAudit() {
       let reviewReason = "";
       const nameStr = (t.fullName || "").toLowerCase();
       const codeStr = (t.code || t.studentCode || "").toLowerCase();
-      if (nameStr.includes("test") || nameStr.includes("\u062A\u062C\u0631\u064A\u0628\u064A") || nameStr.includes("demo") || nameStr.includes("sample") || nameStr.includes("Cloud") || codeStr.includes("test")) {
+      if (nameStr.includes("test") || nameStr.includes("\xD8\xAA\xD8\xAC\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160") || nameStr.includes("demo") || nameStr.includes("sample") || nameStr.includes("Cloud") || codeStr.includes("test")) {
         isTest = true;
         testCount++;
       }
@@ -12076,7 +12076,7 @@ async function runDataIntegrityAudit() {
         const currentYear = (/* @__PURE__ */ new Date()).getFullYear();
         const age = currentYear - birthYear;
         const gradeName = (t.grade || "").toLowerCase();
-        if (gradeName.includes("\u0627\u0644\u0631\u0627\u0628\u0639") && (age < 8 || age > 13) || gradeName.includes("\u0627\u0644\u062B\u0627\u0646\u0648\u064A") && age < 13) {
+        if (gradeName.includes("\xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9") && (age < 8 || age > 13) || gradeName.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") && age < 13) {
           needsReview = true;
           reviewReason += "birth_date_age_grade_mismatch; ";
         }
@@ -12371,7 +12371,7 @@ function claimMatchStarAwardsOnce(matchId, players, totalQuestions, maxStars = D
 
 // src/utils/flexibleAnswerGrader.ts
 function normalizeAnswerText(input) {
-  return String(input || "").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  return String(input || "").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 function levenshteinDistance(a, b) {
   const m = a.length;
@@ -12546,23 +12546,23 @@ function gradeWordBankAnswer(submittedWords, expectedAnswers, allowPartial = tru
 
 // src/utils/broadcastScope.ts
 function normalizeBroadcastText(raw) {
-  return String(raw || "").trim().toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/\s+/g, " ");
+  return String(raw || "").trim().toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/\s+/g, " ");
 }
 function normalizeBroadcastGradeKey(raw) {
   const s = normalizeBroadcastText(raw);
   if (!s) return "";
-  if (/(Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹|Ø³Ù†Ù‡ Ø±Ø§Ø¨Ø¹Ù‡|Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|Ø±Ø§Ø¨Ø¹Ù‡ Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|\bgrade\s*4\b|\bprimary\s*4\b|\bg4\b|\bp4\b|\b4th\b)/i.test(s)) return "grade4";
-  if (/(Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³|Ø³Ù†Ù‡ Ø®Ø§Ù…Ø³Ù‡|Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|Ø®Ø§Ù…Ø³Ù‡ Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|\bgrade\s*5\b|\bprimary\s*5\b|\bg5\b|\bp5\b|\b5th\b)/i.test(s)) return "grade5";
-  if (/(Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³|Ø³Ù†Ù‡ Ø³Ø§Ø¯Ø³Ù‡|Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|Ø³Ø§Ø¯Ø³Ù‡ Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|\bgrade\s*6\b|\bprimary\s*6\b|\bg6\b|\bp6\b|\b6th\b)/i.test(s)) return "grade6";
-  if (/(Ø§ÙˆÙ„ÙŠ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|\bprep\s*1\b|\b1st\s*prep\b)/i.test(s)) return "prep1";
-  if (/(ØªØ§Ù†ÙŠÙ‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù†ÙŠÙ‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|\bprep\s*2\b|\b2nd\s*prep\b)/i.test(s)) return "prep2";
-  if (/(ØªØ§Ù„ØªÙ‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù„Ø«Ù‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|\bprep\s*3\b|\b3rd\s*prep\b)/i.test(s)) return "prep3";
-  if (/(Ø§ÙˆÙ„ÙŠ Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|\bsec\s*1\b|\b1st\s*sec\b)/i.test(s)) return "sec1";
-  if (/(ØªØ§Ù†ÙŠÙ‡ Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù†ÙŠÙ‡ Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|\bsec\s*2\b|\b2nd\s*sec\b)/i.test(s)) return "sec2";
-  if (/(ØªØ§Ù„ØªÙ‡ Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù„Ø«Ù‡ Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|\bsec\s*3\b|\b3rd\s*sec\b)/i.test(s)) return "sec3";
-  if (/(\bpython\b|Ø¨Ø§ÙŠØ«ÙˆÙ†)/i.test(s)) return "python";
-  if (/(\bscratch\b|Ø³ÙƒØ±Ø§ØªØ´)/i.test(s)) return "scratch";
-  if (/(\brobotics\b|Ø±ÙˆØ¨ÙˆØª)/i.test(s)) return "robotics";
+  if (/(الصف الرابع|سنه رابعه|الرابع الابتدائي|رابعه ابتدائي|\bgrade\s*4\b|\bprimary\s*4\b|\bg4\b|\bp4\b|\b4th\b)/i.test(s)) return "grade4";
+  if (/(الصف الخامس|سنه خامسه|الخامس الابتدائي|خامسه ابتدائي|\bgrade\s*5\b|\bprimary\s*5\b|\bg5\b|\bp5\b|\b5th\b)/i.test(s)) return "grade5";
+  if (/(الصف السادس|سنه سادسه|السادس الابتدائي|سادسه ابتدائي|\bgrade\s*6\b|\bprimary\s*6\b|\bg6\b|\bp6\b|\b6th\b)/i.test(s)) return "grade6";
+  if (/(اولي اعدادي|الاول الاعدادي|الصف الاول الاعدادي|\bprep\s*1\b|\b1st\s*prep\b)/i.test(s)) return "prep1";
+  if (/(تانيه اعدادي|ثانيه اعدادي|الثاني الاعدادي|الصف الثاني الاعدادي|\bprep\s*2\b|\b2nd\s*prep\b)/i.test(s)) return "prep2";
+  if (/(تالته اعدادي|ثالثه اعدادي|الثالث الاعدادي|الصف الثالث الاعدادي|\bprep\s*3\b|\b3rd\s*prep\b)/i.test(s)) return "prep3";
+  if (/(اولي ثانوي|الاول الثانوي|الصف الاول الثانوي|\bsec\s*1\b|\b1st\s*sec\b)/i.test(s)) return "sec1";
+  if (/(تانيه ثانوي|ثانيه ثانوي|الثاني الثانوي|الصف الثاني الثانوي|\bsec\s*2\b|\b2nd\s*sec\b)/i.test(s)) return "sec2";
+  if (/(تالته ثانوي|ثالثه ثانوي|الثالث الثانوي|الصف الثالث الثانوي|\bsec\s*3\b|\b3rd\s*sec\b)/i.test(s)) return "sec3";
+  if (/(\bpython\b|بايثون)/i.test(s)) return "python";
+  if (/(\bscratch\b|سكراتش)/i.test(s)) return "scratch";
+  if (/(\brobotics\b|روبوت)/i.test(s)) return "robotics";
   return "";
 }
 function cleanStringArray(arr) {
@@ -12660,7 +12660,7 @@ function loadStore() {
         quickUnlock: parsed.quickUnlock && typeof parsed.quickUnlock === "object" && parsed.quickUnlock.code ? {
           code: String(parsed.quickUnlock.code).trim().toUpperCase(),
           enabled: parsed.quickUnlock.enabled !== false,
-          label: String(parsed.quickUnlock.label || "\u0643\u0648\u062F \u0627\u0644\u0641\u062A\u062D \u0627\u0644\u0633\u0631\u064A\u0639 \u0627\u0644\u062F\u0627\u0626\u0645 \u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644"),
+          label: String(parsed.quickUnlock.label || "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 \xD9\u201E\xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E"),
           updatedAt: String(parsed.quickUnlock.updatedAt || (/* @__PURE__ */ new Date()).toISOString()),
           updatedByName: parsed.quickUnlock.updatedByName ? String(parsed.quickUnlock.updatedByName) : void 0,
           lastUsedAt: parsed.quickUnlock.lastUsedAt ? String(parsed.quickUnlock.lastUsedAt) : void 0,
@@ -12668,7 +12668,7 @@ function loadStore() {
         } : {
           code: "X900",
           enabled: true,
-          label: "\u0643\u0648\u062F \u0627\u0644\u0641\u062A\u062D \u0627\u0644\u0633\u0631\u064A\u0639 \u0627\u0644\u062F\u0627\u0626\u0645 \u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644",
+          label: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 \xD9\u201E\xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E",
           maintenanceCode: "X700",
           maintenanceEnabled: true,
           testCode: "X800",
@@ -12692,7 +12692,7 @@ function loadStore() {
     quickUnlock: {
       code: "X900",
       enabled: true,
-      label: "\u0643\u0648\u062F \u0627\u0644\u0641\u062A\u062D \u0627\u0644\u0633\u0631\u064A\u0639 \u0627\u0644\u062F\u0627\u0626\u0645 \u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644",
+      label: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 \xD9\u201E\xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E",
       maintenanceCode: "X700",
       maintenanceEnabled: true,
       testCode: "X800",
@@ -12739,7 +12739,7 @@ function provisionBranchEcosystem(params) {
     branchName: String(params.branchName || existing?.branchName || cleanId).trim(),
     labIds,
     branchKeyHash: existing?.branchKeyHash || hashBranchKey(rawBranchKey),
-    branchKeyHint: existing?.branchKeyHint || `${rawBranchKey.slice(0, 10)}\u2022\u2022\u2022\u2022${rawBranchKey.slice(-4)}`,
+    branchKeyHint: existing?.branchKeyHint || `${rawBranchKey.slice(0, 10)}\xE2\u20AC\xA2\xE2\u20AC\xA2\xE2\u20AC\xA2\xE2\u20AC\xA2${rawBranchKey.slice(-4)}`,
     strictBranchKeyRequired: params.strictBranchKeyRequired ?? existing?.strictBranchKeyRequired ?? false,
     connectionMode: params.connectionMode || existing?.connectionMode || "dual",
     localServerUrl: String(params.localServerUrl || existing?.localServerUrl || process.env.NAGAH_LOCAL_LAN_URL || "http://192.168.1.10:3000").replace(/\/+$/, ""),
@@ -12787,7 +12787,7 @@ function rotateBranchApiKey(branchId) {
   const rawBranchKey = generateRawBranchKey(branchId);
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   profile.branchKeyHash = hashBranchKey(rawBranchKey);
-  profile.branchKeyHint = `${rawBranchKey.slice(0, 10)}\u2022\u2022\u2022\u2022${rawBranchKey.slice(-4)}`;
+  profile.branchKeyHint = `${rawBranchKey.slice(0, 10)}\xE2\u20AC\xA2\xE2\u20AC\xA2\xE2\u20AC\xA2\xE2\u20AC\xA2${rawBranchKey.slice(-4)}`;
   profile.rotatedAt = nowIso;
   profile.updatedAt = nowIso;
   s.branches[branchId] = profile;
@@ -12805,7 +12805,7 @@ function verifyBranchPairingKey(branchId, providedKey) {
   }
   if (!providedKey) {
     if (profile.strictBranchKeyRequired) {
-      return { valid: false, reason: "\u0647\u0630\u0627 \u0627\u0644\u0641\u0631\u0639 \u064A\u062A\u0637\u0644\u0628 \u0645\u0641\u062A\u0627\u062D \u0631\u0628\u0637 \u0627\u0644\u0641\u0631\u0639 \u0627\u0644\u0641\u0631\u064A\u062F (Per-Branch API Key)." };
+      return { valid: false, reason: "\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD9\u0160\xD8\xAA\xD8\xB7\xD9\u201E\xD8\xA8 \xD9\u2026\xD9\x81\xD8\xAA\xD8\xA7\xD8\xAD \xD8\xB1\xD8\xA8\xD8\xB7 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD9\u0160\xD8\xAF (Per-Branch API Key)." };
     }
     return { valid: true };
   }
@@ -12813,7 +12813,7 @@ function verifyBranchPairingKey(branchId, providedKey) {
   const a = Buffer.from(computed, "utf8");
   const b = Buffer.from(profile.branchKeyHash, "utf8");
   if (a.length !== b.length || !crypto7.timingSafeEqual(a, b)) {
-    return { valid: false, reason: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0641\u0631\u0639 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u062A\u0627\u0628\u0639 \u0644\u0641\u0631\u0639 \u0622\u062E\u0631 (Cross-Branch Key Rejected)." };
+    return { valid: false, reason: "\xD9\u2026\xD9\x81\xD8\xAA\xD8\xA7\xD8\xAD \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD \xD8\xA3\xD9\u02C6 \xD8\xAA\xD8\xA7\xD8\xA8\xD8\xB9 \xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA2\xD8\xAE\xD8\xB1 (Cross-Branch Key Rejected)." };
   }
   return { valid: true };
 }
@@ -12821,7 +12821,7 @@ function startRemoteBranchGatewaySession(params) {
   if (!["super_admin", "admin"].includes(params.actor.role)) {
     return {
       statusCode: 403,
-      error: "403 Forbidden: \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0646 \u0628\u064F\u0639\u062F \u0644\u0645\u0639\u0627\u0645\u0644 \u0627\u0644\u0641\u0631\u0648\u0639 \u0627\u0644\u0623\u062E\u0631\u0649 \u0645\u0642\u062A\u0635\u0631 \u062D\u0635\u0631\u064A\u0627\u064B \u0639\u0644\u0649 \u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 / \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0635\u0631\u062D \u0644\u0647\u0627."
+      error: "403 Forbidden: \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xB9\xD9\u2020 \xD8\xA8\xD9\x8F\xD8\xB9\xD8\xAF \xD9\u201E\xD9\u2026\xD8\xB9\xD8\xA7\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD9\u02C6\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xAE\xD8\xB1\xD9\u2030 \xD9\u2026\xD9\u201A\xD8\xAA\xD8\xB5\xD8\xB1 \xD8\xAD\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xA7\xD9\u2039 \xD8\xB9\xD9\u201E\xD9\u2030 \xD9\u2026\xD8\xAF\xD9\u0160\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026 / \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u2021\xD8\xA7."
     };
   }
   const s = loadStore();
@@ -12880,11 +12880,11 @@ var TEMP_ROLE_PREFIX = {
   temp_lab_user: "K"
 };
 var TEMP_ROLE_AR_LABEL = {
-  student: "\u0637\u0627\u0644\u0628 \u0645\u0624\u0642\u062A",
-  parent: "\u0648\u0644\u064A \u0623\u0645\u0631 \u0645\u0624\u0642\u062A",
-  trainer: "\u0645\u062F\u0631\u0628 \u0645\u0624\u0642\u062A",
-  accountant: "\u0645\u062D\u0627\u0633\u0628 \u0645\u0624\u0642\u062A",
-  temp_lab_user: "\u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644 \u0645\u0624\u0642\u062A"
+  student: "\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA",
+  parent: "\xD9\u02C6\xD9\u201E\xD9\u0160 \xD8\xA3\xD9\u2026\xD8\xB1 \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA",
+  trainer: "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA",
+  accountant: "\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA",
+  temp_lab_user: "\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA"
 };
 function generateUniqueSingleLetterCode(letters, taken) {
   for (let i = 0; i < 600; i += 1) {
@@ -12902,7 +12902,7 @@ function getQuickUnlockConfig() {
     s.quickUnlock = {
       code: "X900",
       enabled: true,
-      label: "\u0643\u0648\u062F \u0627\u0644\u0641\u062A\u062D \u0627\u0644\u0633\u0631\u064A\u0639 \u0627\u0644\u062F\u0627\u0626\u0645 \u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644",
+      label: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 \xD9\u201E\xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E",
       maintenanceCode: "X700",
       maintenanceEnabled: true,
       testCode: "X800",
@@ -12972,26 +12972,26 @@ function updateQuickUnlockConfig(params) {
   if (params.code !== void 0) {
     const cleaned = normalizeTempDigits(params.code).toUpperCase().replace(/\s+/g, "");
     if (!/^[A-Z]\d{3}$/.test(cleaned)) {
-      return { error: "\u0643\u0648\u062F \u0627\u0644\u0641\u062A\u062D \u0627\u0644\u0633\u0631\u064A\u0639 \u0627\u0644\u062F\u0627\u0626\u0645 \u064A\u062C\u0628 \u0623\u0646 \u064A\u0643\u0648\u0646 \u062D\u0631\u0641\u0627\u064B \u0648\u0627\u062D\u062F\u0627\u064B \u0645\u062A\u0628\u0648\u0639\u0627\u064B \u0628\u0640 3 \u0623\u0631\u0642\u0627\u0645 (\u0645\u062B\u0627\u0644: X900)." };
+      return { error: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 \xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD9\u0160\xD9\u0192\xD9\u02C6\xD9\u2020 \xD8\xAD\xD8\xB1\xD9\x81\xD8\xA7\xD9\u2039 \xD9\u02C6\xD8\xA7\xD8\xAD\xD8\xAF\xD8\xA7\xD9\u2039 \xD9\u2026\xD8\xAA\xD8\xA8\xD9\u02C6\xD8\xB9\xD8\xA7\xD9\u2039 \xD8\xA8\xD9\u20AC 3 \xD8\xA3\xD8\xB1\xD9\u201A\xD8\xA7\xD9\u2026 (\xD9\u2026\xD8\xAB\xD8\xA7\xD9\u201E: X900)." };
     }
     nextCode = cleaned;
   }
   if (params.maintenanceCode !== void 0) {
     const cleaned = normalizeTempDigits(params.maintenanceCode).toUpperCase().replace(/\s+/g, "");
     if (!/^[A-Z]\d{3}$/.test(cleaned)) {
-      return { error: "\u0643\u0648\u062F \u0627\u0644\u0635\u064A\u0627\u0646\u0629 \u064A\u062C\u0628 \u0623\u0646 \u064A\u0643\u0648\u0646 \u062D\u0631\u0641\u0627\u064B \u0648\u0627\u062D\u062F\u0627\u064B \u0645\u062A\u0628\u0648\u0639\u0627\u064B \u0628\u0640 3 \u0623\u0631\u0642\u0627\u0645 (\u0645\u062B\u0627\u0644: X700)." };
+      return { error: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB5\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA9 \xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD9\u0160\xD9\u0192\xD9\u02C6\xD9\u2020 \xD8\xAD\xD8\xB1\xD9\x81\xD8\xA7\xD9\u2039 \xD9\u02C6\xD8\xA7\xD8\xAD\xD8\xAF\xD8\xA7\xD9\u2039 \xD9\u2026\xD8\xAA\xD8\xA8\xD9\u02C6\xD8\xB9\xD8\xA7\xD9\u2039 \xD8\xA8\xD9\u20AC 3 \xD8\xA3\xD8\xB1\xD9\u201A\xD8\xA7\xD9\u2026 (\xD9\u2026\xD8\xAB\xD8\xA7\xD9\u201E: X700)." };
     }
     nextMaintCode = cleaned;
   }
   if (params.testCode !== void 0) {
     const cleaned = normalizeTempDigits(params.testCode).toUpperCase().replace(/\s+/g, "");
     if (!/^[A-Z]\d{3}$/.test(cleaned)) {
-      return { error: "\u0643\u0648\u062F \u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u064A\u062C\u0628 \u0623\u0646 \u064A\u0643\u0648\u0646 \u062D\u0631\u0641\u0627\u064B \u0648\u0627\u062D\u062F\u0627\u064B \u0645\u062A\u0628\u0648\u0639\u0627\u064B \u0628\u0640 3 \u0623\u0631\u0642\u0627\u0645 (\u0645\u062B\u0627\u0644: X800)." };
+      return { error: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD9\u0160\xD9\u0192\xD9\u02C6\xD9\u2020 \xD8\xAD\xD8\xB1\xD9\x81\xD8\xA7\xD9\u2039 \xD9\u02C6\xD8\xA7\xD8\xAD\xD8\xAF\xD8\xA7\xD9\u2039 \xD9\u2026\xD8\xAA\xD8\xA8\xD9\u02C6\xD8\xB9\xD8\xA7\xD9\u2039 \xD8\xA8\xD9\u20AC 3 \xD8\xA3\xD8\xB1\xD9\u201A\xD8\xA7\xD9\u2026 (\xD9\u2026\xD8\xAB\xD8\xA7\xD9\u201E: X800)." };
     }
     nextTestCode = cleaned;
   }
   if (nextCode === nextMaintCode || nextCode === nextTestCode || nextMaintCode === nextTestCode) {
-    return { error: "\u064A\u062C\u0628 \u0623\u0646 \u062A\u0643\u0648\u0646 \u0623\u0643\u0648\u0627\u062F \u0627\u0644\u0641\u062A\u062D \u0627\u0644\u0633\u0631\u064A\u0639 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0648\u0627\u0644\u0635\u064A\u0627\u0646\u0629 \u0645\u062E\u062A\u0644\u0641\u0629 \u0639\u0646 \u0628\u0639\u0636\u0647\u0627." };
+    return { error: "\xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD8\xAA\xD9\u0192\xD9\u02C6\xD9\u2020 \xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB5\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA9 \xD9\u2026\xD8\xAE\xD8\xAA\xD9\u201E\xD9\x81\xD8\xA9 \xD8\xB9\xD9\u2020 \xD8\xA8\xD8\xB9\xD8\xB6\xD9\u2021\xD8\xA7." };
   }
   s.quickUnlock = {
     code: nextCode,
@@ -13165,7 +13165,7 @@ function getDefaultAllowedFeaturesForTempRole(role, passMode) {
 }
 function createExpiringTestAccessAccount(params) {
   if (!["super_admin", "admin", "branch_manager"].includes(params.actor.role)) {
-    return { error: "\u0625\u0646\u0634\u0627\u0621 \u062A\u0635\u0627\u0631\u064A\u062D \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A\u0629 \u0645\u0642\u062A\u0635\u0631 \u0639\u0644\u0649 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0641\u0642\u0637." };
+    return { error: "\xD8\xA5\xD9\u2020\xD8\xB4\xD8\xA7\xD8\xA1 \xD8\xAA\xD8\xB5\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA\xD8\xA9 \xD9\u2026\xD9\u201A\xD8\xAA\xD8\xB5\xD8\xB1 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9 \xD9\x81\xD9\u201A\xD8\xB7." };
   }
   const s = loadStore();
   const now = Date.now();
@@ -13176,13 +13176,13 @@ function createExpiringTestAccessAccount(params) {
   const ttlMin = Math.max(5, Math.min(10080, Number(params.expiresInMinutes) || (passMode === "one_lecture" ? 180 : 180)));
   const code = generateShortTempCode(roleType, passMode, s.testAccessAccounts, params.forbiddenCodes);
   const requireAdminApproval = Boolean(params.requireAdminApproval);
-  const roleLabel = TEMP_ROLE_AR_LABEL[roleType] || "\u062F\u062E\u0648\u0644 \u0645\u0624\u0642\u062A";
+  const roleLabel = TEMP_ROLE_AR_LABEL[roleType] || "\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA";
   const autoContextLabel = params.groupName || params.lectureTitle || params.branchName || params.branchId;
   const account = {
     id: `tst-${now}-${crypto7.randomBytes(2).toString("hex")}`,
     code,
     label: String(
-      params.label || (autoContextLabel ? `${roleLabel} \u2014 ${autoContextLabel}` : roleLabel)
+      params.label || (autoContextLabel ? `${roleLabel} \xE2\u20AC\u201D ${autoContextLabel}` : roleLabel)
     ).trim(),
     roleType,
     passMode,
@@ -13332,7 +13332,7 @@ function revokeTestAccessAccount(idOrCode) {
   return toggleTemporaryAccessStatus(idOrCode, "revoked");
 }
 function normalizeTempDigits(raw) {
-  return String(raw || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  return String(raw || "").replace(/[Ù -Ù©]/g, (d) => String("\xD9\xA0\xD9\xA1\xD9\xA2\xD9\xA3\xD9\xA4\xD9\xA5\xD9\xA6\xD9\xA7\xD9\xA8\xD9\xA9".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\xDB\xB0\xDB\xB1\xDB\xB2\xDB\xB3\xDB\xB4\xDB\xB5\xDB\xB6\xDB\xB7\xDB\xB8\xDB\xB9".indexOf(d))).trim();
 }
 function normalizeTempPhone(raw) {
   const digits = normalizeTempDigits(raw).replace(/[^0-9]/g, "");
@@ -13396,7 +13396,7 @@ function verifyTemporaryAccessCode(code, opts = {}) {
   const needle = normalizeTempDigits(code).toUpperCase();
   if (!isTempCodeSyntax(needle)) return { valid: false };
   const found = s.testAccessAccounts.find((a) => a.code.toUpperCase() === needle);
-  if (!found) return { valid: false, reason: "\u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." };
+  if (!found) return { valid: false, reason: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." };
   if (!found.roleType) found.roleType = "student";
   if (!found.passMode) found.passMode = "standard_trial";
   if (!found.approvalStatus) found.approvalStatus = "approved";
@@ -13404,7 +13404,7 @@ function verifyTemporaryAccessCode(code, opts = {}) {
     return {
       valid: false,
       account: found,
-      reason: `\u062A\u0645\u062A \u062A\u0631\u0642\u064A\u0629 \u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0625\u0644\u0649 \u0643\u0648\u062F \u0637\u0627\u0644\u0628 \u062F\u0627\u0626\u0645 (${found.promotedStudentCode || "\u062B\u0627\u0628\u062A"}) \u2014 \u064A\u0631\u062C\u0649 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u0627\u0644\u0643\u0648\u062F \u0627\u0644\u062B\u0627\u0628\u062A \u0627\u0644\u062C\u062F\u064A\u062F.`
+      reason: `\xD8\xAA\xD9\u2026\xD8\xAA \xD8\xAA\xD8\xB1\xD9\u201A\xD9\u0160\xD8\xA9 \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA5\xD9\u201E\xD9\u2030 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 (${found.promotedStudentCode || "\xD8\xAB\xD8\xA7\xD8\xA8\xD8\xAA"}) \xE2\u20AC\u201D \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD8\xA8\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF.`
     };
   }
   if (opts.expectedRole && found.roleType !== opts.expectedRole) {
@@ -13412,37 +13412,37 @@ function verifyTemporaryAccessCode(code, opts = {}) {
     if (!labCompat) {
       return {
         valid: false,
-        reason: `\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0645\u062E\u0635\u0635 \u0644\u062F\u0648\u0631 (${TEMP_ROLE_AR_LABEL[found.roleType] || found.roleType}) \u0648\u0644\u0627 \u064A\u064F\u0633\u0645\u062D \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0647 \u0647\u0646\u0627.`
+        reason: `\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5 \xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1 (${TEMP_ROLE_AR_LABEL[found.roleType] || found.roleType}) \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\x8F\xD8\xB3\xD9\u2026\xD8\xAD \xD8\xA8\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD8\xA7\xD9\u2026\xD9\u2021 \xD9\u2021\xD9\u2020\xD8\xA7.`
       };
     }
   }
-  if (found.status === "revoked") return { valid: false, reason: "\u062A\u0645 \u0625\u0644\u063A\u0627\u0621 \u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629." };
-  if (found.status === "disabled") return { valid: false, reason: "\u062A\u0645 \u0625\u064A\u0642\u0627\u0641 \u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A \u0645\u0624\u0642\u062A\u0627\u064B \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629." };
+  if (found.status === "revoked") return { valid: false, reason: "\xD8\xAA\xD9\u2026 \xD8\xA5\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xA1 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9." };
+  if (found.status === "disabled") return { valid: false, reason: "\xD8\xAA\xD9\u2026 \xD8\xA5\xD9\u0160\xD9\u201A\xD8\xA7\xD9\x81 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA\xD8\xA7\xD9\u2039 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9." };
   if (found.approvalStatus === "pending" || found.status === "pending_approval") {
-    return { valid: false, reason: "\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0633\u0628\u0642\u0629 \u0642\u0628\u0644 \u0627\u0644\u062A\u0641\u0639\u064A\u0644." };
+    return { valid: false, reason: "\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA8\xD8\xA7\xD9\u2020\xD8\xAA\xD8\xB8\xD8\xA7\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xA7\xD9\x81\xD9\u201A\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xA8\xD9\u201A\xD8\xA9 \xD9\u201A\xD8\xA8\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAA\xD9\x81\xD8\xB9\xD9\u0160\xD9\u201E." };
   }
   if (found.approvalStatus === "rejected") {
-    return { valid: false, reason: "\u062A\u0645 \u0631\u0641\u0636 \u0637\u0644\u0628 \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0633\u0628\u0642 \u0644\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D." };
+    return { valid: false, reason: "\xD8\xAA\xD9\u2026 \xD8\xB1\xD9\x81\xD8\xB6 \xD8\xB7\xD9\u201E\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xA8\xD9\u201A \xD9\u201E\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD." };
   }
   if (new Date(found.expiresAt).getTime() < Date.now()) {
     found.status = "expired";
     persistStore();
-    return { valid: false, reason: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A." };
+    return { valid: false, reason: "\xD8\xA7\xD9\u2020\xD8\xAA\xD9\u2021\xD8\xAA \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA." };
   }
   if (opts.expectedBranchId && found.branchId && opts.expectedBranchId !== "all" && found.branchId !== opts.expectedBranchId) {
-    return { valid: false, reason: `\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0645\u0642\u064A\u062F \u0628\u0627\u0644\u0641\u0631\u0639 (${found.branchName || found.branchId}) \u0641\u0642\u0637.` };
+    return { valid: false, reason: `\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD9\u2026\xD9\u201A\xD9\u0160\xD8\xAF \xD8\xA8\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 (${found.branchName || found.branchId}) \xD9\x81\xD9\u201A\xD8\xB7.` };
   }
   if (opts.expectedGroupId && found.groupId && found.groupId !== opts.expectedGroupId) {
-    return { valid: false, reason: `\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0645\u0642\u064A\u062F \u0628\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 (${found.groupName || found.groupId}) \u0641\u0642\u0637.` };
+    return { valid: false, reason: `\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD9\u2026\xD9\u201A\xD9\u0160\xD8\xAF \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 (${found.groupName || found.groupId}) \xD9\x81\xD9\u201A\xD8\xB7.` };
   }
   if (opts.expectedLectureId && found.lectureId && found.lectureId !== opts.expectedLectureId) {
-    return { valid: false, reason: `\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0645\u0642\u064A\u062F \u0628\u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 (${found.lectureTitle || found.lectureId}) \u0641\u0642\u0637.` };
+    return { valid: false, reason: `\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD9\u2026\xD9\u201A\xD9\u0160\xD8\xAF \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB6\xD8\xB1\xD8\xA9 (${found.lectureTitle || found.lectureId}) \xD9\x81\xD9\u201A\xD8\xB7.` };
   }
   if (found.maxUses && found.usageCount >= found.maxUses) {
-    return { valid: false, reason: "\u062A\u0645 \u0627\u0633\u062A\u0646\u0641\u0627\u062F \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0645\u0624\u0642\u062A." };
+    return { valid: false, reason: "\xD8\xAA\xD9\u2026 \xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2020\xD9\x81\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u201A\xD8\xB5\xD9\u2030 \xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD8\xA7\xD9\u2026 \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA." };
   }
   if (found.singleSession && found.activeSessionId && opts.sessionId && found.activeSessionId !== opts.sessionId) {
-    return { valid: false, reason: "\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0645\u0641\u062A\u0648\u062D \u062D\u0627\u0644\u064A\u0627\u064B \u0639\u0644\u0649 \u062C\u0647\u0627\u0632 \u0622\u062E\u0631." };
+    return { valid: false, reason: "\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD9\u2026\xD9\x81\xD8\xAA\xD9\u02C6\xD8\xAD \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xA2\xD8\xAE\xD8\xB1." };
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   found.usageCount += 1;
@@ -13519,7 +13519,7 @@ function reconcileEntitySync(input) {
       const newAmt = Number(input.payload?.amount);
       if (oldAmt !== newAmt || collision.payload?.date !== input.payload?.date) {
         isConflict = true;
-        reason = "\u062A\u0639\u0627\u0631\u0636 \u0645\u0627\u0644\u064A: \u0633\u062C\u0644 \u062F\u0641\u0639 \u0628\u0646\u0641\u0633 \u0627\u0644\u0645\u0631\u062C\u0639 \u0628\u0645\u0628\u0644\u063A \u0623\u0648 \u062A\u0627\u0631\u064A\u062E \u0645\u062E\u062A\u0644\u0641 \u2014 \u0645\u064F\u0646\u0639 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0641\u0648\u0642\u064A\u0629 \u0627\u0644\u0635\u0627\u0645\u062A\u0629 \u0648\u062D\u064F\u0648\u0651\u0644 \u0644\u0644\u0645\u0631\u0627\u062C\u0639\u0629 \u0627\u0644\u064A\u062F\u0648\u064A\u0629.";
+        reason = "\xD8\xAA\xD8\xB9\xD8\xA7\xD8\xB1\xD8\xB6 \xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160: \xD8\xB3\xD8\xAC\xD9\u201E \xD8\xAF\xD9\x81\xD8\xB9 \xD8\xA8\xD9\u2020\xD9\x81\xD8\xB3 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAC\xD8\xB9 \xD8\xA8\xD9\u2026\xD8\xA8\xD9\u201E\xD8\xBA \xD8\xA3\xD9\u02C6 \xD8\xAA\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAE \xD9\u2026\xD8\xAE\xD8\xAA\xD9\u201E\xD9\x81 \xE2\u20AC\u201D \xD9\u2026\xD9\x8F\xD9\u2020\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\x81\xD9\u02C6\xD9\u201A\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB5\xD8\xA7\xD9\u2026\xD8\xAA\xD8\xA9 \xD9\u02C6\xD8\xAD\xD9\x8F\xD9\u02C6\xD9\u2018\xD9\u201E \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAC\xD8\xB9\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u0160\xD8\xAF\xD9\u02C6\xD9\u0160\xD8\xA9.";
       }
     } else if (input.entityType === "grade" || input.entityType === "exam") {
       policyApplied = "grade_preserve_highest_or_review";
@@ -13527,13 +13527,13 @@ function reconcileEntitySync(input) {
       const newScore = Number(input.payload?.score ?? input.payload?.percentage ?? 0);
       if (Math.abs(oldScore - newScore) > 1e-3) {
         isConflict = true;
-        reason = `\u062A\u0639\u0627\u0631\u0636 \u062F\u0631\u062C\u0627\u062A/\u0627\u062E\u062A\u0628\u0627\u0631: \u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0645\u0633\u062C\u0644\u0629 (${oldScore}) \u062A\u062E\u062A\u0644\u0641 \u0639\u0646 \u0627\u0644\u0648\u0627\u0631\u062F\u0629 (${newScore}) \u2014 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u0645\u062F\u0631\u0628.`;
+        reason = `\xD8\xAA\xD8\xB9\xD8\xA7\xD8\xB1\xD8\xB6 \xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA7\xD8\xAA/\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1: \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E\xD8\xA9 (${oldScore}) \xD8\xAA\xD8\xAE\xD8\xAA\xD9\u201E\xD9\x81 \xD8\xB9\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xB1\xD8\xAF\xD8\xA9 (${newScore}) \xE2\u20AC\u201D \xD8\xA8\xD8\xA7\xD9\u2020\xD8\xAA\xD8\xB8\xD8\xA7\xD8\xB1 \xD8\xA7\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8.`;
       }
     } else if (input.entityType === "submission" || input.entityType === "homework") {
       policyApplied = "submission_version_preserve";
       if (collision.payload?.sha256 && input.payload?.sha256 && collision.payload.sha256 !== input.payload.sha256) {
         isConflict = true;
-        reason = "\u062A\u0639\u0627\u0631\u0636 \u062A\u0633\u0644\u064A\u0645 \u0645\u0644\u0641: \u064A\u0648\u062C\u062F \u0645\u0644\u0641 \u0633\u0627\u0628\u0642 \u0628\u0628\u0635\u0645\u0629 \u0645\u062E\u062A\u0644\u0641\u0629 \u2014 \u064A\u0631\u062C\u0649 \u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0627\u0644\u0646\u0633\u062E\u062A\u064A\u0646 \u0623\u0648 \u0627\u0633\u062A\u0628\u062F\u0627\u0644 \u0627\u0644\u0646\u0633\u062E\u0629.";
+        reason = "\xD8\xAA\xD8\xB9\xD8\xA7\xD8\xB1\xD8\xB6 \xD8\xAA\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026 \xD9\u2026\xD9\u201E\xD9\x81: \xD9\u0160\xD9\u02C6\xD8\xAC\xD8\xAF \xD9\u2026\xD9\u201E\xD9\x81 \xD8\xB3\xD8\xA7\xD8\xA8\xD9\u201A \xD8\xA8\xD8\xA8\xD8\xB5\xD9\u2026\xD8\xA9 \xD9\u2026\xD8\xAE\xD8\xAA\xD9\u201E\xD9\x81\xD8\xA9 \xE2\u20AC\u201D \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA7\xD8\xAE\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAD\xD8\xAA\xD9\x81\xD8\xA7\xD8\xB8 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB3\xD8\xAE\xD8\xAA\xD9\u0160\xD9\u2020 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD8\xB3\xD8\xAA\xD8\xA8\xD8\xAF\xD8\xA7\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB3\xD8\xAE\xD8\xA9.";
       }
     } else if (input.entityType === "attendance") {
       policyApplied = "attendance_idempotent_union";
@@ -13689,7 +13689,7 @@ function getSigningKey() {
     if (hubState) hubState.hubSigningSecret = generated;
     return generated;
   } catch {
-    console.error("[LabAgentHub] LAB_COMMAND_SIGNING_SECRET is not configured and no writable data dir exists \u2014 using an ephemeral per-process signing key. Set LAB_COMMAND_SIGNING_SECRET in the environment.");
+    console.error("[LabAgentHub] LAB_COMMAND_SIGNING_SECRET is not configured and no writable data dir exists \xE2\u20AC\u201D using an ephemeral per-process signing key. Set LAB_COMMAND_SIGNING_SECRET in the environment.");
     const ephemeral = crypto8.randomBytes(48).toString("hex");
     if (hubState && !hubState.hubSigningSecret) hubState.hubSigningSecret = ephemeral;
     return hubState?.hubSigningSecret || ephemeral;
@@ -13959,7 +13959,7 @@ function registerLabAgentDevice(params) {
       status: "denied",
       details: branchCheck.reason || "Branch key mismatch"
     });
-    return { error: branchCheck.reason || "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0641\u0631\u0639 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D", statusCode: 403 };
+    return { error: branchCheck.reason || "\xD9\u2026\xD9\x81\xD8\xAA\xD8\xA7\xD8\xAD \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD", statusCode: 403 };
   }
   const h = loadHub();
   const cleanLab = String(params.labName || "LAB1").replace(/[^A-Za-z0-9_-]/g, "").toUpperCase() || "LAB1";
@@ -13969,7 +13969,7 @@ function registerLabAgentDevice(params) {
   );
   if (existingByName && existingByName.branchId && existingByName.branchId !== params.branchId) {
     return {
-      error: `403 Forbidden: \u0645\u0639\u0631\u0641 \u0627\u0644\u062C\u0647\u0627\u0632 (${existingByName.deviceId}) \u0645\u0633\u062C\u0644 \u0644\u0641\u0631\u0639 \u0622\u062E\u0631 (${existingByName.branchId}) \u0648\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0647 \u0647\u0646\u0627.`,
+      error: `403 Forbidden: \xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 (${existingByName.deviceId}) \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA2\xD8\xAE\xD8\xB1 (${existingByName.branchId}) \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020 \xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD8\xA7\xD9\u2026\xD9\u2021 \xD9\u2021\xD9\u2020\xD8\xA7.`,
       statusCode: 403
     };
   }
@@ -13982,7 +13982,7 @@ function registerLabAgentDevice(params) {
     labSeatLabel: params.labSeatLabel || existingByName?.labSeatLabel || cleanMachine,
     branchId: params.branchId,
     branchName: params.branchName || existingByName?.branchName,
-    labName: params.labName || "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+    labName: params.labName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
     macAddress: params.macAddress || existingByName?.macAddress,
     ipAddress: params.ipAddress || existingByName?.ipAddress,
     osVersion: params.osVersion || existingByName?.osVersion || "Windows 10/11 x64",
@@ -14050,7 +14050,7 @@ async function autoEnrollLabAgentDevice(params) {
       params.isPrivateLanRequest && normMac && existing.macAddress && existing.macAddress.toLowerCase() === normMac
     );
     if (!params.isAuthorizedStaff && !validBranchKey && !sameMacOnTrustedLan) {
-      const authErr = new Error("\u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632 \u0645\u0633\u062C\u0644 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u064A\u0644\u0632\u0645 \u062A\u0642\u062F\u064A\u0645 \u0631\u0645\u0632 \u0627\u0644\u062C\u0647\u0627\u0632 \u0627\u0644\u062D\u0627\u0644\u064A \u0623\u0648 \u0645\u0641\u062A\u0627\u062D \u0625\u0642\u0631\u0627\u0646 \u0627\u0644\u0641\u0631\u0639 \u0644\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0631\u0628\u0637.");
+      const authErr = new Error("\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD9\u2026\xD8\xB3\xD8\xA8\xD9\u201A\xD8\xA7\xD9\u2039 \xE2\u20AC\u201D \xD9\u0160\xD9\u201E\xD8\xB2\xD9\u2026 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD9\u2026 \xD8\xB1\xD9\u2026\xD8\xB2 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160 \xD8\xA3\xD9\u02C6 \xD9\u2026\xD9\x81\xD8\xAA\xD8\xA7\xD8\xAD \xD8\xA5\xD9\u201A\xD8\xB1\xD8\xA7\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD9\u201E\xD8\xA5\xD8\xB9\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA8\xD8\xB7.");
       authErr.statusCode = 403;
       throw authErr;
     }
@@ -14062,8 +14062,8 @@ async function autoEnrollLabAgentDevice(params) {
     machineName: existing?.machineName || cleanMachine,
     labSeatLabel: existing?.labSeatLabel || cleanMachine,
     branchId: existing?.branchId || params.branchId || "branch-1",
-    branchName: existing?.branchName || params.branchName || "\u0627\u0644\u0641\u0631\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
-    labName: existing?.labName || params.labName || "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+    branchName: existing?.branchName || params.branchName || "\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
+    labName: existing?.labName || params.labName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
     macAddress: params.macAddress || existing?.macAddress || "",
     ipAddress: params.ipAddress || existing?.ipAddress || "",
     osVersion: params.osVersion || existing?.osVersion || "Windows 10/11 x64",
@@ -14187,9 +14187,9 @@ function clearLabAgentStudents(opts) {
     enqueueSignedLabCommand({
       deviceId: dId,
       type: "sign_out_student",
-      payload: { reason: "\u062A\u0645 \u062A\u0641\u0631\u064A\u063A \u0627\u0644\u0645\u0639\u0645\u0644 \u0628\u0648\u0627\u0633\u0637\u0629 \u0627\u0644\u0645\u062F\u0631\u0628", windowsLogoff: false, resetTs },
+      payload: { reason: "\xD8\xAA\xD9\u2026 \xD8\xAA\xD9\x81\xD8\xB1\xD9\u0160\xD8\xBA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xB3\xD8\xB7\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8", windowsLogoff: false, resetTs },
       idempotencyKey: `reset_lab:${dId}:${resetTs}`,
-      actor: opts?.actor || { id: "admin", name: "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0639\u0645\u0644", role: "admin" }
+      actor: opts?.actor || { id: "admin", name: "\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E", role: "admin" }
     });
   }
   persistHub(true);
@@ -14405,7 +14405,7 @@ function enqueueSignedLabCommand(params) {
   const h = loadHub();
   const dev = h.devices[params.deviceId];
   if (!dev || dev.status === "revoked") {
-    return { error: "\u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0645\u0633\u062C\u0644 \u0623\u0648 \u062A\u0645 \u0625\u0644\u063A\u0627\u0621 \u062A\u0633\u062C\u064A\u0644\u0647" };
+    return { error: "\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD8\xA3\xD9\u02C6 \xD8\xAA\xD9\u2026 \xD8\xA5\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xA1 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E\xD9\u2021" };
   }
   const idempotencyKey = params.idempotencyKey || `cmd:${params.deviceId}:${params.type}:${Math.floor(Date.now() / 3e3)}`;
   const existing = h.commands.find(
@@ -14470,12 +14470,12 @@ function enqueueSignedLabCommand(params) {
 function acknowledgeLabCommandExecution(deviceId, commandId, ack) {
   const h = loadHub();
   const cmd = h.commands.find((c) => c.commandId === commandId && c.deviceId === deviceId);
-  if (!cmd) return { error: "\u0627\u0644\u0623\u0645\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0644\u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632" };
+  if (!cmd) return { error: "\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2026\xD8\xB1 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF \xD9\u201E\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2" };
   if (cmd.status === "executed" || cmd.status === "failed" || cmd.status === "rejected") {
     return cmd;
   }
   if (ack.nonce && ack.nonce !== cmd.nonce) {
-    return { error: "Nonce \u063A\u064A\u0631 \u0645\u0637\u0627\u0628\u0642 \u2014 \u062A\u0645 \u0631\u0641\u0636 \u0627\u0644\u062A\u0623\u0643\u064A\u062F \u0644\u0645\u0646\u0639 Replay Attack" };
+    return { error: "Nonce \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xE2\u20AC\u201D \xD8\xAA\xD9\u2026 \xD8\xB1\xD9\x81\xD8\xB6 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xA3\xD9\u0192\xD9\u0160\xD8\xAF \xD9\u201E\xD9\u2026\xD9\u2020\xD8\xB9 Replay Attack" };
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   cmd.status = ack.status;
@@ -14553,18 +14553,18 @@ function readPackageVersionSafe(relPath, fallback) {
 var CANONICAL_APP_DEFS = {
   nagah: {
     product: "Nagah",
-    productAr: "\u0646\u062C\u0627\u062D",
-    subtitleAr: "\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0643\u0627\u0645\u0644 \u0644\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u2014 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0641\u0631\u0648\u0639 \u0648\u0627\u0644\u0645\u0627\u0644\u064A\u0629 \u0648\u0633\u064A\u0631\u0641\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0645\u062D\u0644\u064A LAN \u0648\u0627\u0644\u0633\u062D\u0627\u0628\u0629",
-    shortcutName: "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-    triggerLocation: "\u0634\u0639\u0627\u0631 \u0635\u0641\u062D\u0629 \u062A\u0633\u062C\u064A\u0644 \u062F\u062E\u0648\u0644 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 (5 \u0636\u063A\u0637\u0627\u062A \u0645\u062A\u062A\u0627\u0644\u064A\u0629 \u0628\u0639\u062F \u0625\u062F\u062E\u0627\u0644 \u0631\u0645\u0632 \u0627\u0644\u0625\u062F\u0627\u0631\u0629)",
+    productAr: "\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD",
+    subtitleAr: "\xD8\xAA\xD8\xB7\xD8\xA8\xD9\u0160\xD9\u201A \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E \xD9\u201E\xD9\u201E\xD9\u02C6\xD9\u0160\xD9\u2020\xD8\xAF\xD9\u02C6\xD8\xB2 \xE2\u20AC\u201D \xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD9\u02C6\xD8\xB9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 \xD9\u02C6\xD8\xB3\xD9\u0160\xD8\xB1\xD9\x81\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 LAN \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD8\xA9",
+    shortcutName: "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA",
+    triggerLocation: "\xD8\xB4\xD8\xB9\xD8\xA7\xD8\xB1 \xD8\xB5\xD9\x81\xD8\xAD\xD8\xA9 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 (5 \xD8\xB6\xD8\xBA\xD8\xB7\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xAA\xD8\xAA\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 \xD8\xA8\xD8\xB9\xD8\xAF \xD8\xA5\xD8\xAF\xD8\xAE\xD8\xA7\xD9\u201E \xD8\xB1\xD9\u2026\xD8\xB2 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9)",
     filePrefix: "Nagah-Setup",
     legacyPrefixes: ["Nagah-Admin-Desktop-Setup"],
     packageJsonRel: "desktop/package.json",
     defaultVersion: "1.2.0",
     notesAr: [
-      "\u0644\u0648\u062D\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0643\u0627\u0645\u0644\u0629 \u0645\u0639 \u0623\u0648\u0636\u0627\u0639 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0645\u062D\u0644\u064A LAN \u0648\u0627\u0644\u0633\u062D\u0627\u0628\u064A \u0648\u0627\u0644\u0645\u0632\u062F\u0648\u062C Hybrid",
-      "\u062D\u0641\u0638 \u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062D\u0644\u064A\u0629 \u0641\u064A \u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u062F\u0627\u0626\u0645 \u0645\u0639 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u062A\u062D\u062F\u064A\u062B",
-      "\u062A\u0634\u063A\u064A\u0644 \u0648\u0625\u062F\u0627\u0631\u0629 \u0628\u0648\u0627\u0628\u0627\u062A \u0627\u0644\u0641\u0631\u0648\u0639 \u0648\u0633\u064A\u0631\u0641\u0631 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0645\u062D\u0644\u064A \u0648\u0645\u062A\u0627\u0628\u0639\u0629 \u0623\u0633\u0637\u0648\u0644 \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0648\u0627\u0644\u062A\u062D\u062F\u064A\u062B\u0627\u062A"
+      "\xD9\u201E\xD9\u02C6\xD8\xAD\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E\xD8\xA9 \xD9\u2026\xD8\xB9 \xD8\xA3\xD9\u02C6\xD8\xB6\xD8\xA7\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB4\xD8\xBA\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 LAN \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD9\u0160 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB2\xD8\xAF\xD9\u02C6\xD8\xAC Hybrid",
+      "\xD8\xAD\xD9\x81\xD8\xB8 \xD9\u201A\xD9\u02C6\xD8\xA7\xD8\xB9\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160\xD8\xA9 \xD9\x81\xD9\u0160 \xD9\u2026\xD8\xAC\xD9\u201E\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 \xD9\u2026\xD8\xB9 \xD9\u2020\xD8\xB3\xD8\xAE\xD8\xA9 \xD8\xA7\xD8\xAD\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB7\xD9\u0160\xD8\xA9 \xD9\u201A\xD8\xA8\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAB",
+      "\xD8\xAA\xD8\xB4\xD8\xBA\xD9\u0160\xD9\u201E \xD9\u02C6\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD9\u02C6\xD8\xB9 \xD9\u02C6\xD8\xB3\xD9\u0160\xD8\xB1\xD9\x81\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 \xD9\u02C6\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xB9\xD8\xA9 \xD8\xA3\xD8\xB3\xD8\xB7\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAB\xD8\xA7\xD8\xAA"
     ],
     notesEn: [
       "Full Nagah Admin desktop app with Local LAN, Cloud, and Hybrid DUAL modes",
@@ -14580,18 +14580,18 @@ var CANONICAL_APP_DEFS = {
   },
   nagah_lab: {
     product: "Nagah Lab",
-    productAr: "\u0646\u062C\u0627\u062D \u0644\u0627\u0628",
-    subtitleAr: "\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0637\u0644\u0627\u0628 \u2014 \u0627\u0644\u0631\u0628\u0637 \u0628\u0627\u0644\u0641\u0631\u0639 \u0648\u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u062D\u0644\u064A \u0648\u0645\u0633\u0627\u062D\u0629 \u0627\u0644\u0639\u0645\u0644 \u0648\u0627\u0644\u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0622\u0645\u0646",
-    shortcutName: "\u0646\u062C\u0627\u062D \u0644\u0627\u0628",
-    triggerLocation: "\u0634\u0639\u0627\u0631 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0637\u0644\u0627\u0628 (/lab)",
+    productAr: "\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD8\xA7\xD8\xA8",
+    subtitleAr: "\xD8\xAA\xD8\xB7\xD8\xA8\xD9\u0160\xD9\u201A \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xE2\u20AC\u201D \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA8\xD8\xB7 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 \xD9\u02C6\xD9\u2026\xD8\xB3\xD8\xA7\xD8\xAD\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xA2\xD9\u2026\xD9\u2020",
+    shortcutName: "\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD8\xA7\xD8\xA8",
+    triggerLocation: "\xD8\xB4\xD8\xB9\xD8\xA7\xD8\xB1 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 (/lab)",
     filePrefix: "Nagah-Lab-Setup",
     legacyPrefixes: ["Nagah-Student-Companion-Setup", "Nagah-Lab-Agent-Setup"],
     packageJsonRel: "windows-lab-agent/package.json",
     defaultVersion: "1.4.0",
     notesAr: [
-      "\u0634\u0627\u0634\u0629 \u0637\u0627\u0644\u0628 \u0645\u062E\u0635\u0635\u0629 \u0644\u0644\u0645\u0639\u0645\u0644 \u0645\u0639 \u062F\u0639\u0645 \u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0639\u0627\u062F\u064A \u0648\u0643\u0648\u062F \u0627\u0644\u0645\u062D\u0627\u0636\u0631\u0629 \u0627\u0644\u0648\u0627\u062D\u062F\u0629 \u0648\u062D\u0633\u0627\u0628 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0645\u0624\u0642\u062A",
-      "\u0645\u0632\u0627\u0645\u0646\u0629 \u0630\u0643\u064A\u0629 \u0644\u0644\u0645\u0646\u0627\u0647\u062C \u0648\u0627\u0644\u062A\u062F\u0631\u064A\u0628\u0627\u062A \u0648\u0627\u0644\u062A\u0633\u0644\u064A\u0645\u0627\u062A \u0645\u0639 \u0639\u0645\u0644 \u0628\u062F\u0648\u0646 \u0625\u0646\u062A\u0631\u0646\u062A \u062F\u0627\u062E\u0644 \u0627\u0644\u0634\u0628\u0643\u0629 \u0627\u0644\u0645\u062D\u0644\u064A\u0629",
-      "\u0628\u062B \u0634\u0627\u0634\u0629 \u0627\u0644\u0645\u062F\u0631\u0628\u060C \u0625\u0631\u0633\u0627\u0644 \u0648\u0627\u0633\u062A\u0644\u0627\u0645 \u0627\u0644\u0645\u0644\u0641\u0627\u062A\u060C \u0642\u0641\u0644 \u0627\u0644\u062A\u0631\u0643\u064A\u0632\u060C \u0648\u062A\u062D\u062F\u064A\u062B \u062A\u0644\u0642\u0627\u0626\u064A \u0635\u0627\u0645\u062A \u0642\u0627\u0628\u0644 \u0644\u0644\u0627\u0633\u062A\u0643\u0645\u0627\u0644 \u0648\u0627\u0644\u062A\u0631\u0627\u062C\u0639"
+      "\xD8\xB4\xD8\xA7\xD8\xB4\xD8\xA9 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5\xD8\xA9 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u2026\xD8\xB9 \xD8\xAF\xD8\xB9\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xA7\xD8\xAF\xD9\u0160 \xD9\u02C6\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAD\xD8\xAF\xD8\xA9 \xD9\u02C6\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA",
+      "\xD9\u2026\xD8\xB2\xD8\xA7\xD9\u2026\xD9\u2020\xD8\xA9 \xD8\xB0\xD9\u0192\xD9\u0160\xD8\xA9 \xD9\u201E\xD9\u201E\xD9\u2026\xD9\u2020\xD8\xA7\xD9\u2021\xD8\xAC \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xB9 \xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA8\xD8\xAF\xD9\u02C6\xD9\u2020 \xD8\xA5\xD9\u2020\xD8\xAA\xD8\xB1\xD9\u2020\xD8\xAA \xD8\xAF\xD8\xA7\xD8\xAE\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB4\xD8\xA8\xD9\u0192\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160\xD8\xA9",
+      "\xD8\xA8\xD8\xAB \xD8\xB4\xD8\xA7\xD8\xB4\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8\xD8\u0152 \xD8\xA5\xD8\xB1\xD8\xB3\xD8\xA7\xD9\u201E \xD9\u02C6\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u201E\xD8\xA7\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u201E\xD9\x81\xD8\xA7\xD8\xAA\xD8\u0152 \xD9\u201A\xD9\x81\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB1\xD9\u0192\xD9\u0160\xD8\xB2\xD8\u0152 \xD9\u02C6\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAB \xD8\xAA\xD9\u201E\xD9\u201A\xD8\xA7\xD8\xA6\xD9\u0160 \xD8\xB5\xD8\xA7\xD9\u2026\xD8\xAA \xD9\u201A\xD8\xA7\xD8\xA8\xD9\u201E \xD9\u201E\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u0192\xD9\u2026\xD8\xA7\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB1\xD8\xA7\xD8\xAC\xD8\xB9"
     ],
     notesEn: [
       "Dedicated Student & Lab Desktop shell with branch/seat binding and session login",
@@ -14599,7 +14599,7 @@ var CANONICAL_APP_DEFS = {
       "Screen broadcast, file distribution/collection, focus lock, and SHA-256 auto-update"
     ],
     components: [
-      "NagahLabService (Background IPC \u2014 Never closes student files on stop)",
+      "NagahLabService (Background IPC \xE2\u20AC\u201D Never closes student files on stop)",
       "Nagah Lab Student Shell + Focus Lock & Broadcast Viewer",
       "Nagah Local Workspace (Nagah/) & Offline Sync Queue",
       "NagahUpdateManager (Resumable SHA-256 + Rollback)"
@@ -14607,18 +14607,18 @@ var CANONICAL_APP_DEFS = {
   },
   nagah_tr: {
     product: "Nagah TR",
-    productAr: "\u0646\u062C\u0627\u062D TR",
-    subtitleAr: "\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0648\u062D\u062F \u2014 \u0639\u0632\u0644 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0635\u0627\u0631\u0645 \u0645\u0646 \u0627\u0644\u062E\u0627\u062F\u0645 (\u0645\u062F\u0631\u0628 \xB7 \u0645\u062D\u0627\u0633\u0628 \xB7 \u0635\u0644\u0627\u062D\u064A\u0629 \u0645\u0632\u062F\u0648\u062C\u0629)",
-    shortcutName: "\u0646\u062C\u0627\u062D TR",
-    triggerLocation: "\u0634\u0639\u0627\u0631 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628\u064A\u0646 \u0648\u0627\u0644\u0645\u062D\u0627\u0633\u0628\u064A\u0646",
+    productAr: "\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD TR",
+    subtitleAr: "\xD8\xAA\xD8\xB7\xD8\xA8\xD9\u0160\xD9\u201A \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u02C6\xD8\xAD\xD8\xAF \xE2\u20AC\u201D \xD8\xB9\xD8\xB2\xD9\u201E \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA7\xD8\xAA \xD8\xB5\xD8\xA7\xD8\xB1\xD9\u2026 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD8\xAF\xD9\u2026 (\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xC2\xB7 \xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xC2\xB7 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xB2\xD8\xAF\xD9\u02C6\xD8\xAC\xD8\xA9)",
+    shortcutName: "\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD TR",
+    triggerLocation: "\xD8\xB4\xD8\xB9\xD8\xA7\xD8\xB1 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8\xD9\u0160\xD9\u2020 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8\xD9\u0160\xD9\u2020",
     filePrefix: "Nagah-TR-Setup",
     legacyPrefixes: ["Nagah-Teacher-Companion-Setup", "Nagah-Accountant-Desktop-Setup"],
     packageJsonRel: "windows-lab-agent/package.json",
     defaultVersion: "1.4.0",
     notesAr: [
-      "\u062A\u0637\u0628\u064A\u0642 \u0648\u064A\u0646\u062F\u0648\u0632 \u0648\u0627\u062D\u062F \u064A\u062C\u0645\u0639 \u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0645\u0639 \u062A\u062D\u0642\u0651\u0642 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0635\u0627\u0631\u0645 \u0645\u0646 \u0627\u0644\u0633\u064A\u0631\u0641\u0631",
-      "\u0634\u0631\u064A\u0637 \u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u0639\u0644\u0645 \u0627\u0644\u0639\u0627\u0626\u0645 + \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u062F\u0631\u062C\u0627\u062A \u0648\u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A \u0648\u0627\u0644\u062D\u0635\u0635 \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629",
-      "\u062A\u0628\u0648\u064A\u0628 \u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0639\u0632\u0648\u0644 \u0644\u0644\u062A\u062D\u0635\u064A\u0644 \u0648\u0627\u0644\u0625\u064A\u0635\u0627\u0644\u0627\u062A \u0648\u0627\u0644\u0645\u062A\u0623\u062E\u0631\u0627\u062A \u0648\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A \u0648\u062A\u0642\u0627\u0631\u064A\u0631 \u0627\u0644\u0641\u0631\u0639"
+      "\xD8\xAA\xD8\xB7\xD8\xA8\xD9\u0160\xD9\u201A \xD9\u02C6\xD9\u0160\xD9\u2020\xD8\xAF\xD9\u02C6\xD8\xB2 \xD9\u02C6\xD8\xA7\xD8\xAD\xD8\xAF \xD9\u0160\xD8\xAC\xD9\u2026\xD8\xB9 \xD8\xA3\xD8\xAF\xD9\u02C6\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u2026\xD8\xB9 \xD8\xAA\xD8\xAD\xD9\u201A\xD9\u2018\xD9\u201A \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA7\xD8\xAA \xD8\xB5\xD8\xA7\xD8\xB1\xD9\u2026 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xB3\xD9\u0160\xD8\xB1\xD9\x81\xD8\xB1",
+      "\xD8\xB4\xD8\xB1\xD9\u0160\xD8\xB7 \xD8\xA3\xD8\xAF\xD9\u02C6\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xA7\xD8\xA6\xD9\u2026 + \xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB5\xD8\xB5 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\x81\xD8\xA7\xD8\xB9\xD9\u201E\xD9\u0160\xD8\xA9",
+      "\xD8\xAA\xD8\xA8\xD9\u02C6\xD9\u0160\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xB2\xD9\u02C6\xD9\u201E \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAA\xD8\xA3\xD8\xAE\xD8\xB1\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB5\xD8\xB1\xD9\u02C6\xD9\x81\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xAA\xD9\u201A\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9"
     ],
     notesEn: [
       "Unified Trainer & Accountant Windows app with server-enforced RBAC boundary",
@@ -14628,7 +14628,7 @@ var CANONICAL_APP_DEFS = {
     components: [
       "Unified Role Router (Trainer / Accountant / Dual via Server Token)",
       "FloatingTeachingToolsOverlay + Live Lab Control Grid",
-      "Finance, Collection & Receipt Audit Workspace (\u0645\u062D\u0627\u0633\u0628)",
+      "Finance, Collection & Receipt Audit Workspace (\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8)",
       "NagahUpdateManager (Resumable SHA-256 + Rollback)"
     ]
   }
@@ -15331,7 +15331,7 @@ function applyRevisionStudentAction(event, rawData = {}, fallback) {
     if (!revisionRoom.isActive) return sanitizeRevisionStateForRole("student");
     const fromCode = String(data.studentCode || fallback?.studentCode || "GUEST").trim().toUpperCase();
     const fromName = String(data.studentName || fallback?.studentName || fromCode).trim().slice(0, 60);
-    const emoji = String(data.emoji || "\u{1F44D}").slice(0, 8);
+    const emoji = String(data.emoji || "\xF0\u0178\u2018\x8D").slice(0, 8);
     const rawGift = Number(data.giftPoints || 0);
     let giftPoints = rawGift === 1 || rawGift === 2 ? rawGift : void 0;
     const alreadySentFromSender = revisionRoom.cheers.some((c) => c.fromCode === fromCode);
@@ -15491,7 +15491,7 @@ function syncPendingScreenRequestsFromCloud(cloudRequests) {
     const existing = labPendingScreenRequests.get(code);
     if (!existing || reqTs > existing.requestedAt) {
       labPendingScreenRequests.set(code, {
-        trainerName: String(req.trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628").trim().slice(0, 60),
+        trainerName: String(req.trainerName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8").trim().slice(0, 60),
         requestedAt: reqTs
       });
     }
@@ -15534,10 +15534,10 @@ async function stopStudentScreenHttpAsync(studentCode) {
   }
   return existed;
 }
-function requestStudentScreenHttp(studentCode, trainerName = "\u0627\u0644\u0645\u062F\u0631\u0628") {
+function requestStudentScreenHttp(studentCode, trainerName = "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8") {
   const code = String(studentCode || "").trim().toUpperCase();
   if (!code) return;
-  const cleanTrainer = String(trainerName || "\u0627\u0644\u0645\u062F\u0631\u0628").trim().slice(0, 60);
+  const cleanTrainer = String(trainerName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8").trim().slice(0, 60);
   labPendingScreenRequests.set(code, { trainerName: cleanTrainer, requestedAt: Date.now() });
   sendToStudentByCode(code, "lab:request_screen_share", {
     trainerName: cleanTrainer,
@@ -15568,7 +15568,7 @@ function isStudentHandRaised(studentCode) {
   const codeUpper = String(studentCode || "").trim().toUpperCase();
   return Boolean(codeUpper && labRaisedHands.has(codeUpper));
 }
-function setStudentHandRaisedHttp(studentCode, studentName, raised, reason = "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644", branchId = "global") {
+function setStudentHandRaisedHttp(studentCode, studentName, raised, reason = "\xD8\xB7\xD9\u201E\xD8\xA8 \xD9\u2026\xD8\xB3\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA9 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E", branchId = "global") {
   const code = String(studentCode || "").trim().toUpperCase();
   if (!code) return getLabRaisedHands();
   const name = String(studentName || code).trim().slice(0, 60);
@@ -15576,7 +15576,7 @@ function setStudentHandRaisedHttp(studentCode, studentName, raised, reason = "\u
     labRaisedHands.set(code, {
       studentCode: code,
       studentName: name,
-      reason: String(reason || "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u0639\u0645\u0644").trim().slice(0, 120),
+      reason: String(reason || "\xD8\xB7\xD9\u201E\xD8\xA8 \xD9\u2026\xD8\xB3\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA9 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E").trim().slice(0, 120),
       raisedAt: Date.now(),
       branchId: branchId || "global"
     });
@@ -15598,7 +15598,7 @@ function addLabHelpMessageHttp(studentCode, studentName, text, screenshot, branc
     fromRole: "student",
     studentCode: code,
     studentName: name,
-    text: cleanText || "\u{1F4F8} \u0644\u0642\u0637\u0629 \u0634\u0627\u0634\u0629 \u0644\u0644\u0645\u0633\u0627\u0639\u062F\u0629",
+    text: cleanText || "\xF0\u0178\u201C\xB8 \xD9\u201E\xD9\u201A\xD8\xB7\xD8\xA9 \xD8\xB4\xD8\xA7\xD8\xB4\xD8\xA9 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA9",
     screenshot: cleanShot,
     createdAt: Date.now(),
     branchId: branchId || "global",
@@ -15645,7 +15645,7 @@ function ackStudentHandHttp(studentCode, studentName, reply, branchId = "global"
     sendToStudentByCode(code, "lab:trainer_reply", replyEntry);
     broadcastLabEvent("lab:student_message", replyEntry, "trainer");
   }
-  sendToStudentByCode(code, "lab:hand_status", { raised: false, acked: true, reply: replyText || "\u062A\u0645 \u0627\u0644\u0627\u0633\u062A\u0644\u0627\u0645 \u{1F44D}" });
+  sendToStudentByCode(code, "lab:hand_status", { raised: false, acked: true, reply: replyText || "\xD8\xAA\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u201E\xD8\xA7\xD9\u2026 \xF0\u0178\u2018\x8D" });
   broadcastRaisedHandsToTrainers();
   return { raisedHands: getLabRaisedHands(), replyEntry };
 }
@@ -15686,7 +15686,7 @@ function syncLabInboxFromCloud(cloudHands, cloudMessages) {
       labRaisedHands.set(code, {
         studentCode: code,
         studentName: String(h.studentName || code).slice(0, 60),
-        reason: String(h.reason || "\u0637\u0644\u0628 \u0645\u0633\u0627\u0639\u062F\u0629").slice(0, 120),
+        reason: String(h.reason || "\xD8\xB7\xD9\u201E\xD8\xA8 \xD9\u2026\xD8\xB3\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA9").slice(0, 120),
         raisedAt: Number(h.raisedAt || Date.now()),
         branchId: h.branchId || "global"
       });
@@ -15847,12 +15847,12 @@ function computeSpecialAwards(players, questionsPlayed) {
     const st = Math.max(streakLeader.maxStreak || 0, streakLeader.streak || 0);
     awards.push({
       key: "streak",
-      title: "\u0623\u0637\u0648\u0644 \u0633\u0644\u0633\u0644\u0629 \u0645\u062A\u062A\u0627\u0644\u064A\u0629",
-      emoji: "\u{1F525}",
+      title: "\xD8\xA3\xD8\xB7\xD9\u02C6\xD9\u201E \xD8\xB3\xD9\u201E\xD8\xB3\xD9\u201E\xD8\xA9 \xD9\u2026\xD8\xAA\xD8\xAA\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9",
+      emoji: "\xF0\u0178\u201D\xA5",
       playerId: streakLeader.id,
       nickname: streakLeader.nickname,
       avatar: streakLeader.avatar,
-      detail: `${st} \u0625\u062C\u0627\u0628\u0627\u062A \u0635\u062D\u064A\u062D\u0629 \u0645\u062A\u062A\u0627\u0644\u064A\u0629`
+      detail: `${st} \xD8\xA5\xD8\xAC\xD8\xA7\xD8\xA8\xD8\xA7\xD8\xAA \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9 \xD9\u2026\xD8\xAA\xD8\xAA\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9`
     });
   }
   const speedLeader = [...players].filter((p) => (p.correctCount || 0) >= 1 && (p.timedAnswersCount || 0) >= 1).sort((a, b) => getAvgResponseMs(a) - getAvgResponseMs(b) || b.correctCount - a.correctCount)[0];
@@ -15860,12 +15860,12 @@ function computeSpecialAwards(players, questionsPlayed) {
     const sec = (getAvgResponseMs(speedLeader) / 1e3).toFixed(1);
     awards.push({
       key: "speed",
-      title: "\u0623\u0633\u0631\u0639 \u0625\u062C\u0627\u0628\u0629 \u0630\u0643\u064A\u0629",
-      emoji: "\u26A1",
+      title: "\xD8\xA3\xD8\xB3\xD8\xB1\xD8\xB9 \xD8\xA5\xD8\xAC\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xB0\xD9\u0192\xD9\u0160\xD8\xA9",
+      emoji: "\xE2\u0161\xA1",
       playerId: speedLeader.id,
       nickname: speedLeader.nickname,
       avatar: speedLeader.avatar,
-      detail: `\u0645\u062A\u0648\u0633\u0637 ${sec} \u062B\u0627\u0646\u064A\u0629 \u0644\u0644\u0633\u0624\u0627\u0644`
+      detail: `\xD9\u2026\xD8\xAA\xD9\u02C6\xD8\xB3\xD8\xB7 ${sec} \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160\xD8\xA9 \xD9\u201E\xD9\u201E\xD8\xB3\xD8\xA4\xD8\xA7\xD9\u201E`
     });
   }
   const accuracyLeader = [...players].filter((p) => (p.correctCount || 0) >= 1 && (p.answeredCount || 0) >= 1).sort((a, b) => {
@@ -15877,24 +15877,24 @@ function computeSpecialAwards(players, questionsPlayed) {
     const pct = Math.min(100, Math.round((accuracyLeader.correctCount || 0) / Math.max(1, accuracyLeader.answeredCount || totalQ) * 100));
     awards.push({
       key: "accuracy",
-      title: "\u0642\u0646\u0627\u0635 \u0627\u0644\u062F\u0642\u0629",
-      emoji: "\u{1F3AF}",
+      title: "\xD9\u201A\xD9\u2020\xD8\xA7\xD8\xB5 \xD8\xA7\xD9\u201E\xD8\xAF\xD9\u201A\xD8\xA9",
+      emoji: "\xF0\u0178\u017D\xAF",
       playerId: accuracyLeader.id,
       nickname: accuracyLeader.nickname,
       avatar: accuracyLeader.avatar,
-      detail: `\u062F\u0642\u0629 ${pct}% (${accuracyLeader.correctCount}/${Math.max(1, accuracyLeader.answeredCount || totalQ)})`
+      detail: `\xD8\xAF\xD9\u201A\xD8\xA9 ${pct}% (${accuracyLeader.correctCount}/${Math.max(1, accuracyLeader.answeredCount || totalQ)})`
     });
   }
   const climber = [...players].filter((p) => (p.rankDelta || 0) >= 1).sort((a, b) => (b.rankDelta || 0) - (a.rankDelta || 0) || b.score - a.score)[0];
   if (climber) {
     awards.push({
       key: "climber",
-      title: "\u0627\u0644\u0623\u0643\u062B\u0631 \u0635\u0639\u0648\u062F\u0627\u064B",
-      emoji: "\u{1F680}",
+      title: "\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u0192\xD8\xAB\xD8\xB1 \xD8\xB5\xD8\xB9\xD9\u02C6\xD8\xAF\xD8\xA7\xD9\u2039",
+      emoji: "\xF0\u0178\u0161\u20AC",
       playerId: climber.id,
       nickname: climber.nickname,
       avatar: climber.avatar,
-      detail: `\u062A\u0642\u062F\u0645 +${climber.rankDelta} \u0645\u0631\u0627\u0643\u0632`
+      detail: `\xD8\xAA\xD9\u201A\xD8\xAF\xD9\u2026 +${climber.rankDelta} \xD9\u2026\xD8\xB1\xD8\xA7\xD9\u0192\xD8\xB2`
     });
   }
   return awards;
@@ -15931,7 +15931,7 @@ function snapshotCurrentQuestionStats(r) {
   });
   const wrong = Math.max(0, attempts - correct);
   const accuracyPct = attempts > 0 ? Math.round(correct / attempts * 100) : 100;
-  const correctOptionText = q.type === "fill_blank" || q.type === "short_answer" ? Array.isArray(q.acceptedAnswers) && q.acceptedAnswers[0] || q.options?.[q.correctIndex] || "" : q.type === "word_bank" ? Array.isArray(q.wordBankAnswers) ? q.wordBankAnswers.join(" \u2190 ") : "" : q.type === "ordering" || q.type === "puzzle" ? Array.isArray(q.orderItems) ? q.orderItems.join(" \u2190 ") : "" : q.type === "poll" ? "\u0627\u0633\u062A\u0637\u0644\u0627\u0639 \u0631\u0623\u064A" : q.options?.[q.correctIndex] || "";
+  const correctOptionText = q.type === "fill_blank" || q.type === "short_answer" ? Array.isArray(q.acceptedAnswers) && q.acceptedAnswers[0] || q.options?.[q.correctIndex] || "" : q.type === "word_bank" ? Array.isArray(q.wordBankAnswers) ? q.wordBankAnswers.join(" \xE2\u2020\x90 ") : "" : q.type === "ordering" || q.type === "puzzle" ? Array.isArray(q.orderItems) ? q.orderItems.join(" \xE2\u2020\x90 ") : "" : q.type === "poll" ? "\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xB9 \xD8\xB1\xD8\xA3\xD9\u0160" : q.options?.[q.correctIndex] || "";
   r.questionStats[q.id] = {
     questionId: q.id,
     questionIndex: r.currentQuestionIndex,
@@ -16168,7 +16168,7 @@ function sanitizeNagahHootState(role) {
   });
   const teamMap = /* @__PURE__ */ new Map();
   playersArray.forEach((p) => {
-    const teamName = (p.groupName || r.groupName || "\u0641\u0631\u064A\u0642 \u0627\u0644\u0646\u062C\u0627\u062D").trim();
+    const teamName = (p.groupName || r.groupName || "\xD9\x81\xD8\xB1\xD9\u0160\xD9\u201A \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD").trim();
     const prev = teamMap.get(teamName) || { teamName, totalScore: 0, playersCount: 0, correctCount: 0 };
     prev.totalScore += Number(p.score) || 0;
     prev.playersCount += 1;
@@ -16294,9 +16294,9 @@ function finalizeMatchCupStandingsIfNeeded() {
     });
     if (playersList.some((p) => (p.answeredCount || 0) > 0 || (p.score || 0) > 0)) {
       recordNagahHootMatch({
-        title: r.endedEarly ? `${r.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A"} (\u0625\u0646\u0647\u0627\u0621 \u0645\u0628\u0643\u0631)` : r.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+        title: r.endedEarly ? `${r.title || "\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u2021\xD9\u02C6\xD8\xAA"} (\xD8\xA5\xD9\u2020\xD9\u2021\xD8\xA7\xD8\xA1 \xD9\u2026\xD8\xA8\xD9\u0192\xD8\xB1)` : r.title || "\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u2021\xD9\u02C6\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1",
         groupId: r.groupId || "general",
-        groupName: r.groupName || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0646\u0634\u0637\u0629",
+        groupName: r.groupName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB4\xD8\xB7\xD8\xA9",
         courseId: r.courseId,
         courseName: r.courseName || r.subject,
         grade: r.grade,
@@ -16770,7 +16770,7 @@ function applyPlayerAnswerServer(playerKey, payload) {
         reasonCode: "rapid_answer_flips",
         playerId: player.id,
         playerName: player.realName || player.nickname,
-        reason: `\u062A\u063A\u064A\u064A\u0631 \u0645\u062A\u0643\u0631\u0631 \u0644\u0644\u0625\u062C\u0627\u0628\u0629 (${nextFlips} \u0645\u0631\u0627\u062A) \u0641\u064A \u0646\u0641\u0633 \u0627\u0644\u0633\u0624\u0627\u0644`,
+        reason: `\xD8\xAA\xD8\xBA\xD9\u0160\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAA\xD9\u0192\xD8\xB1\xD8\xB1 \xD9\u201E\xD9\u201E\xD8\xA5\xD8\xAC\xD8\xA7\xD8\xA8\xD8\xA9 (${nextFlips} \xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAA) \xD9\x81\xD9\u0160 \xD9\u2020\xD9\x81\xD8\xB3 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA4\xD8\xA7\xD9\u201E`,
         severity: "medium",
         questionIndex: r.currentQuestionIndex,
         reactionMs: Math.round(rawElapsedMs)
@@ -16781,7 +16781,7 @@ function applyPlayerAnswerServer(playerKey, payload) {
         reasonCode: "inhuman_speed",
         playerId: player.id,
         playerName: player.realName || player.nickname,
-        reason: `\u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u0641\u0627\u0626\u0642\u0629 \u0627\u0644\u0633\u0631\u0639\u0629 \u0623\u0642\u0644 \u0645\u0646 350ms (${Math.round(rawElapsedMs)}ms)`,
+        reason: `\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAC\xD8\xA7\xD8\xA8\xD8\xA9 \xD9\x81\xD8\xA7\xD8\xA6\xD9\u201A\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD8\xB9\xD8\xA9 \xD8\xA3\xD9\u201A\xD9\u201E \xD9\u2026\xD9\u2020 350ms (${Math.round(rawElapsedMs)}ms)`,
         severity: "high",
         questionIndex: r.currentQuestionIndex,
         reactionMs: Math.round(rawElapsedMs)
@@ -16791,7 +16791,7 @@ function applyPlayerAnswerServer(playerKey, payload) {
         reasonCode: "suspicious_fast_streak",
         playerId: player.id,
         playerName: player.realName || player.nickname,
-        reason: `\u062A\u062A\u0627\u0628\u0639 ${player.streak} \u0625\u062C\u0627\u0628\u0627\u062A \u0635\u062D\u064A\u062D\u0629 \u0628\u0633\u0631\u0639\u0629 ${Math.round(rawElapsedMs)}ms`,
+        reason: `\xD8\xAA\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xB9 ${player.streak} \xD8\xA5\xD8\xAC\xD8\xA7\xD8\xA8\xD8\xA7\xD8\xAA \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9 \xD8\xA8\xD8\xB3\xD8\xB1\xD8\xB9\xD8\xA9 ${Math.round(rawElapsedMs)}ms`,
         severity: "medium",
         questionIndex: r.currentQuestionIndex,
         reactionMs: Math.round(rawElapsedMs)
@@ -17260,7 +17260,7 @@ function importNagahHootSnapshot(snap) {
     isActive: true,
     roomId: String(snap.roomId || nagahHootRoom.roomId || ""),
     pin: String(snap.pin || nagahHootRoom.pin || "849 201"),
-    title: String(snap.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631"),
+    title: String(snap.title || "\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u2021\xD9\u02C6\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1"),
     subject: String(snap.subject || ""),
     grade: String(snap.grade || ""),
     courseId: snap.courseId,
@@ -17334,8 +17334,8 @@ function handleNagahHootPlayerJoin(d, fallbackMeta) {
   const isBrandNew = !existing;
   nagahHootRoom.players[playerKey] = {
     id: playerKey,
-    nickname: String(d.nickname || d.realName || existing?.nickname || fallbackMeta?.studentName || "\u0628\u0637\u0644 \u0627\u0644\u0646\u062C\u0627\u062D").trim().slice(0, 36),
-    avatar: String(d.avatar || existing?.avatar || "\u{1F680}").slice(0, 10),
+    nickname: String(d.nickname || d.realName || existing?.nickname || fallbackMeta?.studentName || "\xD8\xA8\xD8\xB7\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD").trim().slice(0, 36),
+    avatar: String(d.avatar || existing?.avatar || "\xF0\u0178\u0161\u20AC").slice(0, 10),
     hat: d.hat !== void 0 ? String(d.hat || "").slice(0, 10) : existing?.hat || "",
     useRealPhoto: d.useRealPhoto !== void 0 ? Boolean(d.useRealPhoto) : Boolean(existing?.useRealPhoto),
     realName: d.realName ? String(d.realName).slice(0, 60) : existing?.realName,
@@ -17405,8 +17405,8 @@ function handleNagahHootPlayerAnswer(playerKeyRaw, payload) {
     const newKey = upperCode || cleanKey;
     r.players[newKey] = {
       id: newKey,
-      nickname: String(payload.nickname || upperCode || "\u0628\u0637\u0644 \u0627\u0644\u0646\u062C\u0627\u062D").trim().slice(0, 36),
-      avatar: String(payload.avatar || "\u{1F680}").slice(0, 10),
+      nickname: String(payload.nickname || upperCode || "\xD8\xA8\xD8\xB7\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD").trim().slice(0, 36),
+      avatar: String(payload.avatar || "\xF0\u0178\u0161\u20AC").slice(0, 10),
       hat: String(payload.hat || "").slice(0, 10),
       traineeId: traineeId || void 0,
       traineeCode: upperCode || void 0,
@@ -17474,8 +17474,8 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
         }
       ])
     );
-    const avatarPool = ["\u{1F680}", "\u{1F981}", "\u{1F98A}", "\u{1F989}", "\u{1F43C}", "\u{1F409}", "\u{1F916}", "\u{1F984}", "\u{1F42F}", "\u{1F985}", "\u{1F431}", "\u{1F43A}", "\u{1F996}", "\u{1F419}", "\u{1F9E0}", "\u26A1"];
-    const hatPool = ["\u{1F451}", "\u{1F393}", "\u{1F576}\uFE0F", "\u{1F3A7}", "\u{1F3A9}", "\u{1F9E2}", "\u2B50", "\u{1F525}", ""];
+    const avatarPool = ["\xF0\u0178\u0161\u20AC", "\xF0\u0178\xA6\x81", "\xF0\u0178\xA6\u0160", "\xF0\u0178\xA6\u2030", "\xF0\u0178\x90\xBC", "\xF0\u0178\x90\u2030", "\xF0\u0178\xA4\u2013", "\xF0\u0178\xA6\u201E", "\xF0\u0178\x90\xAF", "\xF0\u0178\xA6\u2026", "\xF0\u0178\x90\xB1", "\xF0\u0178\x90\xBA", "\xF0\u0178\xA6\u2013", "\xF0\u0178\x90\u2122", "\xF0\u0178\xA7\xA0", "\xE2\u0161\xA1"];
+    const hatPool = ["\xF0\u0178\u2018\u2018", "\xF0\u0178\u017D\u201C", "\xF0\u0178\u2022\xB6\xEF\xB8\x8F", "\xF0\u0178\u017D\xA7", "\xF0\u0178\u017D\xA9", "\xF0\u0178\xA7\xA2", "\xE2\xAD\x90", "\xF0\u0178\u201D\xA5", ""];
     const autoPull = d.autoPullConnected !== false;
     if (autoPull) {
       const targetBranch = d.branchId && d.branchId !== "all" ? String(d.branchId) : branchId;
@@ -17525,9 +17525,9 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       isActive: true,
       roomId: d.roomId || `nh-${Date.now()}`,
       pin: String(d.pin || nagahHootRoom.pin || "849 201"),
-      title: String(d.title || "\u062A\u062D\u062F\u064A \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u0628\u0627\u0634\u0631"),
-      subject: String(d.subject || "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A ICT"),
-      grade: String(d.grade || "\u0639\u0627\u0645"),
+      title: String(d.title || "\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u2021\xD9\u02C6\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1"),
+      subject: String(d.subject || "\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA ICT"),
+      grade: String(d.grade || "\xD8\xB9\xD8\xA7\xD9\u2026"),
       courseId: d.courseId,
       courseName: d.courseName,
       groupId: d.groupId,
@@ -17581,8 +17581,8 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
   }
   if (event === "nagahhoot:pull_connected_students") {
     if (!nagahHootRoom.isActive) return false;
-    const avatarPool = ["\u{1F680}", "\u{1F981}", "\u{1F98A}", "\u{1F989}", "\u{1F43C}", "\u{1F409}", "\u{1F916}", "\u{1F984}", "\u{1F42F}", "\u{1F985}", "\u{1F431}", "\u{1F43A}", "\u{1F996}", "\u{1F419}", "\u{1F9E0}", "\u26A1"];
-    const hatPool = ["\u{1F451}", "\u{1F393}", "\u{1F576}\uFE0F", "\u{1F3A7}", "\u{1F3A9}", "\u{1F9E2}", "\u2B50", "\u{1F525}", ""];
+    const avatarPool = ["\xF0\u0178\u0161\u20AC", "\xF0\u0178\xA6\x81", "\xF0\u0178\xA6\u0160", "\xF0\u0178\xA6\u2030", "\xF0\u0178\x90\xBC", "\xF0\u0178\x90\u2030", "\xF0\u0178\xA4\u2013", "\xF0\u0178\xA6\u201E", "\xF0\u0178\x90\xAF", "\xF0\u0178\xA6\u2026", "\xF0\u0178\x90\xB1", "\xF0\u0178\x90\xBA", "\xF0\u0178\xA6\u2013", "\xF0\u0178\x90\u2122", "\xF0\u0178\xA7\xA0", "\xE2\u0161\xA1"];
+    const hatPool = ["\xF0\u0178\u2018\u2018", "\xF0\u0178\u017D\u201C", "\xF0\u0178\u2022\xB6\xEF\xB8\x8F", "\xF0\u0178\u017D\xA7", "\xF0\u0178\u017D\xA9", "\xF0\u0178\xA7\xA2", "\xE2\xAD\x90", "\xF0\u0178\u201D\xA5", ""];
     const targetBranch = data?.branchId && data.branchId !== "all" ? String(data.branchId) : branchId;
     const onlineStudents = getLabConnectedStudents(targetBranch);
     let added = 0;
@@ -17896,7 +17896,7 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       roomId: nagahHootRoom.roomId,
       playerId: rawId || rawCode,
       traineeCode: rawCode || rawId,
-      message: "\u062A\u0645 \u0625\u062E\u0631\u0627\u062C\u0643 \u0645\u0646 \u0645\u0633\u0627\u0628\u0642\u0629 \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0628\u0648\u0627\u0633\u0637\u0629 \u0627\u0644\u0645\u062F\u0631\u0628"
+      message: "\xD8\xAA\xD9\u2026 \xD8\xA5\xD8\xAE\xD8\xB1\xD8\xA7\xD8\xAC\xD9\u0192 \xD9\u2026\xD9\u2020 \xD9\u2026\xD8\xB3\xD8\xA7\xD8\xA8\xD9\u201A\xD8\xA9 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u2021\xD9\u02C6\xD8\xAA \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xB3\xD8\xB7\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"
     };
     notifiedCodes.forEach((code) => {
       sendToStudentByCode(code, "nagahhoot:kicked", kickPayload);
@@ -17911,7 +17911,7 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
     const targetCode = String(data?.studentCode || data?.traineeCode || "").trim().toUpperCase();
     const targetName = String(data?.studentName || targetCode).trim().slice(0, 60);
     if (!targetCode) return false;
-    const quizTitle = String(data?.quizTitle || data?.title || "\u0627\u062E\u062A\u0628\u0627\u0631 \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u062E\u0635\u0635").trim().slice(0, 120);
+    const quizTitle = String(data?.quizTitle || data?.title || "\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u2021\xD9\u02C6\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5").trim().slice(0, 120);
     const quizQuestions = Array.isArray(data?.questions) ? data.questions : [];
     const payload = {
       id: `tq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -17921,7 +17921,7 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       title: quizTitle,
       questions: quizQuestions,
       timeLimitSec: Number(data?.timeLimitSec || 0) || void 0,
-      message: String(data?.message || `\u0623\u0631\u0633\u0644 \u0644\u0643 \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u062E\u062A\u0628\u0627\u0631 \xAB${quizTitle}\xBB \u062E\u0635\u064A\u0635\u0627\u064B \u0644\u0643`).slice(0, 200),
+      message: String(data?.message || `\xD8\xA3\xD8\xB1\xD8\xB3\xD9\u201E \xD9\u201E\xD9\u0192 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xC2\xAB${quizTitle}\xC2\xBB \xD8\xAE\xD8\xB5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u2039 \xD9\u201E\xD9\u0192`).slice(0, 200),
       sentByHost: true,
       ts: Date.now()
     };
@@ -17932,7 +17932,7 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
         fromRole: "trainer",
         studentCode: targetCode,
         studentName: targetName,
-        text: `\u{1F4DD} \u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u062E\u0635\u0635: ${quizTitle} (${quizQuestions.length || 1} \u0633\u0624\u0627\u0644) \u2014 ${payload.message}`,
+        text: `\xF0\u0178\u201C\x9D \xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5: ${quizTitle} (${quizQuestions.length || 1} \xD8\xB3\xD8\xA4\xD8\xA7\xD9\u201E) \xE2\u20AC\u201D ${payload.message}`,
         createdAt: Date.now(),
         branchId: "global",
         acked: false
@@ -18050,10 +18050,10 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
   if (event === "nagahhoot:add_demo_bots") {
     if (!nagahHootRoom.isActive) return false;
     const botPresets = [
-      { nickname: "\u0623\u062D\u0645\u062F \u0627\u0644\u0639\u0628\u0642\u0631\u064A", avatar: "\u{1F98A}", hat: "\u{1F451}" },
-      { nickname: "\u0645\u0631\u064A\u0645 \u0627\u0644\u0645\u0628\u0631\u0645\u062C\u0629", avatar: "\u{1F989}", hat: "\u{1F393}" },
-      { nickname: "\u0639\u0645\u0631 \u0627\u0644\u0635\u0627\u0631\u0648\u062E", avatar: "\u{1F680}", hat: "\u{1F576}\uFE0F" },
-      { nickname: "\u0633\u0627\u0631\u0629 \u0627\u0644\u0633\u0631\u064A\u0639\u0629", avatar: "\u{1F431}", hat: "\u{1F3A7}" }
+      { nickname: "\xD8\xA3\xD8\xAD\xD9\u2026\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xA8\xD9\u201A\xD8\xB1\xD9\u0160", avatar: "\xF0\u0178\xA6\u0160", hat: "\xF0\u0178\u2018\u2018" },
+      { nickname: "\xD9\u2026\xD8\xB1\xD9\u0160\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xB1\xD9\u2026\xD8\xAC\xD8\xA9", avatar: "\xF0\u0178\xA6\u2030", hat: "\xF0\u0178\u017D\u201C" },
+      { nickname: "\xD8\xB9\xD9\u2026\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xB5\xD8\xA7\xD8\xB1\xD9\u02C6\xD8\xAE", avatar: "\xF0\u0178\u0161\u20AC", hat: "\xF0\u0178\u2022\xB6\xEF\xB8\x8F" },
+      { nickname: "\xD8\xB3\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9\xD8\xA9", avatar: "\xF0\u0178\x90\xB1", hat: "\xF0\u0178\u017D\xA7" }
     ];
     botPresets.forEach((b, idx) => {
       const id = `BOT-${Date.now()}-${idx}`;
@@ -18284,10 +18284,10 @@ function broadcastSessionEndedCelebration(payload) {
   broadcastLabEvent(
     "lab:session_ended_celebration",
     {
-      trainerName: payload.trainerName || "\u0627\u0644\u0645\u062D\u0627\u0636\u0631",
-      roomName: payload.roomName || "\u0627\u0644\u0645\u0639\u0645\u0644",
+      trainerName: payload.trainerName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB6\xD8\xB1",
+      roomName: payload.roomName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E",
       branchId: payload.branchId || "global",
-      message: payload.message || "\u0623\u062D\u0633\u0646\u062A\u0645 \u064A\u0627 \u0623\u0628\u0637\u0627\u0644 \u0627\u0644\u0646\u062C\u0627\u062D! \u0627\u0646\u062A\u0647\u062A \u0627\u0644\u062D\u0635\u0629 \u0628\u0646\u062C\u0627\u062D \u0648\u062A\u0641\u0648\u0642 \u{1F31F}\u{1F389}",
+      message: payload.message || "\xD8\xA3\xD8\xAD\xD8\xB3\xD9\u2020\xD8\xAA\xD9\u2026 \xD9\u0160\xD8\xA7 \xD8\xA3\xD8\xA8\xD8\xB7\xD8\xA7\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD! \xD8\xA7\xD9\u2020\xD8\xAA\xD9\u2021\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB5\xD8\xA9 \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u02C6\xD8\xAA\xD9\x81\xD9\u02C6\xD9\u201A \xF0\u0178\u0152\u0178\xF0\u0178\u017D\u2030",
       endedAt: payload.endedAt || Date.now()
     },
     "student"
@@ -18842,7 +18842,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const { id, title, subject, gradeKey, description, defaultTimeLimit, questions } = req.body || {};
     const cleanTitle = String(title || "").trim();
     if (!cleanTitle || !Array.isArray(questions) || questions.length === 0) {
-      return res.status(400).json({ success: false, error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0645\u0633\u0627\u0628\u0642\u0629 \u0648\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u0644\u062D\u0641\u0638 \u0627\u0644\u062F\u0627\u0626\u0645." });
+      return res.status(400).json({ success: false, error: "\xD8\xB9\xD9\u2020\xD9\u02C6\xD8\xA7\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xA7\xD8\xA8\xD9\u201A\xD8\xA9 \xD9\u02C6\xD9\u201A\xD8\xA7\xD8\xA6\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xB3\xD8\xA6\xD9\u201E\xD8\xA9 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA9 \xD9\u201E\xD9\u201E\xD8\xAD\xD9\x81\xD8\xB8 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026." });
     }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const quiz = {
@@ -18864,7 +18864,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.delete("/nagahhoot/quizzes/:id", requireRole(LAB_OPERATIONAL_ROLES), (req, res) => {
     const ok = deleteNagahHootQuizRecord(String(req.params.id || ""));
     if (!ok) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u0633\u0627\u0628\u0642\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xA7\xD8\xA8\xD9\u201A\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\x81\xD9\u02C6\xD8\xB8\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9." });
     }
     return res.json({ success: true, quizzes: loadSavedNagahHootQuizzes() });
   });
@@ -18873,7 +18873,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const studentCode = String(body.studentCode || req.user?.username || "").trim().toUpperCase();
     const lessonId = String(body.lessonId || "").trim();
     if (!studentCode || !lessonId) {
-      return res.status(400).json({ success: false, error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0645\u0639\u0631\u0641 \u0627\u0644\u062F\u0631\u0633 \u0645\u0637\u0644\u0648\u0628\u0627\u0646 \u0644\u062D\u0641\u0638 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628." });
+      return res.status(400).json({ success: false, error: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u02C6\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xB3 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA7\xD9\u2020 \xD9\u201E\xD8\xAD\xD9\x81\xD8\xB8 \xD9\u2020\xD8\xAA\xD9\u0160\xD8\xAC\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8." });
     }
     const score = Math.max(0, Number(body.score) || 0);
     const totalQuestions = Math.max(1, Number(body.totalQuestions) || 1);
@@ -19024,14 +19024,14 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       if (!manifest || !isAvailable) {
         return res.status(404).json({
           success: false,
-          error: "\u0645\u0644\u0641 \u0627\u0644\u062A\u062B\u0628\u064A\u062A \u063A\u064A\u0631 \u0645\u062A\u0648\u0641\u0631 \u062D\u0627\u0644\u064A\u0627\u064B \u0641\u064A GitHub Releases."
+          error: "\xD9\u2026\xD9\u201E\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAB\xD8\xA8\xD9\u0160\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAA\xD9\u02C6\xD9\x81\xD8\xB1 \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039 \xD9\x81\xD9\u0160 GitHub Releases."
         });
       }
       const initialUrl = isAllowedReleaseUrl(manifest.downloadUrl);
       if (!initialUrl) {
         return res.status(400).json({
           success: false,
-          error: "\u0631\u0627\u0628\u0637 \u0627\u0644\u062A\u0646\u0632\u064A\u0644 \u063A\u064A\u0631 \u0645\u0648\u062B\u0642."
+          error: "\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u2020\xD8\xB2\xD9\u0160\xD9\u201E \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A."
         });
       }
       const safeFileName = String(manifest.fileName || `${canonical}-Setup.exe`).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
@@ -19049,11 +19049,11 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         if (resp.status >= 300 && resp.status < 400) {
           const loc = resp.headers.get("location");
           if (!loc) {
-            return res.status(502).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062A\u062A\u0628\u0639 \u0631\u0627\u0628\u0637 \u0645\u0644\u0641 \u0627\u0644\u062A\u062B\u0628\u064A\u062A." });
+            return res.status(502).json({ success: false, error: "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xAA\xD8\xAA\xD8\xA8\xD8\xB9 \xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB7 \xD9\u2026\xD9\u201E\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAB\xD8\xA8\xD9\u0160\xD8\xAA." });
           }
           const nextUrl = isAllowedReleaseUrl(new URL(loc, currentUrl).toString());
           if (!nextUrl) {
-            return res.status(403).json({ success: false, error: "\u062A\u0645 \u062D\u0638\u0631 \u0625\u0639\u0627\u062F\u0629 \u062A\u0648\u062C\u064A\u0647 \u063A\u064A\u0631 \u0645\u0648\u062B\u0642\u0629." });
+            return res.status(403).json({ success: false, error: "\xD8\xAA\xD9\u2026 \xD8\xAD\xD8\xB8\xD8\xB1 \xD8\xA5\xD8\xB9\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u02C6\xD8\xAC\xD9\u0160\xD9\u2021 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A\xD8\xA9." });
           }
           currentUrl = nextUrl;
           continue;
@@ -19068,7 +19068,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       if (!upstreamResp || !upstreamResp.ok || !upstreamResp.body) {
         return res.status(upstreamResp?.status || 502).json({
           success: false,
-          error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0645\u0644\u0641 \u0627\u0644\u062A\u062B\u0628\u064A\u062A \u0645\u0646 GitHub Releases."
+          error: "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xAC\xD9\u201E\xD8\xA8 \xD9\u2026\xD9\u201E\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAB\xD8\xA8\xD9\u0160\xD8\xAA \xD9\u2026\xD9\u2020 GitHub Releases."
         });
       }
       res.setHeader("Content-Type", "application/octet-stream");
@@ -19099,7 +19099,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       if (!res.headersSent) {
         return res.status(502).json({
           success: false,
-          error: "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u062A\u062D\u0645\u064A\u0644 \u0645\u0644\u0641 \u0627\u0644\u062A\u062B\u0628\u064A\u062A. \u062C\u0631\u0651\u0628 \u0641\u062A\u062D \u0635\u0641\u062D\u0629 \u0627\u0644\u0625\u0635\u062F\u0627\u0631\u0627\u062A."
+          error: "\xD8\xAD\xD8\xAF\xD8\xAB \xD8\xAE\xD8\xB7\xD8\xA3 \xD8\xA3\xD8\xAB\xD9\u2020\xD8\xA7\xD8\xA1 \xD8\xAA\xD8\xAD\xD9\u2026\xD9\u0160\xD9\u201E \xD9\u2026\xD9\u201E\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAB\xD8\xA8\xD9\u0160\xD8\xAA. \xD8\xAC\xD8\xB1\xD9\u2018\xD8\xA8 \xD9\x81\xD8\xAA\xD8\xAD \xD8\xB5\xD9\x81\xD8\xAD\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA."
         });
       }
       try {
@@ -19117,7 +19117,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     if (!isTopAdmin && requestedBranch !== "all" && userBranch && userBranch !== "all" && requestedBranch !== userBranch) {
       return res.status(403).json({
         success: false,
-        error: "403 Forbidden: \u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0645\u0639\u0645\u0644 \u0641\u0631\u0639 \u0622\u062E\u0631."
+        error: "403 Forbidden: \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u0192 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA2\xD8\xAE\xD8\xB1."
       });
     }
     await syncLabAgentsHubFromCloud(req.query.refresh === "1" || req.query.refresh === "true");
@@ -19126,7 +19126,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.put("/lab-agents/policy", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
     const body = req.body || {};
     if (body.mode && !["cloud", "local", "dual"].includes(body.mode)) {
-      return res.status(400).json({ success: false, error: "\u0648\u0636\u0639 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u064A\u062C\u0628 \u0623\u0646 \u064A\u0643\u0648\u0646 cloud \u0623\u0648 local \u0623\u0648 dual \u0641\u0642\u0637." });
+      return res.status(400).json({ success: false, error: "\xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAA\xD8\xB5\xD8\xA7\xD9\u201E \xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD9\u0160\xD9\u0192\xD9\u02C6\xD9\u2020 cloud \xD8\xA3\xD9\u02C6 local \xD8\xA3\xD9\u02C6 dual \xD9\x81\xD9\u201A\xD8\xB7." });
     }
     await syncLabAgentsHubFromCloud(false);
     const updated = updateLabConnectionPolicy(body, {
@@ -19140,7 +19140,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post("/lab-agents/register", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
     const { deviceId, machineName, labSeatLabel, branchId, branchName, branchApiKey, labName, macAddress, ipAddress, osVersion, agentVersion, appRole } = req.body || {};
     if (!machineName || !branchId) {
-      return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u062C\u0647\u0627\u0632 \u0648\u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628\u0627\u0646 \u0644\u062A\u0633\u062C\u064A\u0644 \u0648\u0643\u064A\u0644 \u0627\u0644\u0645\u0639\u0645\u0644." });
+      return res.status(400).json({ success: false, error: "\xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA7\xD9\u2020 \xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD9\u02C6\xD9\u0192\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E." });
     }
     await syncLabAgentsHubFromCloud(true);
     const result = registerLabAgentDevice({
@@ -19150,7 +19150,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       branchId: String(branchId),
       branchName: branchName ? String(branchName) : void 0,
       branchApiKey: branchApiKey ? String(branchApiKey) : void 0,
-      labName: String(labName || "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A"),
+      labName: String(labName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160"),
       macAddress: macAddress ? String(macAddress) : void 0,
       ipAddress: ipAddress ? String(ipAddress) : void 0,
       osVersion: osVersion ? String(osVersion) : void 0,
@@ -19176,7 +19176,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       role: req.user.role
     });
     if (!ok) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     await persistLabAgentsHubToCloud(true);
     return res.json({ success: true });
@@ -19189,7 +19189,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       role: req.user.role
     });
     if (!ok) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     await persistLabAgentsHubToCloud(true);
     return res.json({ success: true });
@@ -19213,7 +19213,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       }
     );
     if (!updated) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     await persistLabAgentsHubToCloud(true);
     return res.json({ success: true, device: updated });
@@ -19225,7 +19225,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const { deviceId, deviceToken, branchApiKey, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
       const cleanName = String(machineName || "").trim();
       if (!cleanName) {
-        return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u062C\u0647\u0627\u0632 \u0645\u0637\u0644\u0648\u0628 \u0644\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A." });
+        return res.status(400).json({ success: false, error: "\xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8 \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u201E\xD9\u201A\xD8\xA7\xD8\xA6\xD9\u0160." });
       }
       const branchesList = Array.isArray(db.getData().branches) ? db.getData().branches : [];
       const defaultBranch = branchesList[0];
@@ -19247,13 +19247,13 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         agentVersion: agentVersion ? String(agentVersion) : void 0,
         appRole: normalizeDesktopAppRole(appRole),
         branchId: resolvedBranchId,
-        branchName: matchedBranch?.name || "\u0627\u0644\u0641\u0631\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
-        labName: labName ? String(labName) : "\u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0631\u0626\u064A\u0633\u064A"
+        branchName: matchedBranch?.name || "\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
+        labName: labName ? String(labName) : "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160"
       });
       return res.json({ success: true, ...enrolled });
     } catch (err) {
       const code = Number(err?.statusCode) || 500;
-      return res.status(code).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A \u0644\u0644\u062C\u0647\u0627\u0632." });
+      return res.status(code).json({ success: false, error: err?.message || "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u201E\xD9\u201A\xD8\xA7\xD8\xA6\xD9\u0160 \xD9\u201E\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2." });
     }
   });
   apiRouter2.post("/lab-agents/:deviceId/commands", requireRole(LAB_OPERATIONAL_ROLES), async (req, res) => {
@@ -19289,14 +19289,14 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     ];
     const type = String(req.body?.type || "");
     if (!allowedCommands.includes(type)) {
-      return res.status(400).json({ success: false, error: "\u0646\u0648\u0639 \u0627\u0644\u0623\u0645\u0631 \u063A\u064A\u0631 \u0645\u062F\u0639\u0648\u0645." });
+      return res.status(400).json({ success: false, error: "\xD9\u2020\xD9\u02C6\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2026\xD8\xB1 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAF\xD8\xB9\xD9\u02C6\xD9\u2026." });
     }
     if (req.user.role === "accountant" || req.user.portalRole === "collector") {
-      return res.status(403).json({ success: false, error: "403 Forbidden: \u062F\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0645\u0642\u062A\u0635\u0631 \u0639\u0644\u0649 \u0627\u0644\u0634\u0624\u0648\u0646 \u0627\u0644\u0645\u0627\u0644\u064A\u0629 \u0648\u0644\u0627 \u064A\u062A\u062D\u0643\u0645 \u0641\u064A \u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0639\u0645\u0644." });
+      return res.status(403).json({ success: false, error: "403 Forbidden: \xD8\xAF\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u2026\xD9\u201A\xD8\xAA\xD8\xB5\xD8\xB1 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xB4\xD8\xA4\xD9\u02C6\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD8\xAA\xD8\xAD\xD9\u0192\xD9\u2026 \xD9\x81\xD9\u0160 \xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E." });
     }
     const adminOnlyCommands = ["restart_pc", "shutdown_pc", "sleep_pc", "install_package", "trigger_update", "set_allowed_apps", "update_policy"];
     if (adminOnlyCommands.includes(type) && !["super_admin", "admin", "branch_manager"].includes(req.user.role)) {
-      return res.status(403).json({ success: false, error: "403 Forbidden: \u0647\u0630\u0627 \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u062D\u0633\u0627\u0633 \u064A\u062A\u0637\u0644\u0628 \u0635\u0644\u0627\u062D\u064A\u0629 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0641\u0631\u0639 \u0623\u0648 \u0627\u0644\u0645\u062F\u064A\u0631 \u0627\u0644\u0639\u0627\u0645." });
+      return res.status(403).json({ success: false, error: "403 Forbidden: \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2026\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xB3 \xD9\u0160\xD8\xAA\xD8\xB7\xD9\u201E\xD8\xA8 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD9\u0160\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xA7\xD9\u2026." });
     }
     const targetDeviceId = String(req.params.deviceId || "").trim();
     await syncLabAgentsHubFromCloud(false);
@@ -19335,7 +19335,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const studentCode = String(dev?.currentStudentCode || "").trim().toUpperCase();
       if (studentCode) {
         if (type === "request_screen_share") {
-          requestStudentScreenHttp(studentCode, req.user.fullName || req.user.username || "\u0627\u0644\u0645\u062F\u0631\u0628");
+          requestStudentScreenHttp(studentCode, req.user.fullName || req.user.username || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8");
         } else if (type === "notify_student" && (req.body?.payload?.message || req.body?.payload?.title)) {
           const txt = String(req.body?.payload?.message || req.body?.payload?.title).trim();
           replyToStudentHttp(studentCode, dev?.currentStudentName || studentCode, txt, dev?.branchId || "global");
@@ -19362,7 +19362,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     if (!/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(macRaw)) {
       return res.status(400).json({
         success: false,
-        error: "\u0639\u0646\u0648\u0627\u0646 MAC \u063A\u064A\u0631 \u0645\u062A\u0648\u0641\u0631 \u0623\u0648 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0644\u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632. \u062A\u0623\u0643\u062F \u0645\u0646 \u062A\u0641\u0639\u064A\u0644 Wake-on-LAN \u0641\u064A BIOS."
+        error: "\xD8\xB9\xD9\u2020\xD9\u02C6\xD8\xA7\xD9\u2020 MAC \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAA\xD9\u02C6\xD9\x81\xD8\xB1 \xD8\xA3\xD9\u02C6 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD \xD9\u201E\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2. \xD8\xAA\xD8\xA3\xD9\u0192\xD8\xAF \xD9\u2026\xD9\u2020 \xD8\xAA\xD9\x81\xD8\xB9\xD9\u0160\xD9\u201E Wake-on-LAN \xD9\x81\xD9\u0160 BIOS."
       });
     }
     const macBytes = macRaw.split(/[:-]/).map((h) => parseInt(h, 16));
@@ -19404,7 +19404,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       });
       return res.json({ success: true, macAddress: macRaw, deviceId: targetDeviceId });
     } catch (err) {
-      return res.status(500).json({ success: false, error: `\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u062D\u0632\u0645\u0629 Wake-on-LAN: ${err?.message || err}` });
+      return res.status(500).json({ success: false, error: `\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA5\xD8\xB1\xD8\xB3\xD8\xA7\xD9\u201E \xD8\xAD\xD8\xB2\xD9\u2026\xD8\xA9 Wake-on-LAN: ${err?.message || err}` });
     }
   });
   apiRouter2.post("/lab-agents/broadcast-update", requireRole(["super_admin", "admin", "branch_manager"]), async (req, res) => {
@@ -19438,7 +19438,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const authHeader = String(req.headers.authorization || "");
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     if (!deviceId || !token) {
-      return res.status(401).json({ success: false, error: "401 Unauthorized: \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0635\u0627\u062F\u0642\u0629 \u0627\u0644\u062C\u0647\u0627\u0632 \u0645\u0641\u0642\u0648\u062F\u0629." });
+      return res.status(401).json({ success: false, error: "401 Unauthorized: \xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xB5\xD8\xA7\xD8\xAF\xD9\u201A\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD9\x81\xD9\u201A\xD9\u02C6\xD8\xAF\xD8\xA9." });
     }
     await syncLabAgentsHubFromCloud(false);
     let dev = authenticateLabAgentToken(deviceId, token);
@@ -19447,13 +19447,13 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       dev = authenticateLabAgentToken(deviceId, token);
     }
     if (!dev) {
-      return res.status(401).json({ success: false, error: "401 Unauthorized: \u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0645\u0633\u062C\u0644 \u0623\u0648 \u062A\u0645 \u0625\u0644\u063A\u0627\u0621 \u0635\u0644\u0627\u062D\u064A\u062A\u0647." });
+      return res.status(401).json({ success: false, error: "401 Unauthorized: \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD8\xA3\xD9\u02C6 \xD8\xAA\xD9\u2026 \xD8\xA5\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xA1 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xAA\xD9\u2021." });
     }
     if (!dev.commandSigningSecret) {
       return res.status(401).json({
         success: false,
         reenrollRequired: true,
-        error: "401 Key Sync Required: \u062C\u0627\u0631\u064A \u0645\u0632\u0627\u0645\u0646\u0629 \u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0645\u0648\u062D\u062F \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B."
+        error: "401 Key Sync Required: \xD8\xAC\xD8\xA7\xD8\xB1\xD9\u0160 \xD9\u2026\xD8\xB2\xD8\xA7\xD9\u2026\xD9\u2020\xD8\xA9 \xD9\u2026\xD9\x81\xD8\xAA\xD8\xA7\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD8\xA7\xD9\u2026\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u02C6\xD8\xAD\xD8\xAF \xD8\xAA\xD9\u201E\xD9\u201A\xD8\xA7\xD8\xA6\xD9\u0160\xD8\xA7\xD9\u2039."
       });
     }
     const result = processLabAgentHeartbeat(deviceId, req.body || {});
@@ -19488,11 +19488,11 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       dev = authenticateLabAgentToken(deviceId, token);
     }
     if (!dev) {
-      return res.status(401).json({ success: false, error: "401 Unauthorized: \u062A\u0648\u0643\u0646 \u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D." });
+      return res.status(401).json({ success: false, error: "401 Unauthorized: \xD8\xAA\xD9\u02C6\xD9\u0192\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD." });
     }
     const { commandId, nonce, status, exitCode, resultMessage, diagnostics } = req.body || {};
     if (!commandId || !["executed", "failed", "rejected"].includes(status)) {
-      return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0623\u0645\u0631 \u0648\u062D\u0627\u0644\u0629 \u0627\u0644\u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0641\u0639\u0644\u064A\u0629 \u0645\u0637\u0644\u0648\u0628\u0629." });
+      return res.status(400).json({ success: false, error: "\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2026\xD8\xB1 \xD9\u02C6\xD8\xAD\xD8\xA7\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u2020\xD9\x81\xD9\u0160\xD8\xB0 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB9\xD9\u201E\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA9." });
     }
     let ackRes = acknowledgeLabCommandExecution(deviceId, String(commandId), {
       nonce: nonce ? String(nonce) : void 0,
@@ -19523,7 +19523,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const authHeader = String(req.headers.authorization || "");
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     if (!deviceId || !token) {
-      return res.status(401).json({ success: false, error: "401 Unauthorized: \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0635\u0627\u062F\u0642\u0629 \u0627\u0644\u062C\u0647\u0627\u0632 \u0645\u0641\u0642\u0648\u062F\u0629." });
+      return res.status(401).json({ success: false, error: "401 Unauthorized: \xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xB5\xD8\xA7\xD8\xAF\xD9\u201A\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD9\x81\xD9\u201A\xD9\u02C6\xD8\xAF\xD8\xA9." });
     }
     let dev = authenticateLabAgentToken(deviceId, token);
     if (!dev) {
@@ -19531,7 +19531,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       dev = authenticateLabAgentToken(deviceId, token);
     }
     if (!dev) {
-      return res.status(401).json({ success: false, error: "401 Unauthorized: \u062A\u0648\u0643\u0646 \u0627\u0644\u062C\u0647\u0627\u0632 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D." });
+      return res.status(401).json({ success: false, error: "401 Unauthorized: \xD8\xAA\xD9\u02C6\xD9\u0192\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD." });
     }
     const frame = String(req.body?.frame || "");
     const isAutoPreview = Boolean(req.body?.isAutoPreview);
@@ -19546,7 +19546,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       { skipCloud: isAutoPreview, deviceId, isAutoPreview }
     );
     if (!preview) {
-      return res.status(400).json({ success: false, error: "\u0625\u0637\u0627\u0631 \u0627\u0644\u0634\u0627\u0634\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062C\u0645 \u0627\u0644\u0645\u0633\u0645\u0648\u062D." });
+      return res.status(400).json({ success: false, error: "\xD8\xA5\xD8\xB7\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xB4\xD8\xA7\xD8\xB4\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD \xD8\xA3\xD9\u02C6 \xD9\u0160\xD8\xAA\xD8\xAC\xD8\xA7\xD9\u02C6\xD8\xB2 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xAC\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD9\u2026\xD9\u02C6\xD8\xAD." });
     }
     return res.json({ success: true, relayed: true, studentCode: preview.studentCode, deviceId, isAutoPreview, updatedAt: preview.updatedAt });
   });
@@ -19589,7 +19589,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post("/branches/provision", requireRole(["super_admin", "admin"]), (req, res) => {
     const { branchId, branchName, labIds, connectionMode, localServerUrl, cloudServerUrl, allowedLanCidrs, localFolderRoot, strictBranchKeyRequired } = req.body || {};
     if (!branchName) {
-      return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u0641\u0631\u0639 \u0645\u0637\u0644\u0648\u0628 \u0644\u0644\u062A\u0647\u064A\u0626\u0629 \u0627\u0644\u062F\u064A\u0646\u0627\u0645\u064A\u0643\u064A\u0629." });
+      return res.status(400).json({ success: false, error: "\xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8 \xD9\u201E\xD9\u201E\xD8\xAA\xD9\u2021\xD9\u0160\xD8\xA6\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAF\xD9\u0160\xD9\u2020\xD8\xA7\xD9\u2026\xD9\u0160\xD9\u0192\xD9\u0160\xD8\xA9." });
     }
     const result = provisionBranchEcosystem({
       branchId: branchId ? String(branchId) : void 0,
@@ -19632,7 +19632,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post("/remote-gateway/session", requireAuth, (req, res) => {
     const { branchId, branchName, labId, targetDeviceId, notes } = req.body || {};
     if (!branchId) {
-      return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0641\u0631\u0639 \u0627\u0644\u0645\u0633\u062A\u0647\u062F\u0641 \u0645\u0637\u0644\u0648\u0628 \u0644\u0628\u062F\u0621 \u0627\u0644\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0628\u0639\u064A\u062F\u0629." });
+      return res.status(400).json({ success: false, error: "\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAA\xD9\u2021\xD8\xAF\xD9\x81 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8 \xD9\u201E\xD8\xA8\xD8\xAF\xD8\xA1 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA8\xD8\xB9\xD9\u0160\xD8\xAF\xD8\xA9." });
     }
     const result = startRemoteBranchGatewaySession({
       branchId: String(branchId),
@@ -19673,7 +19673,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post("/remote-gateway/session/:sessionId/close", requireRole(["super_admin", "admin"]), (req, res) => {
     const closed = closeRemoteBranchGatewaySession(String(req.params.sessionId || ""));
     if (!closed) {
-      return res.status(404).json({ success: false, error: "\u062C\u0644\u0633\u0629 \u0627\u0644\u0628\u0648\u0627\u0628\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629." });
+      return res.status(404).json({ success: false, error: "\xD8\xAC\xD9\u201E\xD8\xB3\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9." });
     }
     return res.json({ success: true, session: closed });
   });
@@ -19683,19 +19683,19 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const courses = Array.isArray(d.courses) ? d.courses : [];
     const branches = Array.isArray(d.branches) ? d.branches : [];
     const daysMap = {
-      "\u0627\u0644\u0623\u062D\u062F": 0,
-      "\u0627\u0644\u0627\u062D\u062F": 0,
-      "\u0627\u0644\u0625\u062B\u0646\u064A\u0646": 1,
-      "\u0627\u0644\u0627\u062B\u0646\u064A\u0646": 1,
-      "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621": 2,
-      "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621": 3,
-      "\u0627\u0644\u0627\u0631\u0628\u0639\u0627\u0621": 3,
-      "\u0627\u0644\u062E\u0645\u064A\u0633": 4,
-      "\u0627\u0644\u062C\u0645\u0639\u0629": 5,
-      "\u0627\u0644\u062C\u0645\u0639\u0647": 5,
-      "\u0627\u0644\u0633\u0628\u062A": 6
+      "\xD8\xA7\xD9\u201E\xD8\xA3\xD8\xAD\xD8\xAF": 0,
+      "\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAD\xD8\xAF": 0,
+      "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAB\xD9\u2020\xD9\u0160\xD9\u2020": 1,
+      "\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAB\xD9\u2020\xD9\u0160\xD9\u2020": 1,
+      "\xD8\xA7\xD9\u201E\xD8\xAB\xD9\u201E\xD8\xA7\xD8\xAB\xD8\xA7\xD8\xA1": 2,
+      "\xD8\xA7\xD9\u201E\xD8\xA3\xD8\xB1\xD8\xA8\xD8\xB9\xD8\xA7\xD8\xA1": 3,
+      "\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB1\xD8\xA8\xD8\xB9\xD8\xA7\xD8\xA1": 3,
+      "\xD8\xA7\xD9\u201E\xD8\xAE\xD9\u2026\xD9\u0160\xD8\xB3": 4,
+      "\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2026\xD8\xB9\xD8\xA9": 5,
+      "\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2026\xD8\xB9\xD9\u2021": 5,
+      "\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA8\xD8\xAA": 6
     };
-    const arabicDayNames = ["\u0627\u0644\u0623\u062D\u062F", "\u0627\u0644\u0625\u062B\u0646\u064A\u0646", "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621", "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621", "\u0627\u0644\u062E\u0645\u064A\u0633", "\u0627\u0644\u062C\u0645\u0639\u0629", "\u0627\u0644\u0633\u0628\u062A"];
+    const arabicDayNames = ["\xD8\xA7\xD9\u201E\xD8\xA3\xD8\xAD\xD8\xAF", "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAB\xD9\u2020\xD9\u0160\xD9\u2020", "\xD8\xA7\xD9\u201E\xD8\xAB\xD9\u201E\xD8\xA7\xD8\xAB\xD8\xA7\xD8\xA1", "\xD8\xA7\xD9\u201E\xD8\xA3\xD8\xB1\xD8\xA8\xD8\xB9\xD8\xA7\xD8\xA1", "\xD8\xA7\xD9\u201E\xD8\xAE\xD9\u2026\xD9\u0160\xD8\xB3", "\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2026\xD8\xB9\xD8\xA9", "\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA8\xD8\xAA"];
     const now = /* @__PURE__ */ new Date();
     const currentDayIndex = now.getDay();
     const currentDayName = arabicDayNames[currentDayIndex];
@@ -19708,8 +19708,8 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const scored = scopedGroups.map((g) => {
       const gDays = Array.isArray(g.days) && g.days.length > 0 ? g.days : Array.isArray(g.scheduleDays) ? g.scheduleDays : [];
       const isToday = gDays.some((day) => {
-        const clean = String(day || "").trim().replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
-        const todayClean = currentDayName.replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
+        const clean = String(day || "").trim().replace(/[Ø¥Ø£Ø¢]/g, "\xD8\xA7").replace(/Ø©/g, "\xD9\u2021");
+        const todayClean = currentDayName.replace(/[Ø¥Ø£Ø¢]/g, "\xD8\xA7").replace(/Ø©/g, "\xD9\u2021");
         return clean === todayClean || daysMap[String(day || "").trim()] === currentDayIndex;
       });
       let startM = 16 * 60;
@@ -19867,7 +19867,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       });
       return res.json({ success: true, quickUnlock: result });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062D\u062F\u064A\u062B \u0643\u0648\u062F \u0627\u0644\u0641\u062A\u062D \u0627\u0644\u0633\u0631\u064A\u0639 \u0627\u0644\u062F\u0627\u0626\u0645." });
+      return res.status(500).json({ success: false, error: err?.message || "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAB \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026." });
     }
   });
   apiRouter2.get("/lab-agents/lock-pause", requireRole(["super_admin", "admin", "branch_manager"]), (req, res) => {
@@ -19886,7 +19886,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         mode,
         branchId,
         reason: typeof b.reason === "string" ? b.reason : void 0,
-        actorName: req.user?.fullName || req.user?.username || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629"
+        actorName: req.user?.fullName || req.user?.username || "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9"
       });
       const summary = listLabAgentsSummary(branchId);
       const targets = (summary.devices || []).filter((d) => d && d.status !== "revoked");
@@ -19895,10 +19895,10 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         const cmd = enqueueSignedLabCommand({
           deviceId: dev.deviceId,
           type: active ? "unlock_session" : relockNow ? "lock_session" : "unlock_session",
-          payload: active ? { lockPause, source: "admin_lock_pause" } : { lockOs: false, lockPause, relockNow, reason: "\u062A\u0645 \u0625\u0639\u0627\u062F\u0629 \u062A\u0641\u0639\u064A\u0644 \u0642\u0641\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629" },
+          payload: active ? { lockPause, source: "admin_lock_pause" } : { lockOs: false, lockPause, relockNow, reason: "\xD8\xAA\xD9\u2026 \xD8\xA5\xD8\xB9\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\x81\xD8\xB9\xD9\u0160\xD9\u201E \xD9\u201A\xD9\x81\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9" },
           actor: {
             id: req.user.id,
-            name: req.user.fullName || req.user.username || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+            name: req.user.fullName || req.user.username || "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9",
             role: req.user.role
           }
         });
@@ -19908,14 +19908,14 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         action: active ? "lab_lock_paused" : "lab_lock_resumed",
         branchId,
         actorId: req.user.id,
-        actorName: req.user.fullName || req.user.username || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+        actorName: req.user.fullName || req.user.username || "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9",
         actorRole: req.user.role,
         status: "ok",
         details: active ? `Lock paused (${mode}, until=${lockPause.until || "manual"}), notified ${dispatchedCount} device(s)` : `Lock resumed (relockNow=${relockNow}), notified ${dispatchedCount} device(s)`
       });
       return res.json({ success: true, lockPause, dispatchedCount });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062D\u062F\u064A\u062B \u062D\u0627\u0644\u0629 \u0625\u064A\u0642\u0627\u0641 \u0627\u0644\u0642\u0641\u0644." });
+      return res.status(500).json({ success: false, error: err?.message || "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAB \xD8\xAD\xD8\xA7\xD9\u201E\xD8\xA9 \xD8\xA5\xD9\u0160\xD9\u201A\xD8\xA7\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u201A\xD9\x81\xD9\u201E." });
     }
   });
   apiRouter2.get("/temp-access/lock-pause-status", (req, res) => {
@@ -19931,12 +19931,12 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   const labUnlockLimiter = createRateLimiter(40, 6e4);
   apiRouter2.post("/temp-access/verify-unlock", labUnlockLimiter, async (req, res) => {
     try {
-      const normalizeDigits = (val) => String(val || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+      const normalizeDigits = (val) => String(val || "").replace(/[Ù -Ù©]/g, (d) => String("\xD9\xA0\xD9\xA1\xD9\xA2\xD9\xA3\xD9\xA4\xD9\xA5\xD9\xA6\xD9\xA7\xD9\xA8\xD9\xA9".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\xDB\xB0\xDB\xB1\xDB\xB2\xDB\xB3\xDB\xB4\xDB\xB5\xDB\xB6\xDB\xB7\xDB\xB8\xDB\xB9".indexOf(d))).trim();
       const rawCode = normalizeDigits(req.body?.code || "");
       const rawPassword = normalizeDigits(req.body?.password || "");
       const deviceId = String(req.body?.deviceId || "WIN-LAB").trim();
       if (!rawCode) {
-        return res.status(400).json({ success: false, error: "\u0623\u062F\u062E\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0643\u0648\u062F \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0623\u0648\u0644\u0627\u064B." });
+        return res.status(400).json({ success: false, error: "\xD8\xA3\xD8\xAF\xD8\xAE\xD9\u201E \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xA3\xD9\u02C6 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB2\xD9\u0160\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA3\xD9\u02C6\xD9\u201E\xD8\xA7\xD9\u2039." });
       }
       const syncUnlockedSession = async (session) => {
         touchLabAgentSession(deviceId, {
@@ -20013,7 +20013,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
             success: false,
             requiresPassword: true,
             unlockRole: "admin",
-            message: "\u0623\u062F\u062E\u0644 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0644\u0644\u0645\u062A\u0627\u0628\u0639\u0629."
+            message: "\xD8\xA3\xD8\xAF\xD8\xAE\xD9\u201E \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xB9\xD8\xA9."
           });
         }
         const settings = db.getData().settings || {};
@@ -20033,25 +20033,25 @@ function mountPlatformExtensionRoutes(apiRouter2) {
           }
         }
         if (!passcodeMatch && !userMatch) {
-          return res.status(401).json({ success: false, error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629." });
+          return res.status(401).json({ success: false, error: "\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9." });
         }
         appendLabAudit({
           action: "lab_device_admin_unlock",
           branchId: "all",
           actorId: "admin",
-          actorName: "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 (\u0641\u062A\u062D \u062C\u0647\u0627\u0632 \u0645\u0639\u0645\u0644)",
+          actorName: "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 (\xD9\x81\xD8\xAA\xD8\xAD \xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E)",
           actorRole: "admin",
           status: "ok",
           details: `Admin unlocked lab device ${deviceId}`
         });
-        touchLabAgentSession(deviceId, { studentCode: null, studentName: "\u0627\u0644\u0625\u062F\u0627\u0631\u0629", sessionActive: true });
+        touchLabAgentSession(deviceId, { studentCode: null, studentName: "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9", sessionActive: true });
         return res.json({
           success: true,
           unlocked: true,
           unlockRole: "admin",
           desktopMode: "admin",
           hideBubbleDefault: true,
-          displayName: "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+          displayName: "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9",
           allowDesktopFree: true,
           allowSettings: true,
           lockPause: getLabLockPauseState("all")
@@ -20071,7 +20071,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         );
         await syncUnlockedSession({
           studentCode: matchedCode,
-          studentName: isMaint ? "\u0648\u0636\u0639 \u0627\u0644\u0635\u064A\u0627\u0646\u0629" : isTest ? "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644" : "\u0632\u0627\u0626\u0631 / \u0636\u064A\u0641",
+          studentName: isMaint ? "\xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB5\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA9" : isTest ? "\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E" : "\xD8\xB2\xD8\xA7\xD8\xA6\xD8\xB1 / \xD8\xB6\xD9\u0160\xD9\x81",
           branchId: "all"
         });
         return res.json({
@@ -20081,7 +20081,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
           desktopMode: isMaint ? "maintenance" : isTest ? "test" : "lab",
           hideBubbleDefault: isMaint,
           code: matchedCode,
-          displayName: isMaint ? "\u0648\u0636\u0639 \u0627\u0644\u0635\u064A\u0627\u0646\u0629 (\u0633\u0637\u062D \u0645\u0643\u062A\u0628 \u0643\u0627\u0645\u0644)" : isTest ? "\u0648\u0636\u0639 \u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0645\u0639\u0645\u0644" : "\u0632\u0627\u0626\u0631 \u0627\u0644\u0645\u0639\u0645\u0644",
+          displayName: isMaint ? "\xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB5\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA9 (\xD8\xB3\xD8\xB7\xD8\xAD \xD9\u2026\xD9\u0192\xD8\xAA\xD8\xA8 \xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E)" : isTest ? "\xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E" : "\xD8\xB2\xD8\xA7\xD8\xA6\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E",
           allowDesktopFree: true,
           allowSettings: false
         });
@@ -20090,9 +20090,9 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       if (tempPreview) {
         const tempCheck = verifyTemporaryAccessCode(rawCode, { deviceId });
         if (!tempCheck.valid || !tempCheck.account) {
-          return res.status(403).json({ success: false, error: tempCheck.reason || "\u0643\u0648\u062F \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u062D\u0627\u0644\u064A\u0627\u064B." });
+          return res.status(403).json({ success: false, error: tempCheck.reason || "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB2\xD9\u0160\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039." });
         }
-        const displayName = tempCheck.account.visitorName || tempCheck.account.label || "\u0636\u064A\u0641 \u0627\u0644\u0645\u0639\u0645\u0644";
+        const displayName = tempCheck.account.visitorName || tempCheck.account.label || "\xD8\xB6\xD9\u0160\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E";
         await syncUnlockedSession({
           studentId: tempCheck.account.id,
           studentCode: tempCheck.account.code,
@@ -20119,10 +20119,10 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const qDigits = cleanQ.replace(/\D/g, "");
       const qPrefixRaw = cleanQ.replace(/[0-9]/g, "");
       const normArPrefix = (p) => {
-        if (p === "\u0623" || p === "\u0627" || p === "\u0625" || p === "\u0622") return "a";
-        if (p === "\u0628") return "b";
-        if (p === "\u062C") return "c";
-        if (p === "\u062F") return "d";
+        if (p === "\xD8\xA3" || p === "\xD8\xA7" || p === "\xD8\xA5" || p === "\xD8\xA2") return "a";
+        if (p === "\xD8\xA8") return "b";
+        if (p === "\xD8\xAC") return "c";
+        if (p === "\xD8\xAF") return "d";
         return p;
       };
       const qPrefix = normArPrefix(qPrefixRaw);
@@ -20202,7 +20202,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
             success: false,
             requiresPassword: true,
             unlockRole: "trainer",
-            message: `\u0623\u062F\u062E\u0644 \u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0627\u0644\u0645\u062F\u0631\u0628 (${matchedTrainer.name}) \u0644\u0644\u0645\u062A\u0627\u0628\u0639\u0629.`
+            message: `\xD8\xA3\xD8\xAF\xD8\xAE\xD9\u201E \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 (${matchedTrainer.name}) \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xB9\xD8\xA9.`
           });
         }
         if (rawPassword || !codeOnlyAllowed) {
@@ -20213,21 +20213,21 @@ function mountPlatformExtensionRoutes(apiRouter2) {
             matchedTrainer.phone && String(matchedTrainer.phone).replace(/\D/g, "") === rawPassword.replace(/\D/g, "")
           );
           if (!okPwd) {
-            return res.status(401).json({ success: false, error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629." });
+            return res.status(401).json({ success: false, error: "\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9." });
           }
         }
         appendLabAudit({
           action: "lab_device_trainer_unlock",
           branchId: matchedTrainer.branchId || "all",
           actorId: String(matchedTrainer.id || matchedTrainer.code || "trainer"),
-          actorName: String(matchedTrainer.name || "\u0645\u062F\u0631\u0628"),
+          actorName: String(matchedTrainer.name || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"),
           actorRole: "trainer",
           status: "ok",
           details: `Trainer ${String(matchedTrainer.code || "").toUpperCase()} unlocked lab device ${deviceId} (codeOnly=${!rawPassword})`
         });
         touchLabAgentSession(deviceId, {
           studentCode: String(matchedTrainer.code || "").toUpperCase(),
-          studentName: `\u0627\u0644\u0645\u062F\u0631\u0628: ${matchedTrainer.name || ""}`,
+          studentName: `\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8: ${matchedTrainer.name || ""}`,
           sessionActive: true
         });
         return res.json({
@@ -20237,34 +20237,34 @@ function mountPlatformExtensionRoutes(apiRouter2) {
           desktopMode: "trainer",
           hideBubbleDefault: false,
           code: String(matchedTrainer.code || "").toUpperCase(),
-          displayName: String(matchedTrainer.name || "\u0645\u062F\u0631\u0628"),
+          displayName: String(matchedTrainer.name || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"),
           allowDesktopFree: true,
           allowSettings: false
         });
       }
       return res.status(403).json({
         success: false,
-        error: "\u0627\u0644\u0643\u0648\u062F \u063A\u064A\u0631 \u0635\u062D\u064A\u062D \u0623\u0648 \u063A\u064A\u0631 \u0645\u0633\u062C\u0644 \u2014 \u062A\u0623\u0643\u062F \u0645\u0646 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0627\u0637\u0644\u0628 \u0643\u0648\u062F \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0627\u0644\u0645\u062F\u0631\u0628."
+        error: "\xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD \xD8\xA3\xD9\u02C6 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xE2\u20AC\u201D \xD8\xAA\xD8\xA3\xD9\u0192\xD8\xAF \xD9\u2026\xD9\u2020 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD8\xB7\xD9\u201E\xD8\xA8 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB2\xD9\u0160\xD8\xA7\xD8\xB1\xD8\xA9 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8."
       });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0643\u0648\u062F \u062D\u0627\u0644\u064A\u0627\u064B." });
+      return res.status(500).json({ success: false, error: err?.message || "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD9\u201A\xD9\u201A \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039." });
     }
   });
   apiRouter2.put(["/test-access/:idOrCode", "/temp-access/:idOrCode"], requireRole(["super_admin", "admin", "branch_manager"]), (req, res) => {
     const updated = updateTemporaryAccessAccount(String(req.params.idOrCode || ""), req.body || {});
     if (!updated) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     return res.json({ success: true, account: updated });
   });
   apiRouter2.post(["/test-access/:idOrCode/toggle", "/temp-access/:idOrCode/toggle"], requireRole(["super_admin", "admin", "branch_manager"]), (req, res) => {
     const targetStatus = req.body?.status;
     if (!["active", "disabled", "revoked"].includes(targetStatus)) {
-      return res.status(400).json({ success: false, error: "\u0627\u0644\u062D\u0627\u0644\u0629 \u0627\u0644\u0645\u0637\u0644\u0648\u0628\u0629 \u064A\u062C\u0628 \u0623\u0646 \u062A\u0643\u0648\u0646 active \u0623\u0648 disabled \u0623\u0648 revoked." });
+      return res.status(400).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA9 \xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD8\xAA\xD9\u0192\xD9\u02C6\xD9\u2020 active \xD8\xA3\xD9\u02C6 disabled \xD8\xA3\xD9\u02C6 revoked." });
     }
     const updated = toggleTemporaryAccessStatus(String(req.params.idOrCode || ""), targetStatus);
     if (!updated) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     appendLabAudit({
       action: `temp_access_status_${targetStatus}`,
@@ -20284,7 +20284,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       name: req.user.fullName || req.user.username
     });
     if (!updated) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     return res.json({ success: true, account: updated });
   });
@@ -20294,7 +20294,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const tempList = listTestAccessAccounts().accounts;
       const tempAcc = tempList.find((a) => a.id.toUpperCase() === needle.toUpperCase() || a.code.toUpperCase() === needle.toUpperCase());
       if (!tempAcc) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
       }
       if (tempAcc.linkedStudentId || tempAcc.status === "promoted") {
         const allTrainees2 = await TraineeRepo.getAll();
@@ -20310,7 +20310,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const b = req.body || {};
       const fullName = String(b.fullName || tempAcc.visitorName || "").trim();
       if (!fullName) {
-        return res.status(400).json({ success: false, error: "\u064A\u062C\u0628 \u062A\u0633\u062C\u064A\u0644 \u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0642\u0628\u0644 \u062A\u0631\u0642\u064A\u062A\u0647 \u0644\u0643\u0648\u062F \u062F\u0627\u0626\u0645." });
+        return res.status(400).json({ success: false, error: "\xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u201A\xD8\xA8\xD9\u201E \xD8\xAA\xD8\xB1\xD9\u201A\xD9\u0160\xD8\xAA\xD9\u2021 \xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026." });
       }
       const phone = String(b.phone || tempAcc.visitorPhone || "").trim();
       const branchId = String(b.branchId || tempAcc.branchId || "branch-1");
@@ -20334,18 +20334,18 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const traineeId = `trainee-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       const ARABIC_MONTHS_MAP = {
-        1: "\u064A\u0646\u0627\u064A\u0631",
-        2: "\u0641\u0628\u0631\u0627\u064A\u0631",
-        3: "\u0645\u0627\u0631\u0633",
-        4: "\u0623\u0628\u0631\u064A\u0644",
-        5: "\u0645\u0627\u064A\u0648",
-        6: "\u064A\u0648\u0646\u064A\u0648",
-        7: "\u064A\u0648\u0644\u064A\u0648",
-        8: "\u0623\u063A\u0633\u0637\u0633",
-        9: "\u0633\u0628\u062A\u0645\u0628\u0631",
-        10: "\u0623\u0643\u062A\u0648\u0628\u0631",
-        11: "\u0646\u0648\u0641\u0645\u0628\u0631",
-        12: "\u062F\u064A\u0633\u0645\u0628\u0631"
+        1: "\xD9\u0160\xD9\u2020\xD8\xA7\xD9\u0160\xD8\xB1",
+        2: "\xD9\x81\xD8\xA8\xD8\xB1\xD8\xA7\xD9\u0160\xD8\xB1",
+        3: "\xD9\u2026\xD8\xA7\xD8\xB1\xD8\xB3",
+        4: "\xD8\xA3\xD8\xA8\xD8\xB1\xD9\u0160\xD9\u201E",
+        5: "\xD9\u2026\xD8\xA7\xD9\u0160\xD9\u02C6",
+        6: "\xD9\u0160\xD9\u02C6\xD9\u2020\xD9\u0160\xD9\u02C6",
+        7: "\xD9\u0160\xD9\u02C6\xD9\u201E\xD9\u0160\xD9\u02C6",
+        8: "\xD8\xA3\xD8\xBA\xD8\xB3\xD8\xB7\xD8\xB3",
+        9: "\xD8\xB3\xD8\xA8\xD8\xAA\xD9\u2026\xD8\xA8\xD8\xB1",
+        10: "\xD8\xA3\xD9\u0192\xD8\xAA\xD9\u02C6\xD8\xA8\xD8\xB1",
+        11: "\xD9\u2020\xD9\u02C6\xD9\x81\xD9\u2026\xD8\xA8\xD8\xB1",
+        12: "\xD8\xAF\xD9\u0160\xD8\xB3\xD9\u2026\xD8\xA8\xD8\xB1"
       };
       const startBillingMonth = `${ARABIC_MONTHS_MAP[(/* @__PURE__ */ new Date()).getMonth() + 1]} ${(/* @__PURE__ */ new Date()).getFullYear()}`;
       const feeAmount = Number(courseObj?.price || courseObj?.feeAmount || 0) || 0;
@@ -20387,7 +20387,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
           courseId: courseId || "",
           traineeId: created.id,
           status: "present",
-          notes: `\u062D\u0636\u0648\u0631 \u0645\u064F\u0631\u062D\u0651\u0644 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0645\u0646 \u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A (${tempAcc.code})`
+          notes: `\xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 \xD9\u2026\xD9\x8F\xD8\xB1\xD8\xAD\xD9\u2018\xD9\u201E \xD8\xAA\xD9\u201E\xD9\u201A\xD8\xA7\xD8\xA6\xD9\u0160\xD8\xA7\xD9\u2039 \xD9\u2026\xD9\u2020 \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA (${tempAcc.code})`
         };
         if (!Array.isArray(d.attendance)) d.attendance = [];
         d.attendance.push(attRec);
@@ -20398,11 +20398,11 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       db.logAudit({
         userId: req.user.id,
         userName: req.user.fullName || req.user.username,
-        action: "\u062A\u0631\u0642\u064A\u0629 \u062F\u062E\u0648\u0644 \u0645\u0624\u0642\u062A \u0625\u0644\u0649 \u0637\u0627\u0644\u0628 \u062F\u0627\u0626\u0645",
-        entity: "\u0627\u0644\u0645\u062A\u062F\u0631\u0628\u0648\u0646",
+        action: "\xD8\xAA\xD8\xB1\xD9\u201A\xD9\u0160\xD8\xA9 \xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xA5\xD9\u201E\xD9\u2030 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026",
+        entity: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8\xD9\u02C6\xD9\u2020",
         entityId: created.id,
         branchId,
-        details: `\u062A\u0645 \u062A\u062D\u0648\u064A\u0644 \u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0645\u0624\u0642\u062A [${tempAcc.code}] \u0625\u0644\u0649 \u0645\u062A\u062F\u0631\u0628 \u062F\u0627\u0626\u0645 (${fullName}) \u0628\u0643\u0648\u062F \u062B\u0627\u0628\u062A [${permanentCode}]`
+        details: `\xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xAD\xD9\u02C6\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA [${tempAcc.code}] \xD8\xA5\xD9\u201E\xD9\u2030 \xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026 (${fullName}) \xD8\xA8\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xAB\xD8\xA7\xD8\xA8\xD8\xAA [${permanentCode}]`
       });
       await db.saveLocalOnly();
       appendLabAudit({
@@ -20421,13 +20421,13 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         account: updatedAcc
       });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u0631\u0642\u064A\u0629 \u0627\u0644\u0637\u0627\u0644\u0628 \u0644\u0643\u0648\u062F \u062F\u0627\u0626\u0645" });
+      return res.status(500).json({ success: false, error: err?.message || "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xAA\xD8\xB1\xD9\u201A\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026" });
     }
   });
   apiRouter2.delete(["/test-access/:idOrCode", "/temp-access/:idOrCode"], requireRole(["super_admin", "admin", "branch_manager"]), (req, res) => {
     const revoked = revokeTestAccessAccount(String(req.params.idOrCode || ""));
     if (!revoked) {
-      return res.status(404).json({ success: false, error: "\u062D\u0633\u0627\u0628 \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     return res.json({ success: true, account: revoked });
   });
@@ -20436,34 +20436,34 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const b = req.body || {};
     const rawInput = String(b.code || b.codeOrPhone || "").trim();
     if (!rawInput) {
-      return res.status(400).json({ success: false, error: "\u0623\u062F\u062E\u0644 \u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641." });
+      return res.status(400).json({ success: false, error: "\xD8\xA3\xD8\xAF\xD8\xAE\xD9\u201E \xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xA3\xD9\u02C6 \xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81." });
     }
     let lookupCode = rawInput;
     if (!isTempCodeSyntax(rawInput)) {
       const byPhone = findActiveTempAccessByPhone(rawInput);
       if (!byPhone) {
-        return res.status(400).json({ success: false, error: "\u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637 \u0628\u062A\u0635\u0631\u064A\u062D \u062F\u062E\u0648\u0644 \u0645\u0624\u0642\u062A \u0646\u0634\u0637." });
+        return res.status(400).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA3\xD9\u02C6 \xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB1\xD8\xAA\xD8\xA8\xD8\xB7 \xD8\xA8\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD9\u2020\xD8\xB4\xD8\xB7." });
       }
       lookupCode = byPhone.code;
     }
     const preview = getTempAccessAccountByCode(lookupCode);
     if (!preview) {
-      return res.status(404).json({ success: false, error: "\u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     if (preview.status === "paused" || preview.status === "revoked") {
-      return res.status(403).json({ success: false, error: "\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u0645\u0648\u0642\u0648\u0641 \u062D\u0627\u0644\u064A\u0627\u064B \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629." });
+      return res.status(403).json({ success: false, error: "\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD9\u2026\xD9\u02C6\xD9\u201A\xD9\u02C6\xD9\x81 \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9." });
     }
     if (preview.approvalStatus === "pending" || preview.status === "pending_approval") {
-      return res.status(403).json({ success: false, error: "\u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0642\u0628\u0644 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0647." });
+      return res.status(403).json({ success: false, error: "\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA8\xD8\xA7\xD9\u2020\xD8\xAA\xD8\xB8\xD8\xA7\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xA7\xD9\x81\xD9\u201A\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD9\u201A\xD8\xA8\xD9\u201E \xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD8\xA7\xD9\u2026\xD9\u2021." });
     }
     if (preview.approvalStatus === "rejected") {
-      return res.status(403).json({ success: false, error: "\u062A\u0645 \u0631\u0641\u0636 \u0637\u0644\u0628 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A." });
+      return res.status(403).json({ success: false, error: "\xD8\xAA\xD9\u2026 \xD8\xB1\xD9\x81\xD8\xB6 \xD8\xB7\xD9\u201E\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA." });
     }
     if (preview.status === "expired" || new Date(preview.expiresAt).getTime() <= Date.now()) {
-      return res.status(403).json({ success: false, error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A." });
+      return res.status(403).json({ success: false, error: "\xD8\xA7\xD9\u2020\xD8\xAA\xD9\u2021\xD8\xAA \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA." });
     }
     if (preview.maxUses && Number(preview.usageCount || 0) >= Number(preview.maxUses)) {
-      return res.status(403).json({ success: false, error: "\u062A\u0645 \u0627\u0633\u062A\u0646\u0641\u0627\u062F \u0639\u062F\u062F \u0645\u0631\u0627\u062A \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0647\u0630\u0627 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A." });
+      return res.status(403).json({ success: false, error: "\xD8\xAA\xD9\u2026 \xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2020\xD9\x81\xD8\xA7\xD8\xAF \xD8\xB9\xD8\xAF\xD8\xAF \xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAA \xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD8\xA7\xD9\u2026 \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA." });
     }
     if ((preview.roleType === "student" || preview.roleType === "temp_lab_user") && !preview.visitorName && !String(b.visitorName || "").trim()) {
       return res.json({
@@ -20473,7 +20473,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         groupName: preview.groupName || "",
         branchName: preview.branchName || "",
         lectureTitle: preview.lectureTitle || "",
-        message: "\u0623\u062F\u062E\u0644 \u0627\u0633\u0645\u0643 \u0648\u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0643 \u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062D\u0636\u0648\u0631"
+        message: "\xD8\xA3\xD8\xAF\xD8\xAE\xD9\u201E \xD8\xA7\xD8\xB3\xD9\u2026\xD9\u0192 \xD9\u02C6\xD8\xB1\xD9\u201A\xD9\u2026 \xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81\xD9\u0192 \xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1"
       });
     }
     const sessionId = String(b.sessionId || `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
@@ -20491,7 +20491,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       visitorPhone: b.visitorPhone ? String(b.visitorPhone) : void 0
     });
     if (!check.valid || !check.account) {
-      return res.status(403).json({ success: false, error: check.reason || "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A." });
+      return res.status(403).json({ success: false, error: check.reason || "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD9\u201A\xD9\u201A \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA." });
     }
     const acc = check.account;
     const mappedRole = acc.roleType === "trainer" ? "trainer" : acc.roleType === "accountant" ? "accountant" : acc.roleType === "parent" ? "parent" : "student";
@@ -20528,7 +20528,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       trainerId: acc.roleType === "trainer" || acc.roleType === "accountant" ? acc.id : void 0,
       traineeId: acc.roleType === "student" || acc.roleType === "temp_lab_user" ? acc.id : void 0,
       allowedTraineeIds: [acc.id],
-      fullName: acc.visitorName ? `${acc.visitorName} (\u062F\u062E\u0648\u0644 \u0645\u0624\u0642\u062A)` : `${acc.label}`
+      fullName: acc.visitorName ? `${acc.visitorName} (\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA)` : `${acc.label}`
     });
     return res.json({
       success: true,
@@ -20541,11 +20541,11 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post("/temp-access/checkout", (req, res) => {
     const code = String(req.body?.code || req.body?.idOrCode || "").trim();
     if (!code) {
-      return res.status(400).json({ success: false, error: "\u0643\u0648\u062F \u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0645\u0637\u0644\u0648\u0628 \u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062E\u0631\u0648\u062C." });
+      return res.status(400).json({ success: false, error: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8 \xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xB1\xD9\u02C6\xD8\xAC." });
     }
     const updated = checkoutTemporaryAccessSession(code, req.body?.deviceId ? String(req.body.deviceId) : void 0);
     if (!updated) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0635\u0631\u064A\u062D \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     recordSandboxActivity(
       updated.code,
@@ -20559,7 +20559,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post(["/test-access/sandbox-activity", "/temp-access/sandbox-activity"], requireAuth, (req, res) => {
     const { testAccessCode, branchId, action, details, roleType, passMode } = req.body || {};
     if (!testAccessCode) {
-      return res.status(400).json({ success: false, error: "testAccessCode \u0645\u0637\u0644\u0648\u0628." });
+      return res.status(400).json({ success: false, error: "testAccessCode \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8." });
     }
     recordSandboxActivity(
       String(testAccessCode),
@@ -20574,7 +20574,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const body = req.body || {};
     const idempotencyKey = String(req.headers["x-idempotency-key"] || body.idempotencyKey || "");
     if (!idempotencyKey || !body.entityType) {
-      return res.status(400).json({ success: false, error: "idempotencyKey \u0648 entityType \u0645\u0637\u0644\u0648\u0628\u0627\u0646 \u0644\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u0622\u0645\u0646\u0629." });
+      return res.status(400).json({ success: false, error: "idempotencyKey \xD9\u02C6 entityType \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA7\xD9\u2020 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB2\xD8\xA7\xD9\u2026\xD9\u2020\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA2\xD9\u2026\xD9\u2020\xD8\xA9." });
     }
     const record = reconcileEntitySync({
       operationId: body.operationId,
@@ -20599,21 +20599,21 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   apiRouter2.post("/sync/conflicts/:operationId/resolve", requireRole(["super_admin", "admin", "branch_manager", "accountant"]), (req, res) => {
     const choice = req.body?.choice;
     if (!["keep_existing", "accept_incoming", "keep_both"].includes(choice)) {
-      return res.status(400).json({ success: false, error: "\u062E\u064A\u0627\u0631 \u0641\u0636 \u0627\u0644\u062A\u0639\u0627\u0631\u0636 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D." });
+      return res.status(400).json({ success: false, error: "\xD8\xAE\xD9\u0160\xD8\xA7\xD8\xB1 \xD9\x81\xD8\xB6 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB9\xD8\xA7\xD8\xB1\xD8\xB6 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD." });
     }
     const resolved = resolveSyncConflictRecord(String(req.params.operationId || ""), choice, {
       id: req.user.id,
       name: req.user.fullName || req.user.username
     });
     if (!resolved) {
-      return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0639\u0627\u0631\u0636 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+      return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB9\xD8\xA7\xD8\xB1\xD8\xB6 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF." });
     }
     return res.json({ success: true, record: resolved });
   });
   apiRouter2.post("/lab/submissions", requireAuth, (req, res) => {
     const b = req.body || {};
     if (!b.studentCode || !b.fileName || !b.localPath) {
-      return res.status(400).json({ success: false, error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0627\u0633\u0645 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0645\u062D\u0644\u064A \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u062D\u0641\u0638 \u0627\u0644\u062A\u0633\u0644\u064A\u0645." });
+      return res.status(400).json({ success: false, error: "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u02C6\xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u201E\xD9\x81 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA9 \xD9\u201E\xD8\xAD\xD9\x81\xD8\xB8 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026." });
     }
     const isLanOnly = b.origin === "LOCAL" || b.origin === "LAB";
     if (!isLanOnly && b.driveFileId) {
@@ -20635,9 +20635,9 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       studentCode: String(b.studentCode).toUpperCase(),
       studentName: String(b.studentName || req.user?.fullName || b.studentCode),
       courseId: b.courseId,
-      courseName: String(b.courseName || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629"),
+      courseName: String(b.courseName || "\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9"),
       groupId: b.groupId,
-      groupName: String(b.groupName || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629"),
+      groupName: String(b.groupName || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9"),
       branchId: String(b.branchId || req.user?.branchId || "branch-1"),
       deviceId: String(b.deviceId || "LOCAL-PC"),
       origin: b.origin || "LAB",
@@ -20700,7 +20700,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       return res.status(403).json({
         success: false,
         allowed: false,
-        error: `403 Forbidden: \u062F\u0648\u0631\u0643 \u0627\u0644\u062D\u0627\u0644\u064A (${isCollectorOrAccountant ? "\u0645\u062D\u0627\u0633\u0628" : userRole}) \u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0647 \u0628\u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 \u062A\u0637\u0628\u064A\u0642 (${canonicalRequested}).`
+        error: `403 Forbidden: \xD8\xAF\xD9\u02C6\xD8\xB1\xD9\u0192 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160 (${isCollectorOrAccountant ? "\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8" : userRole}) \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u2021 \xD8\xA8\xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xB9\xD8\xA8\xD8\xB1 \xD8\xAA\xD8\xB7\xD8\xA8\xD9\u0160\xD9\u201A (${canonicalRequested}).`
       });
     }
     return res.json({
@@ -20709,7 +20709,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       appRole: canonicalRequested,
       portalMode: isDualPortal ? "dual" : isCollectorOrAccountant ? "accountant" : isTrainerOnly ? "trainer" : userRole,
       allowedTrModes,
-      displayRoleAr: isDualPortal ? "\u0645\u062F\u0631\u0628 + \u0645\u062D\u0627\u0633\u0628 (\u0635\u0644\u0627\u062D\u064A\u0629 \u0645\u0632\u062F\u0648\u062C\u0629)" : isCollectorOrAccountant ? "\u0645\u062D\u0627\u0633\u0628" : userRole === "trainer" ? "\u0645\u062F\u0631\u0628" : userRole === "student" ? "\u0637\u0627\u0644\u0628" : "\u0625\u062F\u0627\u0631\u0629",
+      displayRoleAr: isDualPortal ? "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 + \xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 (\xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xB2\xD8\xAF\xD9\u02C6\xD8\xAC\xD8\xA9)" : isCollectorOrAccountant ? "\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8" : userRole === "trainer" ? "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8" : userRole === "student" ? "\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8" : "\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9",
       user: req.user
     });
   });
@@ -23924,7 +23924,7 @@ var PREP1_ICT_SLIDES = [
   }
 ];
 var RAW_PREP1_MCQ = [
-  // Official Section 1 â€” Choose the correct answer (Q1â€“Q44, Pages 15â€“19 -> Page 37)
+  // Official Section 1 — Choose the correct answer (Q1–Q44, Pages 15–19 -> Page 37)
   [1, 1, 1, "Electric vehicles use \u2026\u2026\u2026\u2026\u2026\u2026 to operate.", "\u062A\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u2026\u2026\u2026\u2026\u2026\u2026 \u0644\u0644\u0639\u0645\u0644.", ["gas", "batteries", "the sun", "wind"], 1, "\u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u062A\u0639\u0645\u0644 \u0628\u0627\u0644\u0628\u0637\u0627\u0631\u064A\u0627\u062A \u0648\u0645\u062D\u0637\u0627\u062A \u0627\u0644\u0634\u062D\u0646 \u0628\u062F\u0644\u0627\u064B \u0645\u0646 \u0627\u0644\u0648\u0642\u0648\u062F.", 5],
   [2, 1, 2, "You can make electronic payments through the \u2026\u2026\u2026\u2026\u2026\u2026 application.", "\u064A\u0645\u0643\u0646\u0643 \u0625\u062C\u0631\u0627\u0621 \u0627\u0644\u0645\u062F\u0641\u0648\u0639\u0627\u062A \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0629 \u0645\u0646 \u062E\u0644\u0627\u0644 \u062A\u0637\u0628\u064A\u0642 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["InstaPay", "Google Meet", "WhatsApp", "Electronic Mail (Email)"], 0, "\u062A\u0637\u0628\u064A\u0642 \u0625\u0646\u0633\u062A\u0627\u0628\u0627\u064A (InstaPay) \u0647\u0648 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0641\u0639 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0627\u0644\u0645\u0631\u062E\u0651\u0635 \u0645\u0646 \u0627\u0644\u0628\u0646\u0643 \u0627\u0644\u0645\u0631\u0643\u0632\u064A.", 5],
   [3, 1, 3, "The Android operating system was developed by \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u062A\u0645 \u062A\u0637\u0648\u064A\u0631 \u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 \u0623\u0646\u062F\u0631\u0648\u064A\u062F (Android) \u0628\u0648\u0627\u0633\u0637\u0629 \u0634\u0631\u0643\u0629 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["Apple", "Google", "Amazon", "Microsoft"], 1, "\u0634\u0631\u0643\u0629 Google \u0647\u064A \u0627\u0644\u0645\u0637\u0648\u0651\u0631\u0629 \u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 Android.", 5],
@@ -23969,7 +23969,7 @@ var RAW_PREP1_MCQ = [
   [42, 2, 9, "The Criteria row in a query is used to \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0635\u0641 \u0627\u0644\u0645\u0639\u0627\u064A\u064A\u0631 (Criteria) \u0641\u064A \u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0644\u0640 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["rename fields", "specify conditions for obtaining data", "create new tables", "modify the table structure"], 1, "\u0635\u0641 Criteria \u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0634\u0631\u0648\u0637 \u0627\u0644\u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0633\u062C\u0644\u0627\u062A \u0645\u062D\u062F\u062F\u0629.", 6],
   [43, 2, 8, "The appropriate data type for the ID field in the \u201CStudents Degree\u201D table is \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u0646\u0648\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0646\u0627\u0633\u0628 \u0644\u062D\u0642\u0644 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u062A\u0639\u0631\u064A\u0641\u064A (ID) \u0641\u064A \u062C\u062F\u0648\u0644 \u062F\u0631\u062C\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0647\u0648 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["Short Text", "Date", "AutoNumber", "Long Text"], 2, "\u0646\u0648\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A AutoNumber \u064A\u0648\u0644\u0651\u062F \u0631\u0642\u0645\u0627\u064B \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0641\u0631\u064A\u062F\u0627\u064B \u0644\u0627 \u064A\u062A\u0643\u0631\u0631 \u0644\u062D\u0642\u0644 ID.", 7],
   [44, 2, 8, "To switch between Design View and Datasheet View, select \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u0644\u0644\u062A\u0628\u062F\u064A\u0644 \u0628\u064A\u0646 \u0637\u0631\u064A\u0642\u0629 \u0639\u0631\u0636 \u0627\u0644\u062A\u0635\u0645\u064A\u0645 \u0648\u0639\u0631\u0636 \u0648\u0631\u0642\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A\u060C \u0646\u062E\u062A\u0627\u0631 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["Create", "View", "Save", "File"], 1, "\u0646\u0633\u062A\u062E\u062F\u0645 \u0632\u0631 View \u0644\u0644\u062A\u0628\u062F\u064A\u0644 \u0628\u064A\u0646 Design View \u0648 Datasheet View.", 6],
-  // Official Section 3 â€” Complete (Q1â€“Q58, Pages 21â€“23 -> Exact Page 37 Official Answer Key!)
+  // Official Section 3 — Complete (Q1–Q58, Pages 21–23 -> Exact Page 37 Official Answer Key!)
   [45, 1, 1, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 is called clean and sustainable technology.", "[\u0623\u0643\u0645\u0644] \u062A\u064F\u0633\u0645\u0649 \u2026\u2026\u2026\u2026\u2026\u2026 \u0628\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0646\u0638\u064A\u0641\u0629 \u0648\u0627\u0644\u0645\u0633\u062A\u062F\u0627\u0645\u0629.", ["Green technology", "Big Data", "Query Design", "Spam"], 0, "\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 (Green technology) \u062A\u064F\u0639\u0631\u0641 \u0623\u064A\u0636\u0627\u064B \u0628\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0633\u062A\u062F\u0627\u0645\u0629 \u0623\u0648 \u0627\u0644\u0646\u0638\u064A\u0641\u0629.", 5],
   [46, 1, 2, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 refers to the integration of digital technology into all aspects of work.", "[\u0623\u0643\u0645\u0644] \u064A\u0634\u064A\u0631 \u2026\u2026\u2026\u2026\u2026\u2026 \u0625\u0644\u0649 \u062F\u0645\u062C \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0631\u0642\u0645\u064A\u0629 \u0641\u064A \u062C\u0645\u064A\u0639 \u062C\u0648\u0627\u0646\u0628 \u0627\u0644\u0639\u0645\u0644.", ["Waste recycling", "Digital transformation", "Plug and Play", "Data backup"], 1, "\u0627\u0644\u062A\u062D\u0648\u0644 \u0627\u0644\u0631\u0642\u0645\u064A (Digital transformation) \u0647\u0648 \u062F\u0645\u062C \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0631\u0642\u0645\u064A\u0629 \u0641\u064A \u0643\u0644 \u062C\u0648\u0627\u0646\u0628 \u0627\u0644\u0639\u0645\u0644.", 5],
   [47, 1, 3, "[Complete] The \u2026\u2026\u2026\u2026\u2026\u2026 is responsible for managing the hardware components.", "[\u0623\u0643\u0645\u0644] \u064A\u064F\u0639\u062F \u2026\u2026\u2026\u2026\u2026\u2026 \u0645\u0633\u0624\u0648\u0644\u0627\u064B \u0639\u0646 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0643\u0648\u0646\u0627\u062A \u0627\u0644\u0645\u0627\u062F\u064A\u0629 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631.", ["operating system", "word processor", "email server", "primary key"], 0, "\u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 (operating system) \u064A\u062F\u064A\u0631 \u0627\u0644\u0645\u0643\u0648\u0646\u0627\u062A \u0627\u0644\u0645\u0627\u062F\u064A\u0629 \u0648\u064A\u0634\u063A\u0651\u0644 \u0627\u0644\u0628\u0631\u0627\u0645\u062C.", 5],
@@ -24028,7 +24028,7 @@ var RAW_PREP1_MCQ = [
   [100, 1, 5, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 is a digital communication system used to send and receive messages between users over the Internet.", "[\u0623\u0643\u0645\u0644] \u2026\u2026\u2026\u2026\u2026\u2026 \u0647\u0648 \u0646\u0638\u0627\u0645 \u062A\u0648\u0627\u0635\u0644 \u0631\u0642\u0645\u064A \u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0625\u0631\u0633\u0627\u0644 \u0648\u0627\u0633\u062A\u0642\u0628\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0628\u064A\u0646 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.", ["Email", "Access", "Windows", "Hydropower"], 0, "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A (Email) \u0646\u0638\u0627\u0645 \u062A\u0648\u0627\u0635\u0644 \u0631\u0642\u0645\u064A \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.", 5],
   [101, 1, 1, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 are used to detect smoke from fires and regulate temperatures.", "[\u0623\u0643\u0645\u0644] \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u2026\u2026\u2026\u2026\u2026\u2026 \u0644\u0627\u0643\u062A\u0634\u0627\u0641 \u062F\u062E\u0627\u0646 \u0627\u0644\u062D\u0631\u0627\u0626\u0642 \u0648\u062A\u0646\u0638\u064A\u0645 \u062F\u0631\u062C\u0627\u062A \u0627\u0644\u062D\u0631\u0627\u0631\u0629.", ["Sensors", "Printers", "Routers", "Queries"], 0, "\u0627\u0644\u0645\u0633\u062A\u0634\u0639\u0631\u0627\u062A (Sensors) \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0646\u0638\u064A\u0645 \u0627\u0644\u062D\u0631\u0627\u0631\u0629 \u0648\u0627\u0644\u062A\u062D\u0643\u0645 \u0628\u0627\u0644\u0625\u0636\u0627\u0621\u0629 \u0648\u0627\u0643\u062A\u0634\u0627\u0641 \u062F\u062E\u0627\u0646 \u0627\u0644\u062D\u0631\u0627\u0626\u0642.", 5],
   [102, 1, 5, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 is one of the indirect communication methods and the most commonly used around the world.", "[\u0623\u0643\u0645\u0644] \u064A\u064F\u0639\u062F \u2026\u2026\u2026\u2026\u2026\u2026 \u0623\u062D\u062F \u0648\u0633\u0627\u0626\u0644 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u063A\u064A\u0631 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0648\u0627\u0644\u0623\u0643\u062B\u0631 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0627\u064B \u062D\u0648\u0644 \u0627\u0644\u0639\u0627\u0644\u0645.", ["Email", "Google Meet", "Zoom", "Phone call"], 0, "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u062A\u0648\u0627\u0635\u0644 \u063A\u064A\u0631 \u0645\u0628\u0627\u0634\u0631 (\u0644\u0627 \u064A\u0634\u062A\u0631\u0637 \u062A\u0648\u0627\u062C\u062F \u0627\u0644\u0637\u0631\u0641\u064A\u0646 \u0645\u0639\u0627\u064B \u0641\u064A \u0646\u0641\u0633 \u0627\u0644\u0644\u062D\u0638\u0629).", 6],
-  // 24 High-Yield Concept Questions directly from Official Section 4 Essay Answers (Pages 38â€“50)
+  // 24 High-Yield Concept Questions directly from Official Section 4 Essay Answers (Pages 38–50)
   [103, 1, 1, "What is the main function of photovoltaic solar panels?", "\u0645\u0627 \u0627\u0644\u0648\u0638\u064A\u0641\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0644\u0644\u0623\u0644\u0648\u0627\u062D \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0627\u0644\u0643\u0647\u0631\u0648\u0636\u0648\u0626\u064A\u0629\u061F", ["Converting solar energy into electrical energy", "Converting wind into heat", "Purifying contaminated water", "Storing files on the cloud"], 0, "\u062A\u062D\u0648\u0651\u0644 \u0627\u0644\u0623\u0644\u0648\u0627\u062D \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0625\u0644\u0649 \u0637\u0627\u0642\u0629 \u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 (\u0633\u0624\u0627\u0644 \u0645\u0642\u0627\u0644\u064A 55).", 6],
   [104, 1, 1, "What is meant by bioenergy?", "\u0645\u0627 \u0627\u0644\u0645\u0642\u0635\u0648\u062F \u0628\u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u062D\u064A\u0648\u064A\u0629 (Bioenergy)\u061F", ["Energy from wind turbines", "Energy generated from organic materials like soybeans and corn", "Energy from Earth\u2019s internal heat", "Energy from water dams"], 1, "\u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u062D\u064A\u0648\u064A\u0629 \u062A\u064F\u0648\u0644\u0651\u062F \u0645\u0646 \u0627\u0644\u0645\u0648\u0627\u062F \u0627\u0644\u0639\u0636\u0648\u064A\u0629 \u0645\u062B\u0644 \u0641\u0648\u0644 \u0627\u0644\u0635\u0648\u064A\u0627 \u0648\u0627\u0644\u0630\u0631\u0629 (\u0633\u0624\u0627\u0644 \u0645\u0642\u0627\u0644\u064A 64).", 6],
   [105, 1, 1, "Which of the following is an example of smart efficient irrigation to conserve water?", "\u0623\u064A \u0645\u0645\u0627 \u064A\u0644\u064A \u0645\u062B\u0627\u0644 \u0639\u0644\u0649 \u0627\u0644\u0631\u064A \u0627\u0644\u0630\u0643\u064A \u0627\u0644\u0641\u0639\u0651\u0627\u0644 \u0644\u062A\u0631\u0634\u064A\u062F \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0645\u064A\u0627\u0647\u061F", ["Drip irrigation", "Flood irrigation", "Burning fuel", "Manual watering"], 0, "\u0627\u0644\u0631\u064A \u0628\u0627\u0644\u062A\u0646\u0642\u064A\u0637 (Drip irrigation) \u0648\u0625\u0635\u0644\u0627\u062D \u0627\u0644\u062A\u0633\u0631\u064A\u0628\u0627\u062A \u0645\u0646 \u0637\u0631\u0642 \u062A\u0631\u0634\u064A\u062F \u0627\u0644\u0645\u064A\u0627\u0647 (\u0633\u0624\u0627\u0644 \u0645\u0642\u0627\u0644\u064A 101).", 5],
@@ -24055,7 +24055,7 @@ var RAW_PREP1_MCQ = [
   [126, 2, 9, "How do you hide a field from appearing in the query results in MS Access?", "\u0643\u064A\u0641 \u062A\u062E\u0641\u064A \u062D\u0642\u0644\u0627\u064B \u0645\u0646 \u0627\u0644\u0638\u0647\u0648\u0631 \u0641\u064A \u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0641\u064A MS Access\u061F", ["Open Design View, uncheck the Show checkbox for that field, then click Run", "Delete the entire database", "Close Access without saving", "Use Layout View"], 0, "\u0646\u0641\u062A\u062D \u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0641\u064A Design View \u0648\u0646\u0632\u064A\u0644 \u0639\u0644\u0627\u0645\u0629 \u0627\u0644\u0635\u062D \u0645\u0646 \u0645\u0631\u0628\u0639 Show \u062B\u0645 \u0646\u0636\u063A\u0637 Run (\u0633\u0624\u0627\u0644 81).", 7]
 ];
 var RAW_PREP1_TF = [
-  // Official Section 2 â€” Put (âœ“) or (âœ—) (Q1â€“Q34, Pages 19â€“21 -> Exact Page 37 Official Answer Key!)
+  // Official Section 2 — Put (✓) or (✗) (Q1–Q34, Pages 19–21 -> Exact Page 37 Official Answer Key!)
   [1, 1, 1, "The idea behind sensors in water taps is simply to stop the water flow automatically.", "\u0627\u0644\u0641\u0643\u0631\u0629 \u0648\u0631\u0627\u0621 \u0627\u0644\u0645\u0633\u062A\u0634\u0639\u0631\u0627\u062A \u0641\u064A \u0635\u0646\u0627\u0628\u064A\u0631 \u0627\u0644\u0645\u064A\u0627\u0647 \u0647\u064A \u0628\u0628\u0633\u0627\u0637\u0629 \u0625\u064A\u0642\u0627\u0641 \u062A\u062F\u0641\u0642 \u0627\u0644\u0645\u064A\u0627\u0647 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B.", true, "\u0635\u062D\u064A\u062D: \u0645\u0633\u062A\u0634\u0639\u0631\u0627\u062A \u0627\u0644\u062C\u0633\u0645 \u062A\u062A\u062D\u0643\u0645 \u0641\u064A \u062A\u062F\u0641\u0642 \u0627\u0644\u0645\u064A\u0627\u0647 \u0648\u062A\u0648\u0642\u0641\u0647 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0644\u062A\u0631\u0634\u064A\u062F \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643.", 5],
   [2, 1, 2, "One application of green technology and digital transformation is precision agriculture.", "\u0623\u062D\u062F \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062A\u0643\u0627\u0645\u0644 \u0628\u064A\u0646 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 \u0648\u0627\u0644\u062A\u062D\u0648\u0644 \u0627\u0644\u0631\u0642\u0645\u064A \u0647\u0648 \u0627\u0644\u0632\u0631\u0627\u0639\u0629 \u0627\u0644\u062F\u0642\u064A\u0642\u0629.", true, "\u0635\u062D\u064A\u062D: \u0627\u0644\u0632\u0631\u0627\u0639\u0629 \u0627\u0644\u062F\u0642\u064A\u0642\u0629 (Precision agriculture) \u0645\u0646 \u0623\u0628\u0631\u0632 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062A\u0643\u0627\u0645\u0644.", 5],
   [3, 1, 3, "Device security and protection are among the features of the operating system.", "\u064A\u064F\u0639\u062F \u0623\u0645\u0627\u0646 \u0627\u0644\u062C\u0647\u0627\u0632 \u0648\u062D\u0645\u0627\u064A\u062A\u0647 \u0645\u0646 \u0645\u0645\u064A\u0632\u0627\u062A \u0648\u0648\u0638\u0627\u0626\u0641 \u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644.", true, "\u0635\u062D\u064A\u062D: \u064A\u0648\u0641\u0631 \u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0623\u0645\u0627\u0646 \u0648\u0627\u0644\u062D\u0645\u0627\u064A\u0629 \u0644\u0644\u062C\u0647\u0627\u0632 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062A.", 5],
@@ -24283,13 +24283,13 @@ var ICT_SYNONYM_GROUPS = [
   ["search", "find", "look up", "research", "query", "\u0628\u062D\u062B", "\u0627\u0633\u062A\u0639\u0644\u0627\u0645", "\u0627\u064A\u062C\u0627\u062F"]
 ];
 function normalizeExamTokenText(val) {
-  return String(val || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
+  return String(val || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
 }
 function normalizeCompactText(val) {
   return normalizeExamTokenText(val).replace(/\s+/g, "");
 }
 function normalizeTrueFalseValue(val) {
-  const v = String(val || "").toLowerCase().replace(/[\s\-_âœ“âœ—().]/g, "");
+  const v = String(val || "").toLowerCase().replace(/[\s\-_✓✗().]/g, "");
   if (["true", "t", "yes", "\u0635\u062D", "\u0635\u062D\u064A\u062D", "\u0635\u0648\u0627\u0628", "1"].includes(v)) return "true";
   if (["false", "f", "no", "\u062E\u0637\u0623", "\u062E\u0637\u0627", "\u063A\u0644\u0637", "0"].includes(v)) return "false";
   return v;
@@ -24323,7 +24323,7 @@ function canonicalizeIctToken(token) {
   }
   if (t.endsWith("es") && t.length > 5) t = t.slice(0, -2);
   else if (t.endsWith("s") && t.length > 4 && !t.endsWith("ss")) t = t.slice(0, -1);
-  t = t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/\beasy\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/Ø±ÙˆØªØ±/g, "\u0631\u0627\u0648\u062A\u0631").replace(/Ø³ÙˆØªØ´/g, "\u0633\u0648\u064A\u062A\u0634");
+  t = t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/\beasy\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/روتر/g, "\u0631\u0627\u0648\u062A\u0631").replace(/سوتش/g, "\u0633\u0648\u064A\u062A\u0634");
   return t;
 }
 function areTokensSimilar(tokenA, tokenB) {
@@ -24412,7 +24412,7 @@ function matchCurriculumContextAnswer(q, studentAns) {
   const stuNorm = normalizeExamTokenText(studentAns);
   if (!stuNorm || stuNorm.length < 2) return null;
   const anySpecMatches = (specs) => specs.some((s) => matchKeywordSpec(studentAns, s));
-  if (/(email|e mail|electronic mail|Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ)/.test(qText) && /(advantage|benefit|feature|pros|mention|why|Ù…Ù…ÙŠØ²Ø§Øª|ÙÙˆØ§Ø¦Ø¯|Ù…ÙŠØ²Ø©)/.test(qText)) {
+  if (/(email|e mail|electronic mail|البريد الإلكتروني)/.test(qText) && /(advantage|benefit|feature|pros|mention|why|مميزات|فوائد|ميزة)/.test(qText)) {
     if (anySpecMatches([
       "free",
       "easy",
@@ -24434,22 +24434,22 @@ function matchCurriculumContextAnswer(q, studentAns) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u0630\u0643\u0631\u062A \u0625\u062D\u062F\u0649 \u0627\u0644\u0645\u0645\u064A\u0632\u0627\u062A \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0641\u064A \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A \u0644\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u2705" };
     }
   }
-  if (/(project|Ø§Ù„Ù…Ø´Ø±ÙˆØ¹)/.test(qText) && /(stage|step|phase|first|Ù…Ø±Ø§Ø­Ù„|Ù…Ø±Ø­Ù„Ø©|Ø£ÙˆÙ„Ù‰|Ø§Ù„Ø£ÙˆÙ„Ù‰)/.test(qText)) {
+  if (/(project|المشروع)/.test(qText) && /(stage|step|phase|first|مراحل|مرحلة|أولى|الأولى)/.test(qText)) {
     if (anySpecMatches(["initiation", "planning", "team idea", "idea", "identify", "start", "begin", "prepare"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0639\u0628\u0651\u0631 \u0639\u0646 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0623\u0648\u0644\u0649 (\u0627\u0644\u0628\u062F\u0621 / \u0627\u0644\u062A\u062E\u0637\u064A\u0637 / \u0641\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639) \u0648\u062A\u062C\u0627\u0648\u0632 \u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u062A\u0647\u062C\u0626\u0629 \u2705" };
     }
   }
-  if (/(electric|green tech|ev|Ø§Ù„Ø³ÙŠØ§Ø±Ø§Øª Ø§Ù„ÙƒÙ‡Ø±Ø¨Ø§Ø¦ÙŠØ©|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ø®Ø¶Ø±Ø§Ø¡)/.test(qText)) {
+  if (/(electric|green tech|ev|السيارات الكهربائية|التكنولوجيا الخضراء)/.test(qText)) {
     if (anySpecMatches(["green technology", "pollution", "emission", "fuel", "environment", "clean", "eco", "energy", "save"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0648\u0645\u0637\u0627\u0628\u0642\u0629 \u0644\u0645\u0641\u0647\u0648\u0645 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 \u0648\u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u2705" };
     }
   }
-  if (/(virtual reality|\bvr\b|Ø§Ù„ÙˆØ§Ù‚Ø¹ Ø§Ù„Ø§ÙØªØ±Ø§Ø¶ÙŠ)/.test(qText)) {
+  if (/(virtual reality|\bvr\b|الواقع الافتراضي)/.test(qText)) {
     if (anySpecMatches(["learn", "explore", "visit", "3d", "experience", "museum", "pyramids", "interactive", "immersive", "simulate", "understand", "fun"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u062F\u0648\u0631 \u0627\u0644\u0648\u0627\u0642\u0639 \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0641\u064A \u0627\u0644\u062A\u0639\u0644\u0645 \u0648\u0627\u0644\u0627\u0633\u062A\u0643\u0634\u0627\u0641 \u2705" };
     }
   }
-  if (/(assistive|Ø§Ù„Ù‡Ù…Ù…|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©)/.test(qText)) {
+  if (/(assistive|الهمم|التكنولوجيا المساعدة)/.test(qText)) {
     if (anySpecMatches(["determination", "help", "read", "write", "blind", "deaf", "disabled", "learn", "communicate", "assist", "aid", "support", "independent", "wearable"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u0647\u062F\u0641 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u0629 \u0641\u064A \u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0630\u0648\u064A \u0627\u0644\u0647\u0645\u0645 \u2705" };
     }
@@ -24500,7 +24500,7 @@ function evaluateAnswerByKeywords(q, rawStudentAnswer) {
     };
   }
   if (qType === "mcq") {
-    const stripOptPrefix = (s) => String(s || "").trim().replace(/^\s*(?:\(?[A-Da-d1-4Ø£Ø§Ø¨Ø¬Ø¯Ù‡Ù€]\)?[\)\].:\-â€“â€”\s]+)/u, "").trim();
+    const stripOptPrefix = (s) => String(s || "").trim().replace(/^\s*(?:\(?[A-Da-d1-4أابجدهـ]\)?[\)\].:\-–—\s]+)/u, "").trim();
     const resolveOptIdx = (val, list) => {
       if (!Array.isArray(list) || list.length === 0) return -1;
       const trimmed = String(val || "").trim();
@@ -24764,7 +24764,7 @@ function recordPortalActivity(input) {
     type: input.type,
     actorRole: input.actorRole,
     actorId: String(input.actorId || ""),
-    actorName: String(input.actorName || "\u0645\u0633\u062A\u062E\u062F\u0645").slice(0, 80),
+    actorName: String(input.actorName || "\xD9\u2026\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD9\u2026").slice(0, 80),
     actorCode: input.actorCode ? String(input.actorCode).slice(0, 32) : void 0,
     detail: String(input.detail || "").slice(0, 220),
     timestamp: nowIso,
@@ -24818,9 +24818,9 @@ function buildActivityDashboard(dbData) {
   const pendingHomeworks = homeworks.filter((h) => h && (h.status === "pending" || h.status === "submitted" || h.status === "under_review" || !h.status && !h.score)).sort((a, b) => new Date(b.submittedAt || b.createdAt || 0).getTime() - new Date(a.submittedAt || a.createdAt || 0).getTime()).slice(0, 15).map((h) => ({
     id: h.id,
     traineeId: h.traineeId || h.studentId || "",
-    traineeName: h.traineeName || h.studentName || "\u0637\u0627\u0644\u0628",
+    traineeName: h.traineeName || h.studentName || "\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8",
     traineeCode: h.traineeCode || h.studentCode || "",
-    title: h.assignmentTitle || h.title || "\u0648\u0627\u062C\u0628 \u0645\u0646\u0632\u0644\u0640\u064A",
+    title: h.assignmentTitle || h.title || "\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8 \xD9\u2026\xD9\u2020\xD8\xB2\xD9\u201E\xD9\u20AC\xD9\u0160",
     status: h.status || "pending",
     score: h.score,
     submittedAt: h.submittedAt || h.createdAt || ""
@@ -24828,9 +24828,9 @@ function buildActivityDashboard(dbData) {
   const recentHomeworks = [...homeworks].sort((a, b) => new Date(b.submittedAt || b.createdAt || 0).getTime() - new Date(a.submittedAt || a.createdAt || 0).getTime()).slice(0, 12).map((h) => ({
     id: h.id,
     traineeId: h.traineeId || h.studentId || "",
-    traineeName: h.traineeName || h.studentName || "\u0637\u0627\u0644\u0628",
+    traineeName: h.traineeName || h.studentName || "\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8",
     traineeCode: h.traineeCode || h.studentCode || "",
-    title: h.assignmentTitle || h.title || "\u0648\u0627\u062C\u0628 \u0645\u0646\u0632\u0644\u0640\u064A",
+    title: h.assignmentTitle || h.title || "\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8 \xD9\u2026\xD9\u2020\xD8\xB2\xD9\u201E\xD9\u20AC\xD9\u0160",
     status: h.status || "submitted",
     score: h.score,
     submittedAt: h.submittedAt || h.createdAt || ""
@@ -24857,7 +24857,7 @@ function buildActivityDashboard(dbData) {
         actorId: h.traineeId,
         actorName: h.traineeName,
         actorCode: h.traineeCode,
-        detail: `\u062A\u0633\u0644\u064A\u0645 \u0648\u0627\u062C\u0628: ${h.title}${h.score !== void 0 ? ` (\u0627\u0644\u062F\u0631\u062C\u0629: ${h.score})` : " (\u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629)"}`,
+        detail: `\xD8\xAA\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026 \xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8: ${h.title}${h.score !== void 0 ? ` (\xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA9: ${h.score})` : " (\xD8\xA8\xD8\xA7\xD9\u2020\xD8\xAA\xD8\xB8\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAC\xD8\xB9\xD8\xA9)"}`,
         timestamp: ts,
         cairoDate: getCairoDateString(ts),
         linkView: "homeworks"
@@ -24875,9 +24875,9 @@ function buildActivityDashboard(dbData) {
         type: "exam",
         actorRole: "student",
         actorId: er.traineeId || "",
-        actorName: er.traineeName || "\u0637\u0627\u0644\u0628",
+        actorName: er.traineeName || "\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8",
         actorCode: er.traineeCode,
-        detail: `\u0623\u062F\u0627\u0621 \u0627\u062E\u062A\u0628\u0627\u0631: ${er.examTitle || "\u0627\u062E\u062A\u0628\u0627\u0631 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A"} (\u0627\u0644\u062F\u0631\u062C\u0629: ${er.score ?? "-"}${er.totalMarks ? `/${er.totalMarks}` : ""})`,
+        detail: `\xD8\xA3\xD8\xAF\xD8\xA7\xD8\xA1 \xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1: ${er.examTitle || "\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160"} (\xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA9: ${er.score ?? "-"}${er.totalMarks ? `/${er.totalMarks}` : ""})`,
         timestamp: ts,
         cairoDate: getCairoDateString(ts),
         linkView: "exams"
@@ -24891,8 +24891,8 @@ function buildActivityDashboard(dbData) {
       type: "report",
       actorRole: "admin",
       actorId: log.userId || "admin",
-      actorName: log.userName || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
-      detail: `${log.action || ""}${log.details ? ` \u2014 ${String(log.details).slice(0, 90)}` : ""}`,
+      actorName: log.userName || "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9",
+      detail: `${log.action || ""}${log.details ? ` \xE2\u20AC\u201D ${String(log.details).slice(0, 90)}` : ""}`,
       timestamp: log.timestamp,
       cairoDate: getCairoDateString(log.timestamp)
     });
@@ -24904,7 +24904,7 @@ function buildActivityDashboard(dbData) {
     ).length;
     return {
       id: tr.id,
-      name: tr.name || "\u0645\u062F\u0631\u0628",
+      name: tr.name || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8",
       code: tr.code || "",
       phone: tr.phone || "",
       unreadCount: unreadFromTrainer
@@ -24940,107 +24940,107 @@ function resolveGradePrefix(gradeOrCourse) {
   if (!gradeOrCourse) return "A";
   const clean = String(gradeOrCourse).trim();
   const lower = clean.toLowerCase();
-  if (clean.includes("\u0625\u0639\u062F\u0627\u062F\u064A") || clean.includes("\u0627\u0639\u062F\u0627\u062F\u064A") || lower.includes("prep") || lower.includes("ict-p") || lower.includes("ictp") || lower.includes("p1") || lower.includes("p2") || lower.includes("p3")) {
-    if (clean.includes("\u0623\u0648\u0644") || clean.includes("\u0627\u0648\u0644") || clean.includes("1") || lower.includes("p1")) return "D";
-    if (clean.includes("\u062B\u0627\u0646\u064A") || clean.includes("\u062A\u0627\u0646\u064A") || clean.includes("2") || lower.includes("p2")) return "E";
-    if (clean.includes("\u062B\u0627\u0644\u062B") || clean.includes("\u062A\u0627\u0644\u062A") || clean.includes("3") || lower.includes("p3")) return "F";
+  if (clean.includes("\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || clean.includes("\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || lower.includes("prep") || lower.includes("ict-p") || lower.includes("ictp") || lower.includes("p1") || lower.includes("p2") || lower.includes("p3")) {
+    if (clean.includes("\xD8\xA3\xD9\u02C6\xD9\u201E") || clean.includes("\xD8\xA7\xD9\u02C6\xD9\u201E") || clean.includes("1") || lower.includes("p1")) return "D";
+    if (clean.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160") || clean.includes("\xD8\xAA\xD8\xA7\xD9\u2020\xD9\u0160") || clean.includes("2") || lower.includes("p2")) return "E";
+    if (clean.includes("\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB") || clean.includes("\xD8\xAA\xD8\xA7\xD9\u201E\xD8\xAA") || clean.includes("3") || lower.includes("p3")) return "F";
     return "D";
   }
-  if (clean.includes("\u062B\u0627\u0646\u0648\u064A") || lower.includes("sec") || lower.includes("ict-s") || lower.includes("icts") || lower.includes("s1") || lower.includes("s2") || lower.includes("s3")) {
-    if (clean.includes("\u0623\u0648\u0644") || clean.includes("\u0627\u0648\u0644") || clean.includes("1") || lower.includes("s1") || lower.includes("sec1")) return "G";
-    if (clean.includes("\u062B\u0627\u0646\u064A") || clean.includes("\u062A\u0627\u0646\u064A") || clean.includes("2") || lower.includes("s2") || lower.includes("sec2")) return "H";
-    if (clean.includes("\u062B\u0627\u0644\u062B") || clean.includes("\u062A\u0627\u0644\u062A") || clean.includes("3") || lower.includes("s3") || lower.includes("sec3")) return "I";
+  if (clean.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || lower.includes("sec") || lower.includes("ict-s") || lower.includes("icts") || lower.includes("s1") || lower.includes("s2") || lower.includes("s3")) {
+    if (clean.includes("\xD8\xA3\xD9\u02C6\xD9\u201E") || clean.includes("\xD8\xA7\xD9\u02C6\xD9\u201E") || clean.includes("1") || lower.includes("s1") || lower.includes("sec1")) return "G";
+    if (clean.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160") || clean.includes("\xD8\xAA\xD8\xA7\xD9\u2020\xD9\u0160") || clean.includes("2") || lower.includes("s2") || lower.includes("sec2")) return "H";
+    if (clean.includes("\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB") || clean.includes("\xD8\xAA\xD8\xA7\xD9\u201E\xD8\xAA") || clean.includes("3") || lower.includes("s3") || lower.includes("sec3")) return "I";
     return "G";
   }
-  if (clean.includes("\u0631\u0627\u0628\u0639") || lower.includes("ict4") || clean === "4" || clean.includes("\u0627\u0644\u0631\u0627\u0628\u0639")) return "A";
-  if (clean.includes("\u062E\u0627\u0645\u0633") || lower.includes("ict5") || clean === "5" || clean.includes("\u0627\u0644\u062E\u0627\u0645\u0633")) return "B";
-  if (clean.includes("\u0633\u0627\u062F\u0633") || lower.includes("ict6") || clean === "6" || clean.includes("\u0627\u0644\u0633\u0627\u062F\u0633")) return "C";
+  if (clean.includes("\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9") || lower.includes("ict4") || clean === "4" || clean.includes("\xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9")) return "A";
+  if (clean.includes("\xD8\xAE\xD8\xA7\xD9\u2026\xD8\xB3") || lower.includes("ict5") || clean === "5" || clean.includes("\xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD9\u2026\xD8\xB3")) return "B";
+  if (clean.includes("\xD8\xB3\xD8\xA7\xD8\xAF\xD8\xB3") || lower.includes("ict6") || clean === "6" || clean.includes("\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA7\xD8\xAF\xD8\xB3")) return "C";
   return "A";
 }
 function matchCourseForRegistration(allCourses, grade, track) {
   const cleanGrade = (grade || "").trim();
-  const isLanguages = track === "\u0644\u063A\u0627\u062A" || track?.toLowerCase().includes("lang");
-  if (cleanGrade.includes("\u0631\u0627\u0628\u0639") || cleanGrade.includes("4") || cleanGrade.includes("\u0627\u0644\u0631\u0627\u0628\u0639")) {
+  const isLanguages = track === "\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA" || track?.toLowerCase().includes("lang");
+  if (cleanGrade.includes("\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9") || cleanGrade.includes("4") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9")) {
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict4") || code.includes("ict4") || n.includes("\u0631\u0627\u0628\u0639") && !n.includes("\u0625\u0639\u062F\u0627\u062F\u064A") && !n.includes("\u062B\u0627\u0646\u0648\u064A");
+      return n.includes("ict4") || code.includes("ict4") || n.includes("\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9") && !n.includes("\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") && !n.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160");
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u062E\u0627\u0645\u0633") || cleanGrade.includes("5") || cleanGrade.includes("\u0627\u0644\u062E\u0627\u0645\u0633")) {
+  if (cleanGrade.includes("\xD8\xAE\xD8\xA7\xD9\u2026\xD8\xB3") || cleanGrade.includes("5") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD9\u2026\xD8\xB3")) {
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict5") || code.includes("ict5") || n.includes("\u062E\u0627\u0645\u0633") && !n.includes("\u0625\u0639\u062F\u0627\u062F\u064A") && !n.includes("\u062B\u0627\u0646\u0648\u064A");
+      return n.includes("ict5") || code.includes("ict5") || n.includes("\xD8\xAE\xD8\xA7\xD9\u2026\xD8\xB3") && !n.includes("\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") && !n.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160");
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u0633\u0627\u062F\u0633") || cleanGrade.includes("6") || cleanGrade.includes("\u0627\u0644\u0633\u0627\u062F\u0633")) {
+  if (cleanGrade.includes("\xD8\xB3\xD8\xA7\xD8\xAF\xD8\xB3") || cleanGrade.includes("6") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA7\xD8\xAF\xD8\xB3")) {
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict6") || code.includes("ict6") || n.includes("\u0633\u0627\u062F\u0633") && !n.includes("\u0625\u0639\u062F\u0627\u062F\u064A") && !n.includes("\u062B\u0627\u0646\u0648\u064A");
+      return n.includes("ict6") || code.includes("ict6") || n.includes("\xD8\xB3\xD8\xA7\xD8\xAF\xD8\xB3") && !n.includes("\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") && !n.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160");
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u0623\u0648\u0644 \u0625\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("\u0627\u0648\u0644 \u0627\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("1 \u0625\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("\u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A")) {
+  if (cleanGrade.includes("\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u02C6\xD9\u201E \xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("1 \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160")) {
     if (isLanguages) {
-      const langCourse = allCourses.find((c2) => c2.name && c2.name.includes("\u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A") && c2.name.includes("\u0644\u063A\u0627\u062A") || c2.code && (c2.code.toLowerCase().includes("p1-l") || c2.code.toLowerCase().includes("p1_l")));
+      const langCourse = allCourses.find((c2) => c2.name && c2.name.includes("\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") && c2.name.includes("\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA") || c2.code && (c2.code.toLowerCase().includes("p1-l") || c2.code.toLowerCase().includes("p1_l")));
       if (langCourse) return langCourse;
     }
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict-p1") || code.includes("ict-p1") || (n.includes("\u0623\u0648\u0644 \u0625\u0639\u062F\u0627\u062F\u064A") || n.includes("\u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A") || n.includes("\u0627\u0648\u0644 \u0627\u0639\u062F\u0627\u062F\u064A"));
+      return n.includes("ict-p1") || code.includes("ict-p1") || (n.includes("\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || n.includes("\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || n.includes("\xD8\xA7\xD9\u02C6\xD9\u201E \xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160"));
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u062B\u0627\u0646\u064A \u0625\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("\u062A\u0627\u0646\u064A \u0627\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("2 \u0625\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("\u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A")) {
+  if (cleanGrade.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("\xD8\xAA\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("2 \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160")) {
     if (isLanguages) {
-      const langCourse = allCourses.find((c2) => c2.name && c2.name.includes("\u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A") && c2.name.includes("\u0644\u063A\u0627\u062A") || c2.code && (c2.code.toLowerCase().includes("p2-l") || c2.code.toLowerCase().includes("p2_l")));
+      const langCourse = allCourses.find((c2) => c2.name && c2.name.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") && c2.name.includes("\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA") || c2.code && (c2.code.toLowerCase().includes("p2-l") || c2.code.toLowerCase().includes("p2_l")));
       if (langCourse) return langCourse;
     }
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict-p2") || code.includes("ict-p2") || (n.includes("\u062B\u0627\u0646\u064A \u0625\u0639\u062F\u0627\u062F\u064A") || n.includes("\u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A") || n.includes("\u062A\u0627\u0646\u064A \u0627\u0639\u062F\u0627\u062F\u064A"));
+      return n.includes("ict-p2") || code.includes("ict-p2") || (n.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || n.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || n.includes("\xD8\xAA\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160"));
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u062B\u0627\u0644\u062B \u0625\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("\u062A\u0627\u0644\u062A \u0627\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("3 \u0625\u0639\u062F\u0627\u062F\u064A") || cleanGrade.includes("\u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A")) {
+  if (cleanGrade.includes("\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("\xD8\xAA\xD8\xA7\xD9\u201E\xD8\xAA \xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("3 \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160")) {
     if (isLanguages) {
-      const langCourse = allCourses.find((c2) => c2.name && c2.name.includes("\u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A") && c2.name.includes("\u0644\u063A\u0627\u062A") || c2.code && (c2.code.toLowerCase().includes("p3-l") || c2.code.toLowerCase().includes("p3_l")));
+      const langCourse = allCourses.find((c2) => c2.name && c2.name.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") && c2.name.includes("\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA") || c2.code && (c2.code.toLowerCase().includes("p3-l") || c2.code.toLowerCase().includes("p3_l")));
       if (langCourse) return langCourse;
     }
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict-p3") || code.includes("ict-p3") || (n.includes("\u062B\u0627\u0644\u062B \u0625\u0639\u062F\u0627\u062F\u064A") || n.includes("\u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A") || n.includes("\u062A\u0627\u0644\u062A \u0627\u0639\u062F\u0627\u062F\u064A"));
+      return n.includes("ict-p3") || code.includes("ict-p3") || (n.includes("\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || n.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") || n.includes("\xD8\xAA\xD8\xA7\xD9\u201E\xD8\xAA \xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160"));
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u0623\u0648\u0644 \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("\u0627\u0648\u0644 \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("1 \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("\u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A")) {
+  if (cleanGrade.includes("\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u02C6\xD9\u201E \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("1 \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160")) {
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict-s1") || code.includes("ict-s1") || n.includes("\u0623\u0648\u0644 \u062B\u0627\u0646\u0648\u064A") || n.includes("\u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A");
+      return n.includes("ict-s1") || code.includes("ict-s1") || n.includes("\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || n.includes("\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160");
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u062B\u0627\u0646\u064A \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("\u062A\u0627\u0646\u064A \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("2 \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("\u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A")) {
+  if (cleanGrade.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("\xD8\xAA\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("2 \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160")) {
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict-s2") || code.includes("ict-s2") || n.includes("\u062B\u0627\u0646\u064A \u062B\u0627\u0646\u0648\u064A") || n.includes("\u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A");
+      return n.includes("ict-s2") || code.includes("ict-s2") || n.includes("\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || n.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160");
     });
     if (c) return c;
   }
-  if (cleanGrade.includes("\u062B\u0627\u0644\u062B \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("\u062A\u0627\u0644\u062A \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("3 \u062B\u0627\u0646\u0648\u064A") || cleanGrade.includes("\u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u062B\u0627\u0646\u0648\u064A")) {
+  if (cleanGrade.includes("\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("\xD8\xAA\xD8\xA7\xD9\u201E\xD8\xAA \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("3 \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || cleanGrade.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160")) {
     const c = allCourses.find((c2) => {
       const n = (c2.name || "").toLowerCase();
       const code = (c2.code || "").toLowerCase();
-      return n.includes("ict-s3") || code.includes("ict-s3") || n.includes("\u062B\u0627\u0644\u062B \u062B\u0627\u0646\u0648\u064A") || n.includes("\u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u062B\u0627\u0646\u0648\u064A");
+      return n.includes("ict-s3") || code.includes("ict-s3") || n.includes("\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") || n.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160");
     });
     if (c) return c;
   }
@@ -25050,12 +25050,12 @@ function normalizeArabicFull(str) {
   if (!str) return "";
   let s = str.trim().toLowerCase();
   s = s.replace(/[\u064B-\u065F\u0670\u0640]/g, "");
-  s = s.replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627");
-  s = s.replace(/Ø©/g, "\u0647");
-  s = s.replace(/Ù‰/g, "\u064A");
-  s = s.replace(/[Ø¤Ø¦]/g, "\u0621");
-  s = s.replace(/Ø¹Ø¨Ø¯\s+/g, "\u0639\u0628\u062F");
-  s = s.replace(/Ø§Ø¨Ùˆ\s+/g, "\u0627\u0628\u0648");
+  s = s.replace(/[Ø£Ø¥Ø¢Ù±]/g, "\xD8\xA7");
+  s = s.replace(/Ø©/g, "\xD9\u2021");
+  s = s.replace(/Ù‰/g, "\xD9\u0160");
+  s = s.replace(/[Ø¤Ø¦]/g, "\xD8\xA1");
+  s = s.replace(/Ø¹Ø¨Ø¯\s+/g, "\xD8\xB9\xD8\xA8\xD8\xAF");
+  s = s.replace(/Ø§Ø¨Ùˆ\s+/g, "\xD8\xA7\xD8\xA8\xD9\u02C6");
   s = s.replace(/[\s\-_.]+/g, " ");
   return s.trim();
 }
@@ -25066,12 +25066,12 @@ async function handlePublicRegister(req, res) {
       return res.status(403).json({
         success: false,
         registrationClosed: true,
-        error: "\u0639\u0630\u0631\u0627\u064B\u060C \u0628\u0627\u0628 \u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062E\u0627\u0631\u062C\u064A \u0645\u063A\u0644\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u0644\u0627\u0643\u062A\u0645\u0627\u0644 \u0627\u0644\u0639\u062F\u062F \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0623\u0648 \u0628\u0642\u0631\u0627\u0631 \u0625\u062F\u0627\u0631\u064A. \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0645\u0639 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0639\u0628\u0631 \u0627\u0644\u0648\u0627\u062A\u0633\u0627\u0628."
+        error: "\xD8\xB9\xD8\xB0\xD8\xB1\xD8\xA7\xD9\u2039\xD8\u0152 \xD8\xA8\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD8\xB1\xD8\xAC\xD9\u0160 \xD9\u2026\xD8\xBA\xD9\u201E\xD9\u201A \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039 \xD9\u201E\xD8\xA7\xD9\u0192\xD8\xAA\xD9\u2026\xD8\xA7\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xAF\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8 \xD8\xA3\xD9\u02C6 \xD8\xA8\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xB1 \xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD9\u0160. \xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020\xD9\u0192 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u02C6\xD8\xA7\xD8\xB5\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1 \xD9\u2026\xD8\xB9 \xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2 \xD8\xB9\xD8\xA8\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAA\xD8\xB3\xD8\xA7\xD8\xA8."
       });
     }
     const data = req.body;
     if (!data.fullName || !data.phone && !data.parentPhone) {
-      return res.status(400).json({ success: false, error: "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u062D\u0642\u0648\u0644 \u0625\u062C\u0628\u0627\u0631\u064A\u0629" });
+      return res.status(400).json({ success: false, error: "\xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u02C6\xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81 \xD8\xAD\xD9\u201A\xD9\u02C6\xD9\u201E \xD8\xA5\xD8\xAC\xD8\xA8\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xA9" });
     }
     const cleanFullName = String(data.fullName).trim();
     const cleanPhone = String(data.phone || "").trim();
@@ -25079,8 +25079,8 @@ async function handlePublicRegister(req, res) {
     const phoneDigits = cleanPhone.replace(/\D/g, "").slice(-10);
     const parentPhoneDigits = cleanParentPhone.replace(/\D/g, "").slice(-10);
     const branchId = data.branchId || "branch-1";
-    const grade = String(data.grade || data.customGrade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A").trim();
-    const track = String(data.track || "\u0639\u0631\u0628\u064A").trim();
+    const grade = String(data.grade || data.customGrade || "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160").trim();
+    const track = String(data.track || "\xD8\xB9\xD8\xB1\xD8\xA8\xD9\u0160").trim();
     const normInputName = normalizeArabicFull(cleanFullName);
     const allTrainees = await TraineeRepo.getAll();
     const allCourses = await CourseRepo.getAll();
@@ -25106,13 +25106,13 @@ async function handlePublicRegister(req, res) {
       return res.json({
         success: true,
         alreadyRegistered: true,
-        message: "\u062A\u0645 \u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0645\u0646 \u0642\u0628\u0644! \u0623\u0647\u0644\u0627\u064B \u0628\u0643 \u0645\u062C\u062F\u062F\u0627\u064B \u0641\u064A \u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A.",
+        message: "\xD8\xAA\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD9\u2026\xD9\u2020 \xD9\u201A\xD8\xA8\xD9\u201E! \xD8\xA3\xD9\u2021\xD9\u201E\xD8\xA7\xD9\u2039 \xD8\xA8\xD9\u0192 \xD9\u2026\xD8\xAC\xD8\xAF\xD8\xAF\xD8\xA7\xD9\u2039 \xD9\x81\xD9\u0160 \xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA.",
         traineeCode: existingTrainee.code,
         traineeName: existingTrainee.fullName,
         grade: existingTrainee.grade || grade,
-        groupName: existingGroup?.name || "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629",
-        courseName: existingCourse?.name || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629",
-        branchName: existingBranch?.name || "\u0627\u0644\u0641\u0631\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+        groupName: existingGroup?.name || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xB3\xD8\xA7\xD8\xB3\xD9\u0160\xD8\xA9",
+        courseName: existingCourse?.name || "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9",
+        branchName: existingBranch?.name || "\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
         phone: existingTrainee.phone,
         parentPhone: existingTrainee.parentPhone,
         parentName: existingTrainee.parentName,
@@ -25131,10 +25131,10 @@ async function handlePublicRegister(req, res) {
       const generatedCode = `CRS-${prefix}-${Date.now().toString().slice(-4)}`;
       const newCourse = {
         id: "crs-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-        name: `${grade}${track === "\u0644\u063A\u0627\u062A" ? " (\u0644\u063A\u0627\u062A)" : ""}`,
+        name: `${grade}${track === "\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA" ? " (\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA)" : ""}`,
         code: generatedCode,
         branchId,
-        category: "\u0627\u0644\u0645\u062F\u0627\u0631\u0633",
+        category: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xB3",
         hoursCount: 24,
         lecturesCount: 12,
         feeAmount: branchId === "branch-2" ? 250 : 200,
@@ -25165,8 +25165,8 @@ async function handlePublicRegister(req, res) {
         maxStudents: 25,
         maxCapacity: 25,
         status: "active",
-        days: ["\u0627\u0644\u062C\u0645\u0639\u0629"],
-        timeSlot: "04:00 \u0645 - 06:00 \u0645"
+        days: ["\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2026\xD8\xB9\xD8\xA9"],
+        timeSlot: "04:00 \xD9\u2026 - 06:00 \xD9\u2026"
       };
       await GroupRepo.create(newGroup.id, newGroup);
       targetGroup = newGroup;
@@ -25202,7 +25202,7 @@ async function handlePublicRegister(req, res) {
       points: 0,
       photoUrl: data.photoUrl || "",
       referralSource: data.source ? String(data.source).trim().slice(0, 60) : void 0,
-      notes: `[\u0637\u0627\u0644\u0628 \u062D\u0642\u064A\u0642\u064A - \u062A\u0633\u062C\u064A\u0644 \u0630\u0627\u062A\u064A \u0639\u0628\u0631 \u0627\u0644\u0631\u0627\u0628\u0637 \u0627\u0644\u062E\u0627\u0631\u062C\u064A${data.source ? ` | \u0627\u0644\u0645\u0635\u062F\u0631: ${String(data.source).trim().slice(0, 40)}` : ""}] - \u0627\u0644\u0635\u0641: (${grade}) - \u0627\u0644\u0645\u0633\u0627\u0631: (${track})`
+      notes: `[\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xAD\xD9\u201A\xD9\u0160\xD9\u201A\xD9\u0160 - \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xB0\xD8\xA7\xD8\xAA\xD9\u0160 \xD8\xB9\xD8\xA8\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD8\xB1\xD8\xAC\xD9\u0160${data.source ? ` | \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB5\xD8\xAF\xD8\xB1: ${String(data.source).trim().slice(0, 40)}` : ""}] - \xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81: (${grade}) - \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xA7\xD8\xB1: (${track})`
     };
     await TraineeRepo.create(newTrainee.id, newTrainee);
     return res.json({
@@ -25225,12 +25225,12 @@ async function handlePublicTrainerRegister(req, res) {
       return res.status(403).json({
         success: false,
         registrationClosed: true,
-        error: "\u0639\u0630\u0631\u0627\u064B\u060C \u0628\u0627\u0628 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0645\u062F\u0631\u0628\u064A\u0646 \u0645\u063A\u0644\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u0628\u0642\u0631\u0627\u0631 \u0625\u062F\u0627\u0631\u064A. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632."
+        error: "\xD8\xB9\xD8\xB0\xD8\xB1\xD8\xA7\xD9\u2039\xD8\u0152 \xD8\xA8\xD8\xA7\xD8\xA8 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8\xD9\u0160\xD9\u2020 \xD9\u2026\xD8\xBA\xD9\u201E\xD9\u201A \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039 \xD8\xA8\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xB1 \xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD9\u0160. \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u02C6\xD8\xA7\xD8\xB5\xD9\u201E \xD9\u2026\xD8\xB9 \xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2."
       });
     }
     const { name, phone, email, branchId, specialty, percentage, notes } = req.body;
     if (!name || !phone || !branchId || !specialty) {
-      return res.status(400).json({ success: false, error: "\u062C\u0645\u064A\u0639 \u0627\u0644\u062D\u0642\u0648\u0644 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0645\u0637\u0644\u0648\u0628\u0629" });
+      return res.status(400).json({ success: false, error: "\xD8\xAC\xD9\u2026\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xAD\xD9\u201A\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xB3\xD8\xA7\xD8\xB3\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA9" });
     }
     const allTrainers = await TrainerRepo.getAll();
     const cleanPhone = String(phone).trim();
@@ -25239,7 +25239,7 @@ async function handlePublicTrainerRegister(req, res) {
       return res.json({
         success: true,
         alreadyRegistered: true,
-        message: "\u0623\u0647\u0644\u0627\u064B \u0628\u0643! \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0643 \u0645\u0633\u062C\u0644 \u0628\u0627\u0644\u0641\u0639\u0644 \u0643\u0645\u062F\u0631\u0628 \u0644\u062F\u064A\u0646\u0627 \u0641\u064A \u0627\u0644\u0646\u0638\u0627\u0645.",
+        message: "\xD8\xA3\xD9\u2021\xD9\u201E\xD8\xA7\xD9\u2039 \xD8\xA8\xD9\u0192! \xD8\xB1\xD9\u201A\xD9\u2026 \xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81\xD9\u0192 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD8\xA8\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB9\xD9\u201E \xD9\u0192\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u201E\xD8\xAF\xD9\u0160\xD9\u2020\xD8\xA7 \xD9\x81\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026.",
         trainer: existing
       });
     }
@@ -25254,24 +25254,24 @@ async function handlePublicTrainerRegister(req, res) {
       specialty: String(specialty).trim(),
       percentage: Number(percentage) || 50,
       centerPercentage: 100 - (Number(percentage) || 50),
-      notes: notes ? String(notes).trim() : "[\u062A\u0633\u062C\u064A\u0644 \u0645\u062F\u0631\u0628 \u062E\u0627\u0631\u062C\u064A \u0639\u0628\u0631 \u0627\u0644\u0631\u0627\u0628\u0637 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A]",
+      notes: notes ? String(notes).trim() : "[\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xAE\xD8\xA7\xD8\xB1\xD8\xAC\xD9\u0160 \xD8\xB9\xD8\xA8\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160]",
       status: "active"
     };
     await TrainerRepo.create(newTrainer.id, newTrainer);
     return res.json({
       success: true,
-      message: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u0628\u0646\u062C\u0627\u062D!",
+      message: "\xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD!",
       trainer: newTrainer
     });
   } catch (err) {
     console.error("Trainer Registration error:", err);
-    return res.status(500).json({ success: false, error: err.message || "\u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631 \u0623\u062B\u0646\u0627\u0621 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0645\u062F\u0631\u0628" });
+    return res.status(500).json({ success: false, error: err.message || "\xD8\xAE\xD8\xB7\xD8\xA3 \xD9\x81\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xB3\xD9\u0160\xD8\xB1\xD9\x81\xD8\xB1 \xD8\xA3\xD8\xAB\xD9\u2020\xD8\xA7\xD8\xA1 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8" });
   }
 }
 
 // server/utils/monthDueDate.ts
 function normalizeArabicDigits(val) {
-  return String(val || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
+  return String(val || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
 }
 var MONTH_KEYWORDS = [
   ["\u064A\u0646\u0627\u064A\u0631", 1],
@@ -25388,7 +25388,7 @@ function parseSegmentYearMonthKeys(rawSegment, fallbackDate, explicitStringYear)
       found.push(`${y}-${String(mNum).padStart(2, "0")}`);
     }
   }
-  const shahrRegex = /Ø´Ù‡Ø±\s*(\d{1,2})/g;
+  const shahrRegex = /شهر\s*(\d{1,2})/g;
   let shahrMatch;
   while ((shahrMatch = shahrRegex.exec(str)) !== null) {
     const m = Number(shahrMatch[1]);
@@ -25409,7 +25409,7 @@ function extractAllYearMonthKeys(input, fallbackDateInput) {
     if (!raw) continue;
     const yearsInRaw = Array.from(raw.matchAll(/\b(20\d{2})\b/g)).map((m) => Number(m[1]));
     const sharedExplicitYear = yearsInRaw.length === 1 ? yearsInRaw[0] : void 0;
-    const segments = raw.split(/[+,ØŒ&|\n]+/).map((s) => s.trim()).filter(Boolean);
+    const segments = raw.split(/[+,،&|\n]+/).map((s) => s.trim()).filter(Boolean);
     if (segments.length > 1) {
       for (const seg of segments) {
         const segKeys = parseSegmentYearMonthKeys(seg, fallbackDate, sharedExplicitYear);
@@ -25575,7 +25575,7 @@ function computeTraineeMonthlyLedgerServer(trainee, courses = [], groups = [], t
   const isSuspendedOrDropped = !trainee || trainee.status === "suspended" || trainee.status === "dropped" || trainee.status === "inactive";
   const isUnassigned = !trainee || !trainee.groupId || String(trainee.groupId).trim() === "" || trainee.groupId === "unassigned";
   const isExempt = Boolean(
-    trainee && (trainee.isExempt === true || String(trainee.isExempt) === "true" || Boolean(trainee.exemptReason) || /Ø¥Ø¹ÙØ§Ø¡|Ù…Ø¹ÙÙ‰|Ù…Ø¹ÙÙŠ|Ø£Ø¨Ù†Ø§Ø¡|Ù…Ù†Ø­Ø©|Ù…Ø§Ù„Ùƒ|Ø¥Ø¯Ø§Ø±ÙŠ|Ù…Ø¬Ø§Ù†ÙŠ/i.test(trainee.notes || ""))
+    trainee && (trainee.isExempt === true || String(trainee.isExempt) === "true" || Boolean(trainee.exemptReason) || /إعفاء|معفى|معفي|أبناء|منحة|مالك|إداري|مجاني/i.test(trainee.notes || ""))
   );
   let fee = 0;
   let matchedGroup = null;
@@ -26354,9 +26354,9 @@ var MigrationService = class {
     const allLabs = [
       {
         id: "lab-1",
-        name: "\u0645\u0639\u0645\u0644 \u0627\u0644\u0646\u062C\u0627\u062D \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+        name: "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
         branchId: "branch-1",
-        branchName: "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
+        branchName: "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD",
         capacity: 20,
         devicesCount: 20,
         status: "active",
@@ -26364,9 +26364,9 @@ var MigrationService = class {
       },
       {
         id: "lab-2",
-        name: "\u0645\u0639\u0645\u0644 \u0641\u0631\u0639 \u0628\u062F\u0631",
+        name: "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA8\xD8\xAF\xD8\xB1",
         branchId: "branch-2",
-        branchName: "\u0641\u0631\u0639 \u0628\u062F\u0631",
+        branchName: "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA8\xD8\xAF\xD8\xB1",
         capacity: 15,
         devicesCount: 15,
         status: "active",
@@ -26379,67 +26379,67 @@ var MigrationService = class {
     for (const c of allCourses) {
       const name = (c.name || c.title || "").trim();
       const code = (c.code || "").trim();
-      let proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062A\u0635\u0627\u0644\u0627\u062A";
+      let proposedType = "\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAA\xD8\xB5\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAA";
       let proposedCourse = name;
-      let proposedGrade = "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F";
+      let proposedGrade = "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAD\xD8\xAF\xD8\xAF";
       let confidence = "HIGH";
-      let reason = "\u0645\u0637\u0627\u0628\u0642\u0629 \u062F\u0642\u064A\u0642\u0629 \u0644\u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062F\u0631\u0627\u0633\u064A\u0629";
+      let reason = "\xD9\u2026\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A\xD8\xA9 \xD8\xAF\xD9\u201A\xD9\u0160\xD9\u201A\xD8\xA9 \xD9\u201E\xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xB1\xD8\xA7\xD8\xB3\xD9\u0160\xD8\xA9";
       let needsReview = false;
       if (/ICT\s*4|Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹|Ø±Ø§Ø¨Ø¹|Grade\s*4/i.test(name) || code === "CRS-472") {
-        proposedType = "\u0645\u0646\u0647\u062C ICT \u0644\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629";
+        proposedType = "\xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC ICT \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160\xD8\xA9";
         proposedCourse = "ICT4";
-        proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A ICT \u0644\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
+        proposedGrade = "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA ICT \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160";
       } else if (/ICT\s*5|Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³|Ø®Ø§Ù…Ø³|Grade\s*5/i.test(name) || code === "CRS-695") {
-        proposedType = "\u0645\u0646\u0647\u062C ICT \u0644\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629";
+        proposedType = "\xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC ICT \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160\xD8\xA9";
         proposedCourse = "ICT5";
-        proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A ICT \u0644\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
+        proposedGrade = "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD9\u2026\xD8\xB3 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA ICT \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD9\u2026\xD8\xB3 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160";
       } else if (/ICT\s*6|Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³|Ø³Ø§Ø¯Ø³|Grade\s*6/i.test(name) || code === "CRS-182") {
-        proposedType = "\u0645\u0646\u0647\u062C ICT \u0644\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629";
+        proposedType = "\xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC ICT \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160\xD8\xA9";
         proposedCourse = "ICT6";
-        proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A ICT \u0644\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
+        proposedGrade = "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA7\xD8\xAF\xD8\xB3 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA ICT \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA7\xD8\xAF\xD8\xB3 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160";
       } else if (/ICT-P1|ICT-p1|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*1/i.test(name) || code === "CRS-892" || code === "ICT-p1-L" || code === "ICT-p1") {
-        const isLang = name.includes("\u0644\u063A\u0627\u062A") || code.includes("-L");
-        proposedType = isLang ? "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629 (\u0644\u063A\u0627\u062A)" : "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629";
+        const isLang = name.includes("\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA") || code.includes("-L");
+        proposedType = isLang ? "\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA2\xD9\u201E\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160\xD8\xA9 (\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA)" : "\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA2\xD9\u201E\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160\xD8\xA9";
         proposedCourse = isLang ? "ICT-PREP-1-LANG" : "ICT-PREP-1";
-        proposedGrade = isLang ? "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A (\u0644\u063A\u0627\u062A)" : "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
+        proposedGrade = isLang ? "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160 (\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA)" : "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xA2\xD9\u201E\xD9\u0160 \xD9\u02C6\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160";
       } else if (/ICT-P2|ICT-p2|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù†ÙŠØ© Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*2/i.test(name) || code === "CRS-573") {
-        proposedType = "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629";
+        proposedType = "\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA2\xD9\u201E\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160\xD8\xA9";
         proposedCourse = "ICT-PREP-2";
-        proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
+        proposedGrade = "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xA2\xD9\u201E\xD9\u0160 \xD9\u02C6\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160";
       } else if (/ICT-P3|ICT-p3|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù„Ø«Ø© Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*3/i.test(name) || code === "CRS-644" || code === "ICT-p3-L") {
-        const isLang = name.includes("\u0644\u063A\u0627\u062A") || code.includes("-L");
-        proposedType = isLang ? "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629 (\u0644\u063A\u0627\u062A)" : "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629";
+        const isLang = name.includes("\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA") || code.includes("-L");
+        proposedType = isLang ? "\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA2\xD9\u201E\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160\xD8\xA9 (\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA)" : "\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA2\xD9\u201E\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160\xD8\xA9";
         proposedCourse = isLang ? "ICT-PREP-3-LANG" : "ICT-PREP-3";
-        proposedGrade = isLang ? "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A (\u0644\u063A\u0627\u062A)" : "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
+        proposedGrade = isLang ? "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160 (\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA)" : "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xA2\xD9\u201E\xD9\u0160 \xD9\u02C6\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160";
       } else if (/ICT-S1|ICT-s1|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø£ÙˆÙ„Ù‰ Ø«Ø§Ù†ÙˆÙŠ|Sec\s*1/i.test(name) || code === "CRS-220") {
-        proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0646\u0648\u064A\u0629";
+        proposedType = "\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD9\u02C6\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160\xD8\xA9";
         proposedCourse = "ICT-SEC-1";
-        proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0642\u0631\u0631 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u062D\u0627\u0633\u0628 \u0644\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
+        proposedGrade = "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u201A\xD8\xB1\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160";
       } else if (/ICT-S2|ICT-s2|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù†ÙŠØ© Ø«Ø§Ù†ÙˆÙŠ|Sec\s*2/i.test(name) || code === "CRS-796") {
-        proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0646\u0648\u064A\u0629";
+        proposedType = "\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD9\u02C6\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160\xD8\xA9";
         proposedCourse = "ICT-SEC-2";
-        proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0642\u0631\u0631 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u062D\u0627\u0633\u0628 \u0644\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
+        proposedGrade = "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u201A\xD8\xB1\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160";
       } else if (/ICT-S3|ICT-s3|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù„Ø«Ø© Ø«Ø§Ù†ÙˆÙŠ|Sec\s*3/i.test(name) || code === "CRS-131") {
-        proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0646\u0648\u064A\u0629";
+        proposedType = "\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD9\u02C6\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAD\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160\xD8\xA9";
         proposedCourse = "ICT-SEC-3";
-        proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
-        reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0642\u0631\u0631 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u062D\u0627\u0633\u0628 \u0644\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
+        proposedGrade = "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160";
+        reason = "\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD9\u2026\xD8\xB9 \xD9\u2026\xD9\u201A\xD8\xB1\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u201E\xD9\u201E\xD8\xB5\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u201E\xD8\xAB \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160";
       } else {
-        proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0645\u0647\u0627\u0631\u0627\u062A \u0639\u0627\u0645\u0629";
+        proposedType = "\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD9\u02C6\xD9\u2026\xD9\u2021\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA \xD8\xB9\xD8\xA7\xD9\u2026\xD8\xA9";
         confidence = "MEDIUM";
         needsReview = true;
-        reason = "\u0645\u0633\u0645\u0649 \u0639\u0627\u0645 \u064A\u062D\u062A\u0627\u062C \u0644\u0645\u0631\u0627\u062C\u0639\u0629 \u0627\u0644\u0634\u0624\u0648\u0646 \u0627\u0644\u062A\u0639\u0644\u064A\u0645\u064A\u0629";
+        reason = "\xD9\u2026\xD8\xB3\xD9\u2026\xD9\u2030 \xD8\xB9\xD8\xA7\xD9\u2026 \xD9\u0160\xD8\xAD\xD8\xAA\xD8\xA7\xD8\xAC \xD9\u201E\xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAC\xD8\xB9\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB4\xD8\xA4\xD9\u02C6\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB9\xD9\u201E\xD9\u0160\xD9\u2026\xD9\u0160\xD8\xA9";
       }
       courseTypesSet.add(proposedType);
-      if (proposedGrade !== "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F") {
+      if (proposedGrade !== "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAD\xD8\xAF\xD8\xAF") {
         gradesSet.add(proposedGrade);
       }
       const relatedGroups = allGroups.filter((g) => g.courseId === c.id || g.courseIds && g.courseIds.includes(c.id));
@@ -26469,10 +26469,10 @@ var MigrationService = class {
       const studentsInGroup = allStudents.filter((s) => s.groupId === g.id || s.groupIds && s.groupIds.includes(g.id));
       const courseNorm = courseNormalizationMap.find((cn) => cn.legacy_course_id === g.courseId);
       const normCourseCode = courseNorm ? courseNorm.proposed_course_code : g.courseName || "CRS";
-      const normGrade = courseNorm ? courseNorm.proposed_grade : "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F";
-      const isBadr = branch && branch.name && branch.name.includes("\u0628\u062F\u0631") || g.name && g.name.includes("\u0628\u062F\u0631") || g.branchId === "branch-2";
+      const normGrade = courseNorm ? courseNorm.proposed_grade : "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAD\xD8\xAF\xD8\xAF";
+      const isBadr = branch && branch.name && branch.name.includes("\xD8\xA8\xD8\xAF\xD8\xB1") || g.name && g.name.includes("\xD8\xA8\xD8\xAF\xD8\xB1") || g.branchId === "branch-2";
       const branchCode = isBadr ? "B" : "N";
-      const isLanguages = g.name && (g.name.includes("\u0644\u063A\u0627\u062A") || g.name.toLowerCase().includes("english") || g.name.toLowerCase().includes("lang")) || g.language === "en";
+      const isLanguages = g.name && (g.name.includes("\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA") || g.name.toLowerCase().includes("english") || g.name.toLowerCase().includes("lang")) || g.language === "en";
       const langCode = isLanguages ? "E" : "A";
       const matchNum = (g.name || "").match(/\d+/);
       const matchLetter = (g.name || "").match(/-\s*([A-Za-z])/);
@@ -26484,11 +26484,11 @@ var MigrationService = class {
       if (!course) {
         confidence = "LOW";
         needsReview = true;
-        reviewReason += "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637\u0629 \u0628\u062F\u0648\u0631\u0629 \u0635\u0631\u064A\u062D\u0629\u061B ";
+        reviewReason += "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB1\xD8\xAA\xD8\xA8\xD8\xB7\xD8\xA9 \xD8\xA8\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD\xD8\xA9\xD8\u203A ";
       }
       if (!branch) {
         confidence = "MEDIUM";
-        reviewReason += "\u0627\u0644\u0641\u0631\u0639 \u0627\u0633\u062A\u0646\u062A\u062C \u0645\u0646 \u0627\u0633\u0645 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629\u061B ";
+        reviewReason += "\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2020\xD8\xAA\xD8\xAC \xD9\u2026\xD9\u2020 \xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9\xD8\u203A ";
       }
       groupNormalizationMap.push({
         legacy_group_id: g.id,
@@ -26497,9 +26497,9 @@ var MigrationService = class {
         legacy_course_id: g.courseId || "",
         legacy_course_name: course ? course.name : g.courseName || "",
         legacy_branch_id: g.branchId || (isBadr ? "branch-2" : "branch-1"),
-        legacy_branch_name: branch ? branch.name : isBadr ? "\u0641\u0631\u0639 \u0628\u062F\u0631" : "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
+        legacy_branch_name: branch ? branch.name : isBadr ? "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA8\xD8\xAF\xD8\xB1" : "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD",
         legacy_trainer_id: g.trainerId || (isBadr ? "trainer-1787349870400" : "trainer-1787349806643"),
-        legacy_trainer_name: trainer ? trainer.name : isBadr ? "\u062F. \u0639\u0645\u0627\u062F \u062D\u0627\u0645\u062F \u0627\u0628\u0648 \u0627\u0644\u0646\u064A\u0644" : "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+        legacy_trainer_name: trainer ? trainer.name : isBadr ? "\xD8\xAF. \xD8\xB9\xD9\u2026\xD8\xA7\xD8\xAF \xD8\xAD\xD8\xA7\xD9\u2026\xD8\xAF \xD8\xA7\xD8\xA8\xD9\u02C6 \xD8\xA7\xD9\u201E\xD9\u2020\xD9\u0160\xD9\u201E" : "\xD8\xAF. \xD9\u2026\xD8\xAD\xD9\u2026\xD8\xAF \xD8\xB1\xD9\u2026\xD8\xB6\xD8\xA7\xD9\u2020 \xD8\xA8\xD8\xAE\xD9\u0160\xD8\xAA",
         legacy_schedule_days: g.days || [],
         legacy_schedule_time: g.time || g.timeSlot || "",
         legacy_lab_id: isBadr ? "lab-2" : "lab-1",
@@ -26507,13 +26507,13 @@ var MigrationService = class {
         proposed_group_code: proposedGroupCode,
         proposed_course: normCourseCode,
         proposed_grade: normGrade,
-        proposed_branch: isBadr ? "\u0641\u0631\u0639 \u0628\u062F\u0631" : "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
-        proposed_language: isLanguages ? "\u0644\u063A\u0627\u062A (English)" : "\u0639\u0631\u0628\u064A",
+        proposed_branch: isBadr ? "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA8\xD8\xAF\xD8\xB1" : "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD",
+        proposed_language: isLanguages ? "\xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA (English)" : "\xD8\xB9\xD8\xB1\xD8\xA8\xD9\u0160",
         confidence,
         needs_review: needsReview,
-        review_reason: reviewReason || "\u0628\u064A\u0627\u0646\u0627\u062A \u0645\u062A\u0637\u0627\u0628\u0642\u0629 \u0648\u0646\u0638\u0627\u0645\u064A\u0629"
+        review_reason: reviewReason || "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A\xD8\xA9 \xD9\u02C6\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026\xD9\u0160\xD8\xA9"
       });
-      const days = Array.isArray(g.days) && g.days.length > 0 ? g.days : g.days ? [g.days] : ["\u0627\u0644\u062C\u0645\u0639\u0629"];
+      const days = Array.isArray(g.days) && g.days.length > 0 ? g.days : g.days ? [g.days] : ["\xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2026\xD8\xB9\xD8\xA9"];
       for (const day of days) {
         scheduleList.push({
           schedule_id: `sch-${g.id}-${day}`,
@@ -26523,11 +26523,11 @@ var MigrationService = class {
           course_id: g.courseId || "",
           course_name: course ? course.name : g.courseName || "",
           branch_id: isBadr ? "branch-2" : "branch-1",
-          branch_name: isBadr ? "\u0641\u0631\u0639 \u0628\u062F\u0631" : "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
+          branch_name: isBadr ? "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA8\xD8\xAF\xD8\xB1" : "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD",
           lab_id: isBadr ? "lab-2" : "lab-1",
-          lab_name: isBadr ? "\u0645\u0639\u0645\u0644 \u0641\u0631\u0639 \u0628\u062F\u0631" : "\u0645\u0639\u0645\u0644 \u0627\u0644\u0646\u062C\u0627\u062D \u0627\u0644\u0631\u0626\u064A\u0633\u064A",
+          lab_name: isBadr ? "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA8\xD8\xAF\xD8\xB1" : "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160",
           trainer_id: g.trainerId || (isBadr ? "trainer-1787349870400" : "trainer-1787349806643"),
-          trainer_name: trainer ? trainer.name : isBadr ? "\u062F. \u0639\u0645\u0627\u062F \u062D\u0627\u0645\u062F \u0627\u0628\u0648 \u0627\u0644\u0646\u064A\u0644" : "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+          trainer_name: trainer ? trainer.name : isBadr ? "\xD8\xAF. \xD8\xB9\xD9\u2026\xD8\xA7\xD8\xAF \xD8\xAD\xD8\xA7\xD9\u2026\xD8\xAF \xD8\xA7\xD8\xA8\xD9\u02C6 \xD8\xA7\xD9\u201E\xD9\u2020\xD9\u0160\xD9\u201E" : "\xD8\xAF. \xD9\u2026\xD8\xAD\xD9\u2026\xD8\xAF \xD8\xB1\xD9\u2026\xD8\xB6\xD8\xA7\xD9\u2020 \xD8\xA8\xD8\xAE\xD9\u0160\xD8\xAA",
           day,
           time_slot: g.time || g.timeSlot || "04:00 PM - 06:00 PM",
           students_count: studentsInGroup.length
@@ -26551,7 +26551,7 @@ var MigrationService = class {
               lab_name: schA.lab_name,
               group_a: { id: schA.group_id, name: schA.group_name, code: schA.group_code },
               group_b: { id: schB.group_id, name: schB.group_name, code: schB.group_code },
-              description: `\u062A\u0639\u0627\u0631\u0636 \u0645\u0639\u0645\u0644: \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u062A\u0627\u0646 (${schA.group_name}) \u0648 (${schB.group_name}) \u062A\u0634\u063A\u0644\u0627\u0646 \u0646\u0641\u0633 \u0627\u0644\u0645\u0639\u0645\u0644 (${schA.lab_name}) \u0641\u064A \u0646\u0641\u0633 \u0627\u0644\u062A\u0648\u0642\u064A\u062A (${schA.day} ${schA.time_slot}).`
+              description: `\xD8\xAA\xD8\xB9\xD8\xA7\xD8\xB1\xD8\xB6 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E: \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xAA\xD8\xA7\xD9\u2020 (${schA.group_name}) \xD9\u02C6 (${schB.group_name}) \xD8\xAA\xD8\xB4\xD8\xBA\xD9\u201E\xD8\xA7\xD9\u2020 \xD9\u2020\xD9\x81\xD8\xB3 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E (${schA.lab_name}) \xD9\x81\xD9\u0160 \xD9\u2020\xD9\x81\xD8\xB3 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u02C6\xD9\u201A\xD9\u0160\xD8\xAA (${schA.day} ${schA.time_slot}).`
             });
           } else if (schA.trainer_id && schB.trainer_id && schA.trainer_id === schB.trainer_id) {
             scheduleConflicts.push({
@@ -26564,7 +26564,7 @@ var MigrationService = class {
               trainer_name: schA.trainer_name,
               group_a: { id: schA.group_id, name: schA.group_name, code: schA.group_code, lab: schA.lab_name },
               group_b: { id: schB.group_id, name: schB.group_name, code: schB.group_code, lab: schB.lab_name },
-              description: `\u062A\u0639\u0627\u0631\u0636 \u0645\u062F\u0631\u0628: \u0627\u0644\u0645\u062F\u0631\u0628 (${schA.trainer_name}) \u0645\u0639\u064A\u0646 \u0641\u064A \u0645\u0639\u0645\u0644\u064A\u0646 \u0645\u062E\u062A\u0644\u0641\u064A\u0646 (${schA.lab_name} \u0648 ${schB.lab_name}) \u0641\u064A \u0646\u0641\u0633 \u0627\u0644\u0648\u0642\u062A.`
+              description: `\xD8\xAA\xD8\xB9\xD8\xA7\xD8\xB1\xD8\xB6 \xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8: \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 (${schA.trainer_name}) \xD9\u2026\xD8\xB9\xD9\u0160\xD9\u2020 \xD9\x81\xD9\u0160 \xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E\xD9\u0160\xD9\u2020 \xD9\u2026\xD8\xAE\xD8\xAA\xD9\u201E\xD9\x81\xD9\u0160\xD9\u2020 (${schA.lab_name} \xD9\u02C6 ${schB.lab_name}) \xD9\x81\xD9\u0160 \xD9\u2020\xD9\x81\xD8\xB3 \xD8\xA7\xD9\u201E\xD9\u02C6\xD9\u201A\xD8\xAA.`
             });
           }
         }
@@ -26589,7 +26589,7 @@ var MigrationService = class {
       } else if (!isValidFormat) {
         confidence = "LOW";
         needsReview = true;
-        reviewIssues.push(`\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 (${cleanCode}) \u064A\u062D\u062A\u0627\u062C \u062A\u0646\u0633\u064A\u0642 \u0623\u0648 \u062A\u0635\u062D\u064A\u062D`);
+        reviewIssues.push(`\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 (${cleanCode}) \xD9\u0160\xD8\xAD\xD8\xAA\xD8\xA7\xD8\xAC \xD8\xAA\xD9\u2020\xD8\xB3\xD9\u0160\xD9\u201A \xD8\xA3\xD9\u02C6 \xD8\xAA\xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD`);
       }
       const studentRecord = {
         legacy_student_id: s.id,
@@ -26600,13 +26600,13 @@ var MigrationService = class {
         parent_phone: s.parentPhone || s.guardianPhone || "",
         gender: s.gender || "",
         branch_id: s.branchId || (group ? group.branchId : "branch-1"),
-        branch_name: branch ? branch.name : group ? group.branchName : "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D",
+        branch_name: branch ? branch.name : group ? group.branchName : "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD",
         course_id: s.courseId || (group ? group.courseId : ""),
-        course_name: course ? course.name : group ? group.courseName : "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F",
+        course_name: course ? course.name : group ? group.courseName : "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAD\xD8\xAF\xD8\xAF",
         group_id: s.groupId || "",
-        group_name: group ? group.name : "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F",
+        group_name: group ? group.name : "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAD\xD8\xAF\xD8\xAF",
         trainer_id: trainer ? trainer.id : group ? group.trainerId : "",
-        trainer_name: trainer ? trainer.name : group ? group.trainerName : "\u063A\u064A\u0631 \u0645\u062D\u062F\u062F",
+        trainer_name: trainer ? trainer.name : group ? group.trainerName : "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAD\xD8\xAF\xD8\xAF",
         total_fee: s.totalAmount || s.coursePrice || 0,
         paid_amount: s.paidAmount || 0,
         remaining_amount: s.remainingAmount !== void 0 ? s.remainingAmount : Math.max(0, (s.totalAmount || s.coursePrice || 0) - (s.paidAmount || 0)),
@@ -26627,15 +26627,15 @@ var MigrationService = class {
       }
     }
     const branchNormalizationMap = allBranches.map((b) => {
-      const isBadr = b.name.includes("\u0628\u062F\u0631");
+      const isBadr = b.name.includes("\xD8\xA8\xD8\xAF\xD8\xB1");
       return {
         legacy_branch_id: b.id,
         legacy_branch_name: b.name,
         proposed_branch_code: isBadr ? "BADR" : "NGAH",
-        address: b.address || (isBadr ? "\u0645\u062F\u064A\u0646\u0629 \u0628\u062F\u0631\u060C \u0627\u0644\u0645\u062C\u0627\u0648\u0631\u0629 \u0627\u0644\u062B\u0627\u0646\u064A\u0629" : "\u0641\u0631\u0639 \u0627\u0644\u0646\u062C\u0627\u062D \u0627\u0644\u0631\u0626\u064A\u0633\u064A"),
+        address: b.address || (isBadr ? "\xD9\u2026\xD8\xAF\xD9\u0160\xD9\u2020\xD8\xA9 \xD8\xA8\xD8\xAF\xD8\xB1\xD8\u0152 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD8\xA7\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u0160\xD8\xA9" : "\xD9\x81\xD8\xB1\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160"),
         google_maps_url: isBadr ? "https://maps.google.com/?q=Badr+City+Branch" : "https://maps.google.com/?q=Nagah+Center+Main",
         phone: b.phone || (isBadr ? "01066264312" : "01001500686"),
-        manager_name: b.managerName || (isBadr ? "\u062F. \u0639\u0645\u0627\u062F \u062D\u0627\u0645\u062F \u0627\u0628\u0648 \u0627\u0644\u0646\u064A\u0644" : "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A"),
+        manager_name: b.managerName || (isBadr ? "\xD8\xAF. \xD8\xB9\xD9\u2026\xD8\xA7\xD8\xAF \xD8\xAD\xD8\xA7\xD9\u2026\xD8\xAF \xD8\xA7\xD8\xA8\xD9\u02C6 \xD8\xA7\xD9\u201E\xD9\u2020\xD9\u0160\xD9\u201E" : "\xD8\xAF. \xD9\u2026\xD8\xAD\xD9\u2026\xD8\xAF \xD8\xB1\xD9\u2026\xD8\xB6\xD8\xA7\xD9\u2020 \xD8\xA8\xD8\xAE\xD9\u0160\xD8\xAA"),
         labs_count: allLabs.filter((l) => l.branchId === b.id).length,
         trainers_count: allTrainers.filter((t) => t.branchId === b.id).length,
         groups_count: allGroups.filter((g) => g.branchId === b.id).length,
@@ -26661,12 +26661,12 @@ var MigrationService = class {
       id: `ctype-${idx + 1}`,
       name,
       code: `CT-${idx + 1}`,
-      description: `\u062A\u0635\u0646\u064A\u0641 \u0623\u0643\u0627\u062F\u064A\u0645\u064A \u0645\u0639\u062A\u0645\u062F: ${name}`
+      description: `\xD8\xAA\xD8\xB5\xD9\u2020\xD9\u0160\xD9\x81 \xD8\xA3\xD9\u0192\xD8\xA7\xD8\xAF\xD9\u0160\xD9\u2026\xD9\u0160 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF: ${name}`
     }));
     const gradesArray = Array.from(gradesSet).map((name, idx) => ({
       id: `grade-${idx + 1}`,
       name,
-      stage: name.includes("\u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A") ? "\u0627\u0628\u062A\u062F\u0627\u0626\u064A" : name.includes("\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A") ? "\u0625\u0639\u062F\u0627\u062F\u064A" : name.includes("\u0627\u0644\u062B\u0627\u0646\u0648\u064A") ? "\u062B\u0627\u0646\u0648\u064A" : "\u0639\u0627\u0645"
+      stage: name.includes("\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160") ? "\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAF\xD8\xA7\xD8\xA6\xD9\u0160" : name.includes("\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160") ? "\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD9\u0160" : name.includes("\xD8\xA7\xD9\u201E\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160") ? "\xD8\xAB\xD8\xA7\xD9\u2020\xD9\u02C6\xD9\u0160" : "\xD8\xB9\xD8\xA7\xD9\u2026"
     }));
     const masterMappingMatrix = {
       courses: courseNormalizationMap,
@@ -26843,11 +26843,11 @@ var MigrationService = class {
     const f17 = pkgFolder.folder("17-users");
     f17?.file("users.json", JSON.stringify(data.allUsers, null, 2));
     f17?.file("roles.json", JSON.stringify([
-      { role: "admin", title: "\u0645\u062F\u064A\u0631 \u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0639\u0627\u0645", permissions: ["all"] },
-      { role: "branch_manager", title: "\u0645\u062F\u064A\u0631 \u0641\u0631\u0639", permissions: ["branch_view", "branch_edit", "trainees_manage", "financial_branch"] },
-      { role: "trainer", title: "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F", permissions: ["classes_view", "attendance_mark", "grading_manage", "studio_live"] },
-      { role: "student", title: "\u0645\u062A\u062F\u0631\u0628", permissions: ["portal_access", "assignments_submit", "exams_take"] },
-      { role: "parent", title: "\u0648\u0644\u064A \u0623\u0645\u0631", permissions: ["portal_parent", "student_timeline", "financial_view"] }
+      { role: "admin", title: "\xD9\u2026\xD8\xAF\xD9\u0160\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xA7\xD9\u2026", permissions: ["all"] },
+      { role: "branch_manager", title: "\xD9\u2026\xD8\xAF\xD9\u0160\xD8\xB1 \xD9\x81\xD8\xB1\xD8\xB9", permissions: ["branch_view", "branch_edit", "trainees_manage", "financial_branch"] },
+      { role: "trainer", title: "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF", permissions: ["classes_view", "attendance_mark", "grading_manage", "studio_live"] },
+      { role: "student", title: "\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8", permissions: ["portal_access", "assignments_submit", "exams_take"] },
+      { role: "parent", title: "\xD9\u02C6\xD9\u201E\xD9\u0160 \xD8\xA3\xD9\u2026\xD8\xB1", permissions: ["portal_parent", "student_timeline", "financial_view"] }
     ], null, 2));
     const f18 = pkgFolder.folder("18-audit-logs");
     f18?.file("audit-logs.json", JSON.stringify(data.allAuditLogs, null, 2));
@@ -27212,9 +27212,9 @@ var MigrationService = class {
       return {
         isValid: false,
         score: 0,
-        checks: [{ name: "\u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0628\u0646\u064A\u0629 \u0627\u0644\u0647\u064A\u0643\u0644\u064A\u0629 (JSON Structure)", status: "FAIL", message: "\u0627\u0644\u0645\u0644\u0641 \u0623\u0648 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0641\u0627\u0631\u063A\u0629 \u0623\u0648 \u062A\u0627\u0644\u0641\u0629" }],
+        checks: [{ name: "\xD8\xAA\xD8\xAD\xD9\u201E\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u2020\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2021\xD9\u0160\xD9\u0192\xD9\u201E\xD9\u0160\xD8\xA9 (JSON Structure)", status: "FAIL", message: "\xD8\xA7\xD9\u201E\xD9\u2026\xD9\u201E\xD9\x81 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD9\x81\xD8\xA7\xD8\xB1\xD8\xBA\xD8\xA9 \xD8\xA3\xD9\u02C6 \xD8\xAA\xD8\xA7\xD9\u201E\xD9\x81\xD8\xA9" }],
         checksum: "none",
-        summary: "\u0641\u0634\u0644 \u0627\u0644\u0641\u062D\u0635: \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629"
+        summary: "\xD9\x81\xD8\xB4\xD9\u201E \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAD\xD8\xB5: \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA9"
       };
     }
     const trainees = Array.isArray(data.trainees) ? data.trainees : Array.isArray(data.students) ? data.students : [];
@@ -27223,9 +27223,9 @@ var MigrationService = class {
     const trainers = Array.isArray(data.trainers) ? data.trainers : [];
     const payments = Array.isArray(data.payments) ? data.payments : [];
     checks.push({
-      name: "\u0641\u062D\u0635 \u0627\u0644\u0628\u0646\u064A\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 (Root Schema Integrity)",
+      name: "\xD9\x81\xD8\xAD\xD8\xB5 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u2020\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xB3\xD8\xA7\xD8\xB3\xD9\u0160\xD8\xA9 (Root Schema Integrity)",
       status: "PASS",
-      message: "\u0627\u0644\u0643\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 \u0645\u062A\u0648\u0641\u0631\u0629 \u0648\u0633\u0644\u064A\u0645\u0629"
+      message: "\xD8\xA7\xD9\u201E\xD9\u0192\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xAA\xD9\u02C6\xD9\x81\xD8\xB1\xD8\xA9 \xD9\u02C6\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026\xD8\xA9"
     });
     const STUDENT_CODE_REGEX = /^[A-Z][0-9]{3}$/;
     let invalidCodes = 0;
@@ -27244,32 +27244,32 @@ var MigrationService = class {
     if (invalidCodes > 0) {
       score -= Math.min(20, invalidCodes * 5);
       checks.push({
-        name: "\u0642\u0627\u0639\u062F\u0629 \u0623\u0643\u0648\u0627\u062F \u0627\u0644\u0637\u0644\u0627\u0628 (Student Codes Immutability & Regex)",
+        name: "\xD9\u201A\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA9 \xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 (Student Codes Immutability & Regex)",
         status: "WARN",
-        message: `\u062A\u0645 \u0631\u0635\u062F ${invalidCodes} \u0643\u0648\u062F \u064A\u062D\u062A\u0627\u062C \u0645\u0631\u0627\u062C\u0639\u0629 (\u0645\u062B\u0644 \u0623\u0643\u0648\u0627\u062F \u062A\u062C\u0631\u064A\u0628\u064A\u0629 \u0623\u0648 \u0635\u064A\u063A \u063A\u064A\u0631 \u0642\u064A\u0627\u0633\u064A\u0629). \u062A\u0645 \u062A\u0635\u0646\u064A\u0641\u0647\u0627 \u0641\u064A Needs Review \u0628\u0623\u0645\u0627\u0646.`,
+        message: `\xD8\xAA\xD9\u2026 \xD8\xB1\xD8\xB5\xD8\xAF ${invalidCodes} \xD9\u0192\xD9\u02C6\xD8\xAF \xD9\u0160\xD8\xAD\xD8\xAA\xD8\xA7\xD8\xAC \xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAC\xD8\xB9\xD8\xA9 (\xD9\u2026\xD8\xAB\xD9\u201E \xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF \xD8\xAA\xD8\xAC\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9 \xD8\xA3\xD9\u02C6 \xD8\xB5\xD9\u0160\xD8\xBA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u201A\xD9\u0160\xD8\xA7\xD8\xB3\xD9\u0160\xD8\xA9). \xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xB5\xD9\u2020\xD9\u0160\xD9\x81\xD9\u2021\xD8\xA7 \xD9\x81\xD9\u0160 Needs Review \xD8\xA8\xD8\xA3\xD9\u2026\xD8\xA7\xD9\u2020.`,
         count: invalidCodes
       });
     } else {
       checks.push({
-        name: "\u0642\u0627\u0639\u062F\u0629 \u0623\u0643\u0648\u0627\u062F \u0627\u0644\u0637\u0644\u0627\u0628 (Student Codes Immutability & Regex)",
+        name: "\xD9\u201A\xD8\xA7\xD8\xB9\xD8\xAF\xD8\xA9 \xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 (Student Codes Immutability & Regex)",
         status: "PASS",
-        message: `\u062C\u0645\u064A\u0639 \u0623\u0643\u0648\u0627\u062F \u0627\u0644\u0637\u0644\u0627\u0628 (${trainees.length} \u0637\u0627\u0644\u0628) \u0645\u0637\u0627\u0628\u0642\u0629 \u062A\u0645\u0627\u0645\u0627\u064B \u0644\u0644\u0645\u0639\u064A\u0627\u0631 ^[A-Z][0-9]{3}$`,
+        message: `\xD8\xAC\xD9\u2026\xD9\u0160\xD8\xB9 \xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 (${trainees.length} \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8) \xD9\u2026\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A\xD8\xA9 \xD8\xAA\xD9\u2026\xD8\xA7\xD9\u2026\xD8\xA7\xD9\u2039 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u0160\xD8\xA7\xD8\xB1 ^[A-Z][0-9]{3}$`,
         count: trainees.length
       });
     }
     if (duplicateCodes > 0) {
       score -= 15;
       checks.push({
-        name: "\u0641\u062D\u0635 \u062A\u0643\u0631\u0627\u0631 \u0627\u0644\u0623\u0643\u0648\u0627\u062F (Unique Code Enforcement)",
+        name: "\xD9\x81\xD8\xAD\xD8\xB5 \xD8\xAA\xD9\u0192\xD8\xB1\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF (Unique Code Enforcement)",
         status: "WARN",
-        message: `\u064A\u0648\u062C\u062F ${duplicateCodes} \u0643\u0648\u062F \u0645\u0643\u0631\u0631 \u0641\u064A \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u062E\u0644\u0629.`,
+        message: `\xD9\u0160\xD9\u02C6\xD8\xAC\xD8\xAF ${duplicateCodes} \xD9\u0192\xD9\u02C6\xD8\xAF \xD9\u2026\xD9\u0192\xD8\xB1\xD8\xB1 \xD9\x81\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xAE\xD9\u201E\xD8\xA9.`,
         count: duplicateCodes
       });
     } else {
       checks.push({
-        name: "\u0641\u062D\u0635 \u062A\u0643\u0631\u0627\u0631 \u0627\u0644\u0623\u0643\u0648\u0627\u062F (Unique Code Enforcement)",
+        name: "\xD9\x81\xD8\xAD\xD8\xB5 \xD8\xAA\xD9\u0192\xD8\xB1\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF (Unique Code Enforcement)",
         status: "PASS",
-        message: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0623\u064A \u0623\u0643\u0648\u0627\u062F \u0645\u0643\u0631\u0631\u0629 \u0628\u064A\u0646 \u0627\u0644\u0637\u0644\u0627\u0628 \u0627\u0644\u0646\u0634\u0637\u064A\u0646."
+        message: "\xD9\u201E\xD8\xA7 \xD8\xAA\xD9\u02C6\xD8\xAC\xD8\xAF \xD8\xA3\xD9\u0160 \xD8\xA3\xD9\u0192\xD9\u02C6\xD8\xA7\xD8\xAF \xD9\u2026\xD9\u0192\xD8\xB1\xD8\xB1\xD8\xA9 \xD8\xA8\xD9\u0160\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB4\xD8\xB7\xD9\u0160\xD9\u2020."
       });
     }
     const courseIds = new Set(courses.map((c) => c.id));
@@ -27281,16 +27281,16 @@ var MigrationService = class {
     if (unlinkedStudents > 0) {
       score -= 10;
       checks.push({
-        name: "\u0627\u0644\u0631\u0628\u0637 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A (Trainee to Group & Course Relations)",
+        name: "\xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA8\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u0192\xD8\xA7\xD8\xAF\xD9\u0160\xD9\u2026\xD9\u0160 (Trainee to Group & Course Relations)",
         status: "WARN",
-        message: `\u064A\u0648\u062C\u062F ${unlinkedStudents} \u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637\u064A\u0646 \u0628\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0646\u0634\u0637\u0629.`,
+        message: `\xD9\u0160\xD9\u02C6\xD8\xAC\xD8\xAF ${unlinkedStudents} \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB1\xD8\xAA\xD8\xA8\xD8\xB7\xD9\u0160\xD9\u2020 \xD8\xA8\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA7\xD8\xAA \xD9\u2020\xD8\xB4\xD8\xB7\xD8\xA9.`,
         count: unlinkedStudents
       });
     } else {
       checks.push({
-        name: "\u0627\u0644\u0631\u0628\u0637 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A (Trainee to Group & Course Relations)",
+        name: "\xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA8\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u0192\xD8\xA7\xD8\xAF\xD9\u0160\xD9\u2026\xD9\u0160 (Trainee to Group & Course Relations)",
         status: "PASS",
-        message: "\u062C\u0645\u064A\u0639 \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0645\u0631\u062A\u0628\u0637\u0629 \u0628\u0646\u062C\u0627\u062D \u0648\u0628\u0634\u0643\u0644 \u0646\u0638\u0627\u0645\u064A."
+        message: "\xD8\xAC\xD9\u2026\xD9\u0160\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA7\xD8\xAA \xD9\u2026\xD8\xB1\xD8\xAA\xD8\xA8\xD8\xB7\xD8\xA9 \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u02C6\xD8\xA8\xD8\xB4\xD9\u0192\xD9\u201E \xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026\xD9\u0160."
       });
     }
     let invalidPayments = 0;
@@ -27301,16 +27301,16 @@ var MigrationService = class {
     if (invalidPayments > 0) {
       score -= 10;
       checks.push({
-        name: "\u0633\u0644\u0627\u0645\u0629 \u0627\u0644\u0633\u062C\u0644\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629 (Financial Records & Balances)",
+        name: "\xD8\xB3\xD9\u201E\xD8\xA7\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAC\xD9\u201E\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 (Financial Records & Balances)",
         status: "WARN",
-        message: `\u064A\u0648\u062C\u062F ${invalidPayments} \u0633\u0646\u062F \u0645\u0627\u0644\u064A \u063A\u064A\u0631 \u0645\u0631\u062A\u0628\u0637 \u0628\u0637\u0627\u0644\u0628 \u0645\u0633\u062C\u0644.`,
+        message: `\xD9\u0160\xD9\u02C6\xD8\xAC\xD8\xAF ${invalidPayments} \xD8\xB3\xD9\u2020\xD8\xAF \xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB1\xD8\xAA\xD8\xA8\xD8\xB7 \xD8\xA8\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E.`,
         count: invalidPayments
       });
     } else {
       checks.push({
-        name: "\u0633\u0644\u0627\u0645\u0629 \u0627\u0644\u0633\u062C\u0644\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629 (Financial Records & Balances)",
+        name: "\xD8\xB3\xD9\u201E\xD8\xA7\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAC\xD9\u201E\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 (Financial Records & Balances)",
         status: "PASS",
-        message: `\u0633\u062C\u0644\u0627\u062A \u0627\u0644\u062A\u062D\u0635\u064A\u0644 \u0627\u0644\u0645\u0627\u0644\u064A \u0645\u062A\u0637\u0627\u0628\u0642\u0629 \u0648\u0633\u0644\u064A\u0645\u0629 \u0628\u0646\u0633\u0628\u0629 100% (${payments.length} \u0633\u0646\u062F).`,
+        message: `\xD8\xB3\xD8\xAC\xD9\u201E\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160 \xD9\u2026\xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A\xD8\xA9 \xD9\u02C6\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026\xD8\xA9 \xD8\xA8\xD9\u2020\xD8\xB3\xD8\xA8\xD8\xA9 100% (${payments.length} \xD8\xB3\xD9\u2020\xD8\xAF).`,
         count: payments.length
       });
     }
@@ -27321,7 +27321,7 @@ var MigrationService = class {
       score: Math.max(0, score),
       checks,
       checksum,
-      summary: score >= 90 ? "\u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0645\u062A\u0627\u0632\u0629 \u0648\u0645\u0639\u062A\u0645\u062F\u0629 \u0628\u0646\u0633\u0628\u0629 100%" : score >= 70 ? "\u0627\u0644\u0646\u0633\u062E\u0629 \u062C\u064A\u062F\u0629 \u0648\u062A\u062D\u062A\u0648\u064A \u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0637\u0641\u064A\u0641\u0629 \u0645\u0635\u0646\u0641\u0629 \u0641\u064A Needs Review" : "\u0627\u0644\u0646\u0633\u062E\u0629 \u062A\u062D\u062A\u0627\u062C \u0641\u062D\u0635 \u062F\u0642\u064A\u0642 \u0642\u0628\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F"
+      summary: score >= 90 ? "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB3\xD8\xAE\xD8\xA9 \xD9\u2026\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xB2\xD8\xA9 \xD9\u02C6\xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9 \xD8\xA8\xD9\u2020\xD8\xB3\xD8\xA8\xD8\xA9 100%" : score >= 70 ? "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB3\xD8\xAE\xD8\xA9 \xD8\xAC\xD9\u0160\xD8\xAF\xD8\xA9 \xD9\u02C6\xD8\xAA\xD8\xAD\xD8\xAA\xD9\u02C6\xD9\u0160 \xD9\u2026\xD9\u201E\xD8\xA7\xD8\xAD\xD8\xB8\xD8\xA7\xD8\xAA \xD8\xB7\xD9\x81\xD9\u0160\xD9\x81\xD8\xA9 \xD9\u2026\xD8\xB5\xD9\u2020\xD9\x81\xD8\xA9 \xD9\x81\xD9\u0160 Needs Review" : "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB3\xD8\xAE\xD8\xA9 \xD8\xAA\xD8\xAD\xD8\xAA\xD8\xA7\xD8\xAC \xD9\x81\xD8\xAD\xD8\xB5 \xD8\xAF\xD9\u201A\xD9\u0160\xD9\u201A \xD9\u201A\xD8\xA8\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u0160\xD8\xB1\xD8\xA7\xD8\xAF"
     };
   }
   static async buildFullDatabaseExcel() {
@@ -27335,12 +27335,12 @@ var MigrationService = class {
         }
         if (typeof val === "string") {
           if (val.length > 32e3) {
-            val = val.substring(0, 32e3) + "... [\u0645\u062E\u062A\u0635\u0631 \u062A\u062C\u0627\u0648\u0632 32 \u0623\u0644\u0641 \u062D\u0631\u0641]";
+            val = val.substring(0, 32e3) + "... [\xD9\u2026\xD8\xAE\xD8\xAA\xD8\xB5\xD8\xB1 \xD8\xAA\xD8\xAC\xD8\xA7\xD9\u02C6\xD8\xB2 32 \xD8\xA3\xD9\u201E\xD9\x81 \xD8\xAD\xD8\xB1\xD9\x81]";
           }
         } else if (val !== null && val !== void 0 && typeof val !== "number" && typeof val !== "boolean") {
           val = String(val);
           if (val.length > 32e3) {
-            val = val.substring(0, 32e3) + "... [\u0645\u062E\u062A\u0635\u0631 \u062A\u062C\u0627\u0648\u0632 32 \u0623\u0644\u0641 \u062D\u0631\u0641]";
+            val = val.substring(0, 32e3) + "... [\xD9\u2026\xD8\xAE\xD8\xAA\xD8\xB5\xD8\xB1 \xD8\xAA\xD8\xAC\xD8\xA7\xD9\u02C6\xD8\xB2 32 \xD8\xA3\xD9\u201E\xD9\x81 \xD8\xAD\xD8\xB1\xD9\x81]";
           }
         }
         clean[k] = val;
@@ -27348,21 +27348,21 @@ var MigrationService = class {
       return clean;
     });
     const excelBuffer = await buildExcelBuffer([
-      { name: "\u0627\u0644\u0637\u0644\u0627\u0628 (Students)", rows: formatRows(data.allStudents) },
-      { name: "\u0627\u0644\u0645\u062F\u0631\u0628\u0648\u0646 (Trainers)", rows: formatRows(data.allTrainers) },
-      { name: "\u0627\u0644\u062F\u0648\u0631\u0627\u062A (Courses)", rows: formatRows(data.allCourses) },
-      { name: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A (Groups)", rows: formatRows(data.allGroups) },
-      { name: "\u0627\u0644\u0641\u0631\u0648\u0639 (Branches)", rows: formatRows(data.allBranches) },
-      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644 (Labs)", rows: formatRows(data.allLabs) },
-      { name: "\u0627\u0644\u062D\u0636\u0648\u0631 (Attendance)", rows: formatRows(data.allAttendance) },
-      { name: "\u0627\u0644\u0645\u0639\u0627\u0645\u0644\u0627\u062A \u0627\u0644\u0645\u0627\u0644\u064A\u0629 (Payments)", rows: formatRows(data.allPayments) },
-      { name: "\u0627\u0644\u0645\u0635\u0631\u0648\u0641\u0627\u062A (Expenses)", rows: formatRows(data.allExpenses) },
-      { name: "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A (Certificates)", rows: formatRows(data.allCertificates) },
-      { name: "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Exams)", rows: formatRows(data.allExams) },
-      { name: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A (Results)", rows: formatRows(data.allExamResults) },
-      { name: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0645\u0643\u0627\u0641\u0622\u062A (Points)", rows: formatRows(data.allPointTransactions) },
-      { name: "\u0633\u062C\u0644 \u0627\u0644\u0646\u0634\u0627\u0637\u0627\u062A (AuditLogs)", rows: formatRows(data.allAuditLogs) },
-      { name: "\u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u0648\u0646 (Users)", rows: formatRows(data.allUsers) }
+      { name: "\xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 (Students)", rows: formatRows(data.allStudents) },
+      { name: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8\xD9\u02C6\xD9\u2020 (Trainers)", rows: formatRows(data.allTrainers) },
+      { name: "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA7\xD8\xAA (Courses)", rows: formatRows(data.allCourses) },
+      { name: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA7\xD8\xAA (Groups)", rows: formatRows(data.allGroups) },
+      { name: "\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB1\xD9\u02C6\xD8\xB9 (Branches)", rows: formatRows(data.allBranches) },
+      { name: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xA7\xD9\u2026\xD9\u201E (Labs)", rows: formatRows(data.allLabs) },
+      { name: "\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 (Attendance)", rows: formatRows(data.allAttendance) },
+      { name: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xA7\xD9\u2026\xD9\u201E\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 (Payments)", rows: formatRows(data.allPayments) },
+      { name: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB5\xD8\xB1\xD9\u02C6\xD9\x81\xD8\xA7\xD8\xAA (Expenses)", rows: formatRows(data.allExpenses) },
+      { name: "\xD8\xA7\xD9\u201E\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA7\xD8\xAA (Certificates)", rows: formatRows(data.allCertificates) },
+      { name: "\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA (Exams)", rows: formatRows(data.allExams) },
+      { name: "\xD9\u2020\xD8\xAA\xD8\xA7\xD8\xA6\xD8\xAC \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA (Results)", rows: formatRows(data.allExamResults) },
+      { name: "\xD9\u2020\xD9\u201A\xD8\xA7\xD8\xB7 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u0192\xD8\xA7\xD9\x81\xD8\xA2\xD8\xAA (Points)", rows: formatRows(data.allPointTransactions) },
+      { name: "\xD8\xB3\xD8\xAC\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB4\xD8\xA7\xD8\xB7\xD8\xA7\xD8\xAA (AuditLogs)", rows: formatRows(data.allAuditLogs) },
+      { name: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD9\u2026\xD9\u02C6\xD9\u2020 (Users)", rows: formatRows(data.allUsers) }
     ]);
     const filename = `Nagah_Full_Database_Center_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`;
     return { excelBuffer, filename };
@@ -27736,7 +27736,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 // src/domain/curriculumRegistry.ts
 var MOE_CURRICULA = {
   // -------------------------------------------------------------
-  // GRADE 4 - Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ A)
+  // GRADE 4 - الصف الرابع الابتدائي (رمز الكود A)
   // -------------------------------------------------------------
   grade4: {
     gradeKey: "grade4",
@@ -27814,7 +27814,7 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // GRADE 5 - Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ B)
+  // GRADE 5 - الصف الخامس الابتدائي (رمز الكود B)
   // -------------------------------------------------------------
   grade5: {
     gradeKey: "grade5",
@@ -27892,7 +27892,7 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // GRADE 6 - Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ C)
+  // GRADE 6 - الصف السادس الابتدائي (رمز الكود C)
   // -------------------------------------------------------------
   grade6: {
     gradeKey: "grade6",
@@ -27970,8 +27970,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // PREP 1 (GRADE 7) - Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ D - Ù…Ø«Ù„ Ø·Ø§Ù„Ø¨Ø© Ø¯Ø§Ø±ÙŠÙ† D015)
-  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ Ø±Ø³Ù…ÙŠØ§Ù‹ ÙˆØ§Ù„Ù…Ø·ÙˆØ± Ù…Ù† ÙˆØ²Ø§Ø±Ø© Ø§Ù„ØªØ±Ø¨ÙŠØ© ÙˆØ§Ù„ØªØ¹Ù„ÙŠÙ… Ù„Ù„Ø¹Ø§Ù… Ø§Ù„Ø¯Ø±Ø§Ø³ÙŠ 2024 / 2025 / 2026
+  // PREP 1 (GRADE 7) - الصف الأول الإعدادي (رمز الكود D - مثل طالبة دارين D015)
+  // المنهج المعتمد رسمياً والمطور من وزارة التربية والتعليم للعام الدراسي 2024 / 2025 / 2026
   // -------------------------------------------------------------
   prep1: {
     gradeKey: "prep1",
@@ -28043,8 +28043,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // PREP 2 (GRADE 8) - Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ E)
-  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø·ÙˆÙ‘Ø± - ØªØµÙ…ÙŠÙ… ÙˆØªØ·ÙˆÙŠØ± Ù…ÙˆØ§Ù‚Ø¹ Ø§Ù„ÙˆÙŠØ¨ HTML / CSS / JavaScript
+  // PREP 2 (GRADE 8) - الصف الثاني الإعدادي (رمز الكود E)
+  // المنهج المطوّر - تصميم وتطوير مواقع الويب HTML / CSS / JavaScript
   // -------------------------------------------------------------
   prep2: {
     gradeKey: "prep2",
@@ -28117,8 +28117,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // PREP 3 (GRADE 9) - Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ F)
-  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø·ÙˆØ± Ø§Ù„Ø±Ø³Ù…ÙŠ 2026/2027: Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠØŒ Ø§Ù„ØªÙÙƒÙŠØ± Ø§Ù„Ø­Ø§Ø³ÙˆØ¨ÙŠØŒ ÙˆØ¨Ø§ÙŠØ«ÙˆÙ†
+  // PREP 3 (GRADE 9) - الصف الثالث الإعدادي (رمز الكود F)
+  // المنهج المطور الرسمي 2026/2027: الذكاء الاصطناعي، التفكير الحاسوبي، وبايثون
   // -------------------------------------------------------------
   prep3: {
     gradeKey: "prep3",
@@ -28173,8 +28173,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // SECONDARY 1 (GRADE 10) - Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ G Ø£Ùˆ S1)
-  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø·ÙˆÙ‘Ø± - Ø§Ù„Ø­ÙˆØ³Ø¨Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©ØŒ Ø´Ø¨ÙƒØ§Øª Ù…ØªÙ‚Ø¯Ù…Ø©ØŒ Ù„ØºØ© PythonØŒ ÙˆØ§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ
+  // SECONDARY 1 (GRADE 10) - الصف الأول الثانوي (رمز الكود G أو S1)
+  // المنهج المطوّر - الحوسبة السحابية، شبكات متقدمة، لغة Python، والذكاء الاصطناعي
   // -------------------------------------------------------------
   sec1: {
     gradeKey: "sec1",
@@ -28252,8 +28252,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // SECONDARY 2 (GRADE 11) - Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ / Ù†Ø¸Ø§Ù… Ø§Ù„Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§ Ø§Ù„Ù…ØµØ±ÙŠØ© (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ H Ø£Ùˆ S2)
-  // Ø§Ù„ÙƒØªØ§Ø¨ Ø§Ù„ÙˆØ²Ø§Ø±ÙŠ Ø§Ù„Ø±Ø³Ù…ÙŠ 2026/2027 (Ù„ØºØ§Øª): Programming and Artificial Intelligence â€” Part One
+  // SECONDARY 2 (GRADE 11) - الصف الثاني الثانوي / نظام البكالوريا المصرية (رمز الكود H أو S2)
+  // الكتاب الوزاري الرسمي 2026/2027 (لغات): Programming and Artificial Intelligence — Part One
   // -------------------------------------------------------------
   sec2: {
     gradeKey: "sec2",
@@ -28510,7 +28510,7 @@ function detectCurriculum(student) {
   }
   const code = (student.code || "").trim().toUpperCase();
   const rawGradeText = `${student.grade || ""} ${student.stage || ""} ${student.courseName || ""} ${student.groupName || ""} ${student.academicYear || ""}`.toLowerCase();
-  const gradeText = rawGradeText.replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ù‰/g, "\u064A").replace(/Ø©/g, "\u0647");
+  const gradeText = rawGradeText.replace(/[أإآ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647");
   if (code.startsWith("D")) {
     return MOE_CURRICULA.prep1;
   }
@@ -28960,7 +28960,7 @@ var OFFICIAL_ICT_CURRICULUM_2026_2027 = {
     }
   ],
   // -----------------------------------------------------------------------
-  // PREP 1 (Grade 7 Languages) - ICT & AI (Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ Ø±Ø³Ù…ÙŠØ§Ù‹ 2024-2027)
+  // PREP 1 (Grade 7 Languages) - ICT & AI (المنهج المعتمد رسمياً 2024-2027)
   // -----------------------------------------------------------------------
   prep1: [
     {
@@ -29242,7 +29242,7 @@ var OFFICIAL_ICT_CURRICULUM_2026_2027 = {
   ],
   // -----------------------------------------------------------------------
   // SECONDARY 2 BACCALAUREATE LANGUAGES (2nd Year / 2026-2027 Official Part 1)
-  // Programming and Artificial Intelligence â€” Part One (pp. 4â€“101)
+  // Programming and Artificial Intelligence — Part One (pp. 4–101)
   // -----------------------------------------------------------------------
   sec2: [
     {
@@ -29618,7 +29618,7 @@ var OFFICIAL_ICT_CURRICULUM_2026_2027 = {
 };
 function getOfficialLessonsForGrade(gradeQuery, term) {
   const rawQ = (gradeQuery || "").toLowerCase();
-  const q = rawQ.replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ù‰/g, "\u064A").replace(/Ø©/g, "\u0647");
+  const q = rawQ.replace(/[أإآ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647");
   let key = "grade4";
   if (q.includes("\u062B\u0627\u0646\u064A \u062B\u0627\u0646\u0648\u064A") || q.includes("\u062A\u0627\u0646\u064A\u0647 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u062A\u0627\u0646\u064A \u062B\u0627\u0646\u0648\u064A") || q.includes("\u062B\u0627\u0646\u064A\u0647 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A") || q.includes("2 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u0662 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u0628\u0643\u0627\u0644\u0648\u0631\u064A\u0627") || q.includes("\u0628\u0643\u0644\u0648\u0631\u064A\u0627") || q.includes("baccalaureate") || q.includes("sec 2") || q.includes("sec2") || q.includes("ict-s2") || q.includes("ict s2") || q.includes("crs-796") || q.includes("2nd year") || q.includes("programming and artificial intelligence") || q.includes("grade 11")) {
     key = "sec2";
@@ -29709,38 +29709,38 @@ async function extractTextFromPdfBuffer(pdfBuffer) {
 function detectSectionHeader(line) {
   const clean = line.trim();
   const lower = clean.toLowerCase();
-  if (/^(model\s*answers?|answer\s*key|answers\s*:?|key\s*answers?|Ù†Ù…ÙˆØ°Ø¬\s*Ø§Ù„Ø¥Ø¬Ø§Ø¨[Ø©Ù‡]|Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª\s*(Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ©)?)/i.test(clean) && clean.length < 75) {
+  if (/^(model\s*answers?|answer\s*key|answers\s*:?|key\s*answers?|نموذج\s*الإجاب[ةه]|الإجابات\s*(النموذجية)?)/i.test(clean) && clean.length < 75) {
     return "answer_key";
   }
-  const startsWithBareNumber = /^\s*\d{1,3}\s*[.):\-â€“]\s+/.test(clean);
-  const looksLikeHeading = clean.length < 150 && (/^(question|sec|section|part|i|ii|iii|iv|v|first|second|third|fourth|fifth)\b/i.test(clean) || /^(?:Ø£ÙˆÙ„Ø§[Ù‹]?|Ø£ÙˆÙ„Ø§Ù‹|Ø«Ø§Ù†ÙŠØ§[Ù‹]?|Ø«Ø§Ù†ÙŠØ§Ù‹|Ø«Ø§Ù„Ø«Ø§[Ù‹]?|Ø«Ø§Ù„Ø«Ø§Ù‹|Ø±Ø§Ø¨Ø¹Ø§[Ù‹]?|Ø±Ø§Ø¨Ø¹Ø§Ù‹|Ø®Ø§Ù…Ø³Ø§[Ù‹]?|Ø®Ø§Ù…Ø³Ø§Ù‹|Ø§Ù„Ø³Ø¤Ø§Ù„|Ø³\s*\d+)(?:\s|[:.):\-â€“]|$)/i.test(clean) || /^Q\s*\d+\s*[.):\-â€“]/i.test(clean) || /^[a-e]\s*[.):\-]\s*(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|true)/i.test(clean) || /^(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|Ø£ÙƒÙ…Ù„|Ø§ÙƒÙ…Ù„|Ø§Ø®ØªØ±|Ø¶Ø¹\s*Ø¹Ù„Ø§Ù…Ø©|Ø£Ø¬Ø¨\s*(Ø¹Ù†|Ø¹Ù„Ù‰))/i.test(clean) || startsWithBareNumber && /(true\s*(&|and|or|\/)\s*false|multiple\s*choice|choose\s*(the\s*)?(correct|right)|complete\s*(the\s*)?following|fill\s*in\s*(the\s*)?blanks?|answer\s*(the\s*)?following|ØµØ­\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£|Ø§Ø®ØªØ±\s*Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©|Ø£ÙƒÙ…Ù„\s*Ø§Ù„Ø¹Ø¨Ø§Ø±Ø§Øª|Ø£Ø¬Ø¨\s*(Ø¹Ù†|Ø¹Ù„Ù‰)\s*Ø§Ù„Ø£Ø³Ø¦Ù„Ø©)/i.test(
+  const startsWithBareNumber = /^\s*\d{1,3}\s*[.):\-–]\s+/.test(clean);
+  const looksLikeHeading = clean.length < 150 && (/^(question|sec|section|part|i|ii|iii|iv|v|first|second|third|fourth|fifth)\b/i.test(clean) || /^(?:أولا[ً]?|أولاً|ثانيا[ً]?|ثانياً|ثالثا[ً]?|ثالثاً|رابعا[ً]?|رابعاً|خامسا[ً]?|خامساً|السؤال|س\s*\d+)(?:\s|[:.):\-–]|$)/i.test(clean) || /^Q\s*\d+\s*[.):\-–]/i.test(clean) || /^[a-e]\s*[.):\-]\s*(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|true)/i.test(clean) || /^(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|أكمل|اكمل|اختر|ضع\s*علامة|أجب\s*(عن|على))/i.test(clean) || startsWithBareNumber && /(true\s*(&|and|or|\/)\s*false|multiple\s*choice|choose\s*(the\s*)?(correct|right)|complete\s*(the\s*)?following|fill\s*in\s*(the\s*)?blanks?|answer\s*(the\s*)?following|صح\s*(أم|أو|و)\s*خطأ|اختر\s*الإجابة|أكمل\s*العبارات|أجب\s*(عن|على)\s*الأسئلة)/i.test(
     lower
   ));
-  if (!looksLikeHeading && !/(true\s*(&|and|or|\/)\s*false|multiple\s*choice|fill\s*in\s*(the\s*)?blanks|ØµØ­\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£)/i.test(lower)) {
+  if (!looksLikeHeading && !/(true\s*(&|and|or|\/)\s*false|multiple\s*choice|fill\s*in\s*(the\s*)?blanks|صح\s*(أم|أو|و)\s*خطأ)/i.test(lower)) {
     return null;
   }
-  if (/(true\s*(&|and|or|\/)\s*false|put\s*\(?\s*(âœ“|âœ”|âˆš|t|true)\s*\)?\s*(or|\/)?\s*\(?\s*(âœ—|âœ˜|Ã—|x|f|false)\s*\)?|mark\s+t\s+or\s+f|ØµØ­\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£|ØµÙˆØ§Ø¨\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£|Ø¹Ù„Ø§Ù…Ø©\s*\(?\s*ØµØ­|Ø¶Ø¹\s*Ø¹Ù„Ø§Ù…Ø©)/i.test(
+  if (/(true\s*(&|and|or|\/)\s*false|put\s*\(?\s*(✓|✔|√|t|true)\s*\)?\s*(or|\/)?\s*\(?\s*(✗|✘|×|x|f|false)\s*\)?|mark\s+t\s+or\s+f|صح\s*(أم|أو|و)\s*خطأ|صواب\s*(أم|أو|و)\s*خطأ|علامة\s*\(?\s*صح|ضع\s*علامة)/i.test(
     lower
   )) {
     return "true_false";
   }
-  if (/(choose\s*(the\s*)?(correct|right)|multiple\s*choice|circle\s*(the\s*)?correct|select\s*(the\s*)?correct|mcq|Ø§Ø®ØªØ±\s*(Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©|Ø§Ù„Ø§Ø¬Ø§Ø¨Ø©|Ø§Ù„ØµÙˆØ§Ø¨))/i.test(
+  if (/(choose\s*(the\s*)?(correct|right)|multiple\s*choice|circle\s*(the\s*)?correct|select\s*(the\s*)?correct|mcq|اختر\s*(الإجابة|الاجابة|الصواب))/i.test(
     lower
-  ) && !/from\s+the\s+(box|brackets|list|words)|Ù…Ù†\s*Ø¨ÙŠÙ†\s*Ø§Ù„Ù‚ÙˆØ³ÙŠÙ†|Ù…Ù†\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª/i.test(lower)) {
+  ) && !/from\s+the\s+(box|brackets|list|words)|من\s*بين\s*القوسين|من\s*الكلمات/i.test(lower)) {
     return "mcq";
   }
-  if (/(complete(\s+the\s+following)?|fill\s*in\s*(the\s*)?blanks?|use\s+words\s+from\s+the\s+box|choose\s+from\s+the\s+(box|brackets|list)|Ø£ÙƒÙ…Ù„(\s*Ø§Ù„Ø¹Ø¨Ø§Ø±Ø§Øª|\s*Ø§Ù„Ø¬Ù…Ù„|\s*Ù…Ø§\s*ÙŠÙ„ÙŠ)?|Ø§ÙƒÙ…Ù„)/i.test(
+  if (/(complete(\s+the\s+following)?|fill\s*in\s*(the\s*)?blanks?|use\s+words\s+from\s+the\s+box|choose\s+from\s+the\s+(box|brackets|list)|أكمل(\s*العبارات|\s*الجمل|\s*ما\s*يلي)?|اكمل)/i.test(
     lower
   )) {
     return "fill_blanks";
   }
-  if (/(answer\s*(the\s*following)?|short\s*answer|essay|Ø£Ø¬Ø¨\s*(Ø¹Ù†|Ø¹Ù„Ù‰)\s*(Ø§Ù„Ø£Ø³Ø¦Ù„Ø©|Ù…Ø§\s*ÙŠÙ„ÙŠ)|Ø³Ø¤Ø§Ù„\s*Ù…Ù‚Ø§Ù„ÙŠ|Ø£Ø³Ø¦Ù„Ø©\s*Ù…Ù‚Ø§Ù„ÙŠØ©)/i.test(lower) || !startsWithBareNumber && /(explain|why\s+do|what\s+is\s+meant|give\s+reason|write\s+(a\s+)?(short|brief)|compare|define|Ø¹Ù„Ù„|Ù…Ø§\s*Ø§Ù„Ù…Ù‚ØµÙˆØ¯|Ø¨Ù…\s*ØªÙØ³Ø±|Ø§Ø°ÙƒØ±|Ù‚Ø§Ø±Ù†)/i.test(lower)) {
+  if (/(answer\s*(the\s*following)?|short\s*answer|essay|أجب\s*(عن|على)\s*(الأسئلة|ما\s*يلي)|سؤال\s*مقالي|أسئلة\s*مقالية)/i.test(lower) || !startsWithBareNumber && /(explain|why\s+do|what\s+is\s+meant|give\s+reason|write\s+(a\s+)?(short|brief)|compare|define|علل|ما\s*المقصود|بم\s*تفسر|اذكر|قارن)/i.test(lower)) {
     return "short_answer";
   }
   return null;
 }
 function splitInlineMcqOptions(text) {
-  const optRegex = /(?:^|\s)(\(?([a-dA-D]|[Ø£Ø¨Ø¬Ø¯])\s*[).:\-])\s+/g;
+  const optRegex = /(?:^|\s)(\(?([a-dA-D]|[أبجد])\s*[).:\-])\s+/g;
   const matches = [];
   let m;
   while ((m = optRegex.exec(text)) !== null) {
@@ -29768,18 +29768,18 @@ function splitInlineMcqOptions(text) {
   return null;
 }
 function cleanQuestionPrefix(line) {
-  const m = line.match(/^\s*(?:Q|S|Ø³)?\s*(\d{1,3})\s*[.):\-â€“]\s*(.+)$/i) || line.match(/^\s*\((\d{1,3})\)\s*(.+)$/);
+  const m = line.match(/^\s*(?:Q|S|س)?\s*(\d{1,3})\s*[.):\-–]\s*(.+)$/i) || line.match(/^\s*\((\d{1,3})\)\s*(.+)$/);
   if (m) {
     return { num: Number(m[1]), text: m[2].trim() };
   }
-  const bulletMatch = line.match(/^\s*[â€¢\-â€“*â–ªâ—]\s+(.+)$/);
+  const bulletMatch = line.match(/^\s*[•\-–*▪●]\s+(.+)$/);
   if (bulletMatch) {
     return { text: bulletMatch[1].trim() };
   }
   return { text: line.trim() };
 }
 function isStandaloneOptionLine(line) {
-  const m = line.match(/^\s*\(?([a-dA-D]|[Ø£Ø¨Ø¬Ø¯])\s*[).:\-â€“]\s*(.+)$/);
+  const m = line.match(/^\s*\(?([a-dA-D]|[أبجد])\s*[).:\-–]\s*(.+)$/);
   if (m) {
     return { label: m[1].toLowerCase(), text: m[2].trim() };
   }
@@ -29793,10 +29793,10 @@ function detectLanguageFromText(text) {
 function normalizeAnswerHint(raw, lang, qType) {
   const clean = raw.trim();
   if (qType === "true_false") {
-    if (/^(t|true|âœ“|âœ”|âˆš|Øµ|ØµØ­|ØµÙˆØ§Ø¨)$/i.test(clean)) {
+    if (/^(t|true|✓|✔|√|ص|صح|صواب)$/i.test(clean)) {
       return lang === "en" ? "True" : "\u0635\u062D";
     }
-    if (/^(f|false|âœ—|âœ˜|Ã—|x|Ø®|Ø®Ø·Ø£|ØºÙ„Ø·)$/i.test(clean)) {
+    if (/^(f|false|✗|✘|×|x|خ|خطأ|غلط)$/i.test(clean)) {
       return lang === "en" ? "False" : "\u062E\u0637\u0623";
     }
   }
@@ -29804,14 +29804,14 @@ function normalizeAnswerHint(raw, lang, qType) {
 }
 function matchAnswerToMcqOption(rawAnswer, options) {
   if (!rawAnswer || !Array.isArray(options) || options.length === 0) return null;
-  const trimmed = rawAnswer.trim().replace(/[ØŒ,;]+$/, "").trim();
+  const trimmed = rawAnswer.trim().replace(/[،,;]+$/, "").trim();
   if (!trimmed) return null;
   if (options.includes(trimmed)) return trimmed;
   const normalizedTarget = trimmed.replace(/\.+$/, "").toLowerCase();
   const ciMatch = options.find((opt) => opt.trim().replace(/\.+$/, "").toLowerCase() === normalizedTarget);
   if (ciMatch) return ciMatch;
   const idxMap = { a: 0, b: 1, c: 2, d: 3, \u0623: 0, \u0628: 1, \u062C: 2, \u062F: 3 };
-  const letterPrefix = trimmed.match(/^\(?([a-dA-D]|[Ø£Ø¨Ø¬Ø¯])\)?\s*(?:[).:\-â€“]\s*(.*))?$/);
+  const letterPrefix = trimmed.match(/^\(?([a-dA-D]|[أبجد])\)?\s*(?:[).:\-–]\s*(.*))?$/);
   if (letterPrefix) {
     const letterIdx = idxMap[letterPrefix[1].toLowerCase()];
     const remainder = (letterPrefix[2] || "").trim();
@@ -29871,7 +29871,7 @@ function parseExamTextIntoQuestions(rawText, options) {
         pendingQuestion.questionType = "mcq";
       } else if (/(\.{3,}|_{2,}|\[?\s*\.{2,}\s*\]?)/.test(pendingQuestion.questionText)) {
         pendingQuestion.questionType = "fill_blanks";
-      } else if (/\(\s*(âœ“|âœ”|âœ—|âœ˜|t\s*\/\s*f|true\s*\/\s*false|ØµØ­\s*\/\s*Ø®Ø·Ø£)?\s*\)\s*$/i.test(pendingQuestion.questionText)) {
+      } else if (/\(\s*(✓|✔|✗|✘|t\s*\/\s*f|true\s*\/\s*false|صح\s*\/\s*خطأ)?\s*\)\s*$/i.test(pendingQuestion.questionText)) {
         pendingQuestion.questionType = "true_false";
       }
     }
@@ -29881,12 +29881,12 @@ function parseExamTextIntoQuestions(rawText, options) {
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i];
     if (i < 4 && !examTitle && currentSection === "unknown" && !/^\d+[.)\-]/.test(line) && !detectSectionHeader(line)) {
-      if (line.length >= 5 && line.length <= 110 && !/^(name|date|grade|class|time|marks|Ø§Ù„Ø§Ø³Ù…|Ø§Ù„ØªØ§Ø±ÙŠØ®|Ø§Ù„ØµÙ|Ø§Ù„Ø¯Ø±Ø¬Ø©)/i.test(line)) {
+      if (line.length >= 5 && line.length <= 110 && !/^(name|date|grade|class|time|marks|الاسم|التاريخ|الصف|الدرجة)/i.test(line)) {
         examTitle = line;
         continue;
       }
     }
-    if (/^(name|student\s*name|date|class|grade|time|score|total\s*marks|Ø§Ù„Ø§Ø³Ù…|Ø§Ø³Ù…\s*Ø§Ù„Ø·Ø§Ù„Ø¨|Ø§Ù„ÙØµÙ„|Ø§Ù„ØªØ§Ø±ÙŠØ®|Ø§Ù„Ø²Ù…Ù†|Ø§Ù„Ø¯Ø±Ø¬Ø©)\s*[:\-_.]*$/i.test(line)) {
+    if (/^(name|student\s*name|date|class|grade|time|score|total\s*marks|الاسم|اسم\s*الطالب|الفصل|التاريخ|الزمن|الدرجة)\s*[:\-_.]*$/i.test(line)) {
       continue;
     }
     const detectedSec = detectSectionHeader(line);
@@ -29901,7 +29901,7 @@ function parseExamTextIntoQuestions(rawText, options) {
         const afterColon = !bracketed ? line.match(/.*:\s*([^:]{4,})$/) : null;
         const candidate = (bracketed?.[1] || bracketed?.[2] || afterColon?.[1] || "").trim();
         if (candidate) {
-          const words = candidate.split(/[\-â€“,ØŒ/|â€¢;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40);
+          const words = candidate.split(/[\-–,،/|•;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40);
           if (words.length >= 2) {
             currentWordBank = words;
             allCollectedWordBank.push(...words);
@@ -29911,20 +29911,20 @@ function parseExamTextIntoQuestions(rawText, options) {
       continue;
     }
     if (currentSection === "answer_key") {
-      const ansPairs = line.matchAll(/(?:^|\s)(?:Q|S|Ø³)?(\d{1,3})\s*[.):\-â€“]\s*(.+?)(?=\s+(?:Q|S|Ø³)?\d{1,3}\s*[.):\-â€“]|$)/gi);
+      const ansPairs = line.matchAll(/(?:^|\s)(?:Q|S|س)?(\d{1,3})\s*[.):\-–]\s*(.+?)(?=\s+(?:Q|S|س)?\d{1,3}\s*[.):\-–]|$)/gi);
       let matchedAny = false;
       for (const m of ansPairs) {
         matchedAny = true;
-        const val = m[2].trim().replace(/[ØŒ,;]+$/, "").trim();
+        const val = m[2].trim().replace(/[،,;]+$/, "").trim();
         if (val) {
           answerKeyMap.set(Number(m[1]), val);
         }
       }
       if (matchedAny) continue;
     }
-    if ((currentSection === "fill_blanks" || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|Ø§Ù„ÙƒÙ„Ù…Ø§Øª|Ø¨Ù†Ùƒ\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª)\s*[:\-]/i.test(line)) && (/^\s*[\(\[]([^)\]]{4,})[\)\]]\s*$/.test(line) || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|Ø§Ù„ÙƒÙ„Ù…Ø§Øª|Ø¨Ù†Ùƒ\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª)\s*[:\-]\s*(.+)$/i.test(line) || currentSection === "fill_blanks" && currentWordBank.length === 0 && !/(\.{3,}|_{2,})/.test(line) && !/^\d+[.)\-]/.test(line) && /[\-â€“,ØŒ/|â€¢;\t]/.test(line))) {
-      const inner = line.replace(/^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|Ø§Ù„ÙƒÙ„Ù…Ø§Øª|Ø¨Ù†Ùƒ\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª)\s*[:\-]\s*/i, "").replace(/^[\s(\[]+|[\s)\]]+$/g, "");
-      const words = inner.split(/[\-â€“,ØŒ/|â€¢;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40 && !/^(complete|fill|choose|read|answer)/i.test(w));
+    if ((currentSection === "fill_blanks" || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]/i.test(line)) && (/^\s*[\(\[]([^)\]]{4,})[\)\]]\s*$/.test(line) || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]\s*(.+)$/i.test(line) || currentSection === "fill_blanks" && currentWordBank.length === 0 && !/(\.{3,}|_{2,})/.test(line) && !/^\d+[.)\-]/.test(line) && /[\-–,،/|•;\t]/.test(line))) {
+      const inner = line.replace(/^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]\s*/i, "").replace(/^[\s(\[]+|[\s)\]]+$/g, "");
+      const words = inner.split(/[\-–,،/|•;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40 && !/^(complete|fill|choose|read|answer)/i.test(w));
       if (words.length >= 2) {
         currentWordBank = words;
         allCollectedWordBank.push(...words);
@@ -29953,10 +29953,10 @@ function parseExamTextIntoQuestions(rawText, options) {
       continue;
     }
     const { num, text } = cleanQuestionPrefix(line);
-    const hasExplicitNumber = num !== void 0 || /^\s*[â€¢\-â€“*â–ªâ—]\s+/.test(line);
+    const hasExplicitNumber = num !== void 0 || /^\s*[•\-–*▪●]\s+/.test(line);
     let inlineHint = "";
     let cleanBody = text;
-    const inlineAnsMatch = cleanBody.match(/[\(\[]\s*(?:ans(?:wer)?\s*[:\-]?\s*)?(true|false|âœ“|âœ”|âœ—|âœ˜|ØµØ­|Ø®Ø·Ø£)\s*[\)\]]\s*$/i) || cleanBody.match(/(?:\bans(?:wer)?|\bØ§Ù„Ø¥Ø¬Ø§Ø¨Ø©|(?:^|\s)Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©)\s*[:\-]\s*(.+)$/i);
+    const inlineAnsMatch = cleanBody.match(/[\(\[]\s*(?:ans(?:wer)?\s*[:\-]?\s*)?(true|false|✓|✔|✗|✘|صح|خطأ)\s*[\)\]]\s*$/i) || cleanBody.match(/(?:\bans(?:wer)?|\bالإجابة|(?:^|\s)الإجابة)\s*[:\-]\s*(.+)$/i);
     if (inlineAnsMatch) {
       inlineHint = inlineAnsMatch[1].trim();
       cleanBody = cleanBody.slice(0, inlineAnsMatch.index).trim();
@@ -29977,7 +29977,7 @@ function parseExamTextIntoQuestions(rawText, options) {
       };
       continue;
     }
-    const startsWithQuestionWord = /^(what|why|how|when|where|which|who|define|explain|write|compare|mention|list|is|are|do|does|can)\b/i.test(line) || /^(?:Ù…Ø§|Ù…Ø§Ø°Ø§|Ù„Ù…Ø§Ø°Ø§|ÙƒÙŠÙ|Ø§Ø°ÙƒØ±|Ø¹Ù„Ù„|Ø§Ø´Ø±Ø­|Ù‚Ø§Ø±Ù†|Ø¹Ø±Ù|Ù‡Ù„)(?:\s|$)/i.test(line);
+    const startsWithQuestionWord = /^(what|why|how|when|where|which|who|define|explain|write|compare|mention|list|is|are|do|does|can)\b/i.test(line) || /^(?:ما|ماذا|لماذا|كيف|اذكر|علل|اشرح|قارن|عرف|هل)(?:\s|$)/i.test(line);
     const endsSentenceLikeItem = line.endsWith("?") || line.endsWith("\u061F") || /\(\s*\)\s*$/.test(line) || /\.{3,}|_{2,}/.test(line);
     if (!hasExplicitNumber && pendingQuestion && !startsWithQuestionWord && !(currentSection !== "unknown" && (endsSentenceLikeItem || pendingQuestion.questionText.endsWith("?") || pendingQuestion.questionText.endsWith("\u061F") || pendingQuestion.questionText.endsWith(".")))) {
       pendingQuestion.questionText = `${pendingQuestion.questionText} ${cleanBody}`.trim();
@@ -29986,14 +29986,14 @@ function parseExamTextIntoQuestions(rawText, options) {
       }
       continue;
     }
-    if (/^(page\s*\d+(\s*of\s*\d+)?|\d+\s*\/\s*\d+|ØµÙØ­Ø©\s*\d+)$/i.test(line)) {
+    if (/^(page\s*\d+(\s*of\s*\d+)?|\d+\s*\/\s*\d+|صفحة\s*\d+)$/i.test(line)) {
       continue;
     }
     if (hasExplicitNumber || currentSection !== "unknown" || startsWithQuestionWord || endsSentenceLikeItem) {
       flushPending();
       globalQCounter++;
       const qNum = num || globalQCounter;
-      let inferredType = currentSection !== "unknown" && currentSection !== "answer_key" ? currentSection : /(\.{3,}|_{2,})/.test(cleanBody) ? "fill_blanks" : /\(\s*(âœ“|âœ”|âœ—|âœ˜|t|f|true|false|ØµØ­|Ø®Ø·Ø£)?\s*\)\s*$/i.test(cleanBody) ? "true_false" : "short_answer";
+      let inferredType = currentSection !== "unknown" && currentSection !== "answer_key" ? currentSection : /(\.{3,}|_{2,})/.test(cleanBody) ? "fill_blanks" : /\(\s*(✓|✔|✗|✘|t|f|true|false|صح|خطأ)?\s*\)\s*$/i.test(cleanBody) ? "true_false" : "short_answer";
       const cleanedStem = cleanBody.replace(/^\s*\(\s*\)\s*/, "").replace(/\s*\(\s*\)\s*$/, "").trim();
       if (!cleanedStem || cleanedStem.length < 3) continue;
       pendingQuestion = {
@@ -31032,7 +31032,7 @@ async function evaluateOpenExamAnswersWithAI(items) {
     "\u0647\u0648",
     "\u0647\u064A"
   ]);
-  const normalizeText = (s) => String(s || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const normalizeText = (s) => String(s || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
   const tokenize = (s) => normalizeText(s).split(/\s+/).filter((w) => w.length >= 2 && !stopWords.has(w));
   const calcLevenshteinDistance2 = (a, b) => {
     if (a === b) return 0;
@@ -31082,7 +31082,7 @@ async function evaluateOpenExamAnswersWithAI(items) {
     if (t.startsWith("\u0627\u0644") && t.length > 3) t = t.slice(2);
     if (t.endsWith("es") && t.length > 5) t = t.slice(0, -2);
     else if (t.endsWith("s") && t.length > 4 && !t.endsWith("ss")) t = t.slice(0, -1);
-    return t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/Ø±ÙˆØªØ±/g, "\u0631\u0627\u0648\u062A\u0631").replace(/Ø³ÙˆØªØ´/g, "\u0633\u0648\u064A\u062A\u0634");
+    return t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/روتر/g, "\u0631\u0627\u0648\u062A\u0631").replace(/سوتش/g, "\u0633\u0648\u064A\u062A\u0634");
   };
   const areTokensSimilar2 = (tokenA, tokenB) => {
     if (!tokenA || !tokenB) return false;
@@ -31176,23 +31176,23 @@ async function evaluateOpenExamAnswersWithAI(items) {
     const qCtx = normalizeText(`${item.questionText || ""} ${mod}`);
     const anySpec = (specs) => specs.some((s) => matchKeywordSpec2(stu, s));
     let ctxReason = "";
-    if (/(email|e mail|electronic mail|Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ)/.test(qCtx) && /(advantage|benefit|feature|pros|mention|why|Ù…Ù…ÙŠØ²Ø§Øª|ÙÙˆØ§Ø¦Ø¯|Ù…ÙŠØ²Ø©)/.test(qCtx)) {
+    if (/(email|e mail|electronic mail|البريد الإلكتروني)/.test(qCtx) && /(advantage|benefit|feature|pros|mention|why|مميزات|فوائد|ميزة)/.test(qCtx)) {
       if (anySpec(["free", "easy", "fast", "safe", "secure", "anywhere", "anytime", "attachment", "file", "document", "communicate", "social"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u0630\u0643\u0631\u062A \u0625\u062D\u062F\u0649 \u0627\u0644\u0645\u0645\u064A\u0632\u0627\u062A \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0641\u064A \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A \u0644\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u2705";
       }
-    } else if (/(project|Ø§Ù„Ù…Ø´Ø±ÙˆØ¹)/.test(qCtx) && /(stage|step|phase|first|Ù…Ø±Ø§Ø­Ù„|Ù…Ø±Ø­Ù„Ø©|Ø£ÙˆÙ„Ù‰|Ø§Ù„Ø£ÙˆÙ„Ù‰)/.test(qCtx)) {
+    } else if (/(project|المشروع)/.test(qCtx) && /(stage|step|phase|first|مراحل|مرحلة|أولى|الأولى)/.test(qCtx)) {
       if (anySpec(["initiation", "planning", "team idea", "idea", "identify", "start", "begin"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0639\u0628\u0651\u0631 \u0639\u0646 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0623\u0648\u0644\u0649 (\u0627\u0644\u0628\u062F\u0621 / \u0627\u0644\u062A\u062E\u0637\u064A\u0637 / \u0641\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639) \u0648\u062A\u062C\u0627\u0648\u0632 \u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u062A\u0647\u062C\u0626\u0629 \u2705";
       }
-    } else if (/(electric|green tech|ev|Ø§Ù„Ø³ÙŠØ§Ø±Ø§Øª Ø§Ù„ÙƒÙ‡Ø±Ø¨Ø§Ø¦ÙŠØ©|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ø®Ø¶Ø±Ø§Ø¡)/.test(qCtx)) {
+    } else if (/(electric|green tech|ev|السيارات الكهربائية|التكنولوجيا الخضراء)/.test(qCtx)) {
       if (anySpec(["green technology", "pollution", "emission", "fuel", "environment", "clean", "eco", "energy"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0648\u0645\u0637\u0627\u0628\u0642\u0629 \u0644\u0645\u0641\u0647\u0648\u0645 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 \u0648\u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u2705";
       }
-    } else if (/(virtual reality|\bvr\b|Ø§Ù„ÙˆØ§Ù‚Ø¹ Ø§Ù„Ø§ÙØªØ±Ø§Ø¶ÙŠ)/.test(qCtx)) {
+    } else if (/(virtual reality|\bvr\b|الواقع الافتراضي)/.test(qCtx)) {
       if (anySpec(["learn", "explore", "visit", "3d", "experience", "museum", "pyramids", "interactive", "simulate"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u062F\u0648\u0631 \u0627\u0644\u0648\u0627\u0642\u0639 \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0641\u064A \u0627\u0644\u062A\u0639\u0644\u0645 \u0648\u0627\u0644\u0627\u0633\u062A\u0643\u0634\u0627\u0641 \u2705";
       }
-    } else if (/(assistive|Ø§Ù„Ù‡Ù…Ù…|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©)/.test(qCtx)) {
+    } else if (/(assistive|الهمم|التكنولوجيا المساعدة)/.test(qCtx)) {
       if (anySpec(["determination", "help", "read", "write", "blind", "deaf", "disabled", "learn", "communicate", "assist", "wearable"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u0647\u062F\u0641 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u0629 \u0641\u064A \u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0630\u0648\u064A \u0627\u0644\u0647\u0645\u0645 \u2705";
       }
@@ -31339,14 +31339,14 @@ async function gradeHomeworkOrExamFromImage(params) {
   const courseName = params.courseName || detectedCurriculum.subjectNameAr;
   const lessonName = params.lessonName || params.examOrHomeworkTitle || "\u0648\u0627\u062C\u0628 \u0648\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633";
   const officialLessons = getOfficialLessonsForGrade(gradeLevel);
-  const cleanStr = (s) => (s || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
+  const cleanStr = (s) => (s || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
   const targetClean = cleanStr(lessonName);
   const matchedLesson = officialLessons.find((l) => {
     const lClean = cleanStr(l.titleAr);
     const lEnClean = cleanStr(l.titleEn);
     if (lClean.includes(targetClean) || targetClean.includes(lClean) || lEnClean && (lEnClean.includes(targetClean) || targetClean.includes(lEnClean))) return true;
-    const lNum = lClean.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
-    const targetNum = targetClean.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || targetClean.match(/lesson\s*([\d\-]+)/);
+    const lNum = lClean.match(/الدرس\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
+    const targetNum = targetClean.match(/الدرس\s*([\d\-]+)/) || targetClean.match(/lesson\s*([\d\-]+)/);
     if (lNum && targetNum && lNum[1] === targetNum[1]) return true;
     const lWords = `${lClean} ${lEnClean}`.split(/\s+/).filter((w) => w.length > 3);
     const targetWords = targetClean.split(/\s+/).filter((w) => w.length > 3);
@@ -31356,7 +31356,7 @@ async function gradeHomeworkOrExamFromImage(params) {
     return false;
   }) || officialLessons[0];
   const effectiveLessonTitle = lessonName && !lessonName.includes("\u0648\u0627\u062C\u0628 \u0648\u062A\u0637\u0628\u064A\u0642") && !lessonName.includes("\u062A\u0637\u0628\u064A\u0642 \u0648\u062A\u0644\u062E\u064A\u0635") && !lessonName.includes("\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642\u064A") && lessonName !== "\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A" ? lessonName : matchedLesson?.titleAr || lessonName;
-  const isLanguagesTrack = detectedCurriculum.gradeKey === "sec2" || /Ù„ØºØ§Øª|languages|baccalaureate/i.test(`${gradeLevel} ${courseName}`);
+  const isLanguagesTrack = detectedCurriculum.gradeKey === "sec2" || /لغات|languages|baccalaureate/i.test(`${gradeLevel} ${courseName}`);
   const lessonConcepts = matchedLesson?.concepts?.map((c) => isLanguagesTrack ? `${c.nameEn} \u2014 (${c.nameAr})` : c.nameAr) || [
     `\u0627\u0644\u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0627\u0644\u0645\u0642\u0631\u0631\u0629 \u0641\u064A \u062F\u0631\u0633 (${effectiveLessonTitle}) \u0644\u0640 (${gradeLevel})`,
     "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062A\u0646\u0641\u064A\u0630\u064A\u0629",
@@ -33140,7 +33140,7 @@ ${rawText.slice(0, 26e3)}
       const converted = [];
       for (const pq of parsedExam.questions) {
         if (pq.questionType === "true_false") {
-          const isTrue = /^true|ØµÙˆØ§Ø¨|ØµØ­/i.test(String(pq.correctAnswer || "").trim());
+          const isTrue = /^true|صواب|صح/i.test(String(pq.correctAnswer || "").trim());
           converted.push({
             id: `nh-parse-${converted.length + 1}`,
             type: "true_false",
@@ -33251,7 +33251,7 @@ ${rawText.slice(0, 26e3)}
 // src/data/sec2BaccalaureateQuestionBank.ts
 var SEC2_BACCALAUREATE_BANK = [
   // =========================================================================
-  // UNIT 1 â€” LESSON 1-1: Development of IT and Social Transformation (pp. 4-11)
+  // UNIT 1 — LESSON 1-1: Development of IT and Social Transformation (pp. 4-11)
   // =========================================================================
   {
     id: "s2-u1l1-mcq1",
@@ -33366,7 +33366,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Answer Keys accepted: quantum tunneling / heat / atomic scale, AND lower latency / faster response / reduced network bandwidth."
   },
   // =========================================================================
-  // UNIT 1 â€” LESSON 1-2: How AI Works (pp. 12-18)
+  // UNIT 1 — LESSON 1-2: How AI Works (pp. 12-18)
   // =========================================================================
   {
     id: "s2-u1l2-mcq1",
@@ -33486,7 +33486,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concept: Supervised = labeled data; Unsupervised = unlabeled data / finding patterns or clusters."
   },
   // =========================================================================
-  // UNIT 1 â€” LESSON 1-3: AI in Daily Life and Industry (pp. 19-25)
+  // UNIT 1 — LESSON 1-3: AI in Daily Life and Industry (pp. 19-25)
   // =========================================================================
   {
     id: "s2-u1l3-mcq1",
@@ -33606,7 +33606,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Accepted Answer Keys: inability to trace/explain the AI decision + human oversight/accountability."
   },
   // =========================================================================
-  // UNIT 1 â€” LESSON 1-4: Ethical Issues with AI (pp. 26-32)
+  // UNIT 1 — LESSON 1-4: Ethical Issues with AI (pp. 26-32)
   // =========================================================================
   {
     id: "s2-u1l4-mcq1",
@@ -33721,7 +33721,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Answer Keys accepted: auditing/balancing data or removing proxies + anonymization/consent/XAI."
   },
   // =========================================================================
-  // UNIT 2 â€” LESSON 2-1: Cryptographic Technologies & Authentication (pp. 33-40)
+  // UNIT 2 — LESSON 2-1: Cryptographic Technologies & Authentication (pp. 33-40)
   // =========================================================================
   {
     id: "s2-u2l1-mcq1",
@@ -33846,7 +33846,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concept: Public-key safely shares the secret key; Common-key runs much faster for bulk data transfer."
   },
   // =========================================================================
-  // UNIT 2 â€” LESSON 2-2: Network Security Design (pp. 41-47)
+  // UNIT 2 — LESSON 2-2: Network Security Design (pp. 41-47)
   // =========================================================================
   {
     id: "s2-u2l2-mcq1",
@@ -33961,7 +33961,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concept: Perimeter trusts internal traffic; Zero Trust continuously verifies every request inside and outside."
   },
   // =========================================================================
-  // UNIT 2 â€” LESSON 2-3: Incident Response & Risk Management (pp. 48-54)
+  // UNIT 2 — LESSON 2-3: Incident Response & Risk Management (pp. 48-54)
   // =========================================================================
   {
     id: "s2-u2l3-mcq1",
@@ -34081,7 +34081,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key terms: Avoid / Mitigate / Transfer / Accept + root cause review / policy update to prevent repeat incidents."
   },
   // =========================================================================
-  // UNIT 3 â€” LESSON 3-1: Overall Structure of Web Applications (pp. 55-61)
+  // UNIT 3 — LESSON 3-1: Overall Structure of Web Applications (pp. 55-61)
   // =========================================================================
   {
     id: "s2-u3l1-mcq1",
@@ -34206,7 +34206,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key roles: Frontend = UI/display; Backend = logic/server; Database = data storage."
   },
   // =========================================================================
-  // UNIT 3 â€” LESSON 3-2: Web Application Communication Methods (pp. 62-67)
+  // UNIT 3 — LESSON 3-2: Web Application Communication Methods (pp. 62-67)
   // =========================================================================
   {
     id: "s2-u3l2-mcq1",
@@ -34321,7 +34321,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key terms: GET = URL/read; POST = body/submit data; 200 = OK/Success."
   },
   // =========================================================================
-  // UNIT 3 â€” LESSON 3-3: Fundamentals of Frontend Technology (pp. 68-74)
+  // UNIT 3 — LESSON 3-3: Fundamentals of Frontend Technology (pp. 68-74)
   // =========================================================================
   {
     id: "s2-u3l3-mcq1",
@@ -34441,7 +34441,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concepts: HTML=structure, CSS=style, JS=behavior/interactivity, Responsive=fits mobile & desktop screens."
   },
   // =========================================================================
-  // UNIT 4 â€” LESSON 4-1: Types & Characteristics of Media (pp. 75-80)
+  // UNIT 4 — LESSON 4-1: Types & Characteristics of Media (pp. 75-80)
   // =========================================================================
   {
     id: "s2-u4l1-mcq1",
@@ -34561,7 +34561,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concepts: Website strengths (fast updates / interactive / multimedia) + using SNS/ads/TV in Media Mixing to bring visitors."
   },
   // =========================================================================
-  // UNIT 4 â€” LESSON 4-2: Information Design & UX for Websites (pp. 81-87)
+  // UNIT 4 — LESSON 4-2: Information Design & UX for Websites (pp. 81-87)
   // =========================================================================
   {
     id: "s2-u4l2-mcq1",
@@ -34681,7 +34681,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Answer Keys: Wireframe = layout sketch/blueprint + any two CRAP principles clearly stated."
   },
   // =========================================================================
-  // UNIT 4 â€” LESSON 4-3: Methods for Evaluating Websites (pp. 88-94)
+  // UNIT 4 — LESSON 4-3: Methods for Evaluating Websites (pp. 88-94)
   // =========================================================================
   {
     id: "s2-u4l3-mcq1",
@@ -34801,7 +34801,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concepts: Quantitative = numbers/PV/CVR/Bounce Rate; Qualitative = observations/usability test/interviews."
   },
   // =========================================================================
-  // UNIT 4 â€” LESSON 4-4: The Iterative Improvement Process (pp. 95-101)
+  // UNIT 4 — LESSON 4-4: The Iterative Improvement Process (pp. 95-101)
   // =========================================================================
   {
     id: "s2-u4l4-mcq1",
@@ -35642,15 +35642,15 @@ function resolveShortCourseKey(course, track) {
     baseKey = rawCode.replace(/\s+/g, "");
   } else {
     const grade = String(course?.grade || rawName || "");
-    if (/Ø±Ø§Ø¨Ø¹|4/.test(grade)) baseKey = "ICT4";
-    else if (/Ø®Ø§Ù…Ø³|5/.test(grade)) baseKey = "ICT5";
-    else if (/Ø³Ø§Ø¯Ø³|6/.test(grade)) baseKey = "ICT6";
-    else if (/Ø£ÙˆÙ„.*Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§ÙˆÙ„.*Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|p1/i.test(grade)) baseKey = "ICT-P1";
-    else if (/Ø«Ø§Ù†.*Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù†.*Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|p2/i.test(grade)) baseKey = "ICT-P2";
-    else if (/Ø«Ø§Ù„Ø«.*Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù„Øª.*Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|p3/i.test(grade)) baseKey = "ICT-P3";
-    else if (/Ø£ÙˆÙ„.*Ø«Ø§Ù†ÙˆÙŠ|Ø§ÙˆÙ„.*Ø«Ø§Ù†ÙˆÙŠ|s1/i.test(grade)) baseKey = "ICT-S1";
-    else if (/Ø«Ø§Ù†.*Ø«Ø§Ù†ÙˆÙŠ|ØªØ§Ù†.*Ø«Ø§Ù†ÙˆÙŠ|s2/i.test(grade)) baseKey = "ICT-S2";
-    else if (/Ø«Ø§Ù„Ø«.*Ø«Ø§Ù†ÙˆÙŠ|ØªØ§Ù„Øª.*Ø«Ø§Ù†ÙˆÙŠ|s3/i.test(grade)) baseKey = "ICT-S3";
+    if (/رابع|4/.test(grade)) baseKey = "ICT4";
+    else if (/خامس|5/.test(grade)) baseKey = "ICT5";
+    else if (/سادس|6/.test(grade)) baseKey = "ICT6";
+    else if (/أول.*إعدادي|اول.*اعدادي|p1/i.test(grade)) baseKey = "ICT-P1";
+    else if (/ثان.*إعدادي|تان.*اعدادي|p2/i.test(grade)) baseKey = "ICT-P2";
+    else if (/ثالث.*إعدادي|تالت.*اعدادي|p3/i.test(grade)) baseKey = "ICT-P3";
+    else if (/أول.*ثانوي|اول.*ثانوي|s1/i.test(grade)) baseKey = "ICT-S1";
+    else if (/ثان.*ثانوي|تان.*ثانوي|s2/i.test(grade)) baseKey = "ICT-S2";
+    else if (/ثالث.*ثانوي|تالت.*ثانوي|s3/i.test(grade)) baseKey = "ICT-S3";
     else baseKey = rawCode || rawName.slice(0, 8).toUpperCase().replace(/\s+/g, "") || "ICT";
   }
   const cleanWithoutArabicSuffix = baseKey.replace(/-A$/i, "");
@@ -35718,7 +35718,7 @@ function computeNextGroupIdentity(params) {
 
 // server/routes/trainerPortalRoutes.ts
 function normalizeTrainerDigits(v) {
-  return String(v || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).replace(/[\s\-+]/g, "").trim();
+  return String(v || "").replace(/[Ù -Ù©]/g, (d) => String("\xD9\xA0\xD9\xA1\xD9\xA2\xD9\xA3\xD9\xA4\xD9\xA5\xD9\xA6\xD9\xA7\xD9\xA8\xD9\xA9".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\xDB\xB0\xDB\xB1\xDB\xB2\xDB\xB3\xDB\xB4\xDB\xB5\xDB\xB6\xDB\xB7\xDB\xB8\xDB\xB9".indexOf(d))).replace(/[\s\-+]/g, "").trim();
 }
 function buildTrainerFeeSnapshot(trainee, allCourses, allGroups = [], traineePayments) {
   const ledger = computeTraineeMonthlyLedgerServer(trainee, allCourses, allGroups, traineePayments, /* @__PURE__ */ new Date());
@@ -35747,7 +35747,7 @@ function requireTrainerAcademic(req, res, next) {
   if (req.user?.portalRole === "collector") {
     return res.status(403).json({
       success: false,
-      error: "403 Forbidden: \u0647\u0630\u0627 \u0627\u0644\u062D\u0633\u0627\u0628 \u0645\u062E\u0635\u0635 \u0644\u0644\u062A\u062D\u0635\u064A\u0644 \u0648\u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631 \u0627\u0644\u0645\u0627\u0644\u064A\u0629 \u0641\u0642\u0637 \u0648\u0644\u0627 \u064A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0625\u062C\u0631\u0627\u0621\u0627\u062A \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A\u0629"
+      error: "403 Forbidden: \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5 \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD9\u201A\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 \xD9\x81\xD9\u201A\xD8\xB7 \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u201E\xD9\u0192 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAC\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u0192\xD8\xA7\xD8\xAF\xD9\u0160\xD9\u2026\xD9\u0160\xD8\xA9"
     });
   }
   return next();
@@ -35782,7 +35782,7 @@ function createTrainerPortalRouter(deps) {
       const input = rawInput.toLowerCase();
       const normalizedInputDigits = normalizeTrainerDigits(rawInput);
       if (!input) {
-        return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0623\u0648 \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645" });
+        return res.status(400).json({ success: false, error: "\xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA5\xD8\xAF\xD8\xAE\xD8\xA7\xD9\u201E \xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA3\xD9\u02C6 \xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD9\u2026" });
       }
       if (isTemporaryCodePattern(rawInput)) {
         const upperCode = rawInput.toUpperCase();
@@ -35797,14 +35797,14 @@ function createTrainerPortalRouter(deps) {
         if (!check.valid || !check.account) {
           return res.status(403).json({
             success: false,
-            error: check.reason || "\u0643\u0648\u062F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u0645\u0646\u062A\u0647\u064A \u0627\u0644\u0635\u0644\u0627\u062D\u064A\u0629."
+            error: check.reason || "\xD9\u0192\xD9\u02C6\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xA7\xD9\u201E\xD8\xAD \xD8\xA3\xD9\u02C6 \xD9\u2026\xD9\u2020\xD8\xAA\xD9\u2021\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9."
           });
         }
         const acc = check.account;
         if (!["trainer", "accountant"].includes(acc.roleType)) {
           return res.status(403).json({
             success: false,
-            error: `\u0647\u0630\u0627 \u0627\u0644\u0643\u0648\u062F \u0645\u062E\u0635\u0635 \u0644\u062F\u0648\u0631 (${acc.roleType}) \u0648\u0644\u0627 \u064A\u064F\u0633\u0645\u062D \u0628\u062F\u062E\u0648\u0644\u0647 \u0645\u0646 \u0628\u0648\u0627\u0628\u0629 \u0646\u062C\u0627\u062D TR.`
+            error: `\xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u02C6\xD8\xAF \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5 \xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1 (${acc.roleType}) \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\x8F\xD8\xB3\xD9\u2026\xD8\xAD \xD8\xA8\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E\xD9\u2021 \xD9\u2026\xD9\u2020 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD TR.`
           });
         }
         const tempPortalRole = acc.roleType === "accountant" ? "collector" : "trainer";
@@ -35823,7 +35823,7 @@ function createTrainerPortalRouter(deps) {
           portalRole: tempPortalRole,
           branchId: acc.branchId,
           trainerId: acc.id,
-          fullName: `${acc.label} (\u062F\u062E\u0648\u0644 \u0645\u0624\u0642\u062A)`
+          fullName: `${acc.label} (\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA)`
         });
         return res.json({
           success: true,
@@ -35834,8 +35834,8 @@ function createTrainerPortalRouter(deps) {
           trainer: {
             id: acc.id,
             code: acc.code,
-            name: `${acc.label} [\u062F\u062E\u0648\u0644 \u0645\u0624\u0642\u062A]`,
-            title: tempPortalRole === "collector" ? "\u0645\u062D\u0627\u0633\u0628 (\u062A\u0635\u0631\u064A\u062D \u0645\u0624\u0642\u062A)" : "\u0645\u062F\u0631\u0628 (\u062A\u0635\u0631\u064A\u062D \u0645\u0624\u0642\u062A)",
+            name: `${acc.label} [\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA]`,
+            title: tempPortalRole === "collector" ? "\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 (\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA)" : "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 (\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA)",
             branchId: acc.branchId,
             portalRole: tempPortalRole,
             allowedModes: allowedModes2,
@@ -35869,7 +35869,7 @@ function createTrainerPortalRouter(deps) {
             return res.status(401).json({
               success: false,
               requiresPassword: true,
-              error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629 \u0644\u062D\u0633\u0627\u0628 \u0627\u0644\u0645\u0648\u0638\u0641/\u0627\u0644\u0645\u062D\u0627\u0633\u0628."
+              error: "\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9 \xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u02C6\xD8\xB8\xD9\x81/\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8."
             });
           }
           const isTopAdmin = ["super_admin", "admin", "branch_manager"].includes(staffUser.role);
@@ -35878,13 +35878,13 @@ function createTrainerPortalRouter(deps) {
           if (requestedMode === "trainer" && !allowedModes2.includes("trainer")) {
             return res.status(403).json({
               success: false,
-              error: "403 Forbidden: \u062D\u0633\u0627\u0628\u0643 \u0645\u062E\u0635\u0635 \u0644\u062F\u0648\u0631 \u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0641\u0642\u0637 \u0648\u0644\u0627 \u064A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0648\u0636\u0639 \u0627\u0644\u0645\u062F\u0631\u0628."
+              error: "403 Forbidden: \xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8\xD9\u0192 \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5 \xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\x81\xD9\u201A\xD8\xB7 \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u201E\xD9\u0192 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8."
             });
           }
           if (requestedMode === "accountant" && !allowedModes2.includes("accountant")) {
             return res.status(403).json({
               success: false,
-              error: "403 Forbidden: \u062D\u0633\u0627\u0628\u0643 \u0645\u062E\u0635\u0635 \u0644\u062F\u0648\u0631 \u0627\u0644\u0645\u062F\u0631\u0628 \u0641\u0642\u0637 \u0648\u0644\u0627 \u064A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0627\u0644\u0639\u0627\u0645."
+              error: "403 Forbidden: \xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8\xD9\u0192 \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5 \xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\x81\xD9\u201A\xD8\xB7 \xD9\u02C6\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u201E\xD9\u0192 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xA7\xD9\u2026."
             });
           }
           const token = signSessionToken({
@@ -35904,7 +35904,7 @@ function createTrainerPortalRouter(deps) {
               id: staffUser.id,
               code: staffUser.username.toUpperCase(),
               name: staffUser.fullName || staffUser.username,
-              title: resolvedPortalRole2 === "dual" ? "\u0635\u0644\u0627\u062D\u064A\u0629 \u0645\u0632\u062F\u0648\u062C\u0629 (\u0645\u062F\u0631\u0628 + \u0645\u062D\u0627\u0633\u0628)" : resolvedPortalRole2 === "collector" ? "\u0645\u062D\u0627\u0633\u0628 \u0645\u0627\u0644\u064A" : "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F",
+              title: resolvedPortalRole2 === "dual" ? "\xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xB2\xD8\xAF\xD9\u02C6\xD8\xAC\xD8\xA9 (\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 + \xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8)" : resolvedPortalRole2 === "collector" ? "\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160" : "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF",
               branchId: staffUser.branchId || "all",
               portalRole: resolvedPortalRole2,
               allowedModes: allowedModes2,
@@ -35914,7 +35914,7 @@ function createTrainerPortalRouter(deps) {
             }
           });
         }
-        return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062F\u062E\u0648\u0644 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629 \u0623\u0648 \u0627\u0644\u062D\u0633\u0627\u0628 \u063A\u064A\u0631 \u0645\u0633\u062C\u0644 \u0628\u0627\u0644\u0646\u0638\u0627\u0645" });
+        return res.status(404).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026" });
       }
       const storedHash = trainer.portalPasswordHash ? String(trainer.portalPasswordHash).trim() : "";
       const legacyPlain = trainer.portalPassword ? String(trainer.portalPassword).trim() : "";
@@ -35926,7 +35926,7 @@ function createTrainerPortalRouter(deps) {
           return res.status(401).json({
             success: false,
             requiresPassword: true,
-            error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062E\u0627\u0635\u0629 \u0628\u0643 \u0644\u0644\u062F\u062E\u0648\u0644 \u0625\u0644\u0649 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628."
+            error: "\xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA5\xD8\xAF\xD8\xAE\xD8\xA7\xD9\u201E \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xA7\xD8\xB5\xD8\xA9 \xD8\xA8\xD9\u0192 \xD9\u201E\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8."
           });
         }
         const matchesHash = storedHash && hashPassword(pwdInput) === storedHash;
@@ -35935,7 +35935,7 @@ function createTrainerPortalRouter(deps) {
           return res.status(401).json({
             success: false,
             requiresPassword: true,
-            error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629. \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064A \u0623\u0648 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0644\u0625\u0639\u0627\u062F\u0629 \u062A\u0639\u064A\u064A\u0646\u0647."
+            error: "\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9. \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xA3\xD9\u0192\xD8\xAF \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xB1\xD9\u0160 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u02C6\xD8\xA7\xD8\xB5\xD9\u201E \xD9\u2026\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD9\u201E\xD8\xA5\xD8\xB9\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD8\xB9\xD9\u0160\xD9\u0160\xD9\u2020\xD9\u2021."
           });
         }
         if (!storedHash && matchesLegacy) {
@@ -35953,7 +35953,7 @@ function createTrainerPortalRouter(deps) {
             success: false,
             isFirstTimeLogin: true,
             requiresPassword: true,
-            error: "\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0644\u0623\u0648\u0644 \u0645\u0631\u0629\u060C \u064A\u0631\u062C\u0649 \u0643\u062A\u0627\u0628\u0629 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0643 \u0627\u0644\u0645\u0633\u062C\u0644 \u0641\u064A \u062E\u0627\u0646\u0629 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631\u060C \u0648\u0633\u064A\u064F\u0637\u0644\u0628 \u0645\u0646\u0643 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0633\u0631 \u062C\u062F\u064A\u062F\u0629 \u0641\u0648\u0631\u0627\u064B."
+            error: "\xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD9\u201E\xD8\xA3\xD9\u02C6\xD9\u201E \xD9\u2026\xD8\xB1\xD8\xA9\xD8\u0152 \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD9\u0192\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xB1\xD9\u201A\xD9\u2026 \xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81\xD9\u0192 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD9\x81\xD9\u0160 \xD8\xAE\xD8\xA7\xD9\u2020\xD8\xA9 \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1\xD8\u0152 \xD9\u02C6\xD8\xB3\xD9\u0160\xD9\x8F\xD8\xB7\xD9\u201E\xD8\xA8 \xD9\u2026\xD9\u2020\xD9\u0192 \xD8\xAA\xD8\xB9\xD9\u0160\xD9\u0160\xD9\u2020 \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xB3\xD8\xB1 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF\xD8\xA9 \xD9\x81\xD9\u02C6\xD8\xB1\xD8\xA7\xD9\u2039."
           });
         }
         mustChangePassword = true;
@@ -35969,16 +35969,16 @@ function createTrainerPortalRouter(deps) {
         portalRole: resolvedPortalRole,
         branchId: trainer.branchId || "all",
         trainerId: trainer.id,
-        fullName: trainer.name || "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F"
+        fullName: trainer.name || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF"
       });
       try {
         recordPortalActivity({
           type: "login",
           actorRole: "trainer",
           actorId: trainer.id,
-          actorName: trainer.name || "\u0645\u062F\u0631\u0628",
+          actorName: trainer.name || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8",
           actorCode: trainer.code,
-          detail: `\u062F\u062E\u0648\u0644 \u0628\u0648\u0627\u0628\u0629 \u0646\u062C\u0627\u062D TR (${trainer.code || ""}) [${resolvedPortalRole}]`,
+          detail: `\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD TR (${trainer.code || ""}) [${resolvedPortalRole}]`,
           linkView: "messages"
         });
       } catch {
@@ -36002,15 +36002,15 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, currentPassword, newPassword } = req.body;
       if (!trainerId) {
-        return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 \u0645\u0637\u0644\u0648\u0628" });
+        return res.status(400).json({ success: false, error: "\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8" });
       }
       const newPwd = String(newPassword || "").trim();
       if (newPwd.length < 4) {
-        return res.status(400).json({ success: false, error: "\u064A\u062C\u0628 \u0623\u0646 \u062A\u062A\u0643\u0648\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0645\u0646 4 \u0623\u062D\u0631\u0641 \u0623\u0648 \u0623\u0631\u0642\u0627\u0645 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" });
+        return res.status(400).json({ success: false, error: "\xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD8\xAA\xD8\xAA\xD9\u0192\xD9\u02C6\xD9\u2020 \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF\xD8\xA9 \xD9\u2026\xD9\u2020 4 \xD8\xA3\xD8\xAD\xD8\xB1\xD9\x81 \xD8\xA3\xD9\u02C6 \xD8\xA3\xD8\xB1\xD9\u201A\xD8\xA7\xD9\u2026 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u201A\xD9\u201E" });
       }
       const trainer = await TrainerRepo.getById(trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
       }
       const storedHash = trainer.portalPasswordHash ? String(trainer.portalPasswordHash).trim() : "";
       const legacyPlain = trainer.portalPassword ? String(trainer.portalPassword).trim() : "";
@@ -36020,15 +36020,15 @@ function createTrainerPortalRouter(deps) {
         const okHash = storedHash && hashPassword(curPwd) === storedHash;
         const okLegacy = legacyPlain && curPwd === legacyPlain;
         if (!okHash && !okLegacy) {
-          return res.status(401).json({ success: false, error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629" });
+          return res.status(401).json({ success: false, error: "\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD8\xB5\xD8\xAD\xD9\u0160\xD8\xAD\xD8\xA9" });
         }
       } else {
         const phoneDigits = normalizeTrainerDigits(trainer.phone || "");
         if (curPwd && phoneDigits && normalizeTrainerDigits(curPwd) !== phoneDigits) {
-          return res.status(401).json({ success: false, error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u0645\u0628\u062F\u0626\u064A\u0629 \u064A\u062C\u0628 \u0623\u0646 \u062A\u0637\u0627\u0628\u0642 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0627\u0644\u0645\u0633\u062C\u0644" });
+          return res.status(401).json({ success: false, error: "\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xAF\xD8\xA6\xD9\u0160\xD8\xA9 \xD9\u0160\xD8\xAC\xD8\xA8 \xD8\xA3\xD9\u2020 \xD8\xAA\xD8\xB7\xD8\xA7\xD8\xA8\xD9\u201A \xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E" });
         }
         if (phoneDigits && normalizeTrainerDigits(newPwd) === phoneDigits) {
-          return res.status(400).json({ success: false, error: "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062A\u0641 \u0643\u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u062F\u0627\u0626\u0645\u0629. \u064A\u0631\u062C\u0649 \u0627\u062E\u062A\u064A\u0627\u0631 \u0643\u0644\u0645\u0629 \u0633\u0631 \u062C\u062F\u064A\u062F\u0629 \u062E\u0627\u0635\u0629 \u0628\u0643." });
+          return res.status(400).json({ success: false, error: "\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020 \xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD8\xA7\xD9\u2026 \xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2021\xD8\xA7\xD8\xAA\xD9\x81 \xD9\u0192\xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xAF\xD8\xA7\xD8\xA6\xD9\u2026\xD8\xA9. \xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA7\xD8\xAE\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB1 \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xB3\xD8\xB1 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF\xD8\xA9 \xD8\xAE\xD8\xA7\xD8\xB5\xD8\xA9 \xD8\xA8\xD9\u0192." });
         }
       }
       const updated = await TrainerRepo.update(trainerId, {
@@ -36042,7 +36042,7 @@ function createTrainerPortalRouter(deps) {
         hasPassword: true,
         mustChangePassword: false,
         trainer: safeUpdated,
-        message: "\u062A\u0645 \u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0648\u062A\u0623\u0645\u064A\u0646 \u062D\u0633\u0627\u0628\u0643 \u0628\u0646\u062C\u0627\u062D \u{1F510}"
+        message: "\xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xB9\xD9\u0160\xD9\u0160\xD9\u2020 \xD9\u0192\xD9\u201E\xD9\u2026\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u02C6\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF\xD8\xA9 \xD9\u02C6\xD8\xAA\xD8\xA3\xD9\u2026\xD9\u0160\xD9\u2020 \xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8\xD9\u0192 \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xF0\u0178\u201D\x90"
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -36055,7 +36055,7 @@ function createTrainerPortalRouter(deps) {
         const tempList = listTestAccessAccounts();
         const tempAcc = tempList.accounts.find((a) => a.id === trainerId);
         if (!tempAcc || !["trainer", "accountant"].includes(tempAcc.roleType)) {
-          return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0635\u0631\u064A\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0623\u0648 \u063A\u064A\u0631 \u0645\u062E\u0635\u0635 \u0644\u0647\u0630\u0647 \u0627\u0644\u0628\u0648\u0627\u0628\u0629." });
+          return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xB5\xD8\xB1\xD9\u0160\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF \xD8\xA3\xD9\u02C6 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5 \xD9\u201E\xD9\u2021\xD8\xB0\xD9\u2021 \xD8\xA7\xD9\u201E\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9." });
         }
         const safeSettings2 = { ...db.getData().settings || {} };
         delete safeSettings2.adminPasscode;
@@ -36071,8 +36071,8 @@ function createTrainerPortalRouter(deps) {
           trainer: {
             id: tempAcc.id,
             code: tempAcc.code,
-            name: `${tempAcc.label} [\u0628\u064A\u0626\u0629 \u062A\u062C\u0631\u0628\u0629 \u0645\u0624\u0642\u062A\u0629]`,
-            title: isTempAcc ? "\u0645\u062D\u0627\u0633\u0628 (\u0645\u0624\u0642\u062A \u0645\u0639\u0632\u0648\u0644)" : "\u0645\u062F\u0631\u0628 (\u0645\u0624\u0642\u062A \u0645\u0639\u0632\u0648\u0644)",
+            name: `${tempAcc.label} [\xD8\xA8\xD9\u0160\xD8\xA6\xD8\xA9 \xD8\xAA\xD8\xAC\xD8\xB1\xD8\xA8\xD8\xA9 \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA\xD8\xA9]`,
+            title: isTempAcc ? "\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 (\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD9\u2026\xD8\xB9\xD8\xB2\xD9\u02C6\xD9\u201E)" : "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 (\xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD9\u2026\xD8\xB9\xD8\xB2\xD9\u02C6\xD9\u201E)",
             branchId: tempAcc.branchId,
             portalRole: isTempAcc ? "collector" : "trainer",
             allowedModes: isTempAcc ? ["accountant"] : ["trainer"],
@@ -36114,7 +36114,7 @@ function createTrainerPortalRouter(deps) {
             id: staff.id,
             code: String(staff.username || staff.id).toUpperCase(),
             name: staff.fullName || staff.username,
-            title: isTop ? "\u0625\u062F\u0627\u0631\u0629 (\u0635\u0644\u0627\u062D\u064A\u0629 \u0645\u0632\u062F\u0648\u062C\u0629)" : staff.role === "accountant" ? "\u0645\u062D\u0627\u0633\u0628 \u0645\u0627\u0644\u064A" : "\u0645\u062F\u0631\u0628",
+            title: isTop ? "\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 (\xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xB2\xD8\xAF\xD9\u02C6\xD8\xAC\xD8\xA9)" : staff.role === "accountant" ? "\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160" : "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8",
             branchId: staff.branchId || "all",
             portalRole: isTop ? "dual" : staff.role === "accountant" ? "collector" : "trainer",
             allowedPortalRoles: isTop ? ["trainer", "collector"] : void 0,
@@ -36123,7 +36123,7 @@ function createTrainerPortalRouter(deps) {
         }
       }
       if (!trainer) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u062D\u0633\u0627\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0646\u0638\u0627\u0645" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026" });
       }
       const [allGroups, allCourses, allPrograms, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches, allTrainers] = await Promise.all([
         GroupRepo.getAll().catch(() => []),
@@ -36271,7 +36271,7 @@ function createTrainerPortalRouter(deps) {
             endDate: a.endDate,
             sessionTitle: a.sessionTitle || "",
             notes: a.notes || "",
-            originalTrainerName: a.originalTrainerName || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629 / \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0623\u0633\u0627\u0633\u064A",
+            originalTrainerName: a.originalTrainerName || "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 / \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xB3\xD8\xA7\xD8\xB3\xD9\u0160",
             allowReopenLater: a.allowReopenLater !== false,
             isFollowUpGrading
           };
@@ -36283,7 +36283,7 @@ function createTrainerPortalRouter(deps) {
       );
       const allTrainersCatalog = allTrainers.map((t) => ({
         id: t.id,
-        name: t.name || t.fullName || "\u0645\u062F\u0631\u0628",
+        name: t.name || t.fullName || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8",
         specialty: t.specialty || t.specialization || "",
         phone: t.phone || ""
       }));
@@ -36334,10 +36334,10 @@ function createTrainerPortalRouter(deps) {
       const allGroups = db.getData().groups || [];
       const trainee = await TraineeRepo.getById(traineeId);
       if (!trainee) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
       }
       if (!isTraineeOwnedByTrainer(trainerId, trainee, allGroups)) {
-        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0644\u0645\u062F\u0631\u0628 \u0628\u0627\u0644\u0627\u0637\u0644\u0627\u0639 \u0639\u0644\u0649 \u0645\u0644\u0641 \u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0644\u062D\u0642 \u0628\u0647" });
+        return res.status(403).json({ success: false, error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xB9 \xD8\xB9\xD9\u201E\xD9\u2030 \xD9\u2026\xD9\u201E\xD9\x81 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u201E\xD8\xAD\xD9\u201A \xD8\xA8\xD9\u2021" });
       }
       const keys = /* @__PURE__ */ new Set();
       if (trainee.id) keys.add(String(trainee.id).trim().toLowerCase());
@@ -36358,7 +36358,7 @@ function createTrainerPortalRouter(deps) {
       const examTitleMap = new Map(allExams.map((e) => [e.id, e.title]));
       const exams = (db.getData().examResults || []).filter((er) => matchRecord(er.traineeId) || matchRecord(er.studentId) || matchRecord(er.traineeCode)).map((er) => ({
         ...er,
-        examTitle: er.examTitle || examTitleMap.get(er.examId) || "\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u062F\u0631\u064A\u0628\u064A"
+        examTitle: er.examTitle || examTitleMap.get(er.examId) || "\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 \xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160"
       })).sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
       const homeworks = (db.getData().homeworkSubmissions || []).filter((h) => matchRecord(h.traineeId) || matchRecord(h.studentId) || matchRecord(h.traineeCode) || matchRecord(h.studentCode)).sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
       const certificates = (db.getData().certificates || []).filter((c) => matchRecord(c.traineeId) || matchRecord(c.studentId) || matchRecord(c.traineeCode) || matchRecord(c.studentCode));
@@ -36381,14 +36381,14 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, groupId, roomName, hallName, whatsappGroupLink, notes } = req.body;
       if (!trainerId || !groupId) {
-        return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+        return res.status(400).json({ success: false, error: "\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA7\xD9\u2020" });
       }
       const group = await GroupRepo.getById(groupId);
       if (!group) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9" });
       }
       if (!isGroupOwnedByTrainer(trainerId, group, db.getData().courses)) {
-        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0644\u0645\u062F\u0631\u0628 \u0628\u062A\u0639\u062F\u064A\u0644 \u0645\u062C\u0645\u0648\u0639\u0629 \u0644\u0627 \u062A\u062A\u0628\u0639 \u0644\u0647" });
+        return res.status(403).json({ success: false, error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD8\xAA\xD8\xB9\xD8\xAF\xD9\u0160\xD9\u201E \xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD9\u201E\xD8\xA7 \xD8\xAA\xD8\xAA\xD8\xA8\xD8\xB9 \xD9\u201E\xD9\u2021" });
       }
       const updates = {};
       if (roomName !== void 0) updates.roomName = String(roomName).trim();
@@ -36405,21 +36405,21 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, traineeId, targetGroupId, reason } = req.body;
       if (!trainerId || !traineeId || !targetGroupId) {
-        return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0646\u0642\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
+        return res.status(400).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD9\u2020\xD9\u201A\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u0192\xD8\xAA\xD9\u2026\xD9\u201E\xD8\xA9" });
       }
       const allGroups = db.getData().groups || [];
       const trainee = await TraineeRepo.getById(traineeId);
       if (!trainee) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
       }
       if (!isTraineeOwnedByTrainer(trainerId, trainee, allGroups)) {
-        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u0646\u0642\u0644 \u0637\u0627\u0644\u0628 \u0644\u0627 \u064A\u062A\u0628\u0639 \u0644\u0643" });
+        return res.status(403).json({ success: false, error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD8\xA8\xD9\u2020\xD9\u201A\xD9\u201E \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u201E\xD8\xA7 \xD9\u0160\xD8\xAA\xD8\xA8\xD8\xB9 \xD9\u201E\xD9\u0192" });
       }
       const targetGroup = await GroupRepo.getById(targetGroupId);
       if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, db.getData().courses)) {
-        return res.status(403).json({ success: false, error: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0645\u0633\u062A\u0647\u062F\u0641\u0629 \u0644\u0627 \u062A\u062A\u0628\u0639 \u0644\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u062D\u0627\u0644\u064A" });
+        return res.status(403).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD8\xAA\xD9\u2021\xD8\xAF\xD9\x81\xD8\xA9 \xD9\u201E\xD8\xA7 \xD8\xAA\xD8\xAA\xD8\xA8\xD8\xB9 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160" });
       }
-      const transferTag = `[\u062A\u0645 \u0627\u0644\u0646\u0642\u0644 \u0628\u0648\u0627\u0633\u0637\u0629 \u0627\u0644\u0645\u062F\u0631\u0628 \u0625\u0644\u0649 ${targetGroup.name}${reason ? ` (${reason})` : ""} \u0628\u062A\u0627\u0631\u064A\u062E ${(/* @__PURE__ */ new Date()).toLocaleDateString("ar-EG")}]`;
+      const transferTag = `[\xD8\xAA\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2020\xD9\u201A\xD9\u201E \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xB3\xD8\xB7\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA5\xD9\u201E\xD9\u2030 ${targetGroup.name}${reason ? ` (${reason})` : ""} \xD8\xA8\xD8\xAA\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAE ${(/* @__PURE__ */ new Date()).toLocaleDateString("ar-EG")}]`;
       const updated = await TraineeRepo.update(traineeId, {
         groupId: targetGroup.id,
         groupName: targetGroup.name,
@@ -36434,16 +36434,16 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, courseId, ministryAssessmentUrl } = req.body;
       if (!trainerId || !courseId) {
-        return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u062F\u0648\u0631\u0629 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+        return res.status(400).json({ success: false, error: "\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA7\xD9\u2020" });
       }
       const course = await CourseRepo.getById(courseId);
       if (!course) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u062F\u0648\u0631\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9" });
       }
       const trainerGroups = (db.getData().groups || []).filter((g) => isGroupOwnedByTrainer(trainerId, g));
       const teachesCourse = course.trainerId === trainerId || trainerGroups.some((g) => g.courseId === courseId);
       if (!teachesCourse) {
-        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0644\u0645\u062F\u0631\u0628 \u0628\u062A\u0639\u062F\u064A\u0644 \u062F\u0648\u0631\u0629 \u063A\u064A\u0631 \u0645\u0633\u0646\u062F\u0629 \u0644\u0647" });
+        return res.status(403).json({ success: false, error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD8\xAA\xD8\xB9\xD8\xAF\xD9\u0160\xD9\u201E \xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB3\xD9\u2020\xD8\xAF\xD8\xA9 \xD9\u201E\xD9\u2021" });
       }
       const updated = await CourseRepo.update(courseId, {
         ministryAssessmentUrl: String(ministryAssessmentUrl || "").trim()
@@ -36458,11 +36458,11 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, name, phone, email, portalPassword } = req.body;
       if (!trainerId) {
-        return res.status(400).json({ success: false, error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 \u0645\u0637\u0644\u0648\u0628" });
+        return res.status(400).json({ success: false, error: "\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8" });
       }
       const trainer = await TrainerRepo.getById(trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
       }
       const updates = {};
       if (name) updates.name = name;
@@ -36483,12 +36483,12 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, groupId, date, records } = req.body;
       if (!groupId || !date || !Array.isArray(records)) {
-        return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0636\u0648\u0631 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
+        return res.status(400).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u0192\xD8\xAA\xD9\u2026\xD9\u201E\xD8\xA9" });
       }
       const data = db.getData();
       const targetGroup = (data.groups || []).find((g) => g.id === groupId);
       if (trainerId && targetGroup && !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
-        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u0645\u062C\u0645\u0648\u0639\u0629 \u0623\u062E\u0631\u0649" });
+        return res.status(403).json({ success: false, error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD8\xA8\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 \xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xA3\xD8\xAE\xD8\xB1\xD9\u2030" });
       }
       if (!Array.isArray(data.attendance)) data.attendance = [];
       const savedRecords = [];
@@ -36517,8 +36517,8 @@ function createTrainerPortalRouter(deps) {
         data.notifications.unshift({
           id: "notif-tr-att-" + Date.now(),
           type: "attendance",
-          title: `\u{1F4CB} \u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u0645\u062C\u0645\u0648\u0639\u0629 (${targetGroup?.name || groupId})`,
-          message: `\u0642\u0627\u0645 \u0627\u0644\u0645\u062F\u0631\u0628 ${actingTrainer?.name || "\u0627\u0644\u0645\u062F\u0631\u0628"} \u0628\u062A\u0633\u062C\u064A\u0644 \u062D\u0636\u0648\u0631 \u0648\u063A\u064A\u0627\u0628 ${savedRecords.length} \u0637\u0627\u0644\u0628 \u0644\u062A\u0627\u0631\u064A\u062E ${date}.`,
+          title: `\xF0\u0178\u201C\u2039 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 \xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 (${targetGroup?.name || groupId})`,
+          message: `\xD9\u201A\xD8\xA7\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 ${actingTrainer?.name || "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"} \xD8\xA8\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xAD\xD8\xB6\xD9\u02C6\xD8\xB1 \xD9\u02C6\xD8\xBA\xD9\u0160\xD8\xA7\xD8\xA8 ${savedRecords.length} \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u201E\xD8\xAA\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAE ${date}.`,
           linkView: "groups",
           branchId: targetGroup?.branchId || actingTrainer?.branchId || "branch-1",
           createdAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -36547,13 +36547,13 @@ function createTrainerPortalRouter(deps) {
       if (!Array.isArray(data.homeworkSubmissions)) data.homeworkSubmissions = [];
       const sub = data.homeworkSubmissions.find((s) => s.id === submissionId);
       if (!sub) {
-        return res.status(404).json({ success: false, error: "\u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0646\u0638\u0627\u0645" });
+        return res.status(404).json({ success: false, error: "\xD8\xAA\xD8\xB3\xD9\u201E\xD9\u0160\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026" });
       }
       const trainee = (data.trainees || []).find(
         (t) => t.id === sub.traineeId || t.id === sub.studentId || t.code && sub.traineeCode && String(t.code).trim() === String(sub.traineeCode).trim()
       );
       if (trainerId && trainee && !isTraineeOwnedByTrainer(trainerId, trainee, data.groups)) {
-        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0628\u062A\u0642\u064A\u064A\u0645 \u0648\u0627\u062C\u0628 \u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0644\u062D\u0642 \u0628\u0643" });
+        return res.status(403).json({ success: false, error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD8\xA8\xD8\xAA\xD9\u201A\xD9\u0160\xD9\u0160\xD9\u2026 \xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u201E\xD8\xAD\xD9\u201A \xD8\xA8\xD9\u0192" });
       }
       if (grade !== void 0 && grade !== null && grade !== "") {
         sub.grade = Number(grade);
@@ -36576,9 +36576,9 @@ function createTrainerPortalRouter(deps) {
         sub.pointsAwarded = (sub.pointsAwarded || 0) + pts;
         const tid = sub.traineeId || sub.studentId || sub.traineeCode;
         if (tid) {
-          await awardTraineePoints2(tid, pts, `\u{1F31F} \u0646\u0642\u0627\u0637 \u062A\u0645\u064A\u0632 \u0625\u0636\u0627\u0641\u064A\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u062F\u0631\u0628 \u0644\u0644\u0648\u0627\u062C\u0628: (${sub.taskTitle || "\u0627\u0644\u0648\u0627\u062C\u0628 \u0627\u0644\u0645\u0628\u0627\u0634\u0631"})`, {
+          await awardTraineePoints2(tid, pts, `\xF0\u0178\u0152\u0178 \xD9\u2020\xD9\u201A\xD8\xA7\xD8\xB7 \xD8\xAA\xD9\u2026\xD9\u0160\xD8\xB2 \xD8\xA5\xD8\xB6\xD8\xA7\xD9\x81\xD9\u0160\xD8\xA9 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u201E\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8: (${sub.taskTitle || "\xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1"})`, {
             addedByUserId: trainerId || "trainer",
-            addedByUserName: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0645\u0634\u0631\u0641"
+            addedByUserName: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB4\xD8\xB1\xD9\x81"
           });
         }
       }
@@ -36586,8 +36586,8 @@ function createTrainerPortalRouter(deps) {
       data.notifications.unshift({
         id: "notif-tr-rev-" + Date.now(),
         type: "system",
-        title: `\u2728 \u062A\u0645 \u0645\u0631\u0627\u062C\u0639\u0629 \u0648\u0627\u062C\u0628 \u0627\u0644\u0645\u062A\u062F\u0631\u0628: ${sub.traineeName || sub.studentName || trainee?.fullName || "\u0637\u0627\u0644\u0628"}`,
-        message: `\u0642\u0627\u0645 \u0627\u0644\u0645\u062F\u0631\u0628 \u0628\u0645\u0631\u0627\u062C\u0639\u0629 \u0648\u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0628\u062F\u0631\u062C\u0629 ${sub.grade}/${sub.maxGrade || 100} \u0648\u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0646\u0642\u0627\u0637 \u0644\u0633\u062C\u0644\u0647 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A.`,
+        title: `\xE2\u0153\xA8 \xD8\xAA\xD9\u2026 \xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAC\xD8\xB9\xD8\xA9 \xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8: ${sub.traineeName || sub.studentName || trainee?.fullName || "\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8"}`,
+        message: `\xD9\u201A\xD8\xA7\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD9\u2026\xD8\xB1\xD8\xA7\xD8\xAC\xD8\xB9\xD8\xA9 \xD9\u02C6\xD8\xA7\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u201A\xD9\u0160\xD9\u0160\xD9\u2026 \xD8\xA8\xD8\xAF\xD8\xB1\xD8\xAC\xD8\xA9 ${sub.grade}/${sub.maxGrade || 100} \xD9\u02C6\xD8\xA5\xD8\xB6\xD8\xA7\xD9\x81\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2020\xD9\u201A\xD8\xA7\xD8\xB7 \xD9\u201E\xD8\xB3\xD8\xAC\xD9\u201E\xD9\u2021 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u0192\xD8\xA7\xD8\xAF\xD9\u0160\xD9\u2026\xD9\u0160.`,
         linkView: "homeworks",
         branchId: trainee?.branchId || "branch-1",
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -36596,7 +36596,7 @@ function createTrainerPortalRouter(deps) {
       });
       await db.saveLocalOnly();
       await db.markCollectionsDirty(["homeworkSubmissions", "notifications"], true);
-      res.json({ success: true, submission: sub, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0639\u062A\u0645\u0627\u062F \u0627\u0644\u0648\u0627\u062C\u0628 \u0648\u0631\u0635\u062F \u0627\u0644\u0646\u0642\u0627\u0637 \u0648\u0627\u0644\u062A\u0642\u0627\u0631\u064A\u0631 \u0628\u0646\u062C\u0627\u062D" });
+      res.json({ success: true, submission: sub, message: "\xD8\xAA\xD9\u2026 \xD8\xAD\xD9\x81\xD8\xB8 \xD8\xA7\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xA7\xD8\xAC\xD8\xA8 \xD9\u02C6\xD8\xB1\xD8\xB5\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2020\xD9\u201A\xD8\xA7\xD8\xB7 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD9\u201A\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xB1 \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD" });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -36605,7 +36605,7 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, photoUrl } = req.body;
       if (!trainerId || !photoUrl) {
-        return res.status(400).json({ success: false, error: "\u0627\u0644\u0635\u0648\u0631\u0629 \u0648\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+        return res.status(400).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xB5\xD9\u02C6\xD8\xB1\xD8\xA9 \xD9\u02C6\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA7\xD9\u2020" });
       }
       const extracted = extractBase64ToMediaDetailed(photoUrl, 512);
       const resolvedPhotoUrl = extracted.url || String(photoUrl).trim();
@@ -36641,19 +36641,19 @@ function createTrainerPortalRouter(deps) {
       if (!trainerId || !fullName || !String(fullName).trim() || !groupId) {
         return res.status(400).json({
           success: false,
-          error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 \u0648\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u0645\u062E\u0635\u0635\u0629"
+          error: "\xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA5\xD8\xAF\xD8\xAE\xD8\xA7\xD9\u201E \xD8\xA7\xD8\xB3\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E \xD9\u02C6\xD8\xA7\xD8\xAE\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5\xD8\xA9"
         });
       }
       const data = db.getData();
       const trainer = (data.trainers || []).find((t) => t.id === trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+        return res.status(404).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9" });
       }
       const targetGroup = (data.groups || []).find((g) => g.id === groupId);
       if (!targetGroup || !isGroupOwnedByTrainer(trainer.id, targetGroup, data.courses)) {
         return res.status(403).json({
           success: false,
-          error: "\u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0625\u0636\u0627\u0641\u0629 \u0637\u0644\u0627\u0628 \u0625\u0644\u0627 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0645\u062E\u0635\u0635\u0629 \u0644\u0643 \u0641\u0642\u0637"
+          error: "\xD9\u201E\xD8\xA7 \xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020\xD9\u0192 \xD8\xA5\xD8\xB6\xD8\xA7\xD9\x81\xD8\xA9 \xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD8\xA5\xD9\u201E\xD8\xA7 \xD8\xAF\xD8\xA7\xD8\xAE\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAE\xD8\xB5\xD8\xB5\xD8\xA9 \xD9\u201E\xD9\u0192 \xD9\x81\xD9\u201A\xD8\xB7"
         });
       }
       const targetCourse = (data.courses || []).find((c) => c.id === targetGroup.courseId);
@@ -36667,7 +36667,7 @@ function createTrainerPortalRouter(deps) {
       if (duplicate) {
         return res.status(409).json({
           success: false,
-          error: `\u0627\u0644\u0637\u0627\u0644\u0628 "${cleanName}" \u0645\u0633\u062C\u0644 \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0643\u0648\u062F (${duplicate.code || "-"})`
+          error: `\xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 "${cleanName}" \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD8\xA8\xD8\xA7\xD9\u201E\xD9\x81\xD8\xB9\xD9\u201E \xD9\x81\xD9\u0160 \xD9\u2021\xD8\xB0\xD9\u2021 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xA8\xD9\u0192\xD9\u02C6\xD8\xAF (${duplicate.code || "-"})`
         });
       }
       let prefix = "A";
@@ -36729,8 +36729,8 @@ function createTrainerPortalRouter(deps) {
       data.notifications.unshift({
         id: "notif-tr-add-st-" + Date.now(),
         type: "system",
-        title: `\u{1F464} \u0623\u0636\u0627\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 ${trainer.name} \u0637\u0627\u0644\u0628\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B`,
-        message: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 "${cleanName}" \u0628\u0643\u0648\u062F (${generatedCode}) \u0641\u064A \u0645\u062C\u0645\u0648\u0639\u0629 "${targetGroup.name}" \u0648\u062A\u062B\u0628\u064A\u062A\u0647 \u0636\u0645\u0646 \u0637\u0644\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0628.`,
+        title: `\xF0\u0178\u2018\xA4 \xD8\xA3\xD8\xB6\xD8\xA7\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 ${trainer.name} \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8\xD8\xA7\xD9\u2039 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF\xD8\xA7\xD9\u2039`,
+        message: `\xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 "${cleanName}" \xD8\xA8\xD9\u0192\xD9\u02C6\xD8\xAF (${generatedCode}) \xD9\x81\xD9\u0160 \xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 "${targetGroup.name}" \xD9\u02C6\xD8\xAA\xD8\xAB\xD8\xA8\xD9\u0160\xD8\xAA\xD9\u2021 \xD8\xB6\xD9\u2026\xD9\u2020 \xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8.`,
         linkView: "trainees",
         branchId: effectiveBranchId,
         createdAt: nowIso,
@@ -36743,7 +36743,7 @@ function createTrainerPortalRouter(deps) {
         success: true,
         trainee: sanitizeTraineeDTO(newTrainee, "trainer"),
         code: generatedCode,
-        message: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 "${cleanName}" \u0648\u0625\u0635\u062F\u0627\u0631 \u0643\u0648\u062F\u0647 (${generatedCode}) \u0628\u0646\u062C\u0627\u062D!`
+        message: `\xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 "${cleanName}" \xD9\u02C6\xD8\xA5\xD8\xB5\xD8\xAF\xD8\xA7\xD8\xB1 \xD9\u0192\xD9\u02C6\xD8\xAF\xD9\u2021 (${generatedCode}) \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD!`
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -36765,17 +36765,17 @@ function createTrainerPortalRouter(deps) {
         notes
       } = req.body || {};
       if (!trainerId || !courseId) {
-        return res.status(400).json({ success: false, error: "\u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062F \u0627\u0644\u0645\u062F\u0631\u0628 \u0648\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629" });
+        return res.status(400).json({ success: false, error: "\xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9" });
       }
       const data = db.getData();
       const trainer = (data.trainers || []).find((t) => t.id === trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+        return res.status(404).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9" });
       }
       const allCourses = data.courses || [];
       let targetCourse = allCourses.find((c) => c.id === courseId || c.code === courseId);
       if (!targetCourse) {
-        return res.status(404).json({ success: false, error: "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+        return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9" });
       }
       const requestedTrack = track === "arabic" ? "arabic" : "languages";
       let createdArabicCourse = null;
@@ -36792,11 +36792,11 @@ function createTrainerPortalRouter(deps) {
             id: newCourseId,
             name: expectedArabicCode,
             code: expectedArabicCode,
-            category: targetCourse.category || "\u0645\u0627\u062F\u0629 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
+            category: targetCourse.category || "\xD9\u2026\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u0192\xD9\u2026\xD8\xA8\xD9\u0160\xD9\u02C6\xD8\xAA\xD8\xB1",
             grade: targetCourse.grade || "",
             programId: targetCourse.programId || "",
             track: "arabic",
-            description: `${targetCourse.grade || targetCourse.name} \u2014 \u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0639\u0631\u0628\u064A`,
+            description: `${targetCourse.grade || targetCourse.name} \xE2\u20AC\u201D \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xB1\xD8\xA8\xD9\u0160`,
             hoursCount: targetCourse.hoursCount || 30,
             lecturesCount: targetCourse.lecturesCount || 10,
             feeAmount: targetCourse.feeAmount || 0,
@@ -36820,10 +36820,10 @@ function createTrainerPortalRouter(deps) {
         existingGroups: data.groups || [],
         track: requestedTrack
       });
-      const cleanDays = Array.isArray(scheduleDays) && scheduleDays.length > 0 ? scheduleDays : Array.isArray(days) && days.length > 0 ? days : ["\u0627\u0644\u0633\u0628\u062A", "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621"];
+      const cleanDays = Array.isArray(scheduleDays) && scheduleDays.length > 0 ? scheduleDays : Array.isArray(days) && days.length > 0 ? days : ["\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xA8\xD8\xAA", "\xD8\xA7\xD9\u201E\xD8\xAB\xD9\u201E\xD8\xA7\xD8\xAB\xD8\xA7\xD8\xA1"];
       const cleanStart = String(startTime || "16:00").trim();
       const cleanEnd = String(endTime || "18:00").trim();
-      const maxCap = branchObj?.name?.includes("\u0627\u0644\u0646\u062C\u0627\u062D") ? 11 : 12;
+      const maxCap = branchObj?.name?.includes("\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD") ? 11 : 12;
       const newGroupId = "grp-" + Date.now() + "-" + Math.random().toString(36).substring(2, 5);
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const newGroup = {
@@ -36843,12 +36843,12 @@ function createTrainerPortalRouter(deps) {
         scheduleDays: cleanDays,
         startTime: cleanStart,
         endTime: cleanEnd,
-        roomName: String(roomName || (branchObj?.name?.includes("\u0628\u062F\u0631") ? "\u0645\u0639\u0645\u0644 \u0628\u062F\u0631" : "\u0645\u0639\u0645\u0644 \u0627\u0644\u0646\u062C\u0627\u062D")).trim(),
-        hallName: String(roomName || (branchObj?.name?.includes("\u0628\u062F\u0631") ? "\u0645\u0639\u0645\u0644 \u0628\u062F\u0631" : "\u0645\u0639\u0645\u0644 \u0627\u0644\u0646\u062C\u0627\u062D")).trim(),
+        roomName: String(roomName || (branchObj?.name?.includes("\xD8\xA8\xD8\xAF\xD8\xB1") ? "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA8\xD8\xAF\xD8\xB1" : "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD")).trim(),
+        hallName: String(roomName || (branchObj?.name?.includes("\xD8\xA8\xD8\xAF\xD8\xB1") ? "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA8\xD8\xAF\xD8\xB1" : "\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD")).trim(),
         maxCapacity: maxCap,
         maxStudents: maxCap,
         whatsappGroupLink: String(whatsappGroupLink || "").trim(),
-        notes: notes ? String(notes).trim() : `\u062A\u0645 \u0641\u062A\u062D \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0628\u0648\u0627\u0633\u0637\u0629 \u0627\u0644\u0645\u062F\u0631\u0628 ${trainer.name}`,
+        notes: notes ? String(notes).trim() : `\xD8\xAA\xD9\u2026 \xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xB3\xD8\xB7\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 ${trainer.name}`,
         status: "active",
         traineeIds: [],
         createdAt: nowIso,
@@ -36859,8 +36859,8 @@ function createTrainerPortalRouter(deps) {
       data.notifications.unshift({
         id: "notif-tr-grp-" + Date.now(),
         type: "system",
-        title: `\u{1F9E9} \u0641\u062A\u062D \u0627\u0644\u0645\u062F\u0631\u0628 ${trainer.name} \u0645\u062C\u0645\u0648\u0639\u0629 \u062C\u062F\u064A\u062F\u0629 (${coding.groupName})`,
-        message: `\u062A\u0645 \u062A\u0643\u0648\u064A\u062F \u0648\u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 "${coding.groupName}" \u0628\u0643\u0648\u062F (${coding.groupCode}) \u0639\u0644\u0649 \u062F\u0648\u0631\u0629 ${targetCourse.name} (${requestedTrack === "arabic" ? "\u0645\u0646\u0647\u062C \u0639\u0631\u0628\u064A" : "\u0645\u0646\u0647\u062C \u0644\u063A\u0627\u062A"}).`,
+        title: `\xF0\u0178\xA7\xA9 \xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 ${trainer.name} \xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF\xD8\xA9 (${coding.groupName})`,
+        message: `\xD8\xAA\xD9\u2026 \xD8\xAA\xD9\u0192\xD9\u02C6\xD9\u0160\xD8\xAF \xD9\u02C6\xD8\xA5\xD8\xB6\xD8\xA7\xD9\x81\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 "${coding.groupName}" \xD8\xA8\xD9\u0192\xD9\u02C6\xD8\xAF (${coding.groupCode}) \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 ${targetCourse.name} (${requestedTrack === "arabic" ? "\xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD8\xB9\xD8\xB1\xD8\xA8\xD9\u0160" : "\xD9\u2026\xD9\u2020\xD9\u2021\xD8\xAC \xD9\u201E\xD8\xBA\xD8\xA7\xD8\xAA"}).`,
         linkView: "groups",
         branchId: effectiveBranchId,
         createdAt: nowIso,
@@ -36878,7 +36878,7 @@ function createTrainerPortalRouter(deps) {
         course: targetCourse,
         createdArabicCourse,
         coding,
-        message: `\u062A\u0645 \u0641\u062A\u062D \u0648\u062A\u0643\u0648\u064A\u062F \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 (${coding.groupName} \xB7 ${coding.groupCode}) \u0628\u0646\u062C\u0627\u062D!`
+        message: `\xD8\xAA\xD9\u2026 \xD9\x81\xD8\xAA\xD8\xAD \xD9\u02C6\xD8\xAA\xD9\u0192\xD9\u02C6\xD9\u0160\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 (${coding.groupName} \xC2\xB7 ${coding.groupCode}) \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD!`
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -36888,12 +36888,12 @@ function createTrainerPortalRouter(deps) {
     try {
       const { trainerId, groupId, monthlyScheduleOverrides } = req.body || {};
       if (!trainerId || !groupId || !monthlyScheduleOverrides) {
-        return res.status(400).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062C\u062F\u0648\u0644 \u0623\u0648 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
+        return res.status(400).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAC\xD8\xAF\xD9\u02C6\xD9\u201E \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u0192\xD8\xAA\xD9\u2026\xD9\u201E\xD8\xA9" });
       }
       const data = db.getData();
       const targetGroup = (data.groups || []).find((g) => g.id === groupId);
       if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
-        return res.status(403).json({ success: false, error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0643 \u0628\u062A\u0639\u062F\u064A\u0644 \u062C\u062F\u0648\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629" });
+        return res.status(403).json({ success: false, error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u0192 \xD8\xA8\xD8\xAA\xD8\xB9\xD8\xAF\xD9\u0160\xD9\u201E \xD8\xAC\xD8\xAF\xD9\u02C6\xD9\u201E \xD9\u2021\xD8\xB0\xD9\u2021 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9" });
       }
       const updated = await GroupRepo.update(groupId, { monthlyScheduleOverrides });
       await db.saveLocalOnly();
@@ -36926,18 +36926,18 @@ function createTrainerPortalRouter(deps) {
         if (!trainerId || !traineeId || !Number.isFinite(payAmount) || payAmount <= 0) {
           return res.status(400).json({
             success: false,
-            error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0633\u0627\u0628 \u0648\u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0627\u0644\u0645\u0628\u0644\u063A (\u0623\u0643\u0628\u0631 \u0645\u0646 \u0635\u0641\u0631) \u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062A\u062D\u0635\u064A\u0644"
+            error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD9\u201E\xD8\xBA (\xD8\xA3\xD9\u0192\xD8\xA8\xD8\xB1 \xD9\u2026\xD9\u2020 \xD8\xB5\xD9\x81\xD8\xB1) \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA9 \xD9\u201E\xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E"
           });
         }
         const data = db.getData();
         const trainer = await TrainerRepo.getById(trainerId);
         if (!trainer) {
-          return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u062F\u0631\u0628 \u0623\u0648 \u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+          return res.status(404).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9" });
         }
         const isCollector = trainer.portalRole === "collector";
         const trainee = await TraineeRepo.getById(traineeId);
         if (!trainee) {
-          return res.status(404).json({ success: false, error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629" });
+          return res.status(404).json({ success: false, error: "\xD8\xA8\xD9\u0160\xD8\xA7\xD9\u2020\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF\xD8\xA9" });
         }
         const allGroups = await GroupRepo.getAll().catch(() => data.groups || []);
         const allCourses = await CourseRepo.getAll().catch(() => data.courses || []);
@@ -36947,13 +36947,13 @@ function createTrainerPortalRouter(deps) {
           if (branchScope !== "all" && trainee.branchId && trainee.branchId !== branchScope) {
             return res.status(403).json({
               success: false,
-              error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0644\u0645\u062D\u0627\u0633\u0628 \u0628\u062A\u062D\u0635\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643 \u0637\u0627\u0644\u0628 \u0645\u0646 \u0641\u0631\u0639 \u062E\u0627\u0631\u062C \u0646\u0637\u0627\u0642 \u0635\u0644\u0627\u062D\u064A\u062A\u0647"
+              error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA8\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD8\xB4\xD8\xAA\xD8\xB1\xD8\xA7\xD9\u0192 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u2026\xD9\u2020 \xD9\x81\xD8\xB1\xD8\xB9 \xD8\xAE\xD8\xA7\xD8\xB1\xD8\xAC \xD9\u2020\xD8\xB7\xD8\xA7\xD9\u201A \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xAA\xD9\u2021"
             });
           }
         } else if (!isTraineeOwnedByTrainer(trainer.id, trainee, allGroups)) {
           return res.status(403).json({
             success: false,
-            error: "\u063A\u064A\u0631 \u0645\u0635\u0631\u062D \u0644\u0644\u0645\u062F\u0631\u0628 \u0628\u062A\u062D\u0635\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643 \u0645\u0646 \u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0633\u062C\u0644 \u0636\u0645\u0646 \u0645\u062C\u0645\u0648\u0639\u0627\u062A\u0647"
+            error: "\xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD8\xB4\xD8\xAA\xD8\xB1\xD8\xA7\xD9\u0192 \xD9\u2026\xD9\u2020 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB3\xD8\xAC\xD9\u201E \xD8\xB6\xD9\u2026\xD9\u2020 \xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA7\xD8\xAA\xD9\u2021"
           });
         }
         const allowedMethods = ["cash", "vodafone_cash", "instapay", "bank_transfer", "visa"];
@@ -37020,14 +37020,14 @@ function createTrainerPortalRouter(deps) {
           trainerName: actualTrainer?.name || trainee.trainerName || "",
           trainerCode: actualTrainer?.code || trainee.trainerCode || "",
           courseId: trainee.courseId || group?.courseId || "",
-          courseName: course?.name || trainee.courseName || "\u062F\u0648\u0631\u0629 \u062A\u062F\u0631\u064A\u0628\u064A\u0629",
+          courseName: course?.name || trainee.courseName || "\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9",
           branchId: trainee.branchId || group?.branchId || (trainer.branchId !== "all" ? trainer.branchId : "branch-1"),
           groupName: group?.name || trainee.groupName || "",
           groupId: trainee.groupId || group?.id || "",
           amount: payAmount,
           paymentMethod: cleanMethod,
           receivedByUserId: trainer.id,
-          receivedByUserName: isCollector ? `\u062A\u062D\u0635\u064A\u0644 \u0645\u0627\u0644\u064A: ${trainer.name}` : `\u062A\u062D\u0635\u064A\u0644 \u0627\u0644\u0645\u062F\u0631\u0628: ${trainer.name}`,
+          receivedByUserName: isCollector ? `\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160: ${trainer.name}` : `\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8: ${trainer.name}`,
           collectedVia: isCollector ? "collector_portal" : "trainer_portal",
           collectedByTrainerId: trainer.id,
           collectedByTrainerName: trainer.name,
@@ -37043,7 +37043,7 @@ function createTrainerPortalRouter(deps) {
           ...cleanIsPartial ? { isPartialPayment: true } : {},
           ...cleanRemainderAction ? { remainderAction: cleanRemainderAction } : {},
           ...cleanWaivedAmount > 0 ? { waivedAmount: cleanWaivedAmount } : {},
-          notes: notes ? String(notes).trim() : `\u062A\u062D\u0635\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643 ${currentTargetMonth} \u0639\u0628\u0631 ${isCollector ? "\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0627\u0644\u064A" : "\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628"}`,
+          notes: notes ? String(notes).trim() : `\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD8\xB4\xD8\xAA\xD8\xB1\xD8\xA7\xD9\u0192 ${currentTargetMonth} \xD8\xB9\xD8\xA8\xD8\xB1 ${isCollector ? "\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160" : "\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"}`,
           createdAt: now.toISOString(),
           status: "approved",
           gdriveSyncStatus: "synced"
@@ -37079,8 +37079,8 @@ function createTrainerPortalRouter(deps) {
         data.notifications.unshift({
           id: "notif-tr-pay-" + Date.now(),
           type: "system",
-          title: `\u{1F4B0} ${isCollector ? "\u062A\u062D\u0635\u064A\u0644 \u0645\u0627\u0644\u064A \u062C\u062F\u064A\u062F" : "\u062A\u062D\u0635\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643 \u0639\u0628\u0631 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628"} (${trainer.name})`,
-          message: `\u0642\u0627\u0645 ${isCollector ? "\u0627\u0644\u0645\u062D\u0627\u0633\u0628" : "\u0627\u0644\u0645\u062F\u0631\u0628"} ${trainer.name} \u0628\u062A\u062D\u0635\u064A\u0644 \u0645\u0628\u0644\u063A ${payAmount} \u062C.\u0645 \u0645\u0646 \u0627\u0644\u0637\u0627\u0644\u0628 "${trainee.fullName}" (${trainee.code || "-"}) \u0639\u0646 ${currentTargetMonth} - \u0625\u064A\u0635\u0627\u0644 \u0631\u0642\u0645 (${receiptNumber}).`,
+          title: `\xF0\u0178\u2019\xB0 ${isCollector ? "\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD9\u2026\xD8\xA7\xD9\u201E\xD9\u0160 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF" : "\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD8\xB4\xD8\xAA\xD8\xB1\xD8\xA7\xD9\u0192 \xD8\xB9\xD8\xA8\xD8\xB1 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"} (${trainer.name})`,
+          message: `\xD9\u201A\xD8\xA7\xD9\u2026 ${isCollector ? "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8" : "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8"} ${trainer.name} \xD8\xA8\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD9\u2026\xD8\xA8\xD9\u201E\xD8\xBA ${payAmount} \xD8\xAC.\xD9\u2026 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 "${trainee.fullName}" (${trainee.code || "-"}) \xD8\xB9\xD9\u2020 ${currentTargetMonth} - \xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E \xD8\xB1\xD9\u201A\xD9\u2026 (${receiptNumber}).`,
           linkView: "finance",
           branchId: payment.branchId,
           createdAt: now.toISOString(),
@@ -37100,12 +37100,12 @@ function createTrainerPortalRouter(deps) {
         });
         db.logAudit({
           userId: trainer.id,
-          userName: isCollector ? `\u0627\u0644\u0645\u062D\u0635\u0644: ${trainer.name}` : `\u0627\u0644\u0645\u062F\u0631\u0628: ${trainer.name}`,
-          action: isCollector ? "\u062A\u062D\u0635\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643 \u0637\u0627\u0644\u0628 \u0648\u0625\u0635\u062F\u0627\u0631 \u0625\u064A\u0635\u0627\u0644 (\u062D\u0633\u0627\u0628 \u0627\u0644\u062A\u062D\u0635\u064A\u0644)" : "\u062A\u062D\u0635\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643 \u0637\u0627\u0644\u0628 \u0648\u0625\u0635\u062F\u0627\u0631 \u0625\u064A\u0635\u0627\u0644 (\u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0645\u062F\u0631\u0628)",
-          entity: "\u0627\u0644\u062E\u0632\u064A\u0646\u0629",
+          userName: isCollector ? `\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xB5\xD9\u201E: ${trainer.name}` : `\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8: ${trainer.name}`,
+          action: isCollector ? "\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD8\xB4\xD8\xAA\xD8\xB1\xD8\xA7\xD9\u0192 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u02C6\xD8\xA5\xD8\xB5\xD8\xAF\xD8\xA7\xD8\xB1 \xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E (\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E)" : "\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD8\xB4\xD8\xAA\xD8\xB1\xD8\xA7\xD9\u0192 \xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 \xD9\u02C6\xD8\xA5\xD8\xB5\xD8\xAF\xD8\xA7\xD8\xB1 \xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E (\xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8)",
+          entity: "\xD8\xA7\xD9\u201E\xD8\xAE\xD8\xB2\xD9\u0160\xD9\u2020\xD8\xA9",
           entityId: payment.id,
           branchId: payment.branchId,
-          details: `\u062D\u0635\u0644 ${trainer.name} \u0645\u0628\u0644\u063A ${payAmount} \u062C.\u0645 \u0645\u0646 \u0627\u0644\u0637\u0627\u0644\u0628 ${trainee.fullName} (${trainee.code}) \u0639\u0646 ${currentTargetMonth} \u0628\u0633\u0646\u062F ${receiptNumber}`
+          details: `\xD8\xAD\xD8\xB5\xD9\u201E ${trainer.name} \xD9\u2026\xD8\xA8\xD9\u201E\xD8\xBA ${payAmount} \xD8\xAC.\xD9\u2026 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 ${trainee.fullName} (${trainee.code}) \xD8\xB9\xD9\u2020 ${currentTargetMonth} \xD8\xA8\xD8\xB3\xD9\u2020\xD8\xAF ${receiptNumber}`
         });
         res.json({
           success: true,
@@ -37114,7 +37114,7 @@ function createTrainerPortalRouter(deps) {
             ...sanitizeTraineeDTO(updatedTrainee || { ...trainee, ...traineeUpdates }, isCollector ? "collector" : "trainer"),
             ...buildTrainerFeeSnapshot(updatedTrainee || { ...trainee, ...traineeUpdates }, allCourses, allGroups, studentAllPayments)
           },
-          message: `\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u062A\u062D\u0635\u064A\u0644 ${payAmount} \u062C.\u0645 \u0639\u0646 (${currentTargetMonth}) \u0648\u0625\u0635\u062F\u0627\u0631 \u0627\u0644\u0625\u064A\u0635\u0627\u0644 \u0631\u0642\u0645 (${receiptNumber}) \u0628\u0646\u062C\u0627\u062D \u2705`
+          message: `\xD8\xAA\xD9\u2026 \xD8\xAA\xD8\xB3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E ${payAmount} \xD8\xAC.\xD9\u2026 \xD8\xB9\xD9\u2020 (${currentTargetMonth}) \xD9\u02C6\xD8\xA5\xD8\xB5\xD8\xAF\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E \xD8\xB1\xD9\u201A\xD9\u2026 (${receiptNumber}) \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xE2\u0153\u2026`
         });
       } catch (err) {
         res.status(500).json({ success: false, error: err.message });
@@ -37145,7 +37145,7 @@ function createTrainerPortalRouter(deps) {
           }
         }
         if (!trainer) {
-          return res.status(404).json({ success: false, error: "\u0627\u0644\u062D\u0633\u0627\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
         }
         const authUser = req.user;
         const isDual = trainer.portalRole === "dual" || authUser?.portalRole === "dual" || ["super_admin", "admin"].includes(authUser?.role || "");
@@ -37155,7 +37155,7 @@ function createTrainerPortalRouter(deps) {
         if (requestedScope === "all" && !isCollector) {
           return res.status(403).json({
             success: false,
-            error: "403 Forbidden: \u0639\u0631\u0636 \u0627\u0644\u062A\u062D\u0635\u064A\u0644 \u0627\u0644\u0639\u0627\u0645 \u0644\u0644\u0641\u0631\u0639 \u0645\u0642\u062A\u0635\u0631 \u0639\u0644\u0649 \u0627\u0644\u0645\u062D\u0627\u0633\u0628 \u0623\u0648 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0641\u0642\u0637."
+            error: "403 Forbidden: \xD8\xB9\xD8\xB1\xD8\xB6 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xA7\xD9\u2026 \xD9\u201E\xD9\u201E\xD9\x81\xD8\xB1\xD8\xB9 \xD9\u2026\xD9\u201A\xD8\xAA\xD8\xB5\xD8\xB1 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD8\xA7\xD8\xB3\xD8\xA8 \xD8\xA3\xD9\u02C6 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD9\x81\xD9\u201A\xD8\xB7."
           });
         }
         const scopeMode = isCollector ? requestedScope : "mine";
@@ -37242,7 +37242,7 @@ function createTrainerPortalRouter(deps) {
           const gKey = p.groupId || "general";
           if (!byGroupMap[gKey]) {
             byGroupMap[gKey] = {
-              groupName: p.groupName || "\u062A\u062D\u0635\u064A\u0644\u0627\u062A \u0639\u0627\u0645\u0629",
+              groupName: p.groupName || "\xD8\xAA\xD8\xAD\xD8\xB5\xD9\u0160\xD9\u201E\xD8\xA7\xD8\xAA \xD8\xB9\xD8\xA7\xD9\u2026\xD8\xA9",
               count: 0,
               total: 0
             };
@@ -37261,8 +37261,8 @@ function createTrainerPortalRouter(deps) {
             if (!byTrainerMap[unKey]) {
               byTrainerMap[unKey] = {
                 trainerId: unKey,
-                trainerName: p.trainerName || "\u0625\u064A\u0631\u0627\u062F \u0645\u0628\u0627\u0634\u0631 \u0644\u0644\u0645\u0631\u0643\u0632",
-                trainerCode: p.trainerCode || "\u2014",
+                trainerName: p.trainerName || "\xD8\xA5\xD9\u0160\xD8\xB1\xD8\xA7\xD8\xAF \xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2",
+                trainerCode: p.trainerCode || "\xE2\u20AC\u201D",
                 percentage: 0,
                 collectedTotal: 0,
                 trainerShare: 0,
@@ -37283,7 +37283,7 @@ function createTrainerPortalRouter(deps) {
                 byTrainerMap[share.trainerId] = {
                   trainerId: share.trainerId,
                   trainerName: share.trainerName,
-                  trainerCode: share.trainerCode || resolvedTr?.code || "\u2014",
+                  trainerCode: share.trainerCode || resolvedTr?.code || "\xE2\u20AC\u201D",
                   percentage: share.pct,
                   collectedTotal: 0,
                   trainerShare: 0,
@@ -37333,7 +37333,7 @@ function createTrainerPortalRouter(deps) {
       try {
         const { trainerId, message } = req.body || {};
         if (!trainerId || !String(message || "").trim()) {
-          return res.status(400).json({ success: false, error: "\u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0648\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u062F\u0631\u0628 \u0645\u0637\u0644\u0648\u0628\u0627\u0646" });
+          return res.status(400).json({ success: false, error: "\xD9\u2020\xD8\xB5 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xB3\xD8\xA7\xD9\u201E\xD8\xA9 \xD9\u02C6\xD9\u2026\xD8\xB9\xD8\xB1\xD9\x81 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB7\xD9\u201E\xD9\u02C6\xD8\xA8\xD8\xA7\xD9\u2020" });
         }
         const data = db.getData();
         if (!Array.isArray(data.portalMessages)) data.portalMessages = [];
@@ -37343,12 +37343,12 @@ function createTrainerPortalRouter(deps) {
           id: "msg-tr-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
           traineeId: "",
           trainerId: trainer?.id || trainerId,
-          trainerName: trainer?.name || "\u0645\u062F\u0631\u0628",
+          trainerName: trainer?.name || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8",
           recipientId: "admin",
           recipientType: "admin",
           portalSource: "trainer",
           senderRole: "trainer",
-          senderName: trainer?.name || "\u0645\u062F\u0631\u0628",
+          senderName: trainer?.name || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8",
           message: String(message).trim(),
           messageType: "message",
           read: false,
@@ -37360,7 +37360,7 @@ function createTrainerPortalRouter(deps) {
         const notif = {
           id: "notif-trmsg-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
           type: "message",
-          title: `\u{1F468}\u200D\u{1F3EB} \u0631\u0633\u0627\u0644\u0629 \u0645\u0646 \u0627\u0644\u0645\u062F\u0631\u0628: ${newMsg.trainerName}`,
+          title: `\xF0\u0178\u2018\xA8\xE2\u20AC\x8D\xF0\u0178\x8F\xAB \xD8\xB1\xD8\xB3\xD8\xA7\xD9\u201E\xD8\xA9 \xD9\u2026\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8: ${newMsg.trainerName}`,
           message: newMsg.message.slice(0, 120),
           linkView: "messages",
           createdAt: nowIso,
@@ -37382,7 +37382,7 @@ function createTrainerPortalRouter(deps) {
           actorId: newMsg.trainerId,
           actorName: newMsg.trainerName,
           actorCode: trainer?.code,
-          detail: `\u0631\u0633\u0627\u0644\u0629 \u0625\u0644\u0649 \u0627\u0644\u0625\u062F\u0627\u0631\u0629: ${newMsg.message.slice(0, 80)}`,
+          detail: `\xD8\xB1\xD8\xB3\xD8\xA7\xD9\u201E\xD8\xA9 \xD8\xA5\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9: ${newMsg.message.slice(0, 80)}`,
           linkView: "messages"
         });
         res.json({ success: true, message: newMsg });
@@ -37429,7 +37429,7 @@ function createTrainerPortalRouter(deps) {
         if (!substituteTrainerId || !Array.isArray(groupIds) || groupIds.length === 0) {
           return res.status(400).json({
             success: false,
-            error: "\u064A\u0631\u062C\u0649 \u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A \u0648\u062A\u062D\u062F\u064A\u062F \u0645\u062C\u0645\u0648\u0639\u0629 \u0648\u0627\u062D\u062F\u0629 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644"
+            error: "\xD9\u0160\xD8\xB1\xD8\xAC\xD9\u2030 \xD8\xA7\xD8\xAE\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAD\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB7\xD9\u0160 \xD9\u02C6\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAF \xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA9 \xD9\u02C6\xD8\xA7\xD8\xAD\xD8\xAF\xD8\xA9 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u201A\xD9\u201E"
           });
         }
         const role = req.user?.role || "";
@@ -37447,13 +37447,13 @@ function createTrainerPortalRouter(deps) {
           if (unauthorized) {
             return res.status(403).json({
               success: false,
-              error: "\u064A\u0645\u0643\u0646\u0643 \u0641\u0642\u0637 \u062A\u0643\u0644\u064A\u0641 \u0645\u062F\u0631\u0628 \u0628\u062F\u064A\u0644 \u0644\u0644\u0645\u062C\u0645\u0648\u0639\u0627\u062A \u0627\u0644\u0645\u0633\u0646\u062F\u0629 \u0625\u0644\u064A\u0643"
+              error: "\xD9\u0160\xD9\u2026\xD9\u0192\xD9\u2020\xD9\u0192 \xD9\x81\xD9\u201A\xD8\xB7 \xD8\xAA\xD9\u0192\xD9\u201E\xD9\u0160\xD9\x81 \xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD8\xAF\xD9\u0160\xD9\u201E \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u02C6\xD8\xB9\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB3\xD9\u2020\xD8\xAF\xD8\xA9 \xD8\xA5\xD9\u201E\xD9\u0160\xD9\u0192"
             });
           }
         }
         const subTrainer = allTrainers.find((t) => t.id === substituteTrainerId);
         if (!subTrainer) {
-          return res.status(404).json({ success: false, error: "\u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u0644\u0628\u062F\u064A\u0644 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xA8\xD8\xAF\xD9\u0160\xD9\u201E \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
         }
         const resolvedOriginalId = String(originalTrainerId || (!isStaff ? actingTrainerId : "") || "").trim();
         const origTrainer = resolvedOriginalId ? allTrainers.find((t) => t.id === resolvedOriginalId) : null;
@@ -37464,9 +37464,9 @@ function createTrainerPortalRouter(deps) {
         const newAssignment = {
           id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           substituteTrainerId: subTrainer.id,
-          substituteTrainerName: subTrainer.name || subTrainer.fullName || "\u0645\u062F\u0631\u0628",
+          substituteTrainerName: subTrainer.name || subTrainer.fullName || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8",
           originalTrainerId: resolvedOriginalId || void 0,
-          originalTrainerName: origTrainer?.name || origTrainer?.fullName || (isStaff ? "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632" : void 0),
+          originalTrainerName: origTrainer?.name || origTrainer?.fullName || (isStaff ? "\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2" : void 0),
           groupIds: cleanGroupIds,
           scope: safeScope,
           startDate: safeStart,
@@ -37477,20 +37477,20 @@ function createTrainerPortalRouter(deps) {
           allowReopenLater: allowReopenLater !== false,
           status: "active",
           expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt || "")) ? String(expiresAt) : void 0,
-          createdByName: req.user?.name || origTrainer?.name || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629",
+          createdByName: req.user?.name || origTrainer?.name || "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         };
         const current = getSubstituteList();
         const nextList = [newAssignment, ...current].slice(0, 300);
         await saveSubstituteList(nextList);
         try {
-          const groupNames = cleanGroupIds.map((gid) => allGroups.find((g) => g.id === gid)?.name || gid).slice(0, 4).join("\u060C ");
+          const groupNames = cleanGroupIds.map((gid) => allGroups.find((g) => g.id === gid)?.name || gid).slice(0, 4).join("\xD8\u0152 ");
           if (!data.notifications) data.notifications = [];
           const notif = {
             id: `notif_sub_${Date.now()}`,
             type: "system",
-            title: `\u{1F504} \u062A\u0643\u0644\u064A\u0641 \u0627\u062D\u062A\u064A\u0627\u0637\u064A \u062C\u062F\u064A\u062F: ${newAssignment.substituteTrainerName}`,
-            message: `\u062A\u0645 \u062A\u0643\u0644\u064A\u0641\u0647 \u0628\u062A\u063A\u0637\u064A\u0629 (${groupNames}) \u0645\u0646 ${newAssignment.startDate}${newAssignment.endDate !== newAssignment.startDate ? ` \u0625\u0644\u0649 ${newAssignment.endDate}` : ""}${newAssignment.sessionTitle ? ` \u2014 ${newAssignment.sessionTitle}` : ""}`,
+            title: `\xF0\u0178\u201D\u201E \xD8\xAA\xD9\u0192\xD9\u201E\xD9\u0160\xD9\x81 \xD8\xA7\xD8\xAD\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB7\xD9\u0160 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF: ${newAssignment.substituteTrainerName}`,
+            message: `\xD8\xAA\xD9\u2026 \xD8\xAA\xD9\u0192\xD9\u201E\xD9\u0160\xD9\x81\xD9\u2021 \xD8\xA8\xD8\xAA\xD8\xBA\xD8\xB7\xD9\u0160\xD8\xA9 (${groupNames}) \xD9\u2026\xD9\u2020 ${newAssignment.startDate}${newAssignment.endDate !== newAssignment.startDate ? ` \xD8\xA5\xD9\u201E\xD9\u2030 ${newAssignment.endDate}` : ""}${newAssignment.sessionTitle ? ` \xE2\u20AC\u201D ${newAssignment.sessionTitle}` : ""}`,
             linkView: "trainers",
             createdAt: (/* @__PURE__ */ new Date()).toISOString(),
             read: false,
@@ -37516,13 +37516,13 @@ function createTrainerPortalRouter(deps) {
         const list = getSubstituteList();
         const idx = list.findIndex((a) => a.id === id);
         if (idx === -1) {
-          return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0643\u0644\u064A\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD9\u0192\xD9\u201E\xD9\u0160\xD9\x81 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
         }
         const existing = list[idx];
         const role = req.user?.role || "";
         const isStaff = ["super_admin", "admin", "branch_manager", "admin_staff"].includes(role);
         if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
-          return res.status(403).json({ success: false, error: "\u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062A\u0639\u062F\u064A\u0644 \u0647\u0630\u0627 \u0627\u0644\u062A\u0643\u0644\u064A\u0641" });
+          return res.status(403).json({ success: false, error: "\xD9\u201E\xD9\u0160\xD8\xB3 \xD9\u201E\xD8\xAF\xD9\u0160\xD9\u0192 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD8\xAA\xD8\xB9\xD8\xAF\xD9\u0160\xD9\u201E \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u0192\xD9\u201E\xD9\u0160\xD9\x81" });
         }
         const { status, allowReopenLater, endDate, expiresAt, notes, sessionTitle } = req.body || {};
         const updated = {
@@ -37552,12 +37552,12 @@ function createTrainerPortalRouter(deps) {
         const list = getSubstituteList();
         const existing = list.find((a) => a.id === id);
         if (!existing) {
-          return res.status(404).json({ success: false, error: "\u0627\u0644\u062A\u0643\u0644\u064A\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return res.status(404).json({ success: false, error: "\xD8\xA7\xD9\u201E\xD8\xAA\xD9\u0192\xD9\u201E\xD9\u0160\xD9\x81 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD9\u02C6\xD8\xAC\xD9\u02C6\xD8\xAF" });
         }
         const role = req.user?.role || "";
         const isStaff = ["super_admin", "admin", "branch_manager", "admin_staff"].includes(role);
         if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
-          return res.status(403).json({ success: false, error: "\u0644\u064A\u0633 \u0644\u062F\u064A\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u062D\u0630\u0641 \u0647\u0630\u0627 \u0627\u0644\u062A\u0643\u0644\u064A\u0641" });
+          return res.status(403).json({ success: false, error: "\xD9\u201E\xD9\u0160\xD8\xB3 \xD9\u201E\xD8\xAF\xD9\u0160\xD9\u0192 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD8\xAD\xD8\xB0\xD9\x81 \xD9\u2021\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u0192\xD9\u201E\xD9\u0160\xD9\x81" });
         }
         const nextList = list.filter((a) => a.id !== id);
         await saveSubstituteList(nextList);
@@ -38012,7 +38012,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false) {
         code: "MISSING_SERVICE_ACCOUNT",
         envVarsNeeded: ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"],
         iamRoleNeeded: "roles/monitoring.viewer",
-        instructionsAr: "\u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0631\u0633\u0645\u064A \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0645\u0646 Google Cloud Monitoring\u060C \u064A\u0644\u0632\u0645 \u0636\u0628\u0637 \u0645\u062A\u063A\u064A\u0631\u0627\u062A \u0627\u0644\u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u062F\u0645\u064A (FIREBASE_CLIENT_EMAIL \u0648 FIREBASE_PRIVATE_KEY) \u0648\u0645\u0646\u062D\u0647 \u0635\u0644\u0627\u062D\u064A\u0629 Monitoring Viewer."
+        instructionsAr: "\xD9\u201E\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2021\xD9\u201E\xD8\xA7\xD9\u0192 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1 \xD9\u2026\xD9\u2020 Google Cloud Monitoring\xD8\u0152 \xD9\u0160\xD9\u201E\xD8\xB2\xD9\u2026 \xD8\xB6\xD8\xA8\xD8\xB7 \xD9\u2026\xD8\xAA\xD8\xBA\xD9\u0160\xD8\xB1\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xAF\xD9\u2026\xD9\u0160 (FIREBASE_CLIENT_EMAIL \xD9\u02C6 FIREBASE_PRIVATE_KEY) \xD9\u02C6\xD9\u2026\xD9\u2020\xD8\xAD\xD9\u2021 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 Monitoring Viewer."
       },
       checkedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -38035,7 +38035,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false) {
       missingRequirement: {
         code: "MONITORING_API_ERROR",
         serviceAccountEmail: saEmail,
-        instructionsAr: "\u062A\u0639\u0630\u0631 \u0625\u0635\u062F\u0627\u0631 \u0631\u0645\u0632 OAuth2 \u0644\u0646\u0637\u0627\u0642 monitoring.read \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u062F\u0645\u064A \u0627\u0644\u062D\u0627\u0644\u064A."
+        instructionsAr: "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA5\xD8\xB5\xD8\xAF\xD8\xA7\xD8\xB1 \xD8\xB1\xD9\u2026\xD8\xB2 OAuth2 \xD9\u201E\xD9\u2020\xD8\xB7\xD8\xA7\xD9\u201A monitoring.read \xD8\xA8\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAE\xD8\xAF\xD8\xA7\xD9\u2026 \xD9\u2026\xD9\x81\xD8\xAA\xD8\xA7\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xAF\xD9\u2026\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160."
       },
       checkedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -38124,7 +38124,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false) {
         code: "MISSING_IAM_MONITORING_VIEWER",
         iamRoleNeeded: "roles/monitoring.viewer",
         serviceAccountEmail: saEmail,
-        instructionsAr: `\u0627\u0644\u062D\u0633\u0627\u0628 \u0627\u0644\u062E\u062F\u0645\u064A (${saEmail}) \u0645\u062A\u0635\u0644 \u0628\u0640 Firestore Admin \u0628\u0646\u062C\u0627\u062D (${databaseEdition || "ENTERPRISE"} / FreeTier)\u060C \u0644\u0643\u0646 \u064A\u0646\u0642\u0635\u0647 \u062F\u0648\u0631 IAM "Monitoring Viewer" (roles/monitoring.viewer) \u0641\u064A Google Cloud IAM \u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0639\u062F\u0627\u062F \u0627\u0644\u0645\u062C\u0645\u0651\u0639 \u0627\u0644\u0631\u0633\u0645\u064A.`
+        instructionsAr: `\xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD8\xAE\xD8\xAF\xD9\u2026\xD9\u0160 (${saEmail}) \xD9\u2026\xD8\xAA\xD8\xB5\xD9\u201E \xD8\xA8\xD9\u20AC Firestore Admin \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD (${databaseEdition || "ENTERPRISE"} / FreeTier)\xD8\u0152 \xD9\u201E\xD9\u0192\xD9\u2020 \xD9\u0160\xD9\u2020\xD9\u201A\xD8\xB5\xD9\u2021 \xD8\xAF\xD9\u02C6\xD8\xB1 IAM "Monitoring Viewer" (roles/monitoring.viewer) \xD9\x81\xD9\u0160 Google Cloud IAM \xD9\u201E\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD9\u2026\xD9\u2018\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160.`
       },
       checkedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -38184,7 +38184,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false) {
       code: "MONITORING_API_ERROR",
       iamRoleNeeded: "roles/monitoring.viewer",
       serviceAccountEmail: saEmail,
-      instructionsAr: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 Google Cloud Monitoring API \u062D\u0627\u0644\u064A\u0627\u064B\u061B \u064A\u062A\u0645 \u0639\u0631\u0636 \u0627\u0644\u0639\u062F\u0627\u062F \u0627\u0644\u062F\u0627\u062E\u0644\u064A \u0627\u0644\u062F\u0642\u064A\u0642 \u0644\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629."
+      instructionsAr: "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB5\xD9\u02C6\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 Google Cloud Monitoring API \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039\xD8\u203A \xD9\u0160\xD8\xAA\xD9\u2026 \xD8\xB9\xD8\xB1\xD8\xB6 \xD8\xA7\xD9\u201E\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xA7\xD8\xAE\xD9\u201E\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xAF\xD9\u201A\xD9\u0160\xD9\u201A \xD9\u201E\xD9\u2021\xD8\xB0\xD9\u2021 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB3\xD8\xAE\xD8\xA9."
     },
     checkedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -38221,7 +38221,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
     const fallback = {
       ok: false,
       httpStatus: 0,
-      statusLabel: "\u0625\u0639\u062F\u0627\u062F \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0645\u062D\u0644\u064A\u0627\u064B",
+      statusLabel: "\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAA\xD8\xA7\xD8\xAD \xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039",
       projectId,
       databaseId,
       consoleUrl,
@@ -38242,7 +38242,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
       const result2 = {
         ok: false,
         httpStatus: res.status,
-        statusLabel: res.status === 429 ? "\u0648\u0635\u0644 \u0644\u0644\u062D\u062F \u0627\u0644\u064A\u0648\u0645\u064A \u0639\u0644\u0649 Google (429)" : `\u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639\u0629 (${res.status})`,
+        statusLabel: res.status === 429 ? "\xD9\u02C6\xD8\xB5\xD9\u201E \xD9\u201E\xD9\u201E\xD8\xAD\xD8\xAF \xD8\xA7\xD9\u201E\xD9\u0160\xD9\u02C6\xD9\u2026\xD9\u0160 \xD8\xB9\xD9\u201E\xD9\u2030 Google (429)" : `\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAC\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xBA\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xAA\xD9\u02C6\xD9\u201A\xD8\xB9\xD8\xA9 (${res.status})`,
         projectId,
         databaseId,
         consoleUrl,
@@ -38284,7 +38284,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
     const result = {
       ok: true,
       httpStatus: 200,
-      statusLabel: "\u0645\u062A\u0635\u0644 \u0648\u064A\u0639\u0645\u0644 (200 OK)",
+      statusLabel: "\xD9\u2026\xD8\xAA\xD8\xB5\xD9\u201E \xD9\u02C6\xD9\u0160\xD8\xB9\xD9\u2026\xD9\u201E (200 OK)",
       projectId,
       databaseId,
       consoleUrl,
@@ -38306,7 +38306,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false) {
     const result = {
       ok: false,
       httpStatus: 0,
-      statusLabel: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0644\u062D\u0638\u064A",
+      statusLabel: "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\x81\xD8\xAD\xD8\xB5 \xD8\xA7\xD9\u201E\xD9\u201E\xD8\xAD\xD8\xB8\xD9\u0160",
       projectId,
       databaseId,
       consoleUrl,
@@ -38373,7 +38373,7 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
       signal: AbortSignal.timeout(4e3)
     });
     if (!projectRes.ok) {
-      internalOnlyUsage.errorNotice = `\u0631\u0641\u0636 \u0631\u0645\u0632 Cloud API (HTTP ${projectRes.status}) \u2014 \u062A\u0623\u0643\u062F \u0645\u0646 \u0635\u062D\u0629 VERCEL_TOKEN \u0648\u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0644\u0644\u0645\u0634\u0631\u0648\u0639.`;
+      internalOnlyUsage.errorNotice = `\xD8\xB1\xD9\x81\xD8\xB6 \xD8\xB1\xD9\u2026\xD8\xB2 Cloud API (HTTP ${projectRes.status}) \xE2\u20AC\u201D \xD8\xAA\xD8\xA3\xD9\u0192\xD8\xAF \xD9\u2026\xD9\u2020 \xD8\xB5\xD8\xAD\xD8\xA9 VERCEL_TOKEN \xD9\u02C6\xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA9 \xD9\u201E\xD9\u201E\xD9\u2026\xD8\xB4\xD8\xB1\xD9\u02C6\xD8\xB9.`;
       cachedVercelData = internalOnlyUsage;
       lastVercelFetchTime = now;
       return internalOnlyUsage;
@@ -38428,7 +38428,7 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
         billingPeriod = {
           start: uJson.period.start,
           end: uJson.period.end,
-          resetDateFormatted: `\u062A\u062A\u062C\u062F\u062F \u064A\u0648\u0645 ${endFormatted} (${daysRemaining}\u064A ${hoursRemaining}\u0633)`,
+          resetDateFormatted: `\xD8\xAA\xD8\xAA\xD8\xAC\xD8\xAF\xD8\xAF \xD9\u0160\xD9\u02C6\xD9\u2026 ${endFormatted} (${daysRemaining}\xD9\u0160 ${hoursRemaining}\xD8\xB3)`,
           daysRemaining,
           hoursRemaining
         };
@@ -38458,13 +38458,13 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
         invocationsPercentage: Number((invUsed / 1e5 * 100).toFixed(2)),
         invocationsRemaining: Math.max(0, 1e5 - invUsed)
       },
-      errorNotice: !hasOfficialUsage ? `\u0645\u062A\u0635\u0644 \u0628\u0627\u0644\u0645\u0634\u0631\u0648\u0639 (${projectName})\u060C \u0644\u0643\u0646 \u0646\u0642\u0637\u0629 /v2/usage \u062A\u062A\u0637\u0644\u0628 \u0635\u0644\u0627\u062D\u064A\u0629 Team/Account Usage \u0641\u064A \u0627\u0644\u0631\u0645\u0632.` : void 0
+      errorNotice: !hasOfficialUsage ? `\xD9\u2026\xD8\xAA\xD8\xB5\xD9\u201E \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB4\xD8\xB1\xD9\u02C6\xD8\xB9 (${projectName})\xD8\u0152 \xD9\u201E\xD9\u0192\xD9\u2020 \xD9\u2020\xD9\u201A\xD8\xB7\xD8\xA9 /v2/usage \xD8\xAA\xD8\xAA\xD8\xB7\xD9\u201E\xD8\xA8 \xD8\xB5\xD9\u201E\xD8\xA7\xD8\xAD\xD9\u0160\xD8\xA9 Team/Account Usage \xD9\x81\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xB1\xD9\u2026\xD8\xB2.` : void 0
     };
     cachedVercelData = result;
     lastVercelFetchTime = now;
     return result;
   } catch (err) {
-    internalOnlyUsage.errorNotice = "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 Cloud API: " + (err?.message || "\u062E\u0637\u0623 \u0627\u062A\u0635\u0627\u0644");
+    internalOnlyUsage.errorNotice = "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAA\xD8\xB5\xD8\xA7\xD9\u201E \xD8\xA8\xD9\u20AC Cloud API: " + (err?.message || "\xD8\xAE\xD8\xB7\xD8\xA3 \xD8\xA7\xD8\xAA\xD8\xB5\xD8\xA7\xD9\u201E");
     cachedVercelData = internalOnlyUsage;
     lastVercelFetchTime = now;
     return internalOnlyUsage;
@@ -38527,7 +38527,7 @@ function buildLocalSyncAndStorageTelemetry(rawDb) {
       });
     }
   }
-  const primaryBackupCandidate = "H:\\\u0645\u0646\u0635\u0629\\NAGAH\\Nagah_MS_Fixed_Backup.json";
+  const primaryBackupCandidate = "H:\\\xD9\u2026\xD9\u2020\xD8\xB5\xD8\xA9\\NAGAH\\Nagah_MS_Fixed_Backup.json";
   const primaryBackupFound = !Boolean(process.env.Cloud) && fs14.existsSync(primaryBackupCandidate);
   return {
     syncOutbox: {
@@ -38621,7 +38621,7 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     },
     resetCountdownHours,
     resetCountdownMinutes,
-    storageUsageNote: "\u0646\u0633\u062E\u0629 Firestore Enterprise \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629: 50,000 \u0648\u062D\u062F\u0629 \u0642\u0631\u0627\u0621\u0629 (4KiB) \u064820,000 \u0648\u062D\u062F\u0629 \u0643\u062A\u0627\u0628\u0629 (1KiB) \u064A\u0648\u0645\u064A\u0627\u064B \u2014 \u0627\u0644\u0645\u0639\u0645\u0644 LAN \u064A\u0639\u0645\u0644 \u0628\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0633\u062D\u0627\u0628\u064A 0%."
+    storageUsageNote: "\xD9\u2020\xD8\xB3\xD8\xAE\xD8\xA9 Firestore Enterprise \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAC\xD8\xA7\xD9\u2020\xD9\u0160\xD8\xA9: 50,000 \xD9\u02C6\xD8\xAD\xD8\xAF\xD8\xA9 \xD9\u201A\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA9 (4KiB) \xD9\u02C620,000 \xD9\u02C6\xD8\xAD\xD8\xAF\xD8\xA9 \xD9\u0192\xD8\xAA\xD8\xA7\xD8\xA8\xD8\xA9 (1KiB) \xD9\u0160\xD9\u02C6\xD9\u2026\xD9\u0160\xD8\xA7\xD9\u2039 \xE2\u20AC\u201D \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E LAN \xD9\u0160\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA8\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2021\xD9\u201E\xD8\xA7\xD9\u0192 \xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD9\u0160 0%."
   };
   const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || "https://ngah.Cloud.app").replace(/\/+$/, "");
   const cloudRunProd = publicFallbackUrl.includes("ais-pre-") || publicFallbackUrl.includes("ais-dev-") ? "https://ngah.Cloud.app" : publicFallbackUrl;
@@ -38682,12 +38682,12 @@ async function getSystemQuotaStatus(forceRefresh = false) {
       monthlyExecutionLimitGBHours: 100,
       estimatedInvocationsToday: dailyInvocations,
       totalTrackedInvocations: totalInvocations,
-      accountCycleNote: "\u062A\u062A\u062C\u062F\u062F \u0643\u0648\u062A\u0627 Cloud Hobby \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062D\u0633\u0627\u0628. \u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0631\u0633\u0645\u064A \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0623\u0636\u0641 VERCEL_TOKEN.",
+      accountCycleNote: "\xD8\xAA\xD8\xAA\xD8\xAC\xD8\xAF\xD8\xAF \xD9\u0192\xD9\u02C6\xD8\xAA\xD8\xA7 Cloud Hobby \xD9\u0192\xD9\u201E 30 \xD9\u0160\xD9\u02C6\xD9\u2026\xD8\xA7\xD9\u2039 \xD9\u2026\xD9\u2020 \xD8\xAA\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAE \xD8\xA5\xD9\u2020\xD8\xB4\xD8\xA7\xD8\xA1 \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8. \xD9\u201E\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2021\xD9\u201E\xD8\xA7\xD9\u0192 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA8\xD8\xA7\xD8\xB4\xD8\xB1 \xD8\xA3\xD8\xB6\xD9\x81 VERCEL_TOKEN.",
       commonBlockReasons: [
         {
           code: "402_PAYMENT_REQUIRED",
-          reason: "\u062A\u062C\u0627\u0648\u0632 \u062D\u062F \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0623\u0648 \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0627\u0644\u0634\u0647\u0631\u064A",
-          solution: "\u062A\u0634\u063A\u064A\u0644 \u0648\u0636\u0639 \u0627\u0644\u0645\u0639\u0645\u0644 \u0627\u0644\u0645\u062D\u0644\u064A (LAN) \u0644\u062A\u062E\u0641\u064A\u0641 \u0627\u0644\u0627\u0633\u062A\u062F\u0639\u0627\u0621\u0627\u062A \u0627\u0644\u0633\u062D\u0627\u0628\u064A\u0629 \u0628\u0646\u0633\u0628\u0629 95%."
+          reason: "\xD8\xAA\xD8\xAC\xD8\xA7\xD9\u02C6\xD8\xB2 \xD8\xAD\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAF\xD8\xB9\xD8\xA7\xD8\xA1\xD8\xA7\xD8\xAA \xD8\xA3\xD9\u02C6 \xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2021\xD9\u201E\xD8\xA7\xD9\u0192 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xA7\xD9\u201E\xD8\xAC \xD8\xA7\xD9\u201E\xD8\xB4\xD9\u2021\xD8\xB1\xD9\u0160",
+          solution: "\xD8\xAA\xD8\xB4\xD8\xBA\xD9\u0160\xD9\u201E \xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 (LAN) \xD9\u201E\xD8\xAA\xD8\xAE\xD9\x81\xD9\u0160\xD9\x81 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xAF\xD8\xB9\xD8\xA7\xD8\xA1\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD9\u0160\xD8\xA9 \xD8\xA8\xD9\u2020\xD8\xB3\xD8\xA8\xD8\xA9 95%."
         }
       ]
     },
@@ -38701,11 +38701,11 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     localDbSummary,
     actions: {
       howToUnpauseVercel: [
-        "\u0627\u062F\u062E\u0644 \u0625\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 Cloud \u0648\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0646\u0634\u0631 \u0648\u062A\u0627\u0631\u064A\u062E \u062A\u062C\u062F\u064A\u062F \u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u0634\u0647\u0631\u064A\u0629 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 Usage."
+        "\xD8\xA7\xD8\xAF\xD8\xAE\xD9\u201E \xD8\xA5\xD9\u201E\xD9\u2030 \xD9\u201E\xD9\u02C6\xD8\xAD\xD8\xA9 \xD8\xAA\xD8\xAD\xD9\u0192\xD9\u2026 Cloud \xD9\u02C6\xD8\xAA\xD8\xA3\xD9\u0192\xD8\xAF \xD9\u2026\xD9\u2020 \xD8\xAD\xD8\xA7\xD9\u201E\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB4\xD8\xB1 \xD9\u02C6\xD8\xAA\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAE \xD8\xAA\xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB4\xD9\u2021\xD8\xB1\xD9\u0160\xD8\xA9 \xD9\x81\xD9\u0160 \xD8\xAA\xD8\xA8\xD9\u02C6\xD9\u0160\xD8\xA8 Usage."
       ],
       howToReduceVercelQuota: [
-        "\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062D\u0635\u0635 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0639\u0628\u0631 \u0627\u0644\u0633\u064A\u0631\u0641\u0631 \u0627\u0644\u0645\u062D\u0644\u064A (LAN 0% \u0633\u062D\u0627\u0628\u0629).",
-        "\u062A\u0623\u062C\u064A\u0644 \u0627\u0644\u0648\u0633\u0627\u0626\u0637 \u0627\u0644\u062B\u0642\u064A\u0644\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0625\u0644\u0649 \u0637\u0627\u0628\u0648\u0631 \u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u064A\u0648\u0645 / \u0627\u0644\u062C\u0645\u0639\u0629 \u0648\u062A\u062E\u0632\u064A\u0646\u0647\u0627 \u0641\u064A E:\\NagahLab \u0648Google Drive."
+        "\xD8\xAA\xD8\xB4\xD8\xBA\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xAD\xD8\xB5\xD8\xB5 \xD8\xAF\xD8\xA7\xD8\xAE\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u2026\xD9\u201E \xD8\xB9\xD8\xA8\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xB3\xD9\u0160\xD8\xB1\xD9\x81\xD8\xB1 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAD\xD9\u201E\xD9\u0160 (LAN 0% \xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD8\xA9).",
+        "\xD8\xAA\xD8\xA3\xD8\xAC\xD9\u0160\xD9\u201E \xD8\xA7\xD9\u201E\xD9\u02C6\xD8\xB3\xD8\xA7\xD8\xA6\xD8\xB7 \xD8\xA7\xD9\u201E\xD8\xAB\xD9\u201A\xD9\u0160\xD9\u201E\xD8\xA9 \xD8\xAA\xD9\u201E\xD9\u201A\xD8\xA7\xD8\xA6\xD9\u0160\xD8\xA7\xD9\u2039 \xD8\xA5\xD9\u201E\xD9\u2030 \xD8\xB7\xD8\xA7\xD8\xA8\xD9\u02C6\xD8\xB1 \xD9\u2020\xD9\u2021\xD8\xA7\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u0160\xD9\u02C6\xD9\u2026 / \xD8\xA7\xD9\u201E\xD8\xAC\xD9\u2026\xD8\xB9\xD8\xA9 \xD9\u02C6\xD8\xAA\xD8\xAE\xD8\xB2\xD9\u0160\xD9\u2020\xD9\u2021\xD8\xA7 \xD9\x81\xD9\u0160 E:\\NagahLab \xD9\u02C6Google Drive."
       ]
     }
   };
@@ -38743,11 +38743,11 @@ var DEFAULT_STATE = {
     allowRegistration: true,
     allowProfileEdit: true
   },
-  maintenanceMessage: "\u0627\u0644\u0645\u0646\u0635\u0629 \u0641\u064A \u0641\u062A\u0631\u0629 \u0631\u0627\u062D\u0629 \u0648\u062A\u062D\u062F\u064A\u062B \u0645\u0624\u0642\u062A \u0627\u0644\u0622\u0646 \u2014 \u0633\u0646\u0639\u0648\u062F \u0642\u0631\u064A\u0628\u0627\u064B \u0628\u0625\u0630\u0646 \u0627\u0644\u0644\u0647.",
+  maintenanceMessage: "\xD8\xA7\xD9\u201E\xD9\u2026\xD9\u2020\xD8\xB5\xD8\xA9 \xD9\x81\xD9\u0160 \xD9\x81\xD8\xAA\xD8\xB1\xD8\xA9 \xD8\xB1\xD8\xA7\xD8\xAD\xD8\xA9 \xD9\u02C6\xD8\xAA\xD8\xAD\xD8\xAF\xD9\u0160\xD8\xAB \xD9\u2026\xD8\xA4\xD9\u201A\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xA2\xD9\u2020 \xE2\u20AC\u201D \xD8\xB3\xD9\u2020\xD8\xB9\xD9\u02C6\xD8\xAF \xD9\u201A\xD8\xB1\xD9\u0160\xD8\xA8\xD8\xA7\xD9\u2039 \xD8\xA8\xD8\xA5\xD8\xB0\xD9\u2020 \xD8\xA7\xD9\u201E\xD9\u201E\xD9\u2021.",
   cloudFirewall: { ...DEFAULT_FIREWALL },
   masterLease: null,
   updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-  updatedBy: "\u0627\u0644\u0646\u0638\u0627\u0645",
+  updatedBy: "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026",
   totalBlockedAttempts: 0,
   blockedAttempts: []
 };
@@ -38816,7 +38816,7 @@ function getEffectiveMasterLease() {
   }
   return {
     masterDeviceId: lease?.masterDeviceId || "",
-    hostLabel: lease?.hostLabel || "\u0627\u0644\u0633\u062D\u0627\u0628\u0629 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 (\u0648\u0636\u0639 \u0627\u0644\u0627\u0633\u062A\u0639\u062F\u0627\u062F)",
+    hostLabel: lease?.hostLabel || "\xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xAD\xD8\xAA\xD9\u0160\xD8\xA7\xD8\xB7\xD9\u0160\xD8\xA9 (\xD9\u02C6\xD8\xB6\xD8\xB9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF)",
     mode: "cloud_fallback",
     updatedAt: lease?.updatedAt || now,
     expiresAt: 0
@@ -38827,7 +38827,7 @@ function renewMasterGatewayLease(params) {
   const ttl = Math.max(3e4, Math.min(5 * 6e4, Number(params.ttlMs || 15e4)));
   const nextLease = {
     masterDeviceId: String(params.masterDeviceId || "master-pc").slice(0, 80),
-    hostLabel: String(params.hostLabel || "\u062C\u0647\u0627\u0632 \u0627\u0644\u0645\u0627\u0633\u062A\u0631 \u0627\u0644\u0631\u0626\u064A\u0633\u064A").slice(0, 80),
+    hostLabel: String(params.hostLabel || "\xD8\xAC\xD9\u2021\xD8\xA7\xD8\xB2 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB1 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA6\xD9\u0160\xD8\xB3\xD9\u0160").slice(0, 80),
     mode: params.mode === "cloud_fallback" ? "cloud_fallback" : "local_gateway",
     updatedAt: now,
     expiresAt: now + ttl
@@ -38899,7 +38899,7 @@ function mergePortalControlCloudSnapshot(remote) {
       state2.cloudFirewall = normalizeFirewall(remote.cloudFirewall);
     }
     state2.updatedAt = remote.updatedAt;
-    state2.updatedBy = String(remote.updatedBy || state2.updatedBy || "\u0627\u0644\u0646\u0638\u0627\u0645").slice(0, 80);
+    state2.updatedBy = String(remote.updatedBy || state2.updatedBy || "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xB8\xD8\xA7\xD9\u2026").slice(0, 80);
     changed = true;
   }
   if (changed) saveToDisk();
@@ -38940,7 +38940,7 @@ function updatePortalControlState(patch, labOnly = false) {
     }
   }
   state2.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-  state2.updatedBy = (patch.updatedBy || "\u0627\u0644\u0625\u062F\u0627\u0631\u0629").slice(0, 80);
+  state2.updatedBy = (patch.updatedBy || "\xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9").slice(0, 80);
   saveToDisk();
   return getPortalControlState(true);
 }
@@ -38960,7 +38960,7 @@ function checkCloudFirewallAccess(params) {
   }
   return {
     allowed: false,
-    reason: "\u{1F6E1}\uFE0F \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u0633\u062D\u0627\u0628\u064A \u0645\u0642\u064A\u062F \u062D\u0627\u0644\u064A\u0627\u064B \u0639\u0644\u0649 \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0648\u0627\u0644\u0637\u0644\u0627\u0628 \u0627\u0644\u0645\u0635\u0631\u062D \u0644\u0647\u0645 \u0641\u0642\u0637 \u0645\u0646 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0625\u062F\u0627\u0631\u0629."
+    reason: "\xF0\u0178\u203A\xA1\xEF\xB8\x8F \xD8\xA7\xD9\u201E\xD8\xAF\xD8\xAE\xD9\u02C6\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAD\xD8\xA7\xD8\xA8\xD9\u0160 \xD9\u2026\xD9\u201A\xD9\u0160\xD8\xAF \xD8\xAD\xD8\xA7\xD9\u201E\xD9\u0160\xD8\xA7\xD9\u2039 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xA3\xD8\xAC\xD9\u2021\xD8\xB2\xD8\xA9 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB5\xD8\xB1\xD8\xAD \xD9\u201E\xD9\u2021\xD9\u2026 \xD9\x81\xD9\u201A\xD8\xB7 \xD9\u2026\xD9\u2020 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xAF\xD8\xA7\xD8\xB1\xD8\xA9."
   };
 }
 function recordBlockedPortalAttempt(portal, action, userHint) {
@@ -40071,7 +40071,7 @@ apiRouter.put("/settings", requireRole(["super_admin", "admin", "branch_manager"
   try {
     const data = db.getData();
     const isStrictAdmin = Boolean(req.user && ["super_admin", "admin"].includes(req.user.role));
-    const normPin = (v) => String(v ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normPin = (v) => String(v ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const incomingSettings = { ...req.body || {} };
     if (!isStrictAdmin) {
       delete incomingSettings.adminPasscode;
@@ -40862,7 +40862,7 @@ apiRouter.all(["/auth/login", "/login"], (req, res) => {
   handleLoginRequest(req, res);
 });
 function normalizePasscodeDigits(v) {
-  return String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  return String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
 }
 function resolveConfiguredPortalPasscodes() {
   const settingsObj = db.getData().settings || {};
@@ -41440,7 +41440,7 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), traineeWriteIdempotency, a
     const list = await TraineeRepo.getAll();
     const normalizeArabic = (str) => {
       if (!str) return "";
-      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[Ø¤Ø¦]/g, "\u0621").replace(/Ø¹Ø¨Ø¯\s+/g, "\u0639\u0628\u062F").replace(/Ø§Ø¨Ùˆ\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
+      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[ؤئ]/g, "\u0621").replace(/عبد\s+/g, "\u0639\u0628\u062F").replace(/ابو\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
     };
     const normName = normalizeArabic(data.fullName);
     const normPhone = String(data.phone || "").replace(/[^0-9]/g, "").slice(-10);
@@ -42226,7 +42226,7 @@ apiRouter.post("/trainees/batch-sync-records", requireRole(STAFF_ROLES), async (
       }
       const note = t.notes || "";
       const isExemptDetected = Boolean(
-        t.isExempt === true || String(t.isExempt) === "true" || Boolean(t.exemptReason) || /Ø¥Ø¹ÙØ§Ø¡|Ù…Ø¹ÙÙ‰|Ù…Ø¹ÙÙŠ|Ø£Ø¨Ù†Ø§Ø¡|Ù…Ù†Ø­Ø©|Ù…Ø§Ù„Ùƒ|Ø¥Ø¯Ø§Ø±ÙŠ|Ø§Ø³ØªØ«Ù†Ø§Ø¦ÙŠ|Ù…Ø¬Ø§Ù†ÙŠ/i.test(note)
+        t.isExempt === true || String(t.isExempt) === "true" || Boolean(t.exemptReason) || /إعفاء|معفى|معفي|أبناء|منحة|مالك|إداري|استثنائي|مجاني/i.test(note)
       );
       if (isExemptDetected) {
         updates.isExempt = true;
@@ -42361,7 +42361,7 @@ apiRouter.get("/trainees/promotion-preview", requireRole(STAFF_ROLES), (req, res
     const targetCourse = !isGraduating ? dbData.courses.find((c) => c.code === nextCourseCode || c.name.includes(nextGradeName) || c.name === nextCourseCode) : null;
     let suggestedGroupName = "";
     if (currentGroup?.name && nextCourseCode) {
-      suggestedGroupName = currentGroup.name.replace(/ICT4|ICT5|ICT6|ICT-P1|ICT-P2|ICT-P3|Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹|Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³|Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ/i, nextCourseCode);
+      suggestedGroupName = currentGroup.name.replace(/ICT4|ICT5|ICT6|ICT-P1|ICT-P2|ICT-P3|الصف الرابع|الصف الخامس|الصف السادس|الأول الإعدادي|الثاني الإعدادي|الثالث الإعدادي/i, nextCourseCode);
     }
     return {
       traineeId: t.id,
@@ -42778,7 +42778,7 @@ apiRouter.post("/trainees/bulk-import", requireRole(STAFF_ROLES), async (req, re
 });
 function normalizeGradeName(gradeStr) {
   if (!gradeStr) return "";
-  const clean = String(gradeStr).trim().toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\s_\-]/g, "");
+  const clean = String(gradeStr).trim().toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
   if (clean.includes("\u0631\u0627\u0628\u0639") || clean === "4" || clean.includes("4\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || clean.includes("\u0631\u0627\u0628\u0639\u0647") || clean.includes("ict4")) return "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
   if (clean.includes("\u062E\u0627\u0645\u0633") || clean === "5" || clean.includes("5\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || clean.includes("\u062E\u0627\u0645\u0633\u0647") || clean.includes("ict5")) return "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
   if (clean.includes("\u0633\u0627\u062F\u0633") || clean === "6" || clean.includes("6\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || clean.includes("\u0633\u0627\u062A\u0647") || clean.includes("\u0633\u0627\u062F\u0633\u0647") || clean.includes("ict6")) return "\u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
@@ -46077,7 +46077,7 @@ apiRouter.delete("/finance/owner-withdrawal/:id", requireRole(ADMIN_FINANCE_ROLE
 apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req, res) => {
   try {
     const { archiveTitle, pin, userId, userName } = req.body || {};
-    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
     ));
@@ -46183,7 +46183,7 @@ apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), p
 apiRouter.post("/finance/secret-archives", requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req, res) => {
   try {
     const { pin } = req.body || {};
-    const normalizeDigits = (v) => String(v || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normalizeDigits = (v) => String(v || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
     ));
@@ -46222,7 +46222,7 @@ apiRouter.post("/finance/secret-archives", requireRole(ADMIN_FINANCE_ROLES), pas
 apiRouter.post("/finance/reset-secret-treasury", requireRole(["super_admin", "admin"]), passcodeRateLimiter, async (req, res) => {
   try {
     const { pin, userId, userName } = req.body || {};
-    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
     ));
@@ -46898,16 +46898,16 @@ apiRouter.post(["/ai/generate-exam-questions", "/ai/generate-exam-questions/"], 
     });
     const gradeLevel = targetGradeCurriculum.gradeNameAr;
     const isSec2Bacc = targetGradeCurriculum.gradeKey === "sec2";
-    const isLangTrack = isSec2Bacc || /Ù„ØºØ§Øª|languages|baccalaureate/i.test(`${effectiveCourseName} ${effectiveTopic}`);
+    const isLangTrack = isSec2Bacc || /لغات|languages|baccalaureate/i.test(`${effectiveCourseName} ${effectiveTopic}`);
     const officialLessons = getOfficialLessonsForGrade(gradeLevel);
-    const cleanStr = (s) => (s || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
+    const cleanStr = (s) => (s || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
     const cleanTopic = cleanStr(effectiveTopic || "");
     const matchedLesson = officialLessons.find((l) => {
       const lClean = cleanStr(l.titleAr || "");
       const lEnClean = cleanStr(l.titleEn || "");
       if (lClean.includes(cleanTopic) || cleanTopic.includes(lClean) || lEnClean && (lEnClean.includes(cleanTopic) || cleanTopic.includes(lEnClean))) return true;
-      const lNum = lClean.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
-      const targetNum = cleanTopic.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || cleanTopic.match(/lesson\s*([\d\-]+)/);
+      const lNum = lClean.match(/الدرس\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
+      const targetNum = cleanTopic.match(/الدرس\s*([\d\-]+)/) || cleanTopic.match(/lesson\s*([\d\-]+)/);
       if (lNum && targetNum && lNum[1] === targetNum[1]) return true;
       return Boolean(l.concepts && l.concepts.some(
         (c) => cleanTopic.includes(cleanStr(c.nameAr).slice(0, 8)) || c.nameEn && cleanTopic.includes(cleanStr(c.nameEn).slice(0, 8))
@@ -47390,7 +47390,7 @@ apiRouter.post("/assignments", requireRole(LAB_OPERATIONAL_ROLES), (req, res) =>
   const normalizedTargetGroupNames = Array.isArray(targetGroupNames) ? targetGroupNames.map((g) => String(g).trim()).filter(Boolean) : groupName ? [String(groupName).trim()] : [];
   const generatedCode = shareableCode || "KHT-" + Math.floor(1e3 + Math.random() * 9e3);
   const cleanScheduledAt = scheduledAt ? String(scheduledAt).trim() : void 0;
-  const parsedAnswerKeys = Array.isArray(answerKeys) ? answerKeys.map((k) => String(k).trim()).filter(Boolean) : typeof answerKeys === "string" ? answerKeys.split(/[,ØŒ\n]+/).map((k) => k.trim()).filter(Boolean) : [];
+  const parsedAnswerKeys = Array.isArray(answerKeys) ? answerKeys.map((k) => String(k).trim()).filter(Boolean) : typeof answerKeys === "string" ? answerKeys.split(/[,،\n]+/).map((k) => k.trim()).filter(Boolean) : [];
   const newAssignment = {
     id: "assign-" + Date.now(),
     title: title.trim(),
@@ -47566,7 +47566,7 @@ apiRouter.get("/public/nagah-cup", (req, res) => {
     const allTrainees = Array.isArray(data.trainees) ? data.trainees : [];
     const allGroups = Array.isArray(data.groups) ? data.groups : [];
     const cupAssignments = allAssignments.filter(
-      (a) => a && (a.isCupCompetition === true || a.assignmentType === "interactive_quiz" && /ÙƒØ£Ø³|cup/i.test(String(a.title || a.cupTitle || "")))
+      (a) => a && (a.isCupCompetition === true || a.assignmentType === "interactive_quiz" && /كأس|cup/i.test(String(a.title || a.cupTitle || "")))
     );
     let activeCup = assignmentId ? cupAssignments.find((a) => a.id === assignmentId) || allAssignments.find((a) => a.id === assignmentId) : cupAssignments[0];
     if (!activeCup && grade) {
@@ -48077,7 +48077,7 @@ apiRouter.post("/exams/create-full", requireRole(LAB_OPERATIONAL_ROLES), async (
         return true;
       }
       if (qt === "mcq" || qt === "true_false") return false;
-      return /(\.{3,}|_{2,}|â€¦{2,})/.test(String(q?.questionText || ""));
+      return /(\.{3,}|_{2,}|…{2,})/.test(String(q?.questionText || ""));
     };
     const rawWordBank = [];
     if (Array.isArray(exam.wordBank)) {
@@ -48088,7 +48088,7 @@ apiRouter.post("/exams/create-full", requireRole(LAB_OPERATIONAL_ROLES), async (
         if (isBlankQuestionLike(q)) {
           if (Array.isArray(q.options)) rawWordBank.push(...q.options);
           const ans = String(q.correctAnswer || "").trim();
-          if (ans && ans.length <= 55 && !/model answer|Ø¥Ø¬Ø§Ø¨Ø© Ù…Ù‚Ø§Ù„ÙŠØ©/i.test(ans)) {
+          if (ans && ans.length <= 55 && !/model answer|إجابة مقالية/i.test(ans)) {
             rawWordBank.push(ans.includes("|") ? ans.split("|")[0].trim() : ans);
           }
         }
@@ -48246,7 +48246,7 @@ function saveServerPrivateExamKeys(examId, questions) {
 }
 function resolveBuiltInRevisionModelQuestionsServer(examId, examTitle) {
   const cleanId = String(examId || "").trim();
-  const norm = (v) => String(v || "").toLowerCase().replace(/[\s\-â€“_]+/g, " ").trim();
+  const norm = (v) => String(v || "").toLowerCase().replace(/[\s\-–_]+/g, " ").trim();
   const targetTitle = norm(examTitle);
   const detMatch = cleanId.match(/^rev-([a-z0-9]+)-model-(\d+)$/i);
   for (const pack of ALL_REVISION_PACKS) {
@@ -48395,14 +48395,14 @@ apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
     const group = exam.groupId ? db.getData().groups?.find((g) => g.id === exam.groupId) : void 0;
     const inferExamGradeLabel = (raw) => {
       const s = String(raw || "").toLowerCase();
-      if (/sec\s*2|2nd\s*sec|Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|Ø«Ø§Ù†ÙŠ\s*Ø«Ø§Ù†ÙˆÙŠ|ØªØ§Ù†ÙŠØ©\s*Ø«Ø§Ù†ÙˆÙŠ|s2/.test(s)) return "2nd Sec (Baccalaureate)";
-      if (/sec\s*1|1st\s*sec|Ø£ÙˆÙ„\s*Ø«Ø§Ù†ÙˆÙŠ|Ø§ÙˆÙ„Ù‰\s*Ø«Ø§Ù†ÙˆÙŠ|Ø£ÙˆÙ„Ù‰\s*Ø«Ø§Ù†ÙˆÙŠ|s1|qureo/.test(s)) return "1st Sec";
-      if (/prep\s*3|3rd\s*prep|Ø«Ø§Ù„Ø«\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù„ØªØ©\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p3/.test(s)) return "3rd Prep";
-      if (/prep\s*2|2nd\s*prep|Ø«Ø§Ù†ÙŠ\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù†ÙŠØ©\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p2/.test(s)) return "2nd Prep";
-      if (/prep\s*1|1st\s*prep|[Ø£Ø§]ÙˆÙ„Ù‰\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|[Ø£Ø§]ÙˆÙ„\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p1|[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ/.test(s)) return "1st Prep";
-      if (/grade\s*6|primary\s*6|prim\s*6|ict\s*-?\s*6|\bg6\b|Ø³Ø§Ø¯Ø³|Ø³Ø§ØªØ©|Ø³ØªÙ‡/.test(s)) return "Grade 6";
-      if (/grade\s*5|primary\s*5|prim\s*5|ict\s*-?\s*5|\bg5\b|Ø®Ø§Ù…Ø³|Ø®Ø§Ù…Ø³Ø©|Ø®Ù…Ø³Ø©/.test(s)) return "Grade 5";
-      if (/grade\s*4|primary\s*4|prim\s*4|ict\s*-?\s*4|\bg4\b|Ø±Ø§Ø¨Ø¹|Ø±Ø§Ø¨Ø¹Ø©|Ø±Ø¨Ø¹Ø©/.test(s)) return "Grade 4";
+      if (/sec\s*2|2nd\s*sec|بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|s2/.test(s)) return "2nd Sec (Baccalaureate)";
+      if (/sec\s*1|1st\s*sec|أول\s*ثانوي|اولى\s*ثانوي|أولى\s*ثانوي|s1|qureo/.test(s)) return "1st Sec";
+      if (/prep\s*3|3rd\s*prep|ثالث\s*[إا]عدادي|تالتة\s*[إا]عدادي|p3/.test(s)) return "3rd Prep";
+      if (/prep\s*2|2nd\s*prep|ثاني\s*[إا]عدادي|تانية\s*[إا]عدادي|p2/.test(s)) return "2nd Prep";
+      if (/prep\s*1|1st\s*prep|[أا]ولى\s*[إا]عدادي|[أا]ول\s*[إا]عدادي|p1|[إا]عدادي/.test(s)) return "1st Prep";
+      if (/grade\s*6|primary\s*6|prim\s*6|ict\s*-?\s*6|\bg6\b|سادس|ساتة|سته/.test(s)) return "Grade 6";
+      if (/grade\s*5|primary\s*5|prim\s*5|ict\s*-?\s*5|\bg5\b|خامس|خامسة|خمسة/.test(s)) return "Grade 5";
+      if (/grade\s*4|primary\s*4|prim\s*4|ict\s*-?\s*4|\bg4\b|رابع|رابعة|ربعة/.test(s)) return "Grade 4";
       return "";
     };
     const rawGradeHint = [
@@ -48421,7 +48421,7 @@ apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
         return true;
       }
       if (qt === "mcq" || qt === "true_false") return false;
-      return /(\.{3,}|_{2,}|â€¦{2,})/.test(String(q?.questionText || ""));
+      return /(\.{3,}|_{2,}|…{2,})/.test(String(q?.questionText || ""));
     };
     const collectedWordBank = [];
     if (Array.isArray(exam.wordBank)) {
@@ -48433,7 +48433,7 @@ apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
           collectedWordBank.push(...q.options);
         }
         const ans = String(q.correctAnswer || "").trim();
-        if (ans && ans !== "-" && ans !== "\u2014" && ans.length <= 55 && !/model answer|Ø¥Ø¬Ø§Ø¨Ø© Ù…Ù‚Ø§Ù„ÙŠØ©/i.test(ans)) {
+        if (ans && ans !== "-" && ans !== "\u2014" && ans.length <= 55 && !/model answer|إجابة مقالية/i.test(ans)) {
           collectedWordBank.push(ans.includes("|") ? ans.split("|")[0].trim() : ans);
         }
       }
@@ -48535,7 +48535,7 @@ function extractAllAnswerKeys(q) {
 }
 function stripGlossaryPrefixServer(val) {
   const s = String(val || "").trim();
-  const parts = s.split(/\s+[â€”â€“]\s+/);
+  const parts = s.split(/\s+[—–]\s+/);
   if (parts.length === 2) {
     const leftHasAr = /[\u0600-\u06FF]/.test(parts[0]);
     const rightHasEn = /[A-Za-z]{2,}/.test(parts[1]);
@@ -48544,10 +48544,10 @@ function stripGlossaryPrefixServer(val) {
   return s;
 }
 function stripOptionLabelPrefix(val) {
-  return String(val || "").trim().replace(/^(?:\(?[A-Fa-fØ£-Ùˆ]\)?|[0-9]+)\s*[\)\.\-:\]]\s*/, "").trim();
+  return String(val || "").trim().replace(/^(?:\(?[A-Fa-fأ-و]\)?|[0-9]+)\s*[\)\.\-:\]]\s*/, "").trim();
 }
 function normalizeExamOptionText(val) {
-  return stripOptionLabelPrefix(stripGlossaryPrefixServer(val)).toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\u064B-\u065F]/g, "").replace(/[\s\-_.,:;()'"`?ØŸ!]/g, "");
+  return stripOptionLabelPrefix(stripGlossaryPrefixServer(val)).toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\u064B-\u065F]/g, "").replace(/[\s\-_.,:;()'"`?؟!]/g, "");
 }
 function resolveOptionIndexFromKey(rawVal, options) {
   if (!Array.isArray(options) || options.length === 0) return -1;
@@ -48578,7 +48578,7 @@ function resolveOptionIndexFromKey(rawVal, options) {
   if (compact in letterMap && letterMap[compact] < options.length) {
     return letterMap[compact];
   }
-  const leadLetter = trimmed.match(/^\(?([A-Fa-fØ£Ø§Ø¨Ø¬Ø¯Ù‡Ùˆ])\)?[\)\.\-:\]]\s+/);
+  const leadLetter = trimmed.match(/^\(?([A-Fa-fأابجدهو])\)?[\)\.\-:\]]\s+/);
   if (leadLetter) {
     const k = leadLetter[1].toLowerCase();
     if (k in letterMap && letterMap[k] < options.length) return letterMap[k];
@@ -48616,13 +48616,13 @@ function resolveCanonicalQuestionType(q) {
   return "short_answer";
 }
 function normalizeTFServer(val) {
-  const v = String(val || "").toLowerCase().replace(/[\s\-_âœ“âœ—().!]/g, "");
+  const v = String(val || "").toLowerCase().replace(/[\s\-_✓✗().!]/g, "");
   if (["true", "t", "yes", "y", "\u0635\u062D", "\u0635\u062D\u064A\u062D", "\u0635\u0648\u0627\u0628", "\u0635\u062Dtrue", "1", "\u2713"].includes(v) || /\(true\)/i.test(val)) return "true";
   if (["false", "f", "no", "n", "\u062E\u0637\u0623", "\u062E\u0637\u0627", "\u063A\u0644\u0637", "\u062E\u0637\u0623false", "0", "\u2717"].includes(v) || /\(false\)/i.test(val)) return "false";
   return v;
 }
 function resolveSubmittedAnswerForQuestion(q, idx, submittedAnswers, opts) {
-  const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?ØŸ]+/g, "");
+  const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, "");
   const pick = (obj, key) => {
     if (!obj || key === void 0 || key === null) return "";
     const v = obj[String(key)];
@@ -48752,7 +48752,7 @@ apiRouter.post(["/public/exams/:id/preview-grade", "/exams/:id/preview-grade"], 
     const exam = db.getData().exams?.find((e) => e.id === id);
     const serverQuestions = await fetchAuthoritativeExamQuestionsServer(id);
     const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
-    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?ØŸ]+/g, "");
+    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, "");
     const serverById = new Map(serverQuestions.map((q) => [String(q.id), q]));
     const serverByText = /* @__PURE__ */ new Map();
     serverQuestions.forEach((q) => {
@@ -48944,7 +48944,7 @@ apiRouter.post(["/public/exams/:id/submit", "/exams/:id/public-submit"], async (
     const studentCode = student?.code || traineeCode || "\u0637\u0627\u0644\u0628";
     const serverQuestions = await fetchAuthoritativeExamQuestionsServer(id);
     const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
-    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?ØŸ]+/g, "");
+    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, "");
     const serverById = new Map(serverQuestions.map((q) => [String(q.id), q]));
     const serverByText = /* @__PURE__ */ new Map();
     serverQuestions.forEach((q) => {
@@ -51265,7 +51265,7 @@ apiRouter.get("/wall/posts", async (req, res) => {
 apiRouter.get("/wall/my-rank", (req, res) => {
   try {
     const rawCode = typeof req.query.code === "string" ? req.query.code : "";
-    const normalizedCode = rawCode.replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim().toUpperCase().slice(0, 32);
+    const normalizedCode = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim().toUpperCase().slice(0, 32);
     if (!normalizedCode) {
       return res.status(400).json({ success: false, found: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648\u0644\u0627\u064B" });
     }
@@ -51274,7 +51274,7 @@ apiRouter.get("/wall/my-rank", (req, res) => {
       const p = Number(t?.points ?? t?.totalPoints ?? t?.stars ?? 0);
       return Number.isFinite(p) ? p : 0;
     };
-    const normalizeGroupKey = (v) => String(v || "").trim().toLowerCase().replace(/[\u064B-\u065F\u0670]/g, "").replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/\s+/g, " ");
+    const normalizeGroupKey = (v) => String(v || "").trim().toLowerCase().replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/\s+/g, " ");
     const active = trainees.filter((t) => t && t.fullName && t.status !== "withdrawn" && t.status !== "stopped" && !t.isSuspended).sort((a, b) => getTraineePoints(b) - getTraineePoints(a));
     const target = active.find((t) => {
       const c1 = String(t.code || "").trim().toUpperCase();
@@ -54195,13 +54195,13 @@ function normalizeCodeLetter(letter) {
 function findTraineeMatch(trainees, queryStr) {
   if (!Array.isArray(trainees) || !queryStr) return null;
   const rawQuery = String(queryStr).trim();
-  const normQuery = rawQuery.replace(/[Ù Û°]/g, "0").replace(/[Ù¡Û±]/g, "1").replace(/[Ù¢Û²]/g, "2").replace(/[Ù£Û³]/g, "3").replace(/[Ù¤Û´]/g, "4").replace(/[Ù¥Ûµ]/g, "5").replace(/[Ù¦Û¶]/g, "6").replace(/[Ù§Û·]/g, "7").replace(/[Ù¨Û¸]/g, "8").replace(/[Ù©Û¹]/g, "9").toLowerCase();
+  const normQuery = rawQuery.replace(/[٠۰]/g, "0").replace(/[١۱]/g, "1").replace(/[٢۲]/g, "2").replace(/[٣۳]/g, "3").replace(/[٤۴]/g, "4").replace(/[٥۵]/g, "5").replace(/[٦۶]/g, "6").replace(/[٧۷]/g, "7").replace(/[٨۸]/g, "8").replace(/[٩۹]/g, "9").toLowerCase();
   if (!normQuery) return null;
   const cleanQuery = normQuery.replace(/[\s\-_]/g, "");
   const digitsQuery = normQuery.replace(/\D/g, "");
   const queryLetterPrefix = cleanQuery.replace(/[0-9]/g, "");
   const queryNumStr = cleanQuery.replace(/\D/g, "");
-  const normalizeCodeField = (val) => String(val || "").replace(/[Ù Û°]/g, "0").replace(/[Ù¡Û±]/g, "1").replace(/[Ù¢Û²]/g, "2").replace(/[Ù£Û³]/g, "3").replace(/[Ù¤Û´]/g, "4").replace(/[Ù¥Ûµ]/g, "5").replace(/[Ù¦Û¶]/g, "6").replace(/[Ù§Û·]/g, "7").replace(/[Ù¨Û¸]/g, "8").replace(/[Ù©Û¹]/g, "9").trim().toLowerCase();
+  const normalizeCodeField = (val) => String(val || "").replace(/[٠۰]/g, "0").replace(/[١۱]/g, "1").replace(/[٢۲]/g, "2").replace(/[٣۳]/g, "3").replace(/[٤۴]/g, "4").replace(/[٥۵]/g, "5").replace(/[٦۶]/g, "6").replace(/[٧۷]/g, "7").replace(/[٨۸]/g, "8").replace(/[٩۹]/g, "9").trim().toLowerCase();
   const exactOrPrefixMatch = trainees.find((t) => {
     if (!t) return false;
     const normCode = normalizeCodeField(t.code || t.studentCode || t.traineeCode || "");
@@ -55003,8 +55003,8 @@ function evaluateGroupLectureWindow(group, checkDate = /* @__PURE__ */ new Date(
   const currentDayName = arabicDayNames[currentDayIndex];
   const gDays = Array.isArray(group?.days) && group.days.length > 0 ? group.days : Array.isArray(group?.scheduleDays) && group.scheduleDays.length > 0 ? group.scheduleDays : [];
   const isTodayLecture = gDays.some((d) => {
-    const clean = d.trim().replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
-    const todayClean = currentDayName.replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
+    const clean = d.trim().replace(/[إأآ]/g, "\u0627").replace(/ة/g, "\u0647");
+    const todayClean = currentDayName.replace(/[إأآ]/g, "\u0627").replace(/ة/g, "\u0647");
     if (clean === todayClean) return true;
     const targetIdx = daysMap[d.trim()];
     return targetIdx === currentDayIndex;
@@ -55163,7 +55163,7 @@ var studentRefreshRateLimiter = createRateLimiter(120, 60 * 1e3);
 var lastStudentLoginMissHydrateAt = 0;
 apiRouter.get("/agent/student-refresh", studentRefreshRateLimiter, async (req, res) => {
   const rawCode = String(req.query.code || "").trim();
-  const code = rawCode.replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
+  const code = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
   if (!code) {
     return res.status(400).json({ error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
   }
@@ -55244,7 +55244,7 @@ apiRouter.get("/agent/student-refresh", studentRefreshRateLimiter, async (req, r
 apiRouter.post("/agent/student-login", portalAuthRateLimiter, async (req, res) => {
   try {
     const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body || {};
-    const codeOrPhone = String(rawCodeOrPhone || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const codeOrPhone = String(rawCodeOrPhone || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     if (!codeOrPhone) {
       return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
     }
@@ -60865,7 +60865,7 @@ var ensureSec2StandardRecapPresent = (data) => {
     return true;
   }
   const hasSec2 = data.lectureRecaps.some(
-    (r) => /Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|sec2|ict-s2|Ø«Ø§Ù†ÙŠ Ø«Ø§Ù†ÙˆÙŠ|crs-1787428009076/i.test(`${r.gradeLevel || ""} ${r.courseName || ""} ${r.courseId || ""} ${r.title || ""}`)
+    (r) => /بكالوريا|بكلوريا|sec2|ict-s2|ثاني ثانوي|crs-1787428009076/i.test(`${r.gradeLevel || ""} ${r.courseName || ""} ${r.courseId || ""} ${r.title || ""}`)
   );
   if (!hasSec2) {
     data.lectureRecaps.unshift(getStandardSec2Recap());
@@ -60884,7 +60884,7 @@ function doesRecapMatchFilter(recap, opts) {
   const qCourseId = opts.courseId && opts.courseId !== "all" ? String(opts.courseId).trim() : "";
   const qGradeLevel = opts.gradeLevel ? String(opts.gradeLevel).trim() : "";
   const qGradeKey = normalizeBroadcastGradeKey(qGradeLevel);
-  const isExplicitlyAllGrades = /^(Ø¬Ù…ÙŠØ¹ Ø§Ù„ØµÙÙˆÙ|ÙƒÙ„ Ø§Ù„ØµÙÙˆÙ|all grades|all)$/i.test(String(recap.gradeLevel || "").trim());
+  const isExplicitlyAllGrades = /^(جميع الصفوف|كل الصفوف|all grades|all)$/i.test(String(recap.gradeLevel || "").trim());
   if (qGroupId) {
     const grp = (db.getData().groups || []).find((g) => String(g.id) === qGroupId);
     const targetGName = String(grp?.name || "").trim().toLowerCase();
@@ -63533,7 +63533,7 @@ Context: "${context}"` : ""}`;
           }),
           new Promise((resolve) => setTimeout(() => resolve(null), 4500))
         ]);
-        const raw = interaction ? String(interaction?.output_text || "").trim().replace(/^["Â«]|["Â»]$/g, "").trim() : "";
+        const raw = interaction ? String(interaction?.output_text || "").trim().replace(/^["«]|["»]$/g, "").trim() : "";
         if (raw) translation = raw;
       } catch {
       }
@@ -65328,7 +65328,7 @@ function cleanParam(raw, maxLen = 120) {
 function truncateText(text, maxChars) {
   const clean = String(text || "").replace(/\s+/g, " ").trim();
   if (clean.length <= maxChars) return clean;
-  return clean.slice(0, maxChars - 1).trimEnd() + "\u2026";
+  return clean.slice(0, maxChars - 1).trimEnd() + "\xE2\u20AC\xA6";
 }
 function wrapLines(text, maxCharsPerLine, maxLines) {
   const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
@@ -65341,7 +65341,7 @@ function wrapLines(text, maxCharsPerLine, maxLines) {
       current = candidate;
     } else {
       if (current) lines.push(current);
-      current = w.length > maxCharsPerLine ? w.slice(0, maxCharsPerLine - 1) + "\u2026" : w;
+      current = w.length > maxCharsPerLine ? w.slice(0, maxCharsPerLine - 1) + "\xE2\u20AC\xA6" : w;
       if (lines.length >= maxLines - 1) break;
     }
   }
@@ -65421,7 +65421,7 @@ function findCertificateRecord(serialInput) {
   if (!clean) return null;
   const target = clean.toLowerCase();
   const data = db.getData() || {};
-  const centerName = data.settings?.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const centerName = data.settings?.centerName || "\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA";
   const certs = Array.isArray(data.certificates) ? data.certificates : [];
   const foundCert = certs.find(
     (c) => c && (String(c.serialNumber || "").trim().toLowerCase() === target || String(c.certificateNumber || "").trim().toLowerCase() === target || String(c.id || "").trim().toLowerCase() === target)
@@ -65430,13 +65430,13 @@ function findCertificateRecord(serialInput) {
     const trainee = (Array.isArray(data.trainees) ? data.trainees : []).find(
       (t) => t && (t.id === foundCert.traineeId || foundCert.traineeCode && t.code === foundCert.traineeCode)
     );
-    const title = foundCert.certificateTitle || foundCert.title || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629";
-    const isMedal = foundCert.type === "excellence" || String(title).includes("\u0648\u0633\u0627\u0645");
+    const title = foundCert.certificateTitle || foundCert.title || "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9";
+    const isMedal = foundCert.type === "excellence" || String(title).includes("\xD9\u02C6\xD8\xB3\xD8\xA7\xD9\u2026");
     return {
       serialNumber: foundCert.serialNumber || foundCert.certificateNumber || foundCert.id || clean,
-      traineeName: foundCert.traineeName || trainee?.fullName || trainee?.name || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632",
-      courseName: foundCert.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
-      grade: foundCert.grade || "\u0645\u0645\u062A\u0627\u0632",
+      traineeName: foundCert.traineeName || trainee?.fullName || trainee?.name || "\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xAA\xD9\u2026\xD9\u0160\xD8\xB2",
+      courseName: foundCert.courseName || "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9",
+      grade: foundCert.grade || "\xD9\u2026\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xB2",
       certificateTitle: title,
       issueDate: foundCert.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
       isMedal,
@@ -65451,13 +65451,13 @@ function findCertificateRecord(serialInput) {
   });
   if (foundPost?.certificateData) {
     const cd = foundPost.certificateData;
-    const title = cd.certificateTitle || cd.title || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629";
-    const isMedal = cd.certificateType === "excellence" || String(title).includes("\u0648\u0633\u0627\u0645");
+    const title = cd.certificateTitle || cd.title || "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9";
+    const isMedal = cd.certificateType === "excellence" || String(title).includes("\xD9\u02C6\xD8\xB3\xD8\xA7\xD9\u2026");
     return {
       serialNumber: cd.serialNumber || clean,
-      traineeName: cd.traineeName || foundPost.authorName || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632",
-      courseName: cd.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
-      grade: cd.grade || "\u0645\u0645\u062A\u0627\u0632",
+      traineeName: cd.traineeName || foundPost.authorName || "\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xAA\xD9\u2026\xD9\u0160\xD8\xB2",
+      courseName: cd.courseName || "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9",
+      grade: cd.grade || "\xD9\u2026\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xB2",
       certificateTitle: title,
       issueDate: cd.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
       isMedal,
@@ -65471,10 +65471,10 @@ function findCertificateRecord(serialInput) {
   if (foundAtt) {
     return {
       serialNumber: foundAtt.attestationNumber || clean,
-      traineeName: foundAtt.trainerName || "\u0645\u062F\u0631\u0628 \u0645\u0639\u062A\u0645\u062F",
-      courseName: foundAtt.specialty || "\u0634\u0647\u0627\u062F\u0629 \u062E\u0628\u0631\u0629 \u0648\u0627\u0639\u062A\u0645\u0627\u062F \u062A\u062F\u0631\u064A\u0628",
-      grade: "\u0645\u0639\u062A\u0645\u062F \u0631\u0633\u0645\u064A\u0627\u064B",
-      certificateTitle: "\u0625\u0641\u0627\u062F\u0629 \u0627\u0639\u062A\u0645\u0627\u062F \u0645\u062F\u0631\u0628 \u0631\u0633\u0645\u064A\u0629",
+      traineeName: foundAtt.trainerName || "\xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF",
+      courseName: foundAtt.specialty || "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAE\xD8\xA8\xD8\xB1\xD8\xA9 \xD9\u02C6\xD8\xA7\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xA7\xD8\xAF \xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8",
+      grade: "\xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF \xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160\xD8\xA7\xD9\u2039",
+      certificateTitle: "\xD8\xA5\xD9\x81\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xA7\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xA7\xD8\xAF \xD9\u2026\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160\xD8\xA9",
       issueDate: foundAtt.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
       isMedal: false,
       centerName
@@ -65503,11 +65503,11 @@ function buildCertificateCardSvg(cert) {
   const logoUri = getCenterLogoDataUri();
   const accent = cert.isMedal ? "#b45309" : "#0f766e";
   const accentSoft = cert.isMedal ? "#fef3c7" : "#ccfbf1";
-  const ribbonText = cert.isMedal ? "\u0648\u0633\u0627\u0645 \u062A\u0645\u064A\u0632 \u0648\u062A\u0641\u0648\u0642 \u0645\u0639\u062A\u0645\u062F" : truncateText(cert.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629", 42);
-  const studentName = truncateText(cert.traineeName || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632", 36);
-  const courseName = truncateText(cert.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629", 54);
-  const centerName = truncateText(cert.centerName || "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A", 48);
-  const gradeText = truncateText(cert.grade || "\u0645\u0645\u062A\u0627\u0632", 28);
+  const ribbonText = cert.isMedal ? "\xD9\u02C6\xD8\xB3\xD8\xA7\xD9\u2026 \xD8\xAA\xD9\u2026\xD9\u0160\xD8\xB2 \xD9\u02C6\xD8\xAA\xD9\x81\xD9\u02C6\xD9\u201A \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF" : truncateText(cert.certificateTitle || "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9", 42);
+  const studentName = truncateText(cert.traineeName || "\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xAA\xD9\u2026\xD9\u0160\xD8\xB2", 36);
+  const courseName = truncateText(cert.courseName || "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9", 54);
+  const centerName = truncateText(cert.centerName || "\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA", 48);
+  const gradeText = truncateText(cert.grade || "\xD9\u2026\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xB2", 28);
   const serialText = truncateText(cert.serialNumber || "", 34);
   const dateText = truncateText(cert.issueDate || "", 20);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
@@ -65536,37 +65536,37 @@ function buildCertificateCardSvg(cert) {
   ${logoUri ? `<rect x="1034" y="58" width="84" height="84" rx="18" fill="#ffffff" stroke="#f59e0b" stroke-width="3"/>
   <image href="${logoUri}" x="1042" y="66" width="68" height="68" preserveAspectRatio="xMidYMid meet"/>` : ""}
   <text x="995" y="96" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${escapeXml(centerName)}</text>
-  <text x="995" y="133" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="19" fill="#fbbf24">\u0648\u062B\u064A\u0642\u0629 \u0631\u0633\u0645\u064A\u0629 \u0645\u0648\u062B\u0642\u0629 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B</text>
+  <text x="995" y="133" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="19" fill="#fbbf24">\xD9\u02C6\xD8\xAB\xD9\u0160\xD9\u201A\xD8\xA9 \xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160\xD8\xA9 \xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A\xD8\xA9 \xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160\xD8\xA7\xD9\u2039</text>
 
   <!-- Verified Pill on Left -->
   <rect x="74" y="76" width="230" height="48" rx="24" fill="#10b981"/>
-  <text x="189" y="108" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#ffffff">\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u2713</text>
+  <text x="189" y="108" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#ffffff">\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9 \xE2\u0153\u201C</text>
 
   <!-- Certificate Ribbon Badge -->
   <rect x="360" y="182" width="480" height="56" rx="28" fill="${accentSoft}" stroke="${accent}" stroke-width="2.5"/>
   <text x="600" y="219" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="28" font-weight="700" fill="${accent}">${escapeXml(ribbonText)}</text>
 
   <!-- Honoree Name -->
-  <text x="600" y="280" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" fill="#475569">\u062A\u064F\u0645\u0646\u062D \u0628\u0643\u0644 \u0641\u062E\u0631 \u0648\u062A\u0642\u062F\u064A\u0631 \u0625\u0644\u0649 \u0627\u0644\u0645\u062A\u062F\u0631\u0628 / \u0627\u0644\u0645\u062A\u062F\u0631\u0628\u0629</text>
+  <text x="600" y="280" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" fill="#475569">\xD8\xAA\xD9\x8F\xD9\u2026\xD9\u2020\xD8\xAD \xD8\xA8\xD9\u0192\xD9\u201E \xD9\x81\xD8\xAE\xD8\xB1 \xD9\u02C6\xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 \xD8\xA5\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8 / \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8\xD8\xA9</text>
   <text x="600" y="346" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="48" font-weight="700" fill="#0f172a">${escapeXml(studentName)}</text>
   <rect x="340" y="366" width="520" height="4" rx="2" fill="url(#goldBar)"/>
 
   <!-- Course & Grade -->
   <text x="600" y="424" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="28" font-weight="700" fill="#1e293b">${escapeXml(courseName)}</text>
-  <text x="600" y="468" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="23" font-weight="700" fill="${accent}">\u0627\u0644\u062A\u0642\u062F\u064A\u0631: ${escapeXml(gradeText)}</text>
+  <text x="600" y="468" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="23" font-weight="700" fill="${accent}">\xD8\xA7\xD9\u201E\xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1: ${escapeXml(gradeText)}</text>
 
   <!-- Bottom Metadata Strip -->
   <rect x="72" y="502" width="1056" height="62" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
-  <text x="1095" y="541" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#334155">\u0631\u0642\u0645 \u0627\u0644\u062A\u0648\u062B\u064A\u0642: ${escapeXml(serialText)}</text>
-  <text x="105" y="541" text-anchor="start" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#475569">\u0627\u0644\u062A\u0627\u0631\u064A\u062E: ${escapeXml(dateText)}</text>
+  <text x="1095" y="541" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#334155">\xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xAA\xD9\u02C6\xD8\xAB\xD9\u0160\xD9\u201A: ${escapeXml(serialText)}</text>
+  <text x="105" y="541" text-anchor="start" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#475569">\xD8\xA7\xD9\u201E\xD8\xAA\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAE: ${escapeXml(dateText)}</text>
 </svg>`;
 }
 function buildWallPostCardSvg(post) {
   const logoUri = getCenterLogoDataUri();
-  const centerName = truncateText(post.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A", 44);
+  const centerName = truncateText(post.centerName || "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA", 44);
   const author = truncateText(post.authorName || centerName, 38);
-  const tagText = truncateText(post.tag || "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643", 24);
-  const lines = wrapLines(post.content || "\u0645\u0646\u0634\u0648\u0631 \u062C\u062F\u064A\u062F \u0639\u0644\u0649 \u0645\u0646\u0635\u0629 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0644\u0644\u062A\u0641\u0648\u0642 \u0648\u0627\u0644\u0623\u0646\u0634\u0637\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629", 44, 4);
+  const tagText = truncateText(post.tag || "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192", 24);
+  const lines = wrapLines(post.content || "\xD9\u2026\xD9\u2020\xD8\xB4\xD9\u02C6\xD8\xB1 \xD8\xAC\xD8\xAF\xD9\u0160\xD8\xAF \xD8\xB9\xD9\u201E\xD9\u2030 \xD9\u2026\xD9\u2020\xD8\xB5\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192 \xD9\u201E\xD9\u201E\xD8\xAA\xD9\x81\xD9\u02C6\xD9\u201A \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2020\xD8\xB4\xD8\xB7\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9", 44, 4);
   const linesSvg = lines.map(
     (line, i) => `<text x="1100" y="${308 + i * 54}" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="33" font-weight="700" fill="#0f172a">${escapeXml(line)}</text>`
   ).join("\n  ");
@@ -65589,15 +65589,15 @@ function buildWallPostCardSvg(post) {
   ${logoUri ? `<rect x="1044" y="48" width="86" height="86" rx="20" fill="#ffffff"/>
   <image href="${logoUri}" x="1052" y="56" width="70" height="70" preserveAspectRatio="xMidYMid meet"/>` : ""}
   <text x="1010" y="90" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="31" font-weight="700" fill="#ffffff">${escapeXml(author)}</text>
-  <text x="1010" y="128" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#d1fae5">${escapeXml(centerName)} \u2022 ${escapeXml(tagText)}</text>
+  <text x="1010" y="128" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#d1fae5">${escapeXml(centerName)} \xE2\u20AC\xA2 ${escapeXml(tagText)}</text>
 
   <rect x="64" y="66" width="184" height="48" rx="24" fill="#fbbf24"/>
-  <text x="156" y="98" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" font-weight="700" fill="#0f172a">\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643</text>
+  <text x="156" y="98" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" font-weight="700" fill="#0f172a">\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192</text>
 
   <rect x="64" y="190" width="1072" height="316" rx="20" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
   ${linesSvg}
 
-  <text x="1100" y="564" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#047857">\u0627\u0636\u063A\u0637 \u0639\u0644\u0649 \u0627\u0644\u0631\u0627\u0628\u0637 \u0644\u0639\u0631\u0636 \u0627\u0644\u0645\u0646\u0634\u0648\u0631 \u0643\u0627\u0645\u0644\u0627\u064B \u0648\u0627\u0644\u062A\u0641\u0627\u0639\u0644 \u0645\u0639\u0647</text>
+  <text x="1100" y="564" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#047857">\xD8\xA7\xD8\xB6\xD8\xBA\xD8\xB7 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xA7\xD8\xA8\xD8\xB7 \xD9\u201E\xD8\xB9\xD8\xB1\xD8\xB6 \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u2020\xD8\xB4\xD9\u02C6\xD8\xB1 \xD9\u0192\xD8\xA7\xD9\u2026\xD9\u201E\xD8\xA7\xD9\u2039 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xAA\xD9\x81\xD8\xA7\xD8\xB9\xD9\u201E \xD9\u2026\xD8\xB9\xD9\u2021</text>
 </svg>`;
 }
 function buildReceiptCardSvg(receipt) {
@@ -65609,14 +65609,14 @@ function buildReceiptCardSvg(receipt) {
   ${logoUri ? `<rect x="1040" y="50" width="84" height="84" rx="18" fill="#ffffff"/>
   <image href="${logoUri}" x="1048" y="58" width="68" height="68" preserveAspectRatio="xMidYMid meet"/>` : ""}
   <text x="1005" y="94" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${escapeXml(truncateText(receipt.centerName, 44))}</text>
-  <text x="1005" y="130" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#34d399">\u0625\u064A\u0635\u0627\u0644 \u0633\u062F\u0627\u062F \u0631\u0633\u0645\u064A \u0645\u0648\u062B\u0642 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B \u2713</text>
+  <text x="1005" y="130" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#34d399">\xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E \xD8\xB3\xD8\xAF\xD8\xA7\xD8\xAF \xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160 \xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A \xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160\xD8\xA7\xD9\u2039 \xE2\u0153\u201C</text>
 
   <text x="600" y="250" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="34" font-weight="700" fill="#0f172a">${escapeXml(truncateText(receipt.traineeName, 40))}</text>
   <rect x="380" y="290" width="440" height="90" rx="20" fill="#ecfdf5" stroke="#10b981" stroke-width="3"/>
-  <text x="600" y="349" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="42" font-weight="700" fill="#047857">${escapeXml(String(receipt.amount || 0))} \u062C.\u0645</text>
+  <text x="600" y="349" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="42" font-weight="700" fill="#047857">${escapeXml(String(receipt.amount || 0))} \xD8\xAC.\xD9\u2026</text>
 
-  <text x="600" y="454" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#334155">\u0631\u0642\u0645 \u0627\u0644\u0625\u064A\u0635\u0627\u0644: ${escapeXml(truncateText(receipt.receiptNumber, 36))}</text>
-  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" fill="#64748b">\u062A\u0627\u0631\u064A\u062E \u0627\u0644\u0625\u0635\u062F\u0627\u0631: ${escapeXml(truncateText(receipt.date, 24))}</text>
+  <text x="600" y="454" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#334155">\xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E: ${escapeXml(truncateText(receipt.receiptNumber, 36))}</text>
+  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" fill="#64748b">\xD8\xAA\xD8\xA7\xD8\xB1\xD9\u0160\xD8\xAE \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB5\xD8\xAF\xD8\xA7\xD8\xB1: ${escapeXml(truncateText(receipt.date, 24))}</text>
 </svg>`;
 }
 function buildDefaultCardSvg(centerName) {
@@ -65633,9 +65633,9 @@ function buildDefaultCardSvg(centerName) {
   ${logoUri ? `<rect x="520" y="96" width="160" height="160" rx="34" fill="#ffffff" stroke="#f59e0b" stroke-width="4"/>
   <image href="${logoUri}" x="536" y="112" width="128" height="128" preserveAspectRatio="xMidYMid meet"/>` : ""}
   <text x="600" y="346" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="46" font-weight="700" fill="#ffffff">${escapeXml(truncateText(centerName, 44))}</text>
-  <text x="600" y="416" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="26" fill="#fbbf24">\u0645\u0646\u0635\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0648\u062B\u0642\u0629</text>
+  <text x="600" y="416" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="26" fill="#fbbf24">\xD9\u2026\xD9\u2020\xD8\xB5\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xAA\xD9\u0192\xD9\u2020\xD9\u02C6\xD9\u201E\xD9\u02C6\xD8\xAC\xD9\u0160\xD8\xA7 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD9\u201E\xD9\u02C6\xD9\u2026\xD8\xA7\xD8\xAA \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A\xD8\xA9</text>
   <rect x="350" y="472" width="500" height="58" rx="29" fill="#f59e0b"/>
-  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#0f172a">\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u2022 \u0628\u0648\u0627\u0628\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0648\u0623\u0648\u0644\u064A\u0627\u0621 \u0627\u0644\u0623\u0645\u0648\u0631</text>
+  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#0f172a">\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192 \xE2\u20AC\xA2 \xD8\xA8\xD9\u02C6\xD8\xA7\xD8\xA8\xD8\xA7\xD8\xAA \xD8\xA7\xD9\u201E\xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 \xD9\u02C6\xD8\xA3\xD9\u02C6\xD9\u201E\xD9\u0160\xD8\xA7\xD8\xA1 \xD8\xA7\xD9\u201E\xD8\xA3\xD9\u2026\xD9\u02C6\xD8\xB1</text>
 </svg>`;
 }
 async function generateOgImageBuffer(kind, idParam) {
@@ -65644,17 +65644,17 @@ async function generateOgImageBuffer(kind, idParam) {
   const cached = getCache(cacheKey);
   if (cached) return cached;
   const data = db.getData() || {};
-  const centerName = data.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const centerName = data.settings?.centerName || "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA";
   let result;
   if (kind === "cert") {
     const cert = findCertificateRecord(cleanId);
     const svg = buildCertificateCardSvg(
       cert || {
         serialNumber: cleanId || "CERT-NAGAH",
-        traineeName: "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629",
-        courseName: "\u0645\u0631\u0643\u0632 \u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-        grade: "\u0645\u0648\u062B\u0642\u0629 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B",
-        certificateTitle: "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629",
+        traineeName: "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9",
+        courseName: "\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA",
+        grade: "\xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A\xD8\xA9 \xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160\xD8\xA7\xD9\u2039",
+        certificateTitle: "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9",
         issueDate: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
         isMedal: false,
         centerName
@@ -65670,23 +65670,23 @@ async function generateOgImageBuffer(kind, idParam) {
         result = decodedImg;
       } else if (post.type === "certificate" && post.certificateData) {
         const cd = post.certificateData;
-        const title = cd.certificateTitle || cd.title || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0645\u0639\u062A\u0645\u062F\u0629";
+        const title = cd.certificateTitle || cd.title || "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9";
         const svg = buildCertificateCardSvg({
           serialNumber: cd.serialNumber || cleanId,
-          traineeName: cd.traineeName || post.authorName || "\u0645\u062A\u062F\u0631\u0628 \u0645\u062A\u0645\u064A\u0632",
-          courseName: cd.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629 \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629",
-          grade: cd.grade || "\u0645\u0645\u062A\u0627\u0632",
+          traineeName: cd.traineeName || post.authorName || "\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8 \xD9\u2026\xD8\xAA\xD9\u2026\xD9\u0160\xD8\xB2",
+          courseName: cd.courseName || "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9",
+          grade: cd.grade || "\xD9\u2026\xD9\u2026\xD8\xAA\xD8\xA7\xD8\xB2",
           certificateTitle: title,
           issueDate: cd.issueDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-          isMedal: cd.certificateType === "excellence" || String(title).includes("\u0648\u0633\u0627\u0645"),
+          isMedal: cd.certificateType === "excellence" || String(title).includes("\xD9\u02C6\xD8\xB3\xD8\xA7\xD9\u2026"),
           centerName
         });
         result = { buf: await renderSvgToPng(svg), mime: "image/png" };
       } else {
         const svg = buildWallPostCardSvg({
           authorName: post.authorName || centerName,
-          content: post.content || post.title || "\u0645\u0646\u0634\u0648\u0631 \u0645\u0645\u064A\u0632 \u0639\u0644\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643",
-          tag: post.tag || "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643",
+          content: post.content || post.title || "\xD9\u2026\xD9\u2020\xD8\xB4\xD9\u02C6\xD8\xB1 \xD9\u2026\xD9\u2026\xD9\u0160\xD8\xB2 \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192",
+          tag: post.tag || "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192",
           centerName
         });
         result = { buf: await renderSvgToPng(svg), mime: "image/png" };
@@ -65699,7 +65699,7 @@ async function generateOgImageBuffer(kind, idParam) {
     const trainee = rec ? (Array.isArray(data.trainees) ? data.trainees : []).find((t) => t && t.id === rec.traineeId) : null;
     const svg = buildReceiptCardSvg({
       receiptNumber: rec?.receiptNumber || cleanId || "REC",
-      traineeName: rec?.traineeName || trainee?.fullName || "\u0645\u062A\u062F\u0631\u0628 \u0628\u0627\u0644\u0645\u0631\u0643\u0632",
+      traineeName: rec?.traineeName || trainee?.fullName || "\xD9\u2026\xD8\xAA\xD8\xAF\xD8\xB1\xD8\xA8 \xD8\xA8\xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD9\u0192\xD8\xB2",
       amount: Number(rec?.amount || 0),
       date: rec?.date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
       centerName
@@ -65714,7 +65714,7 @@ async function generateOgImageBuffer(kind, idParam) {
 function resolveOgMetaForRequest(req) {
   const origin = getPublicOriginFromReq(req);
   const data = db.getData() || {};
-  const centerName = data.settings?.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A";
+  const centerName = data.settings?.centerName || "\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8 \xD9\u02C6\xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD8\xB4\xD8\xA7\xD8\xB1\xD8\xA7\xD8\xAA";
   const qVerify = cleanParam(req.query?.verify || req.query?.serial || req.query?.attestation, 120);
   const qReceipt = cleanParam(req.query?.verifyReceipt, 120);
   const qPost = cleanParam(req.query?.post, 120);
@@ -65726,8 +65726,8 @@ function resolveOgMetaForRequest(req) {
   const receiptNo = qReceipt || (shareReceiptMatch ? cleanParam(decodeURIComponent(shareReceiptMatch[1]), 120) : "");
   if (certSerial) {
     const cert = findCertificateRecord(certSerial);
-    const title = cert ? `${cert.isMedal ? "\u0648\u0633\u0627\u0645 \u062A\u0645\u064A\u0632" : "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631"}: ${cert.traineeName} \u2014 ${centerName}` : `\u062A\u0648\u062B\u064A\u0642 \u0634\u0647\u0627\u062F\u0629 \u0631\u0633\u0645\u064A\u0629 (${certSerial}) \u2014 ${centerName}`;
-    const description = cert ? `\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629 \u0648\u0645\u0648\u062B\u0642\u0629 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0627\u064B \u0641\u064A ${cert.courseName} \u0628\u062A\u0642\u062F\u064A\u0631 (${cert.grade}) \u2022 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0645\u0631\u062C\u0639\u064A: ${cert.serialNumber}` : `\u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0627\u0644\u0631\u0633\u0645\u064A \u0645\u0646 \u0635\u062D\u0629 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0627\u0644\u0635\u0627\u062F\u0631\u0629 \u0645\u0646 ${centerName}.`;
+    const title = cert ? `${cert.isMedal ? "\xD9\u02C6\xD8\xB3\xD8\xA7\xD9\u2026 \xD8\xAA\xD9\u2026\xD9\u0160\xD8\xB2" : "\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1"}: ${cert.traineeName} \xE2\u20AC\u201D ${centerName}` : `\xD8\xAA\xD9\u02C6\xD8\xAB\xD9\u0160\xD9\u201A \xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160\xD8\xA9 (${certSerial}) \xE2\u20AC\u201D ${centerName}`;
+    const description = cert ? `\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF\xD8\xA9 \xD9\u02C6\xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A\xD8\xA9 \xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160\xD8\xA7\xD9\u2039 \xD9\x81\xD9\u0160 ${cert.courseName} \xD8\xA8\xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1 (${cert.grade}) \xE2\u20AC\xA2 \xD8\xA7\xD9\u201E\xD8\xB1\xD9\u201A\xD9\u2026 \xD8\xA7\xD9\u201E\xD9\u2026\xD8\xB1\xD8\xAC\xD8\xB9\xD9\u0160: ${cert.serialNumber}` : `\xD8\xA7\xD8\xB6\xD8\xBA\xD8\xB7 \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAD\xD9\u201A\xD9\u201A \xD8\xA7\xD9\u201E\xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160 \xD9\u2026\xD9\u2020 \xD8\xB5\xD8\xAD\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xB5\xD8\xA7\xD8\xAF\xD8\xB1\xD8\xA9 \xD9\u2026\xD9\u2020 ${centerName}.`;
     return {
       title,
       description,
@@ -65742,8 +65742,8 @@ function resolveOgMetaForRequest(req) {
   if (postId) {
     const post = findWallPostRecord(postId);
     const isCertPost = post?.type === "certificate" && post?.certificateData;
-    const title = isCertPost ? `\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631: ${post.certificateData.traineeName} \u2014 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643` : post ? `${post.authorName || centerName} \u0639\u0644\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643` : `\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u2014 ${centerName}`;
-    const description = isCertPost ? `\u062A\u0647\u0646\u0626\u0629 \u0628\u062A\u0641\u0648\u0642 ${post.certificateData.traineeName} \u0641\u064A ${post.certificateData.courseName || "\u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u062A\u062F\u0631\u064A\u0628\u064A\u0629"} \u2014 ${centerName}` : truncateText(post?.content || `\u0634\u0627\u0647\u062F \u0623\u062D\u062F\u062B \u0625\u0646\u062C\u0627\u0632\u0627\u062A \u0648\u0645\u0646\u0634\u0648\u0631\u0627\u062A \u0637\u0644\u0627\u0628 ${centerName} \u0639\u0644\u0649 \u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643.`, 155);
+    const title = isCertPost ? `\xD8\xB4\xD9\u2021\xD8\xA7\xD8\xAF\xD8\xA9 \xD8\xAA\xD9\u201A\xD8\xAF\xD9\u0160\xD8\xB1: ${post.certificateData.traineeName} \xE2\u20AC\u201D \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192` : post ? `${post.authorName || centerName} \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192` : `\xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192 \xE2\u20AC\u201D ${centerName}`;
+    const description = isCertPost ? `\xD8\xAA\xD9\u2021\xD9\u2020\xD8\xA6\xD8\xA9 \xD8\xA8\xD8\xAA\xD9\x81\xD9\u02C6\xD9\u201A ${post.certificateData.traineeName} \xD9\x81\xD9\u0160 ${post.certificateData.courseName || "\xD8\xA7\xD9\u201E\xD8\xAF\xD9\u02C6\xD8\xB1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xAA\xD8\xAF\xD8\xB1\xD9\u0160\xD8\xA8\xD9\u0160\xD8\xA9"} \xE2\u20AC\u201D ${centerName}` : truncateText(post?.content || `\xD8\xB4\xD8\xA7\xD9\u2021\xD8\xAF \xD8\xA3\xD8\xAD\xD8\xAF\xD8\xAB \xD8\xA5\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xB2\xD8\xA7\xD8\xAA \xD9\u02C6\xD9\u2026\xD9\u2020\xD8\xB4\xD9\u02C6\xD8\xB1\xD8\xA7\xD8\xAA \xD8\xB7\xD9\u201E\xD8\xA7\xD8\xA8 ${centerName} \xD8\xB9\xD9\u201E\xD9\u2030 \xD8\xA7\xD9\u201E\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD8\xA8\xD9\u02C6\xD9\u0192.`, 155);
     return {
       title,
       description,
@@ -65757,8 +65757,8 @@ function resolveOgMetaForRequest(req) {
   }
   if (receiptNo) {
     const rec = findReceiptRecord(receiptNo);
-    const title = `\u0625\u064A\u0635\u0627\u0644 \u0633\u062F\u0627\u062F \u0645\u0648\u062B\u0642 (${receiptNo}) \u2014 ${centerName}`;
-    const description = rec ? `\u0625\u064A\u0635\u0627\u0644 \u0633\u062F\u0627\u062F \u0631\u0633\u0645\u064A \u0645\u0639\u062A\u0645\u062F \u0644\u0644\u0637\u0627\u0644\u0628 ${rec.traineeName || ""} \u0628\u0645\u0628\u0644\u063A ${rec.amount || 0} \u062C.\u0645.` : `\u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0642\u0642 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0627\u0644\u0631\u0633\u0645\u064A \u0645\u0646 \u0635\u062D\u0629 \u0625\u064A\u0635\u0627\u0644 \u0627\u0644\u0633\u062F\u0627\u062F \u0627\u0644\u0635\u0627\u062F\u0631 \u0645\u0646 ${centerName}.`;
+    const title = `\xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E \xD8\xB3\xD8\xAF\xD8\xA7\xD8\xAF \xD9\u2026\xD9\u02C6\xD8\xAB\xD9\u201A (${receiptNo}) \xE2\u20AC\u201D ${centerName}`;
+    const description = rec ? `\xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E \xD8\xB3\xD8\xAF\xD8\xA7\xD8\xAF \xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160 \xD9\u2026\xD8\xB9\xD8\xAA\xD9\u2026\xD8\xAF \xD9\u201E\xD9\u201E\xD8\xB7\xD8\xA7\xD9\u201E\xD8\xA8 ${rec.traineeName || ""} \xD8\xA8\xD9\u2026\xD8\xA8\xD9\u201E\xD8\xBA ${rec.amount || 0} \xD8\xAC.\xD9\u2026.` : `\xD8\xA7\xD8\xB6\xD8\xBA\xD8\xB7 \xD9\u201E\xD9\u201E\xD8\xAA\xD8\xAD\xD9\u201A\xD9\u201A \xD8\xA7\xD9\u201E\xD8\xA5\xD9\u201E\xD9\u0192\xD8\xAA\xD8\xB1\xD9\u02C6\xD9\u2020\xD9\u0160 \xD8\xA7\xD9\u201E\xD8\xB1\xD8\xB3\xD9\u2026\xD9\u0160 \xD9\u2026\xD9\u2020 \xD8\xB5\xD8\xAD\xD8\xA9 \xD8\xA5\xD9\u0160\xD8\xB5\xD8\xA7\xD9\u201E \xD8\xA7\xD9\u201E\xD8\xB3\xD8\xAF\xD8\xA7\xD8\xAF \xD8\xA7\xD9\u201E\xD8\xB5\xD8\xA7\xD8\xAF\xD8\xB1 \xD9\u2026\xD9\u2020 ${centerName}.`;
     return {
       title,
       description,
@@ -65806,7 +65806,7 @@ function buildShareLandingHtml(meta, spaDestinationPath) {
   <img src="${safeImg}" alt="${safeTitle}" style="max-width:600px;width:100%;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,0.12);margin-bottom:20px;" />
   <h1 style="font-size:20px;margin:0 0 8px;">${safeTitle}</h1>
   <p style="font-size:14px;color:#475569;margin:0 0 20px;">${safeDesc}</p>
-  <a href="${escapeHtmlAttr(safeDest)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:bold;">\u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0629 \u0627\u0644\u0622\u0646</a>
+  <a href="${escapeHtmlAttr(safeDest)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:bold;">\xD9\x81\xD8\xAA\xD8\xAD \xD8\xA7\xD9\u201E\xD8\xB5\xD9\x81\xD8\xAD\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA2\xD9\u2020</a>
   <script>window.location.replace(${JSON.stringify(safeDest)});</script>
 </body>
 </html>`;
@@ -66024,12 +66024,12 @@ app.post(["/system/quota-config", "/api/system/quota-config"], requireRole(["sup
     const updatedStatus = await getSystemQuotaStatus(true);
     res.json({
       success: true,
-      message: updatedStatus.Cloud.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Cloud \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
+      message: updatedStatus.Cloud.connected ? "\xD8\xAA\xD9\u2026 \xD8\xB1\xD8\xA8\xD8\xB7 \xD8\xAD\xD8\xB3\xD8\xA7\xD8\xA8 Cloud \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD \xD9\u02C6\xD9\u201A\xD8\xB1\xD8\xA7\xD8\xA1\xD8\xA9 \xD8\xA7\xD9\u201E\xD8\xA7\xD8\xB3\xD8\xAA\xD9\u2021\xD9\u201E\xD8\xA7\xD9\u0192 \xD8\xA7\xD9\u201E\xD9\u201E\xD8\xAD\xD8\xB8\xD9\u0160!" : "\xD8\xAA\xD9\u2026 \xD8\xAD\xD9\x81\xD8\xB8 \xD8\xA7\xD9\u201E\xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD8\xA7\xD8\xAA \xD8\xA8\xD9\u2020\xD8\xAC\xD8\xA7\xD8\xAD.",
       Cloud: updatedStatus.Cloud,
       status: updatedStatus
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Cloud: " + err.message });
+    res.status(500).json({ success: false, error: "\xD8\xAA\xD8\xB9\xD8\xB0\xD8\xB1 \xD8\xAD\xD9\x81\xD8\xB8 \xD8\xA5\xD8\xB9\xD8\xAF\xD8\xA7\xD8\xAF\xD8\xA7\xD8\xAA Cloud: " + err.message });
   }
 });
 app.use((req, res, next) => {

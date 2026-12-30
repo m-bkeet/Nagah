@@ -2273,6 +2273,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   onClick={() => {
                     stopRevisionSpeech();
                     setIsWheelPresentationOpen(false);
+                    sendRevisionHostAction('revision:close', {});
                   }}
                   className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-700 border border-slate-200 dark:border-slate-700 text-xs font-black flex items-center gap-1 cursor-pointer"
                 >

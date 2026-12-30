@@ -80,7 +80,7 @@ self.addEventListener('fetch', (event) => {
   if (isPreviewOrigin()) return;
 
   const requestUrl = new URL(event.request.url);
-  // Never intercept third-party / cross-origin requests (Firestore, fonts CDN, Vercel analytics...)
+  // Never intercept third-party / cross-origin requests (Firestore, fonts CDN, Cloud analytics...)
   if (requestUrl.origin !== self.location.origin) return;
 
   // Skip Vite HMR websocket and internal dev reload queries
