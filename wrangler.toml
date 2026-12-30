@@ -1,5 +1,5 @@
 name = "t"
-main = "cloudflare/worker.js"
+main = "cloudflare/worker-entry.ts"
 compatibility_date = "2025-09-15"
 compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
@@ -8,7 +8,12 @@ directory = "./dist"
 binding = "ASSETS"
 run_worker_first = ["/api/*", "/ws/*", "/share/*", "/health", "/pulse"]
 
-# Required Cloudflare Worker Secrets (Settings -> Variables and Secrets):
+[alias]
+"@resvg/resvg-js" = "./cloudflare/resvg-stub.js"
+"@google/genai" = "./node_modules/@google/genai/dist/web/index.mjs"
+"ws" = "./cloudflare/ws-stub.js"
+
+# Required Cloudflare Worker Runtime Secrets (Settings -> Variables and secrets):
 #   FIREBASE_CLIENT_EMAIL  = Firebase Service Account client_email
 #   FIREBASE_PRIVATE_KEY   = Firebase Service Account private_key
 #   GEMINI_API_KEY         = Google Gemini API key for AI features

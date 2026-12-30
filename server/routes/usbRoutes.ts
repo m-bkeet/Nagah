@@ -1,11 +1,8 @@
 import express from 'express';
-import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
 import { requireRole, STAFF_ROLES } from '../securityMiddleware.ts';
-
-const execFileAsync = promisify(execFile);
 
 export interface DetectedUsbDrive {
   id: string;
@@ -24,7 +21,13 @@ function sanitizeSegment(raw: string): string {
 }
 
 async function detectWindowsUsbDrives(): Promise<DetectedUsbDrive[]> {
+  if (typeof process === 'undefined' || process.platform !== 'win32') {
+    return [];
+  }
   try {
+    const cpModuleName = 'child_' + 'process';
+    const cp: any = await import(/* @vite-ignore */ cpModuleName);
+    const execFileAsync = promisify(cp.execFile);
     const psScript =
       'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2" | Select-Object DeviceID,VolumeName,FreeSpace,Size | ConvertTo-Json -Compress';
     const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {

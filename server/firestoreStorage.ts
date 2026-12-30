@@ -3,13 +3,6 @@ import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
 import zlib from 'zlib';
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, doc, getDoc, setDoc, disableNetwork, enableNetwork, setLogLevel, Firestore } from 'firebase/firestore';
-
-// Silence noisy internal gRPC stream logging
-try {
-  setLogLevel('silent');
-} catch {}
 
 let firebaseConfig: any = null;
 try {
@@ -195,22 +188,6 @@ export async function getFirestoreAdminAccessToken(customScope?: string): Promis
 
 export function getConfiguredServiceAccountEmail(): string | null {
   return resolveServiceAccountCredentials()?.clientEmail || null;
-}
-
-let firestoreInstance: Firestore | null = null;
-function getDb(): Firestore | null {
-  if (process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') return null;
-  if (firestoreInstance) return firestoreInstance;
-  if (!firebaseConfig) return null;
-  try {
-    const existingDefault = getApps().find(a => a.name === '[DEFAULT]');
-    const app = existingDefault || initializeApp(firebaseConfig);
-    firestoreInstance = getFirestore(app, FIRESTORE_DATABASE_ID);
-    return firestoreInstance;
-  } catch (err) {
-    console.warn('[FirestoreStorage] Failed to initialize Firestore client:', err);
-    return null;
-  }
 }
 
 const collectionHashes = new Map<string, string>();
@@ -904,10 +881,6 @@ function checkDateRollover() {
       readQuotaResetUntilMs = 0;
       writeQuotaResetUntilMs = 0;
       lastQuotaErrorMessage = null;
-      const db = getDb();
-      if (db) {
-        enableNetwork(db).catch(() => {});
-      }
     }
   }
 }
@@ -1017,10 +990,6 @@ export function isFirestoreBlocked(): boolean {
       readQuotaResetUntilMs = 0;
       writeQuotaResetUntilMs = 0;
       lastQuotaErrorMessage = null;
-      const db = getDb();
-      if (db) {
-        enableNetwork(db).catch(() => {});
-      }
     } else {
       return true;
     }
@@ -1103,12 +1072,6 @@ export function handleQuotaExceeded(err: any): boolean {
       const resetIso = new Date(resetAt).toISOString();
       const kind = isReadMetric && !isWriteMetric ? 'READ' : isWriteMetric && !isReadMetric ? 'WRITE' : 'DAILY';
       console.warn(`[FirestoreStorage] Daily Firestore ${kind} free-tier quota reached (resets ${resetIso}); running smoothly from local disk & RAM.`);
-      if (isReadQuotaExceeded && isWriteQuotaExceeded) {
-        const db = getDb();
-        if (db) {
-          disableNetwork(db).catch(() => {});
-        }
-      }
     }
     return true;
   }

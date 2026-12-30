@@ -1,6 +1,5 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import path from 'path';
-import dgram from 'dgram';
 import { Router, Request, Response } from 'express';
 import {
   AuthenticatedRequest,
@@ -757,16 +756,22 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       }
     }
     try {
+      const dgramName = 'dg' + 'ram';
+      const dgramMod: any = await import(/* @vite-ignore */ dgramName);
+      const dgram = dgramMod?.default || dgramMod;
+      if (!dgram || typeof dgram.createSocket !== 'function') {
+        return res.status(501).json({ success: false, error: 'Wake-on-LAN متاح على شبكة المعمل المحلية فقط.' });
+      }
       await new Promise<void>((resolve, reject) => {
         const sock = dgram.createSocket('udp4');
-        sock.once('error', (err) => {
+        sock.once('error', (err: any) => {
           try { sock.close(); } catch {}
           reject(err);
         });
         sock.bind(() => {
           try {
             sock.setBroadcast(true);
-            sock.send(magicPacket, 0, magicPacket.length, 9, '255.255.255.255', (err) => {
+            sock.send(magicPacket, 0, magicPacket.length, 9, '255.255.255.255', (err: any) => {
               try { sock.close(); } catch {}
               if (err) reject(err);
               else resolve();
