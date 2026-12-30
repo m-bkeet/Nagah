@@ -1,0 +1,19 @@
+{
+  "name": "منظومة النجاح للتدريب والاستشارات — Nagah Hub",
+  "short_name": "النجاح للتدريب",
+  "description": "منظومة إدارة التدريب والمختبرات التعليمية الذكية — Nagah TCN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#f59e0b",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/logo-a.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -173,6 +173,16 @@
     </div>
     <p style="margin-top:10px;font-size:11px;color:#94a3b8;" id="metaInfo"></p>
   </div>
+
+  <div class="card">
+    <strong style="font-size:13px;">مجلد تخزين البيانات المحلية</strong>
+    <p>يُختار مجلد التخزين مرة واحدة عند أول تشغيل فقط. لتغييره لاحقاً استخدم الزر أدناه (يتم نقل البيانات الحالية تلقائياً دون حذف المجلد القديم).</p>
+    <div id="dataDirPath" class="url-box" style="direction:ltr;text-align:left;word-break:break-all;">—</div>
+    <div class="row" style="margin-top:8px;">
+      <button class="primary" id="changeDataDirBtn">📁 تغيير مسار مجلد التخزين</button>
+    </div>
+    <div class="toast" id="dataDirMsg"></div>
+  </div>
   </div>
 
   <script>
@@ -255,6 +265,8 @@
       const list = (net.studentUrls && net.studentUrls.length ? net.studentUrls : [firstStudentUrl]);
       studentUrlsEl.innerHTML = list.map((u) => `<div class="url-box">${u}</div>`).join('');
       metaInfo.textContent = `الإصدار: ${net.version} | مجلد البيانات المحلية: ${net.dataDir}`;
+      const dataDirPathEl = document.getElementById('dataDirPath');
+      if (dataDirPathEl) dataDirPathEl.textContent = cfg.dataDir || net.dataDir || 'المسار الافتراضي';
     }
 
     document.getElementById('saveBtn').onclick = async () => {
@@ -302,6 +314,35 @@
     };
 
     document.getElementById('updateBtn').onclick = () => api.checkForUpdates();
+
+    const changeDataDirBtn = document.getElementById('changeDataDirBtn');
+    if (changeDataDirBtn) {
+      changeDataDirBtn.onclick = async () => {
+        const msg = document.getElementById('dataDirMsg');
+        if (typeof api.chooseDataDir !== 'function') {
+          if (msg) msg.textContent = 'هذه الميزة متاحة في تطبيق سطح المكتب فقط.';
+          return;
+        }
+        if (msg) msg.textContent = 'جاري اختيار المجلد الجديد...';
+        try {
+          const res = await api.chooseDataDir();
+          if (res && res.cancelled) {
+            if (msg) msg.textContent = 'تم إلغاء التغيير.';
+            return;
+          }
+          if (!res || !res.ok) {
+            if (msg) msg.textContent = (res && res.error) || 'تعذر تغيير المجلد.';
+            return;
+          }
+          if (msg) msg.textContent = res.unchanged
+            ? 'هذا هو المجلد الحالي بالفعل ✓'
+            : (res.warning || 'تم تغيير مجلد التخزين وإعادة تشغيل السيرفر المحلي بنجاح ✓');
+          await refresh(false);
+        } catch (err) {
+          if (msg) msg.textContent = 'حدث خطأ أثناء تغيير المجلد.';
+        }
+      };
+    }
 
     refresh(true);
   </script>

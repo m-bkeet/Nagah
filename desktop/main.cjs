@@ -61,7 +61,112 @@ const DEFAULT_PORT = 3000;
 const DEFAULT_CLOUD_URL = 'https://ngah.vercel.app';
 const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-config.json');
 const HUB_STATE_FILE = () => path.join(app.getPath('userData'), 'hub-state.json');
-const DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
+// Legacy/default local data location. Item 15: a custom storage folder can be chosen
+// once on first run (and changed later from Settings) and is stored in the desktop config.
+const DEFAULT_DATA_DIR = () => path.join(app.getPath('userData'), 'nagah-data');
+const DATA_DIR = () => {
+  try {
+    const cfg = readConfig();
+    const custom = typeof cfg.dataDir === 'string' ? cfg.dataDir.trim() : '';
+    if (custom && path.isAbsolute(custom)) return custom;
+  } catch {}
+  return DEFAULT_DATA_DIR();
+};
+
+function isSafeCustomDataDir(candidate) {
+  if (!candidate || typeof candidate !== 'string') return false;
+  let resolved;
+  try {
+    resolved = path.resolve(candidate.trim());
+  } catch {
+    return false;
+  }
+  if (!path.isAbsolute(resolved)) return false;
+  const root = path.parse(resolved).root;
+  if (resolved === root) return false;
+  const norm = resolved.toLowerCase().replace(/[\\/]+$/, '');
+  const forbidden = [
+    process.env.WINDIR || 'C:\\Windows',
+    process.env.ProgramFiles || 'C:\\Program Files',
+    process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
+    app.getPath('userData')
+  ]
+    .filter(Boolean)
+    .map((p) => path.resolve(String(p)).toLowerCase().replace(/[\\/]+$/, ''));
+  if (forbidden.some((f) => norm === f)) return false;
+  return true;
+}
+
+function copyDirIfMissingSafe(srcDir, destDir) {
+  try {
+    if (!fs.existsSync(srcDir)) return false;
+    const srcResolved = path.resolve(srcDir);
+    const destResolved = path.resolve(destDir);
+    if (srcResolved.toLowerCase() === destResolved.toLowerCase()) return false;
+    let hasSrcEntries = false;
+    try {
+      hasSrcEntries = fs.readdirSync(srcResolved).length > 0;
+    } catch {}
+    if (!hasSrcEntries) return false;
+    let destHasEntries = false;
+    try {
+      destHasEntries = fs.existsSync(destResolved) && fs.readdirSync(destResolved).length > 0;
+    } catch {}
+    // Never overwrite existing data in the target folder; non-destructively copy
+    // the current working dataset into an empty/new folder so switching is seamless.
+    if (destHasEntries) return false;
+    fs.mkdirSync(destResolved, { recursive: true });
+    fs.cpSync(srcResolved, destResolved, { recursive: true, errorOnExist: false, force: false });
+    return true;
+  } catch (err) {
+    console.warn('[NagahDesktop] Data folder copy warning:', err?.message || err);
+    return false;
+  }
+}
+
+async function ensureDataDirSelectedOnFirstRun() {
+  try {
+    const cfg = readConfig();
+    const existingCustom = typeof cfg.dataDir === 'string' ? cfg.dataDir.trim() : '';
+    const legacyDir = DEFAULT_DATA_DIR();
+    let legacyHasData = false;
+    try {
+      legacyHasData = fs.existsSync(legacyDir) && fs.readdirSync(legacyDir).length > 0;
+    } catch {}
+    // Already configured, or an existing installation already has data in the legacy path:
+    // never prompt again and never move/overwrite live data.
+    if (existingCustom || cfg.dataDirFirstRunAcked === true || legacyHasData) {
+      if (!cfg.dataDirFirstRunAcked) writeConfig({ dataDirFirstRunAcked: true });
+      return;
+    }
+    // True first run: ask the user once for the storage folder.
+    let defaultPick = '';
+    try {
+      const docs = app.getPath('documents');
+      defaultPick = docs ? path.join(docs, 'Nagah-Data') : '';
+    } catch {}
+    const res = await dialog.showOpenDialog({
+      title: 'اختر مجلد تخزين بيانات النجاح (يُطلب مرة واحدة فقط)',
+      message: 'سيتم حفظ بيانات المعمل المحلية داخل هذا المجلد. يمكنك تغييره لاحقاً من الإعدادات.',
+      buttonLabel: 'اختيار هذا المجلد',
+      defaultPath: defaultPick || undefined,
+      properties: ['openDirectory', 'createDirectory']
+    });
+    const picked = !res.canceled && Array.isArray(res.filePaths) ? String(res.filePaths[0] || '').trim() : '';
+    if (picked && isSafeCustomDataDir(picked)) {
+      try {
+        fs.mkdirSync(picked, { recursive: true });
+      } catch {}
+      writeConfig({ dataDir: path.resolve(picked), dataDirFirstRunAcked: true, dataDirChosenAt: new Date().toISOString() });
+      return;
+    }
+    // Cancelled or invalid: mark acked so it is only asked on first run, keep default path.
+    writeConfig({ dataDirFirstRunAcked: true });
+  } catch (err) {
+    console.warn('[NagahDesktop] First-run data folder prompt error:', err?.message || err);
+    try { writeConfig({ dataDirFirstRunAcked: true }); } catch {}
+  }
+}
 
 function isDeadEphemeralUrl(url) {
   const s = String(url || '').toLowerCase();
@@ -695,12 +800,29 @@ async function startLocalServer(port) {
   const dataPath = DATA_DIR();
   fs.mkdirSync(dataPath, { recursive: true });
 
-  // Link runtimeDir/data -> userData/nagah-data so local data persists across auto-updates
+  // Link runtimeDir/data -> configured data folder so local data persists across auto-updates
   const runtimeDataLink = path.join(runtimeDir, 'data');
   try {
-    if (!fs.existsSync(runtimeDataLink)) {
+    let linkStat = null;
+    try { linkStat = fs.lstatSync(runtimeDataLink); } catch {}
+    if (!linkStat) {
       fs.symlinkSync(dataPath, runtimeDataLink, process.platform === 'win32' ? 'junction' : 'dir');
-    } else if (!fs.lstatSync(runtimeDataLink).isSymbolicLink()) {
+    } else if (linkStat.isSymbolicLink()) {
+      let currentTarget = '';
+      try { currentTarget = path.resolve(fs.readlinkSync(runtimeDataLink)); } catch {}
+      const wantedTarget = path.resolve(dataPath);
+      if (currentTarget.toLowerCase() !== wantedTarget.toLowerCase()) {
+        // If the chosen new folder is empty, seed it from the old linked folder (non-destructive, old folder untouched)
+        try {
+          const newHasEntries = fs.existsSync(wantedTarget) && fs.readdirSync(wantedTarget).length > 0;
+          if (!newHasEntries && currentTarget && fs.existsSync(currentTarget)) {
+            copyDirIfMissingSafe(currentTarget, wantedTarget);
+          }
+        } catch {}
+        try { fs.unlinkSync(runtimeDataLink); } catch {}
+        fs.symlinkSync(wantedTarget, runtimeDataLink, process.platform === 'win32' ? 'junction' : 'dir');
+      }
+    } else {
       const existing = fs.readdirSync(dataPath);
       if (existing.length === 0) {
         fs.cpSync(runtimeDataLink, dataPath, { recursive: true });
@@ -1452,6 +1574,61 @@ function registerIpc() {
       googleDesktopClientSecret: undefined
     };
   });
+  // Item 15: change desktop storage folder from Settings at any time (non-destructive)
+  ipcMain.handle('nagah:choose-data-dir', async () => {
+    try {
+      const cfg = readConfig();
+      const currentDir = path.resolve(DATA_DIR());
+      const pickedRes = await dialog.showOpenDialog(settingsWindow && !settingsWindow.isDestroyed() ? settingsWindow : undefined, {
+        title: 'تغيير مجلد تخزين بيانات النجاح',
+        buttonLabel: 'استخدام هذا المجلد',
+        defaultPath: currentDir || undefined,
+        properties: ['openDirectory', 'createDirectory']
+      });
+      const picked = !pickedRes.canceled && Array.isArray(pickedRes.filePaths) ? String(pickedRes.filePaths[0] || '').trim() : '';
+      if (!picked) return { ok: false, cancelled: true, dataDir: currentDir };
+      if (!isSafeCustomDataDir(picked)) {
+        return { ok: false, error: 'لا يمكن استخدام هذا المسار — اختر مجلداً مخصصاً آمناً (وليس جذر القرص أو مجلد النظام).' };
+      }
+      const targetDir = path.resolve(picked);
+      if (targetDir.toLowerCase() === currentDir.toLowerCase()) {
+        return { ok: true, unchanged: true, dataDir: currentDir };
+      }
+      try {
+        fs.mkdirSync(targetDir, { recursive: true });
+      } catch (err) {
+        return { ok: false, error: 'تعذر إنشاء المجلد المختار: ' + (err?.message || '') };
+      }
+      // Copy current data into the new folder only when it is empty; never overwrite existing files
+      let copied = false;
+      try {
+        const targetHasEntries = fs.existsSync(targetDir) && fs.readdirSync(targetDir).length > 0;
+        if (!targetHasEntries) {
+          copied = copyDirIfMissingSafe(currentDir, targetDir);
+        }
+      } catch {}
+      writeConfig({
+        dataDir: targetDir,
+        dataDirFirstRunAcked: true,
+        dataDirChosenAt: new Date().toISOString()
+      });
+      // Restart local server so it picks up the new data folder immediately
+      try {
+        stopLocalServer();
+        const res = await startLocalServer(Number(cfg.port) || DEFAULT_PORT);
+        if (!res.ok) {
+          return { ok: true, dataDir: targetDir, copied, warning: 'تم حفظ المسار لكن تعذر إعادة تشغيل السيرفر المحلي تلقائياً: ' + (res.error || '') };
+        }
+      } catch {}
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try { mainWindow.webContents.reload(); } catch {}
+      }
+      return { ok: true, dataDir: targetDir, copied, previousDir: currentDir };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'تعذر تغيير مجلد التخزين' };
+    }
+  });
+
   ipcMain.handle('nagah:get-network-info', () => {
     const cfg = readConfig();
     const port = cfg.port || DEFAULT_PORT;
@@ -2500,6 +2677,7 @@ app.whenReady().then(async () => {
     writeConfig({ lastAppVersion: appVer });
   }
   registerIpc();
+  await ensureDataDirSelectedOnFirstRun();
   startLanDiscoveryResponder();
   createMainWindow();
   buildAppMenu();

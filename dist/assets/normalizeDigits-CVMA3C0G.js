@@ -1,0 +1,1 @@
+function i(r){return String(r??"").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g,"").replace(/[٠-٩]/g,e=>String("٠١٢٣٤٥٦٧٨٩".indexOf(e))).replace(/[۰-۹]/g,e=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(e))).trim()}export{i as n};

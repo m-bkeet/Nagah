@@ -60,4 +60,6 @@ data/migrations_history.json
 data/portal_control.json
 data/sync_outbox.json
 data/media_inbox/
+# Never stage runtime-uploaded wall/lab media (tracked seed files stay tracked)
+data/media/
 nagah-desktop-config.json

@@ -12895,7 +12895,7 @@ function resolveEffectiveAnswerSeconds(q, phaseAnswerSec, defaultTimeLimit) {
     return Math.max(5, Math.min(120, Math.round(qLimit)));
   }
   if (Number.isFinite(qLimit) && qLimit >= 5) {
-    if (isComplex && qLimit <= 20 && recommended > qLimit) {
+    if (isComplex && recommended > qLimit) {
       return Math.max(5, Math.min(120, recommended));
     }
     return Math.max(5, Math.min(120, Math.round(qLimit)));
@@ -15765,13 +15765,9 @@ function applyRevisionStudentAction(event, rawData = {}, fallback) {
     const emoji = String(data.emoji || "\u{1F44D}").slice(0, 8);
     const rawGift = Number(data.giftPoints || 0);
     let giftPoints = rawGift === 1 || rawGift === 2 ? rawGift : void 0;
-    if (giftPoints) {
-      const alreadyGifted = revisionRoom.cheers.some(
-        (c) => c.fromCode === fromCode && (c.giftPoints === 1 || c.giftPoints === 2)
-      );
-      if (alreadyGifted) {
-        return sanitizeRevisionStateForRole("student");
-      }
+    const alreadySentFromSender = revisionRoom.cheers.some((c) => c.fromCode === fromCode);
+    if (alreadySentFromSender) {
+      return sanitizeRevisionStateForRole("student");
     }
     const entry = {
       id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -16933,33 +16929,31 @@ function startQuestionServer(qIndex) {
   r.stageStartedAt = nowTs;
   touchNagahHootUpdatedAt();
   broadcastNagahHootState();
-  if (r.gameMode !== "trainer_paced") {
-    nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "read_question") {
-        clearNagahHootTimers();
-        return;
-      }
-      const durMs = Math.max(1e3, readQSec * 1e3);
-      const elapsedMs = Math.max(0, Date.now() - nowTs);
-      r.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1e3));
-      touchNagahHootUpdatedAt();
-      if (r.timerSeconds <= 0) {
-        const nextReadOpts = Number(r.phaseDurations?.readOptions ?? 0);
-        if (nextReadOpts > 0) {
-          startReadOptionsPhaseServer(qIndex);
-        } else {
-          openAnswerPhaseServer(qIndex);
-        }
+  nhTimerInterval = setInterval(() => {
+    if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "read_question") {
+      clearNagahHootTimers();
+      return;
+    }
+    const durMs = Math.max(1e3, readQSec * 1e3);
+    const elapsedMs = Math.max(0, Date.now() - nowTs);
+    r.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1e3));
+    touchNagahHootUpdatedAt();
+    if (r.timerSeconds <= 0) {
+      const nextReadOpts = Number(r.phaseDurations?.readOptions ?? 0);
+      if (nextReadOpts > 0) {
+        startReadOptionsPhaseServer(qIndex);
       } else {
-        broadcastLabEvent("nagahhoot:tick", {
-          timerSeconds: r.timerSeconds,
-          stage: r.stage,
-          questionIndex: r.currentQuestionIndex,
-          questionEpoch: epoch
-        });
+        openAnswerPhaseServer(qIndex);
       }
-    }, 1e3);
-  }
+    } else {
+      broadcastLabEvent("nagahhoot:tick", {
+        timerSeconds: r.timerSeconds,
+        stage: r.stage,
+        questionIndex: r.currentQuestionIndex,
+        questionEpoch: epoch
+      });
+    }
+  }, 1e3);
 }
 function advanceFromRevealOrLeaderboard() {
   clearNagahHootTimers();
@@ -17265,11 +17259,19 @@ function applyPlayerAnswerServer(playerKey, payload) {
     const rawGrace = Number(r.phaseDurations?.allAnsweredGraceSec ?? 3);
     const graceSec = Math.max(2, Math.min(10, Number.isFinite(rawGrace) && rawGrace > 0 ? rawGrace : 3));
     const graceMs = graceSec * 1e3;
+    const minWindowMs = 2500;
+    const elapsedSinceStartMs = Math.max(0, Date.now() - Number(r.questionStartedAt || Date.now()));
+    const closeDelayMs = Math.max(graceMs, minWindowMs - elapsedSinceStartMs, 500);
     nhAllAnsweredTimeout = setTimeout(() => {
-      if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.stage === "question" && nagahHootRoom.currentQuestionIndex === activeQIdx && (nagahHootRoom.questionEpoch || 0) === activeEpoch) {
-        triggerRevealAnswerServer();
+      if (!nagahHootRoom.isActive || nagahHootRoom.roomId !== activeRoomId || nagahHootRoom.stage !== "question" || nagahHootRoom.currentQuestionIndex !== activeQIdx || (nagahHootRoom.questionEpoch || 0) !== activeEpoch || nagahHootRoom.gameMode === "trainer_paced" || !nagahHootRoom.autoAdvance) {
+        return;
       }
-    }, graceMs);
+      const keysNow = Object.keys(nagahHootRoom.players || {});
+      if (keysNow.length === 0) return;
+      const allStillAnswered = keysNow.every((k) => nagahHootRoom.answeredThisQuestion[k] !== void 0);
+      if (!allStillAnswered) return;
+      triggerRevealAnswerServer();
+    }, closeDelayMs);
   }
   return true;
 }
@@ -18335,6 +18337,41 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       sendToStudentByCode(rawCode, "nagahhoot:kicked", kickPayload);
     }
     broadcastNagahHootState();
+    return true;
+  }
+  if (event === "nagahhoot:send_quiz_to_student") {
+    const targetCode = String(data?.studentCode || data?.traineeCode || "").trim().toUpperCase();
+    const targetName = String(data?.studentName || targetCode).trim().slice(0, 60);
+    if (!targetCode) return false;
+    const quizTitle = String(data?.quizTitle || data?.title || "\u0627\u062E\u062A\u0628\u0627\u0631 \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u062E\u0635\u0635").trim().slice(0, 120);
+    const quizQuestions = Array.isArray(data?.questions) ? data.questions : [];
+    const payload = {
+      id: `tq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roomId: nagahHootRoom.roomId,
+      studentCode: targetCode,
+      studentName: targetName,
+      title: quizTitle,
+      questions: quizQuestions,
+      timeLimitSec: Number(data?.timeLimitSec || 0) || void 0,
+      message: String(data?.message || `\u0623\u0631\u0633\u0644 \u0644\u0643 \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u062E\u062A\u0628\u0627\u0631 \xAB${quizTitle}\xBB \u062E\u0635\u064A\u0635\u0627\u064B \u0644\u0643`).slice(0, 200),
+      sentByHost: true,
+      ts: Date.now()
+    };
+    sendToStudentByCode(targetCode, "nagahhoot:targeted_quiz", payload);
+    try {
+      labEphemeralMessages.push({
+        id: payload.id,
+        fromRole: "trainer",
+        studentCode: targetCode,
+        studentName: targetName,
+        text: `\u{1F4DD} \u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u062E\u0635\u0635: ${quizTitle} (${quizQuestions.length || 1} \u0633\u0624\u0627\u0644) \u2014 ${payload.message}`,
+        createdAt: Date.now(),
+        branchId: "global",
+        acked: false
+      });
+      if (labEphemeralMessages.length > 120) labEphemeralMessages.shift();
+    } catch {
+    }
     return true;
   }
   if (event === "nagahhoot:set_game_mode" && data?.gameMode) {
@@ -52513,7 +52550,7 @@ apiRouter.get("/wall/posts", async (req, res) => {
       }
       return p.authorPhoto || "";
     };
-    const rawWallPosts = (Array.isArray(dbData.wallPosts) ? [...dbData.wallPosts] : []).map((p) => ({
+    const rawWallPosts = (Array.isArray(dbData.wallPosts) ? [...dbData.wallPosts] : []).filter((p) => p && typeof p === "object").map((p) => ({
       ...p,
       authorPhoto: resolveLiveAuthorPhoto(p)
     }));
@@ -52534,65 +52571,69 @@ apiRouter.get("/wall/posts", async (req, res) => {
     }));
     const certificates = Array.isArray(dbData.certificates) ? dbData.certificates : [];
     const settingsObj = dbData.settings || {};
-    const certPosts = [...certificates].sort((a, b) => new Date(b.createdAt || b.issueDate || 0).getTime() - new Date(a.createdAt || a.issueDate || 0).getTime()).map((c, idx) => {
-      const serial = c.serialNumber || c.certificateNumber || c.id || "";
-      const matchedTrainee = trainees.find(
-        (t) => c.traineeId && t.id === c.traineeId || c.traineeCode && t.code && String(t.code).toUpperCase() === String(c.traineeCode).toUpperCase()
-      );
-      const isEn = Boolean(c.isEnglish || c.language === "en");
-      const traineeName = isEn ? c.traineeNameEn || (/[\u0600-\u06FF]/.test(c.traineeName || "") ? matchedTrainee?.englishTraineeName || c.traineeName : c.traineeName) || "Distinguished Trainee" : c.traineeName || c.studentName || matchedTrainee?.fullName || "\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0627\u0644\u0645\u062A\u0645\u064A\u0632";
-      const trainerDisplay = isEn ? c.trainerNameEn || c.trainerName || "Course Instructor" : c.trainerName || "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0641\u0631\u064A\u0642 \u0627\u0644\u062A\u062F\u0631\u064A\u0628";
-      const verifyUrl = serial ? `/?verify=${encodeURIComponent(serial)}${c.traineeCode || matchedTrainee?.code ? `&code=${encodeURIComponent(c.traineeCode || matchedTrainee?.code)}` : ""}` : "";
-      const certComments = Array.isArray(c.wallComments) ? c.wallComments : [];
-      const certLikes = typeof c.wallLikesCount === "number" ? c.wallLikesCount : typeof c.likesCount === "number" ? c.likesCount : 0;
-      return {
-        id: `cert-post-${c.id || idx}`,
-        authorName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-        authorRole: "admin",
-        type: "certificate",
-        tag: isEn ? "Accredited Certificate" : "\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629",
-        content: isEn ? `Congratulations to ${traineeName} on earning "${c.certificateTitleEn || "Certificate of Appreciation"}" in ${c.courseNameEn || c.courseName || "Training Program"}${c.awardTitleEn || c.grade ? ` \u2014 ${c.awardTitleEn || c.grade}` : ""}.` : `\u0645\u0628\u0627\u0631\u0643 \u0644\u0644\u0645\u062A\u062F\u0631\u0628/\u0629 (${traineeName}) \u0644\u062D\u0635\u0648\u0644\u0647/\u0627 \u0639\u0644\u0649 ${c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642"} \u0641\u064A \u062F\u0648\u0631\u0629 ${c.courseName || "\u0627\u0644\u062A\u062F\u0631\u064A\u0628"}${c.grade || c.awardTitle ? ` \u0628\u062A\u0642\u062F\u064A\u0631 ${c.grade || c.awardTitle}` : ""}.`,
-        certificateData: {
-          id: c.id,
-          serialNumber: serial,
-          certificateNumber: c.certificateNumber || serial,
-          verifyUrl,
-          issueDate: c.issueDate || (c.createdAt ? String(c.createdAt).split("T")[0] : (/* @__PURE__ */ new Date()).toISOString().split("T")[0]),
-          language: isEn ? "en" : "ar",
-          isEnglish: isEn,
-          type: c.type || "appreciation",
-          certificateType: c.certificateType,
-          templateTheme: c.templateTheme || "royal_gold",
-          customAccentColor: c.customAccentColor,
-          certificateTitle: c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642",
-          certificateTitleEn: c.certificateTitleEn || "Certificate of Appreciation",
-          certificateText: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.certificateText || c.customPraise || "",
-          customPraise: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.customPraise || c.certificateText || "",
-          durationText: isEn ? c.durationTextEn || (c.durationText && !/[\u0600-\u06FF]/.test(c.durationText) ? c.durationText : "") : c.durationText || "",
-          lectureTitle: isEn ? c.lectureTitleEn || (c.lectureTitle && !/[\u0600-\u06FF]/.test(c.lectureTitle) ? c.lectureTitle : "") : c.lectureTitle || "",
-          awardTitle: isEn ? c.awardTitleEn || (c.awardTitle && !/[\u0600-\u06FF]/.test(c.awardTitle) ? c.awardTitle : "") : c.awardTitle || c.grade || "",
-          grade: isEn ? c.gradeEn || (c.grade && !/[\u0600-\u06FF]/.test(c.grade) ? c.grade : "Distinction") : c.grade || c.awardTitle || "",
-          traineeName,
-          traineeCode: c.traineeCode || matchedTrainee?.code || "",
-          traineePhoto: matchedTrainee?.photoUrl || matchedTrainee?.photo || c.traineePhoto || "",
-          courseName: isEn ? c.courseNameEn || c.courseName || "Accredited Training Program" : c.courseName || "\u0628\u0631\u0646\u0627\u0645\u062C \u062A\u062F\u0631\u064A\u0628\u064A \u0645\u0639\u062A\u0645\u062F",
-          groupName: c.groupName || matchedTrainee?.groupName || "",
-          trainerName: trainerDisplay,
-          managerName: isEn ? c.managerNameEn || "Dr. M. Ramadan Bkeet" : c.managerName || settingsObj.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          logoUrl: c.logoUrl || settingsObj.logoUrl || "/icon-512.png",
-          signatureImageUrl: c.signatureImageUrl || settingsObj.signatureImageUrl || "",
-          trainerSignatureUrl: c.trainerSignatureUrl || settingsObj.trainerSignatureUrl || "",
-          sealImageUrl: c.sealImageUrl || settingsObj.sealImageUrl || "",
-          centerName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-          pointsEarned: c.pointsEarned,
-          starsCount: c.starsCount || 5
-        },
-        likesCount: certLikes,
-        commentsCount: certComments.length,
-        comments: certComments,
-        createdAt: c.createdAt || c.issueDate || (/* @__PURE__ */ new Date()).toISOString()
-      };
-    });
+    const certPosts = [...certificates].filter((c) => c && typeof c === "object").sort((a, b) => new Date(b.createdAt || b.issueDate || 0).getTime() - new Date(a.createdAt || a.issueDate || 0).getTime()).map((c, idx) => {
+      try {
+        const serial = c.serialNumber || c.certificateNumber || c.id || "";
+        const matchedTrainee = trainees.find(
+          (t) => c.traineeId && t.id === c.traineeId || c.traineeCode && t.code && String(t.code).toUpperCase() === String(c.traineeCode).toUpperCase()
+        );
+        const isEn = Boolean(c.isEnglish || c.language === "en");
+        const traineeName = isEn ? c.traineeNameEn || (/[\u0600-\u06FF]/.test(c.traineeName || "") ? matchedTrainee?.englishTraineeName || c.traineeName : c.traineeName) || "Distinguished Trainee" : c.traineeName || c.studentName || matchedTrainee?.fullName || "\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0627\u0644\u0645\u062A\u0645\u064A\u0632";
+        const trainerDisplay = isEn ? c.trainerNameEn || c.trainerName || "Course Instructor" : c.trainerName || "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0641\u0631\u064A\u0642 \u0627\u0644\u062A\u062F\u0631\u064A\u0628";
+        const verifyUrl = serial ? `/?verify=${encodeURIComponent(serial)}${c.traineeCode || matchedTrainee?.code ? `&code=${encodeURIComponent(c.traineeCode || matchedTrainee?.code)}` : ""}` : "";
+        const certComments = Array.isArray(c.wallComments) ? c.wallComments : [];
+        const certLikes = typeof c.wallLikesCount === "number" ? c.wallLikesCount : typeof c.likesCount === "number" ? c.likesCount : 0;
+        return {
+          id: `cert-post-${c.id || idx}`,
+          authorName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+          authorRole: "admin",
+          type: "certificate",
+          tag: isEn ? "Accredited Certificate" : "\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629",
+          content: isEn ? `Congratulations to ${traineeName} on earning "${c.certificateTitleEn || "Certificate of Appreciation"}" in ${c.courseNameEn || c.courseName || "Training Program"}${c.awardTitleEn || c.grade ? ` \u2014 ${c.awardTitleEn || c.grade}` : ""}.` : `\u0645\u0628\u0627\u0631\u0643 \u0644\u0644\u0645\u062A\u062F\u0631\u0628/\u0629 (${traineeName}) \u0644\u062D\u0635\u0648\u0644\u0647/\u0627 \u0639\u0644\u0649 ${c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642"} \u0641\u064A \u062F\u0648\u0631\u0629 ${c.courseName || "\u0627\u0644\u062A\u062F\u0631\u064A\u0628"}${c.grade || c.awardTitle ? ` \u0628\u062A\u0642\u062F\u064A\u0631 ${c.grade || c.awardTitle}` : ""}.`,
+          certificateData: {
+            id: c.id,
+            serialNumber: serial,
+            certificateNumber: c.certificateNumber || serial,
+            verifyUrl,
+            issueDate: c.issueDate || (c.createdAt ? String(c.createdAt).split("T")[0] : (/* @__PURE__ */ new Date()).toISOString().split("T")[0]),
+            language: isEn ? "en" : "ar",
+            isEnglish: isEn,
+            type: c.type || "appreciation",
+            certificateType: c.certificateType,
+            templateTheme: c.templateTheme || "royal_gold",
+            customAccentColor: c.customAccentColor,
+            certificateTitle: c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642",
+            certificateTitleEn: c.certificateTitleEn || "Certificate of Appreciation",
+            certificateText: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.certificateText || c.customPraise || "",
+            customPraise: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.customPraise || c.certificateText || "",
+            durationText: isEn ? c.durationTextEn || (c.durationText && !/[\u0600-\u06FF]/.test(c.durationText) ? c.durationText : "") : c.durationText || "",
+            lectureTitle: isEn ? c.lectureTitleEn || (c.lectureTitle && !/[\u0600-\u06FF]/.test(c.lectureTitle) ? c.lectureTitle : "") : c.lectureTitle || "",
+            awardTitle: isEn ? c.awardTitleEn || (c.awardTitle && !/[\u0600-\u06FF]/.test(c.awardTitle) ? c.awardTitle : "") : c.awardTitle || c.grade || "",
+            grade: isEn ? c.gradeEn || (c.grade && !/[\u0600-\u06FF]/.test(c.grade) ? c.grade : "Distinction") : c.grade || c.awardTitle || "",
+            traineeName,
+            traineeCode: c.traineeCode || matchedTrainee?.code || "",
+            traineePhoto: matchedTrainee?.photoUrl || matchedTrainee?.photo || c.traineePhoto || "",
+            courseName: isEn ? c.courseNameEn || c.courseName || "Accredited Training Program" : c.courseName || "\u0628\u0631\u0646\u0627\u0645\u062C \u062A\u062F\u0631\u064A\u0628\u064A \u0645\u0639\u062A\u0645\u062F",
+            groupName: c.groupName || matchedTrainee?.groupName || "",
+            trainerName: trainerDisplay,
+            managerName: isEn ? c.managerNameEn || "Dr. M. Ramadan Bkeet" : c.managerName || settingsObj.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+            logoUrl: c.logoUrl || settingsObj.logoUrl || "/icon-512.png",
+            signatureImageUrl: c.signatureImageUrl || settingsObj.signatureImageUrl || "",
+            trainerSignatureUrl: c.trainerSignatureUrl || settingsObj.trainerSignatureUrl || "",
+            sealImageUrl: c.sealImageUrl || settingsObj.sealImageUrl || "",
+            centerName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+            pointsEarned: c.pointsEarned,
+            starsCount: c.starsCount || 5
+          },
+          likesCount: certLikes,
+          commentsCount: certComments.length,
+          comments: certComments,
+          createdAt: c.createdAt || c.issueDate || (/* @__PURE__ */ new Date()).toISOString()
+        };
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
     const allPosts = [...rawWallPosts, ...certPosts];
     allPosts.sort((a, b) => {
       const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
