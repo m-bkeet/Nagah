@@ -14448,10 +14448,12 @@ apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
       return p.authorPhoto || '';
     };
 
-    const rawWallPosts: any[] = (Array.isArray(dbData.wallPosts) ? [...dbData.wallPosts] : []).map(p => ({
-      ...p,
-      authorPhoto: resolveLiveAuthorPhoto(p)
-    }));
+    const rawWallPosts: any[] = (Array.isArray(dbData.wallPosts) ? [...dbData.wallPosts] : [])
+      .filter((p: any) => p && typeof p === 'object')
+      .map(p => ({
+        ...p,
+        authorPhoto: resolveLiveAuthorPhoto(p)
+      }));
 
     // Helper: compute real trainee points safely
     const getTraineePoints = (t: any): number => {
@@ -14480,8 +14482,10 @@ apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
     const certificates: any[] = Array.isArray(dbData.certificates) ? dbData.certificates : [];
     const settingsObj: any = dbData.settings || {};
     const certPosts: any[] = [...certificates]
+      .filter((c: any) => c && typeof c === 'object')
       .sort((a, b) => new Date(b.createdAt || b.issueDate || 0).getTime() - new Date(a.createdAt || a.issueDate || 0).getTime())
       .map((c, idx) => {
+        try {
         const serial = c.serialNumber || c.certificateNumber || c.id || '';
         const matchedTrainee = trainees.find((t: any) =>
           (c.traineeId && t.id === c.traineeId) ||
@@ -14561,7 +14565,12 @@ apiRouter.get('/wall/posts', async (req: Request, res: Response) => {
           comments: certComments,
           createdAt: c.createdAt || c.issueDate || new Date().toISOString()
         };
-      });
+        } catch {
+          // One malformed certificate record must never blank the entire success wall feed
+          return null;
+        }
+      })
+      .filter(Boolean) as any[];
 
     // 2. Combine real posts: Pinned posts first, then Community & Cert posts newest-first
     const allPosts = [...rawWallPosts, ...certPosts];

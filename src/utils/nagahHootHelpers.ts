@@ -130,9 +130,11 @@ export function resolveEffectiveAnswerSeconds(
     return Math.max(5, Math.min(120, Math.round(qLimit)));
   }
   if (Number.isFinite(qLimit) && qLimit >= 5) {
-    // If question has a specific limit higher than or suited to complex types, honor it;
-    // if a complex question was left at legacy default <= 20s, bump gently to recommended.
-    if (isComplex && qLimit <= 20 && recommended > qLimit) {
+    // For complex types (matching/ordering/puzzle/word_bank) the saved limit may come
+    // from an older version before pair/item-count timing existed. Unless the trainer
+    // explicitly customized it, never let it fall below the recommended count-based time
+    // so pairs/item counts are fully respected and the question is not locked early.
+    if (isComplex && recommended > qLimit) {
       return Math.max(5, Math.min(120, recommended));
     }
     return Math.max(5, Math.min(120, Math.round(qLimit)));

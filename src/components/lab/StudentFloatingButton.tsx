@@ -14,7 +14,9 @@ import {
   Copy,
   Check,
   Sparkles,
-  MonitorUp
+  MonitorUp,
+  Pin,
+  PinOff
 } from 'lucide-react';
 import { LogoUpdateProgressRing } from '../LogoUpdateProgressRing';
 import { NagahStarMedallion } from '../NagahStarMedallion';
@@ -95,6 +97,14 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  // Item 4: Pin/lock the floating orb in place so it cannot be dragged accidentally
+  const [orbPinned, setOrbPinned] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('nagah_student_radial_orb_pinned') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [copiedEn, setCopiedEn] = useState(false);
 
@@ -157,7 +167,7 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || centerLockedCentered) return;
+    if (e.button !== 0 || centerLockedCentered || orbPinned) return;
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     } catch {}
@@ -172,7 +182,7 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!isDragging || !dragRef.current || centerLockedCentered) return;
+    if (!isDragging || !dragRef.current || centerLockedCentered || orbPinned) return;
     const dx = e.clientX - dragRef.current.mouseX;
     const dy = e.clientY - dragRef.current.mouseY;
     if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
@@ -386,6 +396,24 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
         }
       });
     }
+    list.push({
+      id: 'pin_orb',
+      label: orbPinned ? 'فك تثبيت الزر' : 'تثبيت الزر',
+      icon: orbPinned ? PinOff : Pin,
+      colorClass: orbPinned ? 'text-rose-400' : 'text-emerald-400',
+      active: orbPinned,
+      onClick: () => {
+        setOrbPinned((prev) => {
+          const next = !prev;
+          try {
+            localStorage.setItem('nagah_student_radial_orb_pinned', next ? '1' : '0');
+          } catch {}
+          onToast?.(next ? 'تم تثبيت الزر العائم في مكانه' : 'تم فك تثبيت الزر العائم', 'info');
+          return next;
+        });
+        setMenuOpen(false);
+      }
+    });
     return list;
   }, [
     onToggleRaiseHand,
@@ -403,7 +431,8 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
     onOpenNotifications,
     unreadNotificationsCount,
     copiedEn,
-    onOpenLabInterface
+    onOpenLabInterface,
+    orbPinned
   ]);
 
   // Adaptive Edge-Aware Concentric Radial Circle Position Calculator (Zero-Overlap near corners & edges)
@@ -540,7 +569,7 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
               aria-label={TOOLTIP_TEXT}
               aria-expanded={menuOpen}
               className={`relative bg-transparent border-0 p-0 rounded-full flex items-center justify-center transition-transform duration-200 hover:scale-115 active:scale-95 focus:outline-none ${
-                centerLockedCentered ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+                centerLockedCentered || orbPinned ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
               }`}
             >
               <NagahStarMedallion

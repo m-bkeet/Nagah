@@ -43,11 +43,13 @@ import {
   FolderOpen,
   UserX,
   SlidersHorizontal,
-  ChevronDown
+  ChevronDown,
+  Send
 } from 'lucide-react';
 import { Group, Course, Trainee } from '../../types';
 import { api } from '../../services/api';
 import { NagahCupLeaderboardPanel } from './NagahCupLeaderboardPanel';
+import { SendTargetedQuizModal, TargetedQuizSendPayload } from './SendTargetedQuizModal';
 import { NagahHootSummaryCard, NagahHootQuestionStatItem } from './NagahHootSummaryCard';
 import { getAvatarMeta } from './NagahHootPlayerArena';
 import { NagahHootAvatar } from './NagahHootAvatar';
@@ -708,6 +710,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const [lessonAnalytics, setLessonAnalytics] = useState<any[]>([]);
   const [unlinkedQuestionCount, setUnlinkedQuestionCount] = useState<number>(0);
   const [suspiciousActivity, setSuspiciousActivity] = useState<Array<{ id: string; playerId: string; playerName: string; reason: string; severity: 'low' | 'medium' | 'high'; questionIndex: number; reactionMs?: number; timestamp: number; reviewed?: boolean }>>([]);
+  // Item 8: pick a specific student and send them a targeted quiz
+  const [targetQuizPlayer, setTargetQuizPlayer] = useState<{ id?: string; nickname?: string; traineeCode?: string } | null>(null);
+  const [isSendingTargetQuiz, setIsSendingTargetQuiz] = useState<boolean>(false);
   const [specialAwards, setSpecialAwards] = useState<SpecialAwardItem[]>([]);
   const [liveReactions, setLiveReactions] = useState<Array<{ id: string; emoji: string; fromName: string }>>([]);
   const [cupStandings, setCupStandings] = useState<CupStandingRow[]>([]);
@@ -1147,17 +1152,23 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       phasedModeEnabled,
       phaseDurations: {
         ...phaseDurations,
-        answer: useAutoTime ? (phaseDurations.answer || 20) : customTimeSeconds
+        answer: useAutoTime
+          ? Math.round(
+              pkg.questions.reduce((sum, q) => sum + computeRecommendedQuestionTime(q as any), 0) /
+                Math.max(1, pkg.questions.length)
+            )
+          : customTimeSeconds
       },
       autoAdvance,
       showLiveScoresDuringQuestion,
       autoPullConnected: true,
       extraStudents: mergedConnectedLabStudents,
-      defaultTimeLimit: useAutoTime ? (phaseDurations.answer || 20) : customTimeSeconds,
+      defaultTimeLimit: useAutoTime ? 20 : customTimeSeconds,
       resetPlayers,
       questions: pkg.questions.map((q) => ({
         ...q,
-        timeLimit: useAutoTime ? (q.type === 'true_false' ? 15 : 20) : customTimeSeconds
+        timeLimit: useAutoTime ? computeRecommendedQuestionTime(q as any) : customTimeSeconds,
+        timeLimitCustomized: !useAutoTime
       }))
     });
     if (ok) {
@@ -1233,7 +1244,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
       .slice(0, targetCount)
       .map((q, idx, arr) => ({
         ...q,
-        timeLimit: useAutoTime ? (q.type === 'true_false' ? 15 : 20) : customTimeSeconds,
+        timeLimit: useAutoTime ? computeRecommendedQuestionTime(q as any) : customTimeSeconds,
+        timeLimitCustomized: !useAutoTime,
         pointsType: (idx >= arr.length - 2 ? 'double' : 'normal') as 'normal' | 'double'
       }));
 
@@ -1432,6 +1444,36 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     });
     if (ok) {
       onShowToast(`تم إخراج ${player.nickname} من القاعة بنجاح`, 'info');
+    }
+  };
+
+  const handleSendTargetedQuiz = async (payload: TargetedQuizSendPayload): Promise<boolean> => {
+    if (!targetQuizPlayer) return false;
+    const targetCode = String(targetQuizPlayer.traineeCode || targetQuizPlayer.id || '').trim().toUpperCase();
+    if (!targetCode) {
+      onShowToast('لا يوجد كود طالب صالح لإرسال الاختبار', 'error');
+      return false;
+    }
+    setIsSendingTargetQuiz(true);
+    try {
+      const ok = await sendHostCommand('nagahhoot:send_quiz_to_student', {
+        studentCode: targetCode,
+        studentName: targetQuizPlayer.nickname || targetCode,
+        quizTitle: payload.quizTitle,
+        questions: payload.questions,
+        message: payload.message
+      });
+      if (!ok) {
+        onShowToast('تعذر إرسال الاختبار المخصص — تأكد من أن القاعة مفتوحة على السيرفر', 'error');
+        return false;
+      }
+      onShowToast(
+        `تم إرسال اختبار مخصص (${payload.questions.length} سؤال) إلى ${targetQuizPlayer.nickname || targetCode} فقط`,
+        'success'
+      );
+      return true;
+    } finally {
+      setIsSendingTargetQuiz(false);
     }
   };
 
@@ -2531,21 +2573,22 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 : 'bg-gradient-to-b from-slate-50/85 via-white/85 to-slate-100/95 dark:from-slate-950/75 dark:via-indigo-950/70 dark:to-slate-950/90'
             }`} />
             <div className="relative z-10 flex-1 min-h-full flex flex-col justify-between gap-2.5 sm:gap-3">
+            {/* Item 12: lightweight side integrity alert (fixed overlay, never shifts the question) */}
             {suspiciousActivity.filter((a) => !a.reviewed).length > 0 && (
-              <div className="mb-2 p-2.5 rounded-xl bg-amber-950/85 border border-amber-400/50 text-right space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs font-black text-amber-200">
-                  <span>تنبيه نزاهة الجولة ({suspiciousActivity.filter((a) => !a.reviewed).length}) — للمدرب فقط (لم تُحذف النقاط تلقائياً)</span>
+              <div className="fixed top-20 left-3 z-40 w-64 max-w-[85vw] p-2.5 rounded-2xl bg-amber-50/97 dark:bg-amber-950/95 border-2 border-amber-400 shadow-xl text-right space-y-1.5 backdrop-blur-sm">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-black text-amber-900 dark:text-amber-100">
+                  <span>⚠️ تنبيه نزاهة ({suspiciousActivity.filter((a) => !a.reviewed).length}) — للمدرب فقط</span>
                 </div>
-                <div className="space-y-1 max-h-24 overflow-y-auto">
+                <div className="space-y-1 max-h-32 overflow-y-auto">
                   {suspiciousActivity.filter((a) => !a.reviewed).slice(0, 4).map((al) => (
-                    <div key={al.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/80 text-xs">
-                      <span className="text-white truncate">
+                    <div key={al.id} className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-white/90 dark:bg-slate-950/70 border border-amber-200 dark:border-amber-700/50 text-[11px]">
+                      <span className="text-amber-950 dark:text-amber-100 truncate">
                         <strong>{al.playerName}</strong> (س{al.questionIndex + 1}) · {al.reason}
                       </span>
                       <button
                         type="button"
                         onClick={() => sendHostCommand('nagahhoot:review_anomaly', { anomalyId: al.id })}
-                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black shrink-0 cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black shrink-0 cursor-pointer"
                       >
                         تمت المراجعة
                       </button>
@@ -3594,9 +3637,9 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               </div>
             )}
 
-            {/* DRAMATIC 3-STEP PODIUM + CENTER GROUP CUP RANK */}
+            {/* DRAMATIC 3-STEP PODIUM + CENTER GROUP CUP RANK — bright high-contrast responsive card */}
             {hostStage === 'podium' && (
-              <div className="relative space-y-6 text-center my-auto py-2">
+              <div className="relative space-y-4 sm:space-y-6 text-center my-auto py-4 px-2 sm:px-6 rounded-3xl border-2 border-amber-300 dark:border-amber-500/50 bg-gradient-to-b from-amber-50 via-white to-amber-100 dark:from-slate-900 dark:via-indigo-950 dark:to-slate-950 shadow-xl text-slate-900 dark:text-white overflow-hidden">
                 <div className="pointer-events-none absolute inset-x-0 -top-4 h-64 overflow-hidden" aria-hidden="true">
                   {Array.from({ length: 28 }).map((_, i) => (
                     <span
@@ -3621,12 +3664,12 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   <h3 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 dark:text-white">منصة تتويج الأبطال 🏆</h3>
                 </div>
 
-                <div className="flex items-end justify-center gap-4 sm:gap-6 pt-4 pb-2 max-w-2xl mx-auto">
+                <div className="grid grid-cols-3 items-end justify-center gap-2 sm:gap-6 pt-4 pb-2 max-w-2xl mx-auto">
                   {/* #2 Silver */}
                   {sortedPlayers[1] && (
-                    <div className="flex flex-col items-center gap-1.5 flex-1">
-                      {renderPlayerAvatar(sortedPlayers[1], 'w-20 h-20 sm:w-24 sm:h-24')}
-                      <div className="text-sm sm:text-base font-black text-white truncate max-w-full">
+                    <div className="flex flex-col items-center gap-1.5 min-w-0">
+                      {renderPlayerAvatar(sortedPlayers[1], 'w-16 h-16 sm:w-24 sm:h-24')}
+                      <div className="text-[11px] sm:text-base font-black text-slate-900 dark:text-white truncate max-w-full">
                         {sortedPlayers[1].nickname}
                       </div>
                       <div className="text-sm text-amber-300 font-mono font-black tabular-nums">
@@ -3640,13 +3683,13 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
                   {/* #1 Gold */}
                   {sortedPlayers[0] && (
-                    <div className="flex flex-col items-center gap-1.5 flex-1 -mt-4">
-                      <Crown className="w-8 h-8 sm:w-10 sm:h-10 text-amber-400 animate-bounce" />
-                      {renderPlayerAvatar(sortedPlayers[0], 'w-24 h-24 sm:w-28 sm:h-28')}
-                      <div className="text-base sm:text-xl font-black text-amber-300 truncate max-w-full">
+                    <div className="flex flex-col items-center gap-1.5 min-w-0 -mt-4">
+                      <Crown className="w-7 h-7 sm:w-10 sm:h-10 text-amber-500 animate-bounce" />
+                      {renderPlayerAvatar(sortedPlayers[0], 'w-20 h-20 sm:w-28 sm:h-28')}
+                      <div className="text-xs sm:text-xl font-black text-amber-800 dark:text-amber-300 truncate max-w-full">
                         {sortedPlayers[0].nickname}
                       </div>
-                      <div className="text-base sm:text-lg text-amber-400 font-mono font-black tabular-nums">
+                      <div className="text-sm sm:text-lg text-amber-700 dark:text-amber-400 font-mono font-black tabular-nums">
                         {sortedPlayers[0].score}
                       </div>
                       <div className="w-full bg-gradient-to-b from-amber-400 to-amber-600 border-2 border-amber-200 h-36 sm:h-44 rounded-t-2xl flex flex-col items-center justify-center font-black text-3xl sm:text-4xl text-slate-950 shadow-2xl">
@@ -3657,12 +3700,12 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
                   {/* #3 Bronze */}
                   {sortedPlayers[2] && (
-                    <div className="flex flex-col items-center gap-1.5 flex-1">
-                      {renderPlayerAvatar(sortedPlayers[2], 'w-20 h-20 sm:w-24 sm:h-24')}
-                      <div className="text-sm sm:text-base font-black text-amber-100 truncate max-w-full">
+                    <div className="flex flex-col items-center gap-1.5 min-w-0">
+                      {renderPlayerAvatar(sortedPlayers[2], 'w-16 h-16 sm:w-24 sm:h-24')}
+                      <div className="text-[11px] sm:text-base font-black text-slate-900 dark:text-amber-100 truncate max-w-full">
                         {sortedPlayers[2].nickname}
                       </div>
-                      <div className="text-sm text-amber-300 font-mono font-black tabular-nums">
+                      <div className="text-xs sm:text-sm text-amber-800 dark:text-amber-300 font-mono font-black tabular-nums">
                         {sortedPlayers[2].score}
                       </div>
                       <div className="w-full bg-amber-900/90 border-2 border-amber-600 h-20 sm:h-24 rounded-t-2xl flex flex-col items-center justify-center font-black text-2xl text-amber-100 shadow-lg">
@@ -3674,22 +3717,22 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
                 {/* Full Class Standings #4+ */}
                 {sortedPlayers.length > 3 && (
-                  <div className="bg-slate-950/85 border border-slate-800 rounded-2xl p-2.5 max-w-2xl mx-auto text-right max-h-40 overflow-y-auto space-y-1">
-                    <div className="text-[11px] font-black text-slate-300 px-1 pb-0.5">
+                  <div className="bg-white/95 border-2 border-amber-200 rounded-2xl p-2.5 max-w-2xl mx-auto text-right max-h-40 overflow-y-auto space-y-1 shadow-sm">
+                    <div className="text-[11px] font-black text-slate-600 px-1 pb-0.5">
                       الترتيب الكامل لبقية المشاركين ({sortedPlayers.length - 3})
                     </div>
                     {sortedPlayers.slice(3).map((p, idx) => (
                       <div
                         key={p.id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/80 text-xs font-bold"
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-100 text-xs font-bold text-slate-800"
                       >
-                        <span className="text-slate-100 truncate tabular-nums">
+                        <span className="text-slate-800 truncate tabular-nums">
                           #{idx + 4} · {p.avatar} {p.nickname}
                         </span>
                         <span className="flex items-center gap-2 font-mono text-[11px] shrink-0 tabular-nums">
-                          {typeof p.accuracyPct === 'number' && <span className="text-emerald-300">{p.accuracyPct}%</span>}
-                          <span className="text-amber-300">{p.score} نقطة</span>
-                          {typeof p.starsEarned === 'number' && <span className="text-amber-200">★{p.starsEarned}</span>}
+                          {typeof p.accuracyPct === 'number' && <span className="text-emerald-700">{p.accuracyPct}%</span>}
+                          <span className="text-amber-800">{p.score} نقطة</span>
+                          {typeof p.starsEarned === 'number' && <span className="text-amber-700">★{p.starsEarned}</span>}
                         </span>
                       </div>
                     ))}
@@ -3698,12 +3741,12 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
                 {/* Team Standings when Teams mode is active */}
                 {gameMode === 'teams' && teamStandings.length > 0 && (
-                  <div className="bg-slate-950 border border-sky-500/40 rounded-2xl p-4 max-w-2xl mx-auto text-right space-y-2">
-                    <div className="text-xs font-black text-sky-300">ترتيب الفرق في هذه الجولة</div>
+                  <div className="bg-white/95 border-2 border-sky-300 rounded-2xl p-4 max-w-2xl mx-auto text-right space-y-2 shadow-sm">
+                    <div className="text-xs font-black text-sky-800">ترتيب الفرق في هذه الجولة</div>
                     {teamStandings.slice(0, 5).map((t, idx) => (
-                      <div key={t.teamName} className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-900/80 text-xs font-bold">
-                        <span className="text-white">#{idx + 1} · {t.teamName} ({t.playersCount})</span>
-                        <span className="font-mono text-amber-300 tabular-nums">{t.totalScore} نقطة</span>
+                      <div key={t.teamName} className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-100 text-xs font-bold text-slate-800">
+                        <span className="text-slate-900">#{idx + 1} · {t.teamName} ({t.playersCount})</span>
+                        <span className="font-mono text-amber-800 tabular-nums">{t.totalScore} نقطة</span>
                       </div>
                     ))}
                   </div>
@@ -3711,34 +3754,34 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
                 {/* Center-Wide Inter-Group Cup Rank Summary */}
                 {activeGroupCupRank && (
-                  <div className="bg-slate-950 border border-amber-500/40 rounded-2xl p-4 max-w-2xl mx-auto text-right space-y-3">
+                  <div className="bg-white/95 border-2 border-amber-300 rounded-2xl p-4 max-w-2xl mx-auto text-right space-y-3 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <Medal className="w-5 h-5 text-amber-400" />
-                        <span className="text-sm font-black text-white">
+                        <Medal className="w-5 h-5 text-amber-600" />
+                        <span className="text-sm font-black text-slate-900">
                           ترتيب {activeGroupCupRank.groupName} في كأس المركز:
                         </span>
                       </div>
-                      <span className="text-sm font-black text-amber-400 tabular-nums">
+                      <span className="text-sm font-black text-amber-800 tabular-nums">
                         المركز #{activeGroupCupRank.rank} من {activeGroupCupRank.totalCenterGroups} مجموعة 🏆
                       </span>
                     </div>
 
                     {cupStandings.length > 0 && (
-                      <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                      <div className="space-y-1.5 pt-2 border-t border-amber-200">
                         {cupStandings.slice(0, 5).map((gRow) => (
                           <div
                             key={gRow.groupId}
                             className={`flex items-center justify-between px-3 py-1.5 rounded-xl text-xs ${
                               gRow.groupId === activeGroupCupRank.groupId
-                                ? 'bg-amber-500/20 border border-amber-500/50 text-white font-black'
-                                : 'bg-slate-900/70 text-slate-300 font-bold'
+                                ? 'bg-amber-100 border border-amber-400 text-slate-900 font-black'
+                                : 'bg-amber-50 border border-amber-100 text-slate-700 font-bold'
                             }`}
                           >
                             <span className="truncate">
                               #{gRow.rank} · {gRow.groupName} · {gRow.courseName}
                             </span>
-                            <span className="font-mono tabular-nums text-amber-300 shrink-0">
+                            <span className="font-mono tabular-nums text-amber-800 shrink-0">
                               {gRow.totalPoints} نقطة ({gRow.avgPct}%)
                             </span>
                           </div>
@@ -3952,6 +3995,22 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           )}
                         </>
                       )}
+                      {!player.isBot && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTargetQuizPlayer({
+                              id: player.id,
+                              nickname: player.nickname,
+                              traineeCode: player.traineeCode || player.id
+                            })
+                          }
+                          title={`إرسال اختبار مخصص إلى ${player.nickname} فقط`}
+                          className="p-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 hover:bg-indigo-600 text-indigo-600 dark:text-indigo-300 hover:text-white border border-indigo-200 dark:border-indigo-500/25 transition-colors cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleKickPlayer(player)}
@@ -3998,6 +4057,20 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             {st.latencyMs}ms
                           </span>
                         )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTargetQuizPlayer({
+                              id: st.studentCode,
+                              nickname: st.studentName,
+                              traineeCode: st.studentCode
+                            })
+                          }
+                          title={`إرسال اختبار مخصص إلى ${st.studentName} فقط`}
+                          className="p-0.5 rounded bg-indigo-100 hover:bg-indigo-600 text-indigo-700 hover:text-white dark:bg-indigo-500/20 dark:text-indigo-200 transition-colors cursor-pointer shrink-0"
+                        >
+                          <Send className="w-2.5 h-2.5" />
+                        </button>
                       </span>
                     );
                   })}
@@ -4876,6 +4949,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
           </div>
         </div>
       )}
+
+      <SendTargetedQuizModal
+        isOpen={Boolean(targetQuizPlayer)}
+        player={targetQuizPlayer}
+        activeGame={activeGame}
+        savedQuizzes={savedQuizzes}
+        isSending={isSendingTargetQuiz}
+        onClose={() => setTargetQuizPlayer(null)}
+        onSend={handleSendTargetedQuiz}
+      />
     </div>
   );
 };

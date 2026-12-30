@@ -6,6 +6,24 @@
 
 import { WINDOWS_DISK_BRIDGE_URL } from '../utils/windowsDiskBridgeInstaller';
 
+/**
+ * The localhost Windows disk bridge (127.0.0.1:47890) only exists on the
+ * trainer's own PC (Electron desktop app or local server). On production cloud
+ * hosting (Vercel/Firebase/HTTPS) calling it causes mixed-content failures,
+ * console errors and wasted 127.0.0.1 requests — so it is strictly gated.
+ */
+export function isWindowsDiskBridgeAvailable(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    const host = String(window.location.hostname || '').toLowerCase();
+    const proto = String(window.location.protocol || '').toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') return true;
+    if (proto === 'file:' || proto === 'capacitor:' || proto === 'app:') return true;
+    if ((window as any).nagahDesktop || (window as any).nagahLabAgent || (window as any).electronAPI) return true;
+  } catch {}
+  return false;
+}
+
 const IDB_NAME = 'NagahLaptopVaultDB';
 const IDB_VERSION = 1;
 const STORE_HANDLES = 'handles';
@@ -93,6 +111,9 @@ export interface DiskBridgeHealth {
 }
 
 export async function checkWindowsDiskBridgeHealth(timeoutMs = 900): Promise<DiskBridgeHealth> {
+  if (!isWindowsDiskBridgeAvailable()) {
+    return { connected: false, dir: null, fixedExists: false, fixedUpdatedAt: null, labFilesCount: 0 };
+  }
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -118,6 +139,7 @@ export async function checkWindowsDiskBridgeHealth(timeoutMs = 900): Promise<Dis
 }
 
 async function postToWindowsDiskBridge(routeWithQuery: string, payload: any, timeoutMs = 2500): Promise<{ ok: boolean; dir?: string; savedAt?: string }> {
+  if (!isWindowsDiskBridgeAvailable()) return { ok: false };
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -137,6 +159,7 @@ async function postToWindowsDiskBridge(routeWithQuery: string, payload: any, tim
 }
 
 export async function readFullBackupFromWindowsDiskBridge(timeoutMs = 3000): Promise<any | null> {
+  if (!isWindowsDiskBridgeAvailable()) return null;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);

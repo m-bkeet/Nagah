@@ -41,7 +41,8 @@ import {
   Lock,
   PartyPopper,
   Search,
-  Users
+  Users,
+  AlertTriangle
 } from 'lucide-react';
 import nagahBookHeroImg from '../assets/images/nagah_book_hero_1798090903614.jpg';
 import podiumRank1FrameImg from '../assets/images/podium_rank1_frame_1798090903970.jpg';
@@ -490,6 +491,16 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   const [champions, setChampions] = useState<WallChampion[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [wallLoadError, setWallLoadError] = useState<string>('');
+  const postsRef = useRef<WallPost[]>([]);
+  const fetchSeqRef = useRef<number>(0);
+  const applyPosts = (next: WallPost[]) => {
+    postsRef.current = next;
+    setPosts(next);
+  };
+  useEffect(() => {
+    postsRef.current = posts;
+  }, [posts]);
   const [serverCenterName, setServerCenterName] = useState<string>('النجاح للتدريب والاستشارات');
   const [serverCenterLogo, setServerCenterLogo] = useState<string>('/logo.png');
 
@@ -709,7 +720,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         if (snap.length > 0) {
           const merged = await mergeWallFeedWithLocalCache(null);
           if (merged.length > 0) {
-            setPosts(merged);
+            applyPosts(merged);
             setIsLoading(false);
           }
         }
@@ -756,16 +767,41 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   }, [mode, currentUser?.code, currentUser?.name]);
 
   const fetchPosts = async (fresh = false) => {
+    const seq = ++fetchSeqRef.current;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
       if (fresh) setIsRefreshing(true);
-      else setIsLoading(prev => prev && posts.length === 0);
-      const res = await fetch(fresh ? '/api/wall/posts?fresh=1' : '/api/wall/posts');
-      const data = await res.json();
-      if (data.success) {
+      else if (postsRef.current.length === 0) setIsLoading(true);
+      const res = await fetch(fresh ? '/api/wall/posts?fresh=1' : '/api/wall/posts', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+      const rawText = await res.text();
+      const trimmed = rawText.trim();
+      let data: any = null;
+      // Static hosts / SPA fallbacks answer missing API routes with HTML 200 (index.html).
+      // Never treat that as an empty wall or let it wipe the device cache.
+      if (!contentType.includes('text/html') && trimmed && !trimmed.startsWith('<')) {
+        try { data = JSON.parse(trimmed); } catch { data = null; }
+      }
+      if (!res.ok || !data || !data.success || !Array.isArray(data.posts)) {
+        throw new Error(data?.error || (trimmed.startsWith('<') ? 'API_UNREACHABLE_HTML' : `HTTP ${res.status}`));
+      }
+      if (seq !== fetchSeqRef.current) return;
+      setWallLoadError('');
+      {
         const deletedIds: string[] = Array.isArray(data.deletedPostIds) ? data.deletedPostIds : [];
         if (Array.isArray(data.posts)) {
           const merged = await mergeWallFeedWithLocalCache(data.posts, deletedIds);
-          setPosts(merged);
+          if (seq !== fetchSeqRef.current) return;
+          // Never wipe already-visible posts with an empty transient cloud reply
+          if (merged.length > 0 || postsRef.current.length === 0) {
+            applyPosts(merged);
+          }
         }
         if (Array.isArray(data.topChampions)) setChampions(data.topChampions.slice(0, 3));
         if (data.centerName) setServerCenterName(data.centerName);
@@ -801,12 +837,21 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         }
       }
     } catch {
+      if (seq !== fetchSeqRef.current) return;
+      // Keep whatever is already visible (or load device snapshot) instead of showing fake zeros/loading forever.
+      setWallLoadError('تعذر تحميل النجاح بوك من الخادم حالياً. قد يكون الموقع مستضافاً بدون واجهة API أو الاتصال بطيئاً — يتم عرض النسخة المحفوظة على جهازك إن وجدت.');
       const fallback = await mergeWallFeedWithLocalCache(null).catch(() => []);
-      if (fallback.length > 0) setPosts(fallback);
+      if (seq !== fetchSeqRef.current) return;
+      if (fallback.length > 0 && postsRef.current.length === 0) {
+        applyPosts(fallback);
+      }
       if (fresh) onShowToast('تم تحميل النسخة المحفوظة على الجهاز لعدم توفر السحابة حالياً', 'warning');
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      clearTimeout(timeoutId);
+      if (seq === fetchSeqRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   };
 
@@ -2143,7 +2188,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               </h2>
               <p className="text-[11px] sm:text-xs text-amber-100/95 font-semibold truncate mt-0.5">
                 {profileSubtitleClean}
-                {mode === 'public' || mode === 'admin'
+                {!isLoading && (mode === 'public' || mode === 'admin') && (posts.length > 0 || !wallLoadError)
                   ? ` · ${posts.length} منشور · ${totalCertPosts} شهادة · ${totalMediaPosts} مشروع`
                   : ''}
               </p>
@@ -2584,9 +2629,45 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             </div>
           )}
 
+          {!isLoading && wallLoadError && posts.length > 0 && (
+            <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 rounded-2xl px-3 py-2 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 flex-wrap">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                <span>تعذر تحديث النجاح بوك من الخادم — يتم عرض آخر نسخة محفوظة على جهازك.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => fetchPosts(true)}
+                disabled={isRefreshing}
+                className="no-3d px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                إعادة المحاولة
+              </button>
+            </div>
+          )}
+
           {isLoading ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500">
               جاري تحميل المنشورات والشهادات...
+            </div>
+          ) : wallLoadError && posts.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-500/30 p-8 text-center space-y-3">
+              <div className="mx-auto w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <p className="text-sm font-black text-slate-900 dark:text-white">تعذر الاتصال بخادم النجاح بوك</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
+                {wallLoadError}
+              </p>
+              <button
+                type="button"
+                onClick={() => fetchPosts(true)}
+                disabled={isRefreshing}
+                className="no-3d px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>إعادة المحاولة</span>
+              </button>
             </div>
           ) : filteredPosts.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2 text-xs text-slate-500 dark:text-slate-400">

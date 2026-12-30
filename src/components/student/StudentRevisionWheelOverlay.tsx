@@ -63,6 +63,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
   onSubmitPeerRescueAnswer
 }) => {
   const [giftedThisRound, setGiftedThisRound] = useState<boolean>(false);
+  const [cheeredThisRound, setCheeredThisRound] = useState<boolean>(false);
   const [showRescueBalloons, setShowRescueBalloons] = useState<boolean>(false);
   const [localDisplayLang, setLocalDisplayLang] = useState<'en' | 'ar' | null>(null);
   const [showHintBox, setShowHintBox] = useState<boolean>(false);
@@ -104,10 +105,25 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
   // Reset per-question local flags when round/question changes
   useEffect(() => {
     setGiftedThisRound(false);
+    setCheeredThisRound(false);
     setShowRescueBalloons(false);
     setLocalDisplayLang(null);
     setShowHintBox(false);
   }, [qId, spotlightCode]);
+
+  // Item 2: «التشجيع» and «مكافأة الزملاء» are each locked after a single use per round
+  const lockedForCheers = cheeredThisRound;
+  const lockedForGifts = giftedThisRound;
+  const sendCheerOnce = (emoji: string, giftPoints: 0 | 1 | 2 = 0) => {
+    if (giftPoints > 0) {
+      if (giftedThisRound) return;
+      setGiftedThisRound(true);
+    } else {
+      if (cheeredThisRound) return;
+      setCheeredThisRound(true);
+    }
+    onSendCheer(emoji, giftPoints);
+  };
 
   useEffect(() => {
     return () => {
@@ -250,7 +266,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
         </div>
       )}
 
-      <div className="w-full max-w-3xl bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-500/40 rounded-3xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[96dvh] bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-500/40 rounded-3xl shadow-2xl overflow-y-auto overflow-x-hidden">
         {/* Crisp Header Bar */}
         <div className="px-5 py-3.5 bg-gradient-to-l from-indigo-600 via-violet-600 to-blue-600 text-white flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -433,12 +449,22 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       <button
                         key={em}
                         type="button"
-                        onClick={() => onSendCheer(em, 0)}
-                        className="px-4 py-2.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-2xl cursor-pointer active:scale-90 transition-transform"
+                        disabled={lockedForCheers}
+                        onClick={() => sendCheerOnce(em, 0)}
+                        className={`px-4 py-2.5 rounded-2xl text-2xl transition-transform ${
+                          lockedForCheers
+                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 opacity-60 cursor-not-allowed'
+                            : 'bg-indigo-50 hover:bg-indigo-100 dark:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer active:scale-90'
+                        }`}
                       >
                         {em}
                       </button>
                     ))}
+                    {lockedForCheers && (
+                      <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 px-2">
+                        ✓ تم إرسال تشجيعك لهذه الجولة
+                      </span>
+                    )}
                   </div>
                 </>
               )}
@@ -477,22 +503,18 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                         <>
                           <button
                             type="button"
-                            onClick={() => {
-                              setGiftedThisRound(true);
-                              onSendCheer('👍', 1);
-                            }}
-                            className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95 transition-transform"
+                            disabled={lockedForGifts}
+                            onClick={() => sendCheerOnce('👍', 1)}
+                            className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <ThumbsUp className="w-4 h-4" />
                             <span>👍 لايك (+1 نقطة)</span>
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setGiftedThisRound(true);
-                              onSendCheer('❤️', 2);
-                            }}
-                            className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95 transition-transform"
+                            disabled={lockedForGifts}
+                            onClick={() => sendCheerOnce('❤️', 2)}
+                            className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Heart className="w-4 h-4 fill-white" />
                             <span>❤️ قلب (+2 نقطة)</span>
@@ -601,9 +623,13 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
 
                 <h3
                   dir={activeLang === 'ar' ? 'rtl' : 'ltr'}
-                  className={`text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-relaxed ${
-                    activeLang === 'ar' ? 'text-right' : 'text-left'
-                  }`}
+                  className={`font-black text-slate-900 dark:text-white leading-relaxed whitespace-pre-wrap break-words ${
+                    promptText.length > 180
+                      ? 'text-base sm:text-lg'
+                      : promptText.length > 90
+                      ? 'text-lg sm:text-xl'
+                      : 'text-xl sm:text-2xl'
+                  } ${activeLang === 'ar' ? 'text-right' : 'text-left'}`}
                 >
                   {promptText}
                 </h3>
@@ -627,12 +653,22 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       <button
                         key={em}
                         type="button"
-                        onClick={() => onSendCheer(em, 0)}
-                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:scale-110 transition-transform cursor-pointer text-base"
+                        disabled={lockedForCheers}
+                        onClick={() => sendCheerOnce(em, 0)}
+                        className={`px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base transition-transform ${
+                          lockedForCheers
+                            ? 'opacity-50 cursor-not-allowed'
+                            : 'hover:scale-110 cursor-pointer'
+                        }`}
                       >
                         {em}
                       </button>
                     ))}
+                    {lockedForCheers && (
+                      <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-300">
+                        ✓ تم التشجيع
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
@@ -681,11 +717,11 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                         activeLang === 'ar' ? 'text-right' : 'text-left'
                       } ${canAnswerNow ? 'cursor-pointer active:scale-[0.98]' : ''} ${btnStyle}`}
                     >
-                      <span className="flex items-center gap-1.5">
+                      <span className="flex items-start gap-1.5 min-w-0 flex-1 text-start">
                         {!canAnswerNow && !isWinnerReveal && !myRescueEntry && (
-                          <Lock className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                          <Lock className="w-3.5 h-3.5 opacity-60 shrink-0 mt-1" />
                         )}
-                        <span>
+                        <span className="break-words whitespace-pre-wrap leading-snug min-w-0">
                           {question.type === 'mcq' ? `${String.fromCharCode(97 + idx)}. ` : ''}
                           {displayOpt}
                         </span>

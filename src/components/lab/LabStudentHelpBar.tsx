@@ -60,6 +60,7 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
   const [attachedScreenshot, setAttachedScreenshot] = useState<string>('');
   const [isCapturingShot, setIsCapturingShot] = useState(false);
   const [isSharingScreen, setIsSharingScreen] = useState(false);
+  const [isDragOverShot, setIsDragOverShot] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   const streamRef = useRef<MediaStream | null>(null);
@@ -269,29 +270,73 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
     }
   };
 
-  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Item 11: shared image ingestion for file picker, drag & drop, and Ctrl+V paste
+  const ingestScreenshotFile = (file: File | null | undefined): boolean => {
+    if (!file) return false;
+    if (!String(file.type || '').startsWith('image/')) {
+      flashToast('يرجى اختيار ملف صورة (PNG / JPG / WEBP)');
+      return false;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const scale = Math.min(1, 1024 / Math.max(1, img.width));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          setAttachedScreenshot(canvas.toDataURL('image/jpeg', 0.72));
-          setIsHelpOpen(true);
+        try {
+          const scale = Math.min(1, 1024 / Math.max(1, img.width));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            setAttachedScreenshot(canvas.toDataURL('image/jpeg', 0.72));
+            setIsHelpOpen(true);
+            flashToast('📎 تم إرفاق اللقطة — اضغط إرسال للمدرب');
+          }
+        } catch {
+          flashToast('تعذّر معالجة الصورة — جرّب صورة أخرى');
         }
       };
+      img.onerror = () => flashToast('تعذّر قراءة الصورة المرفقة');
       img.src = String(reader.result || '');
     };
+    reader.onerror = () => flashToast('تعذّر قراءة الملف');
     reader.readAsDataURL(file);
-    e.target.value = '';
+    return true;
   };
+
+  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    ingestScreenshotFile(file);
+  };
+
+  // Ctrl+V paste support while the help dialog is open (image or text)
+  useEffect(() => {
+    if (!isHelpOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const items = Array.from(e.clipboardData?.items || []);
+      const imageItem = items.find((it) => String(it.type || '').startsWith('image/'));
+      if (imageItem) {
+        const file = imageItem.getAsFile();
+        if (file) {
+          e.preventDefault();
+          ingestScreenshotFile(file);
+          return;
+        }
+      }
+      // Let normal text paste into the textarea happen natively; otherwise paste into help text
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (text) {
+        e.preventDefault();
+        setHelpText((prev) => (prev ? `${prev} ${text}` : text));
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [isHelpOpen]);
 
   const handleSendHelp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -446,8 +491,26 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
           onClick={() => setIsHelpOpen(false)}
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[84dvh]"
+            className={`bg-white dark:bg-slate-900 border-2 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[84dvh] transition-colors ${
+              isDragOverShot ? 'border-sky-500 ring-4 ring-sky-200/70' : 'border-slate-200 dark:border-slate-700'
+            }`}
             onClick={(e) => e.stopPropagation()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragOverShot(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              setIsDragOverShot(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragOverShot(false);
+              const file = e.dataTransfer?.files?.[0];
+              if (file) ingestScreenshotFile(file);
+            }}
           >
             <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-sky-50/80 dark:bg-slate-900 shrink-0">
               <div className="flex items-center gap-2">
@@ -511,17 +574,25 @@ export const LabStudentHelpBar: React.FC<LabStudentHelpBarProps> = ({
                 ))}
               </div>
 
-              {attachedScreenshot && (
+              {attachedScreenshot ? (
                 <div className="relative rounded-xl overflow-hidden border border-sky-200 bg-slate-50 p-2">
                   <img src={attachedScreenshot} alt="معاينة الشاشة" className="max-h-40 mx-auto rounded-lg object-contain" />
                   <button
                     type="button"
                     onClick={() => setAttachedScreenshot('')}
-                    className="absolute top-2 left-2 p-1 rounded-full bg-rose-600 text-white cursor-pointer"
+                    className="absolute top-2 left-2 p-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
                     title="إزالة الصورة"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              ) : (
+                <div className={`rounded-xl border border-dashed px-3 py-2 text-center text-[11px] font-bold transition-colors ${
+                  isDragOverShot
+                    ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                }`}>
+                  📎 اسحب صورة وأفلتها هنا أو الصق لقطة بـ Ctrl+V — أو استخدم الأزرار بالأسفل
                 </div>
               )}
 
