@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import dgram from 'dgram';
 import { Router, Request, Response } from 'express';
@@ -167,7 +167,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const { id, title, subject, gradeKey, description, defaultTimeLimit, questions } = req.body || {};
     const cleanTitle = String(title || '').trim();
     if (!cleanTitle || !Array.isArray(questions) || questions.length === 0) {
-      return res.status(400).json({ success: false, error: 'عنوان المسابقة وقائمة الأسئلة مطلوبة للحفظ الدائم.' });
+      return res.status(400).json({ success: false, error: 'Ø¹Ù†ÙˆØ§Ù† Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø© ÙˆÙ‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ù…Ø·Ù„ÙˆØ¨Ø© Ù„Ù„Ø­ÙØ¸ Ø§Ù„Ø¯Ø§Ø¦Ù….' });
     }
     const nowIso = new Date().toISOString();
     const quiz: SavedNagahHootQuiz = {
@@ -190,7 +190,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.delete('/nagahhoot/quizzes/:id', requireRole(LAB_OPERATIONAL_ROLES), (req: AuthenticatedRequest, res: Response) => {
     const ok = deleteNagahHootQuizRecord(String(req.params.id || ''));
     if (!ok) {
-      return res.status(404).json({ success: false, error: 'المسابقة المحفوظة غير موجودة.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø© Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©.' });
     }
     return res.json({ success: true, quizzes: loadSavedNagahHootQuizzes() });
   });
@@ -203,7 +203,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const studentCode = String(body.studentCode || req.user?.username || '').trim().toUpperCase();
     const lessonId = String(body.lessonId || '').trim();
     if (!studentCode || !lessonId) {
-      return res.status(400).json({ success: false, error: 'كود الطالب ومعرف الدرس مطلوبان لحفظ نتيجة التدريب.' });
+      return res.status(400).json({ success: false, error: 'ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆÙ…Ø¹Ø±Ù Ø§Ù„Ø¯Ø±Ø³ Ù…Ø·Ù„ÙˆØ¨Ø§Ù† Ù„Ø­ÙØ¸ Ù†ØªÙŠØ¬Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨.' });
     }
     const score = Math.max(0, Number(body.score) || 0);
     const totalQuestions = Math.max(1, Number(body.totalQuestions) || 1);
@@ -269,7 +269,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   });
 
   // =========================================================================
-  // 3. WINDOWS LAB AGENT HUB — REGISTRATION, POLICY, COMMANDS, RELEASES
+  // 3. WINDOWS LAB AGENT HUB â€” REGISTRATION, POLICY, COMMANDS, RELEASES
   // =========================================================================
   apiRouter.get('/lab-agents/manifest', async (req: Request, res: Response) => {
     const appParam = String(req.query.app || 'nagah_lab').toLowerCase();
@@ -373,7 +373,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (!manifest || !isAvailable) {
         return res.status(404).json({
           success: false,
-          error: 'ملف التثبيت غير متوفر حالياً في GitHub Releases.'
+          error: 'Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª ØºÙŠØ± Ù…ØªÙˆÙØ± Ø­Ø§Ù„ÙŠØ§Ù‹ ÙÙŠ GitHub Releases.'
         });
       }
 
@@ -381,7 +381,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (!initialUrl) {
         return res.status(400).json({
           success: false,
-          error: 'رابط التنزيل غير موثق.'
+          error: 'Ø±Ø§Ø¨Ø· Ø§Ù„ØªÙ†Ø²ÙŠÙ„ ØºÙŠØ± Ù…ÙˆØ«Ù‚.'
         });
       }
 
@@ -404,11 +404,11 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         if (resp.status >= 300 && resp.status < 400) {
           const loc = resp.headers.get('location');
           if (!loc) {
-            return res.status(502).json({ success: false, error: 'تعذر تتبع رابط ملف التثبيت.' });
+            return res.status(502).json({ success: false, error: 'ØªØ¹Ø°Ø± ØªØªØ¨Ø¹ Ø±Ø§Ø¨Ø· Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª.' });
           }
           const nextUrl = isAllowedReleaseUrl(new URL(loc, currentUrl).toString());
           if (!nextUrl) {
-            return res.status(403).json({ success: false, error: 'تم حظر إعادة توجيه غير موثقة.' });
+            return res.status(403).json({ success: false, error: 'ØªÙ… Ø­Ø¸Ø± Ø¥Ø¹Ø§Ø¯Ø© ØªÙˆØ¬ÙŠÙ‡ ØºÙŠØ± Ù…ÙˆØ«Ù‚Ø©.' });
           }
           currentUrl = nextUrl;
           continue;
@@ -417,9 +417,9 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         break;
       }
 
-      // On Vercel serverless functions, redirecting to the final verified signed GitHub asset URL
-      // avoids Vercel's 4.5MB serverless response payload limit for ~80MB .exe installers
-      if (process.env.VERCEL && req.query.mode !== 'stream') {
+      // On Cloud serverless functions, redirecting to the final verified signed GitHub asset URL
+      // avoids Cloud's 4.5MB serverless response payload limit for ~80MB .exe installers
+      if (process.env.Cloud && req.query.mode !== 'stream') {
         res.setHeader('Cache-Control', 'no-store');
         return res.redirect(302, currentUrl.toString());
       }
@@ -427,7 +427,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (!upstreamResp || !upstreamResp.ok || !upstreamResp.body) {
         return res.status(upstreamResp?.status || 502).json({
           success: false,
-          error: 'تعذر جلب ملف التثبيت من GitHub Releases.'
+          error: 'ØªØ¹Ø°Ø± Ø¬Ù„Ø¨ Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª Ù…Ù† GitHub Releases.'
         });
       }
 
@@ -457,7 +457,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (!res.headersSent) {
         return res.status(502).json({
           success: false,
-          error: 'حدث خطأ أثناء تحميل ملف التثبيت. جرّب فتح صفحة الإصدارات.'
+          error: 'Ø­Ø¯Ø« Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ ØªØ­Ù…ÙŠÙ„ Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª. Ø¬Ø±Ù‘Ø¨ ÙØªØ­ ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª.'
         });
       }
       try { res.end(); } catch {}
@@ -475,7 +475,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!isTopAdmin && requestedBranch !== 'all' && userBranch && userBranch !== 'all' && requestedBranch !== userBranch) {
       return res.status(403).json({
         success: false,
-        error: '403 Forbidden: غير مصرح لك بالوصول إلى معمل فرع آخر.'
+        error: '403 Forbidden: ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ùƒ Ø¨Ø§Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ù…Ø¹Ù…Ù„ ÙØ±Ø¹ Ø¢Ø®Ø±.'
       });
     }
     await syncLabAgentsHubFromCloud(req.query.refresh === '1' || req.query.refresh === 'true');
@@ -485,7 +485,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.put('/lab-agents/policy', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     if (body.mode && !['cloud', 'local', 'dual'].includes(body.mode)) {
-      return res.status(400).json({ success: false, error: 'وضع الاتصال يجب أن يكون cloud أو local أو dual فقط.' });
+      return res.status(400).json({ success: false, error: 'ÙˆØ¶Ø¹ Ø§Ù„Ø§ØªØµØ§Ù„ ÙŠØ¬Ø¨ Ø£Ù† ÙŠÙƒÙˆÙ† cloud Ø£Ùˆ local Ø£Ùˆ dual ÙÙ‚Ø·.' });
     }
     await syncLabAgentsHubFromCloud(false);
     const updated = updateLabConnectionPolicy(body, {
@@ -500,7 +500,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post('/lab-agents/register', requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
     const { deviceId, machineName, labSeatLabel, branchId, branchName, branchApiKey, labName, macAddress, ipAddress, osVersion, agentVersion, appRole } = req.body || {};
     if (!machineName || !branchId) {
-      return res.status(400).json({ success: false, error: 'اسم الجهاز والفرع مطلوبان لتسجيل وكيل المعمل.' });
+      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ø¬Ù‡Ø§Ø² ÙˆØ§Ù„ÙØ±Ø¹ Ù…Ø·Ù„ÙˆØ¨Ø§Ù† Ù„ØªØ³Ø¬ÙŠÙ„ ÙˆÙƒÙŠÙ„ Ø§Ù„Ù…Ø¹Ù…Ù„.' });
     }
     await syncLabAgentsHubFromCloud(true);
     const result = registerLabAgentDevice({
@@ -510,7 +510,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       branchId: String(branchId),
       branchName: branchName ? String(branchName) : undefined,
       branchApiKey: branchApiKey ? String(branchApiKey) : undefined,
-      labName: String(labName || 'المعمل الرئيسي'),
+      labName: String(labName || 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ'),
       macAddress: macAddress ? String(macAddress) : undefined,
       ipAddress: ipAddress ? String(ipAddress) : undefined,
       osVersion: osVersion ? String(osVersion) : undefined,
@@ -537,7 +537,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       role: req.user!.role
     });
     if (!ok) {
-      return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     await persistLabAgentsHubToCloud(true);
     return res.json({ success: true });
@@ -551,7 +551,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       role: req.user!.role
     });
     if (!ok) {
-      return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     await persistLabAgentsHubToCloud(true);
     return res.json({ success: true });
@@ -576,7 +576,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       }
     );
     if (!updated) {
-      return res.status(404).json({ success: false, error: 'الجهاز غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     await persistLabAgentsHubToCloud(true);
     return res.json({ success: true, device: updated });
@@ -590,7 +590,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       const { deviceId, deviceToken, branchApiKey, machineName, macAddress, ipAddress, osVersion, agentVersion, appRole, branchId, labName } = req.body || {};
       const cleanName = String(machineName || '').trim();
       if (!cleanName) {
-        return res.status(400).json({ success: false, error: 'اسم الجهاز مطلوب للتسجيل التلقائي.' });
+        return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ø¬Ù‡Ø§Ø² Ù…Ø·Ù„ÙˆØ¨ Ù„Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ.' });
       }
       const branchesList: any[] = Array.isArray(db.getData().branches) ? db.getData().branches : [];
       const defaultBranch = branchesList[0];
@@ -599,7 +599,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
 
       const remoteIp = String(req.socket?.remoteAddress || req.ip || '').replace(/^::ffff:/, '');
       const isPrivateLanRequest =
-        !process.env.VERCEL &&
+        !process.env.Cloud &&
         (remoteIp === '127.0.0.1' ||
           remoteIp === '::1' ||
           /^192\.168\.\d{1,3}\.\d{1,3}$/.test(remoteIp) ||
@@ -620,13 +620,13 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         agentVersion: agentVersion ? String(agentVersion) : undefined,
         appRole: normalizeDesktopAppRole(appRole),
         branchId: resolvedBranchId,
-        branchName: matchedBranch?.name || 'الفرع الرئيسي',
-        labName: labName ? String(labName) : 'المعمل الرئيسي'
+        branchName: matchedBranch?.name || 'Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
+        labName: labName ? String(labName) : 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ'
       });
       return res.json({ success: true, ...enrolled });
     } catch (err: any) {
       const code = Number(err?.statusCode) || 500;
-      return res.status(code).json({ success: false, error: err?.message || 'تعذر التسجيل التلقائي للجهاز.' });
+      return res.status(code).json({ success: false, error: err?.message || 'ØªØ¹Ø°Ø± Ø§Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ Ù„Ù„Ø¬Ù‡Ø§Ø².' });
     }
   });
 
@@ -663,16 +663,16 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     ];
     const type = String(req.body?.type || '') as LabAgentCommandType;
     if (!allowedCommands.includes(type)) {
-      return res.status(400).json({ success: false, error: 'نوع الأمر غير مدعوم.' });
+      return res.status(400).json({ success: false, error: 'Ù†ÙˆØ¹ Ø§Ù„Ø£Ù…Ø± ØºÙŠØ± Ù…Ø¯Ø¹ÙˆÙ….' });
     }
     // Block accountants & non-teaching staff from operating lab commands
     if (req.user!.role === 'accountant' || req.user!.portalRole === 'collector') {
-      return res.status(403).json({ success: false, error: '403 Forbidden: دور المحاسب مقتصر على الشؤون المالية ولا يتحكم في أجهزة المعمل.' });
+      return res.status(403).json({ success: false, error: '403 Forbidden: Ø¯ÙˆØ± Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ Ù…Ù‚ØªØµØ± Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø¤ÙˆÙ† Ø§Ù„Ù…Ø§Ù„ÙŠØ© ÙˆÙ„Ø§ ÙŠØªØ­ÙƒÙ… ÙÙŠ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„.' });
     }
     // Restrict destructive OS commands (restart/shutdown/sleep/install/update/allowed_apps) to admin/branch_manager
     const adminOnlyCommands: LabAgentCommandType[] = ['restart_pc', 'shutdown_pc', 'sleep_pc', 'install_package', 'trigger_update', 'set_allowed_apps', 'update_policy'];
     if (adminOnlyCommands.includes(type) && !['super_admin', 'admin', 'branch_manager'].includes(req.user!.role)) {
-      return res.status(403).json({ success: false, error: '403 Forbidden: هذا الأمر الحساس يتطلب صلاحية إدارة الفرع أو المدير العام.' });
+      return res.status(403).json({ success: false, error: '403 Forbidden: Ù‡Ø°Ø§ Ø§Ù„Ø£Ù…Ø± Ø§Ù„Ø­Ø³Ø§Ø³ ÙŠØªØ·Ù„Ø¨ ØµÙ„Ø§Ø­ÙŠØ© Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„ÙØ±Ø¹ Ø£Ùˆ Ø§Ù„Ù…Ø¯ÙŠØ± Ø§Ù„Ø¹Ø§Ù….' });
     }
 
     const targetDeviceId = String(req.params.deviceId || '').trim();
@@ -715,7 +715,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       const studentCode = String(dev?.currentStudentCode || '').trim().toUpperCase();
       if (studentCode) {
         if (type === 'request_screen_share') {
-          requestStudentScreenHttp(studentCode, req.user!.fullName || req.user!.username || 'المدرب');
+          requestStudentScreenHttp(studentCode, req.user!.fullName || req.user!.username || 'Ø§Ù„Ù…Ø¯Ø±Ø¨');
         } else if (type === 'notify_student' && (req.body?.payload?.message || req.body?.payload?.title)) {
           const txt = String(req.body?.payload?.message || req.body?.payload?.title).trim();
           replyToStudentHttp(studentCode, dev?.currentStudentName || studentCode, txt, dev?.branchId || 'global');
@@ -746,7 +746,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     if (!/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(macRaw)) {
       return res.status(400).json({
         success: false,
-        error: 'عنوان MAC غير متوفر أو غير صالح لهذا الجهاز. تأكد من تفعيل Wake-on-LAN في BIOS.'
+        error: 'Ø¹Ù†ÙˆØ§Ù† MAC ØºÙŠØ± Ù…ØªÙˆÙØ± Ø£Ùˆ ØºÙŠØ± ØµØ§Ù„Ø­ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø². ØªØ£ÙƒØ¯ Ù…Ù† ØªÙØ¹ÙŠÙ„ Wake-on-LAN ÙÙŠ BIOS.'
       });
     }
     const macBytes = macRaw.split(/[:-]/).map((h) => parseInt(h, 16));
@@ -779,7 +779,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       });
       return res.json({ success: true, macAddress: macRaw, deviceId: targetDeviceId });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: `تعذر إرسال حزمة Wake-on-LAN: ${err?.message || err}` });
+      return res.status(500).json({ success: false, error: `ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø­Ø²Ù…Ø© Wake-on-LAN: ${err?.message || err}` });
     }
   });
 
@@ -816,7 +816,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!deviceId || !token) {
-      return res.status(401).json({ success: false, error: '401 Unauthorized: بيانات مصادقة الجهاز مفقودة.' });
+      return res.status(401).json({ success: false, error: '401 Unauthorized: Ø¨ÙŠØ§Ù†Ø§Øª Ù…ØµØ§Ø¯Ù‚Ø© Ø§Ù„Ø¬Ù‡Ø§Ø² Ù…ÙÙ‚ÙˆØ¯Ø©.' });
     }
     // Always sync pending commands & device updates from cloud on heartbeat when cloud sync is active
     await syncLabAgentsHubFromCloud(false);
@@ -826,7 +826,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       dev = authenticateLabAgentToken(deviceId, token);
     }
     if (!dev) {
-      return res.status(401).json({ success: false, error: '401 Unauthorized: الجهاز غير مسجل أو تم إلغاء صلاحيته.' });
+      return res.status(401).json({ success: false, error: '401 Unauthorized: Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± Ù…Ø³Ø¬Ù„ Ø£Ùˆ ØªÙ… Ø¥Ù„ØºØ§Ø¡ ØµÙ„Ø§Ø­ÙŠØªÙ‡.' });
     }
     // Self-heal agents enrolled before unified cloud HMAC signing key: returning 401 once triggers
     // Nagah-Lab's built-in auto-enroll retry so it immediately receives the shared commandSigningSecret!
@@ -834,7 +834,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       return res.status(401).json({
         success: false,
         reenrollRequired: true,
-        error: '401 Key Sync Required: جاري مزامنة مفتاح الأوامر الموحد تلقائياً.'
+        error: '401 Key Sync Required: Ø¬Ø§Ø±ÙŠ Ù…Ø²Ø§Ù…Ù†Ø© Ù…ÙØªØ§Ø­ Ø§Ù„Ø£ÙˆØ§Ù…Ø± Ø§Ù„Ù…ÙˆØ­Ø¯ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹.'
       });
     }
     const result = processLabAgentHeartbeat(deviceId, req.body || {});
@@ -870,11 +870,11 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       dev = authenticateLabAgentToken(deviceId, token);
     }
     if (!dev) {
-      return res.status(401).json({ success: false, error: '401 Unauthorized: توكن الجهاز غير صالح.' });
+      return res.status(401).json({ success: false, error: '401 Unauthorized: ØªÙˆÙƒÙ† Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± ØµØ§Ù„Ø­.' });
     }
     const { commandId, nonce, status, exitCode, resultMessage, diagnostics } = req.body || {};
     if (!commandId || !['executed', 'failed', 'rejected'].includes(status)) {
-      return res.status(400).json({ success: false, error: 'معرف الأمر وحالة التنفيذ الفعلية مطلوبة.' });
+      return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„Ø£Ù…Ø± ÙˆØ­Ø§Ù„Ø© Ø§Ù„ØªÙ†ÙÙŠØ° Ø§Ù„ÙØ¹Ù„ÙŠØ© Ù…Ø·Ù„ÙˆØ¨Ø©.' });
     }
     let ackRes = acknowledgeLabCommandExecution(deviceId, String(commandId), {
       nonce: nonce ? String(nonce) : undefined,
@@ -907,7 +907,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!deviceId || !token) {
-      return res.status(401).json({ success: false, error: '401 Unauthorized: بيانات مصادقة الجهاز مفقودة.' });
+      return res.status(401).json({ success: false, error: '401 Unauthorized: Ø¨ÙŠØ§Ù†Ø§Øª Ù…ØµØ§Ø¯Ù‚Ø© Ø§Ù„Ø¬Ù‡Ø§Ø² Ù…ÙÙ‚ÙˆØ¯Ø©.' });
     }
     let dev = authenticateLabAgentToken(deviceId, token);
     if (!dev) {
@@ -915,7 +915,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       dev = authenticateLabAgentToken(deviceId, token);
     }
     if (!dev) {
-      return res.status(401).json({ success: false, error: '401 Unauthorized: توكن الجهاز غير صالح.' });
+      return res.status(401).json({ success: false, error: '401 Unauthorized: ØªÙˆÙƒÙ† Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± ØµØ§Ù„Ø­.' });
     }
     const frame = String(req.body?.frame || '');
     const isAutoPreview = Boolean(req.body?.isAutoPreview);
@@ -930,7 +930,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       { skipCloud: isAutoPreview, deviceId, isAutoPreview }
     );
     if (!preview) {
-      return res.status(400).json({ success: false, error: 'إطار الشاشة غير صالح أو يتجاوز الحجم المسموح.' });
+      return res.status(400).json({ success: false, error: 'Ø¥Ø·Ø§Ø± Ø§Ù„Ø´Ø§Ø´Ø© ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ ÙŠØªØ¬Ø§ÙˆØ² Ø§Ù„Ø­Ø¬Ù… Ø§Ù„Ù…Ø³Ù…ÙˆØ­.' });
     }
     return res.json({ success: true, relayed: true, studentCode: preview.studentCode, deviceId, isAutoPreview, updatedAt: preview.updatedAt });
   });
@@ -988,7 +988,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post('/branches/provision', requireRole(['super_admin', 'admin']), (req: AuthenticatedRequest, res: Response) => {
     const { branchId, branchName, labIds, connectionMode, localServerUrl, cloudServerUrl, allowedLanCidrs, localFolderRoot, strictBranchKeyRequired } = req.body || {};
     if (!branchName) {
-      return res.status(400).json({ success: false, error: 'اسم الفرع مطلوب للتهيئة الديناميكية.' });
+      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„ÙØ±Ø¹ Ù…Ø·Ù„ÙˆØ¨ Ù„Ù„ØªÙ‡ÙŠØ¦Ø© Ø§Ù„Ø¯ÙŠÙ†Ø§Ù…ÙŠÙƒÙŠØ©.' });
     }
     const result = provisionBranchEcosystem({
       branchId: branchId ? String(branchId) : undefined,
@@ -1037,7 +1037,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post('/remote-gateway/session', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const { branchId, branchName, labId, targetDeviceId, notes } = req.body || {};
     if (!branchId) {
-      return res.status(400).json({ success: false, error: 'معرف الفرع المستهدف مطلوب لبدء البوابة البعيدة.' });
+      return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ù…Ø³ØªÙ‡Ø¯Ù Ù…Ø·Ù„ÙˆØ¨ Ù„Ø¨Ø¯Ø¡ Ø§Ù„Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø¨Ø¹ÙŠØ¯Ø©.' });
     }
     const result = startRemoteBranchGatewaySession({
       branchId: String(branchId),
@@ -1079,7 +1079,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post('/remote-gateway/session/:sessionId/close', requireRole(['super_admin', 'admin']), (req: AuthenticatedRequest, res: Response) => {
     const closed = closeRemoteBranchGatewaySession(String(req.params.sessionId || ''));
     if (!closed) {
-      return res.status(404).json({ success: false, error: 'جلسة البوابة غير موجودة.' });
+      return res.status(404).json({ success: false, error: 'Ø¬Ù„Ø³Ø© Ø§Ù„Ø¨ÙˆØ§Ø¨Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©.' });
     }
     return res.json({ success: true, session: closed });
   });
@@ -1093,10 +1093,10 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const courses = Array.isArray(d.courses) ? d.courses : [];
     const branches = Array.isArray(d.branches) ? d.branches : [];
     const daysMap: Record<string, number> = {
-      'الأحد': 0, 'الاحد': 0, 'الإثنين': 1, 'الاثنين': 1, 'الثلاثاء': 2,
-      'الأربعاء': 3, 'الاربعاء': 3, 'الخميس': 4, 'الجمعة': 5, 'الجمعه': 5, 'السبت': 6
+      'Ø§Ù„Ø£Ø­Ø¯': 0, 'Ø§Ù„Ø§Ø­Ø¯': 0, 'Ø§Ù„Ø¥Ø«Ù†ÙŠÙ†': 1, 'Ø§Ù„Ø§Ø«Ù†ÙŠÙ†': 1, 'Ø§Ù„Ø«Ù„Ø§Ø«Ø§Ø¡': 2,
+      'Ø§Ù„Ø£Ø±Ø¨Ø¹Ø§Ø¡': 3, 'Ø§Ù„Ø§Ø±Ø¨Ø¹Ø§Ø¡': 3, 'Ø§Ù„Ø®Ù…ÙŠØ³': 4, 'Ø§Ù„Ø¬Ù…Ø¹Ø©': 5, 'Ø§Ù„Ø¬Ù…Ø¹Ù‡': 5, 'Ø§Ù„Ø³Ø¨Øª': 6
     };
-    const arabicDayNames = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const arabicDayNames = ['Ø§Ù„Ø£Ø­Ø¯', 'Ø§Ù„Ø¥Ø«Ù†ÙŠÙ†', 'Ø§Ù„Ø«Ù„Ø§Ø«Ø§Ø¡', 'Ø§Ù„Ø£Ø±Ø¨Ø¹Ø§Ø¡', 'Ø§Ù„Ø®Ù…ÙŠØ³', 'Ø§Ù„Ø¬Ù…Ø¹Ø©', 'Ø§Ù„Ø³Ø¨Øª'];
     const now = new Date();
     const currentDayIndex = now.getDay();
     const currentDayName = arabicDayNames[currentDayIndex];
@@ -1111,8 +1111,8 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const scored = scopedGroups.map((g: any) => {
       const gDays: string[] = Array.isArray(g.days) && g.days.length > 0 ? g.days : Array.isArray(g.scheduleDays) ? g.scheduleDays : [];
       const isToday = gDays.some((day) => {
-        const clean = String(day || '').trim().replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه');
-        const todayClean = currentDayName.replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه');
+        const clean = String(day || '').trim().replace(/[Ø¥Ø£Ø¢]/g, 'Ø§').replace(/Ø©/g, 'Ù‡');
+        const todayClean = currentDayName.replace(/[Ø¥Ø£Ø¢]/g, 'Ø§').replace(/Ø©/g, 'Ù‡');
         return clean === todayClean || daysMap[String(day || '').trim()] === currentDayIndex;
       });
       let startM = 16 * 60;
@@ -1286,7 +1286,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       });
       return res.json({ success: true, quickUnlock: result });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'تعذر تحديث كود الفتح السريع الدائم.' });
+      return res.status(500).json({ success: false, error: err?.message || 'ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ« ÙƒÙˆØ¯ Ø§Ù„ÙØªØ­ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø§Ù„Ø¯Ø§Ø¦Ù….' });
     }
   });
 
@@ -1308,7 +1308,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         mode,
         branchId,
         reason: typeof b.reason === 'string' ? b.reason : undefined,
-        actorName: req.user?.fullName || req.user?.username || 'الإدارة'
+        actorName: req.user?.fullName || req.user?.username || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©'
       });
 
       const summary = listLabAgentsSummary(branchId);
@@ -1320,10 +1320,10 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           type: active ? 'unlock_session' : (relockNow ? 'lock_session' : 'unlock_session'),
           payload: active
             ? { lockPause, source: 'admin_lock_pause' }
-            : { lockOs: false, lockPause, relockNow, reason: 'تم إعادة تفعيل قفل المعمل من الإدارة' },
+            : { lockOs: false, lockPause, relockNow, reason: 'ØªÙ… Ø¥Ø¹Ø§Ø¯Ø© ØªÙØ¹ÙŠÙ„ Ù‚ÙÙ„ Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…Ù† Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©' },
           actor: {
             id: req.user!.id,
-            name: req.user!.fullName || req.user!.username || 'الإدارة',
+            name: req.user!.fullName || req.user!.username || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©',
             role: req.user!.role
           }
         });
@@ -1334,7 +1334,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         action: active ? 'lab_lock_paused' : 'lab_lock_resumed',
         branchId,
         actorId: req.user!.id,
-        actorName: req.user!.fullName || req.user!.username || 'الإدارة',
+        actorName: req.user!.fullName || req.user!.username || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©',
         actorRole: req.user!.role,
         status: 'ok',
         details: active
@@ -1344,7 +1344,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
 
       return res.json({ success: true, lockPause, dispatchedCount });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'تعذر تحديث حالة إيقاف القفل.' });
+      return res.status(500).json({ success: false, error: err?.message || 'ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ« Ø­Ø§Ù„Ø© Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ù‚ÙÙ„.' });
     }
   });
 
@@ -1366,15 +1366,15 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     try {
       const normalizeDigits = (val: string) =>
         String(val || '')
-          .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-          .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+          .replace(/[Ù -Ù©]/g, (d) => String('Ù Ù¡Ù¢Ù£Ù¤Ù¥Ù¦Ù§Ù¨Ù©'.indexOf(d)))
+          .replace(/[Û°-Û¹]/g, (d) => String('Û°Û±Û²Û³Û´ÛµÛ¶Û·Û¸Û¹'.indexOf(d)))
           .trim();
 
       const rawCode = normalizeDigits(req.body?.code || '');
       const rawPassword = normalizeDigits(req.body?.password || '');
       const deviceId = String(req.body?.deviceId || 'WIN-LAB').trim();
       if (!rawCode) {
-        return res.status(400).json({ success: false, error: 'أدخل كود الطالب أو كود الزيارة أولاً.' });
+        return res.status(400).json({ success: false, error: 'Ø£Ø¯Ø®Ù„ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ ÙƒÙˆØ¯ Ø§Ù„Ø²ÙŠØ§Ø±Ø© Ø£ÙˆÙ„Ø§Ù‹.' });
       }
 
       const syncUnlockedSession = async (session: {
@@ -1451,14 +1451,14 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         }
       };
 
-      // 1. Silent Admin Override ("admin" + real admin passcode or admin user password — zero visible hints)
+      // 1. Silent Admin Override ("admin" + real admin passcode or admin user password â€” zero visible hints)
       if (rawCode.toLowerCase() === 'admin') {
         if (!rawPassword) {
           return res.status(200).json({
             success: false,
             requiresPassword: true,
             unlockRole: 'admin',
-            message: 'أدخل كلمة المرور للمتابعة.'
+            message: 'Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ù„Ù„Ù…ØªØ§Ø¨Ø¹Ø©.'
           });
         }
         const settings: any = db.getData().settings || {};
@@ -1479,25 +1479,25 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           }
         }
         if (!passcodeMatch && !userMatch) {
-          return res.status(401).json({ success: false, error: 'كلمة المرور غير صحيحة.' });
+          return res.status(401).json({ success: false, error: 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ØºÙŠØ± ØµØ­ÙŠØ­Ø©.' });
         }
         appendLabAudit({
           action: 'lab_device_admin_unlock',
           branchId: 'all',
           actorId: 'admin',
-          actorName: 'الإدارة (فتح جهاز معمل)',
+          actorName: 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© (ÙØªØ­ Ø¬Ù‡Ø§Ø² Ù…Ø¹Ù…Ù„)',
           actorRole: 'admin',
           status: 'ok',
           details: `Admin unlocked lab device ${deviceId}`
         });
-        touchLabAgentSession(deviceId, { studentCode: null, studentName: 'الإدارة', sessionActive: true });
+        touchLabAgentSession(deviceId, { studentCode: null, studentName: 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©', sessionActive: true });
         return res.json({
           success: true,
           unlocked: true,
           unlockRole: 'admin',
           desktopMode: 'admin',
           hideBubbleDefault: true,
-          displayName: 'الإدارة',
+          displayName: 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©',
           allowDesktopFree: true,
           allowSettings: true,
           lockPause: getLabLockPauseState('all')
@@ -1519,7 +1519,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         );
         await syncUnlockedSession({
           studentCode: matchedCode,
-          studentName: isMaint ? 'وضع الصيانة' : isTest ? 'اختبار المعمل' : 'زائر / ضيف',
+          studentName: isMaint ? 'ÙˆØ¶Ø¹ Ø§Ù„ØµÙŠØ§Ù†Ø©' : isTest ? 'Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ù…Ø¹Ù…Ù„' : 'Ø²Ø§Ø¦Ø± / Ø¶ÙŠÙ',
           branchId: 'all'
         });
         return res.json({
@@ -1529,7 +1529,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           desktopMode: isMaint ? 'maintenance' : isTest ? 'test' : 'lab',
           hideBubbleDefault: isMaint,
           code: matchedCode,
-          displayName: isMaint ? 'وضع الصيانة (سطح مكتب كامل)' : isTest ? 'وضع اختبار المعمل' : 'زائر المعمل',
+          displayName: isMaint ? 'ÙˆØ¶Ø¹ Ø§Ù„ØµÙŠØ§Ù†Ø© (Ø³Ø·Ø­ Ù…ÙƒØªØ¨ ÙƒØ§Ù…Ù„)' : isTest ? 'ÙˆØ¶Ø¹ Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ù…Ø¹Ù…Ù„' : 'Ø²Ø§Ø¦Ø± Ø§Ù„Ù…Ø¹Ù…Ù„',
           allowDesktopFree: true,
           allowSettings: false
         });
@@ -1540,9 +1540,9 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       if (tempPreview) {
         const tempCheck = verifyTemporaryAccessCode(rawCode, { deviceId });
         if (!tempCheck.valid || !tempCheck.account) {
-          return res.status(403).json({ success: false, error: tempCheck.reason || 'كود الزيارة غير صالح حالياً.' });
+          return res.status(403).json({ success: false, error: tempCheck.reason || 'ÙƒÙˆØ¯ Ø§Ù„Ø²ÙŠØ§Ø±Ø© ØºÙŠØ± ØµØ§Ù„Ø­ Ø­Ø§Ù„ÙŠØ§Ù‹.' });
         }
-        const displayName = tempCheck.account.visitorName || tempCheck.account.label || 'ضيف المعمل';
+        const displayName = tempCheck.account.visitorName || tempCheck.account.label || 'Ø¶ÙŠÙ Ø§Ù„Ù…Ø¹Ù…Ù„';
         await syncUnlockedSession({
           studentId: tempCheck.account.id,
           studentCode: tempCheck.account.code,
@@ -1571,10 +1571,10 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       const qDigits = cleanQ.replace(/\D/g, '');
       const qPrefixRaw = cleanQ.replace(/[0-9]/g, '');
       const normArPrefix = (p: string) => {
-        if (p === 'أ' || p === 'ا' || p === 'إ' || p === 'آ') return 'a';
-        if (p === 'ب') return 'b';
-        if (p === 'ج') return 'c';
-        if (p === 'د') return 'd';
+        if (p === 'Ø£' || p === 'Ø§' || p === 'Ø¥' || p === 'Ø¢') return 'a';
+        if (p === 'Ø¨') return 'b';
+        if (p === 'Ø¬') return 'c';
+        if (p === 'Ø¯') return 'd';
         return p;
       };
       const qPrefix = normArPrefix(qPrefixRaw);
@@ -1650,7 +1650,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         });
       }
 
-      // 5. Trainer Local Lab Unlock (e.g. DR01 / TR01) — code-only when enabled, strictly NO admin rights or portal token
+      // 5. Trainer Local Lab Unlock (e.g. DR01 / TR01) â€” code-only when enabled, strictly NO admin rights or portal token
       const trainers = await TrainerRepo.getAll().catch(() => []);
       const matchedTrainer = (trainers || []).find(
         (tr: any) => tr && String(tr.code || '').trim().toUpperCase() === rawCode.toUpperCase()
@@ -1663,7 +1663,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
             success: false,
             requiresPassword: true,
             unlockRole: 'trainer',
-            message: `أدخل كلمة مرور المدرب (${matchedTrainer.name}) للمتابعة.`
+            message: `Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø§Ù„Ù…Ø¯Ø±Ø¨ (${matchedTrainer.name}) Ù„Ù„Ù…ØªØ§Ø¨Ø¹Ø©.`
           });
         }
         if (rawPassword || !codeOnlyAllowed) {
@@ -1678,21 +1678,21 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
                   String(matchedTrainer.phone).replace(/\D/g, '') === rawPassword.replace(/\D/g, '')
               );
           if (!okPwd) {
-            return res.status(401).json({ success: false, error: 'كلمة المرور غير صحيحة.' });
+            return res.status(401).json({ success: false, error: 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ØºÙŠØ± ØµØ­ÙŠØ­Ø©.' });
           }
         }
         appendLabAudit({
           action: 'lab_device_trainer_unlock',
           branchId: (matchedTrainer as any).branchId || 'all',
           actorId: String(matchedTrainer.id || matchedTrainer.code || 'trainer'),
-          actorName: String(matchedTrainer.name || 'مدرب'),
+          actorName: String(matchedTrainer.name || 'Ù…Ø¯Ø±Ø¨'),
           actorRole: 'trainer',
           status: 'ok',
           details: `Trainer ${String(matchedTrainer.code || '').toUpperCase()} unlocked lab device ${deviceId} (codeOnly=${!rawPassword})`
         });
         touchLabAgentSession(deviceId, {
           studentCode: String(matchedTrainer.code || '').toUpperCase(),
-          studentName: `المدرب: ${matchedTrainer.name || ''}`,
+          studentName: `Ø§Ù„Ù…Ø¯Ø±Ø¨: ${matchedTrainer.name || ''}`,
           sessionActive: true
         });
         return res.json({
@@ -1702,7 +1702,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           desktopMode: 'trainer',
           hideBubbleDefault: false,
           code: String(matchedTrainer.code || '').toUpperCase(),
-          displayName: String(matchedTrainer.name || 'مدرب'),
+          displayName: String(matchedTrainer.name || 'Ù…Ø¯Ø±Ø¨'),
           allowDesktopFree: true,
           allowSettings: false
         });
@@ -1710,17 +1710,17 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
 
       return res.status(403).json({
         success: false,
-        error: 'الكود غير صحيح أو غير مسجل — تأكد من كود الطالب أو اطلب كود الزيارة من المدرب.'
+        error: 'Ø§Ù„ÙƒÙˆØ¯ ØºÙŠØ± ØµØ­ÙŠØ­ Ø£Ùˆ ØºÙŠØ± Ù…Ø³Ø¬Ù„ â€” ØªØ£ÙƒØ¯ Ù…Ù† ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø§Ø·Ù„Ø¨ ÙƒÙˆØ¯ Ø§Ù„Ø²ÙŠØ§Ø±Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨.'
       });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'تعذر التحقق من الكود حالياً.' });
+      return res.status(500).json({ success: false, error: err?.message || 'ØªØ¹Ø°Ø± Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø§Ù„ÙƒÙˆØ¯ Ø­Ø§Ù„ÙŠØ§Ù‹.' });
     }
   });
 
   apiRouter.put(['/test-access/:idOrCode', '/temp-access/:idOrCode'], requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
     const updated = updateTemporaryAccessAccount(String(req.params.idOrCode || ''), req.body || {});
     if (!updated) {
-      return res.status(404).json({ success: false, error: 'التصريح المؤقت غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     return res.json({ success: true, account: updated });
   });
@@ -1728,11 +1728,11 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post(['/test-access/:idOrCode/toggle', '/temp-access/:idOrCode/toggle'], requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
     const targetStatus = req.body?.status;
     if (!['active', 'disabled', 'revoked'].includes(targetStatus)) {
-      return res.status(400).json({ success: false, error: 'الحالة المطلوبة يجب أن تكون active أو disabled أو revoked.' });
+      return res.status(400).json({ success: false, error: 'Ø§Ù„Ø­Ø§Ù„Ø© Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© ÙŠØ¬Ø¨ Ø£Ù† ØªÙƒÙˆÙ† active Ø£Ùˆ disabled Ø£Ùˆ revoked.' });
     }
     const updated = toggleTemporaryAccessStatus(String(req.params.idOrCode || ''), targetStatus);
     if (!updated) {
-      return res.status(404).json({ success: false, error: 'التصريح المؤقت غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     appendLabAudit({
       action: `temp_access_status_${targetStatus}`,
@@ -1753,19 +1753,19 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       name: req.user!.fullName || req.user!.username
     });
     if (!updated) {
-      return res.status(404).json({ success: false, error: 'التصريح المؤقت غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     return res.json({ success: true, account: updated });
   });
 
-  // Promote temporary guest pass to a permanent registered student (كود ثابت)
+  // Promote temporary guest pass to a permanent registered student (ÙƒÙˆØ¯ Ø«Ø§Ø¨Øª)
   apiRouter.post(['/test-access/:idOrCode/promote-student', '/temp-access/:idOrCode/promote-student'], requireRole(['super_admin', 'admin', 'branch_manager']), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const needle = String(req.params.idOrCode || '').trim();
       const tempList = listTestAccessAccounts().accounts;
       const tempAcc = tempList.find((a) => a.id.toUpperCase() === needle.toUpperCase() || a.code.toUpperCase() === needle.toUpperCase());
       if (!tempAcc) {
-        return res.status(404).json({ success: false, error: 'التصريح المؤقت غير موجود.' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
       }
       if (tempAcc.linkedStudentId || tempAcc.status === 'promoted') {
         const allTrainees = await TraineeRepo.getAll();
@@ -1782,7 +1782,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       const b = req.body || {};
       const fullName = String(b.fullName || tempAcc.visitorName || '').trim();
       if (!fullName) {
-        return res.status(400).json({ success: false, error: 'يجب تسجيل اسم الطالب قبل ترقيته لكود دائم.' });
+        return res.status(400).json({ success: false, error: 'ÙŠØ¬Ø¨ ØªØ³Ø¬ÙŠÙ„ Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨ Ù‚Ø¨Ù„ ØªØ±Ù‚ÙŠØªÙ‡ Ù„ÙƒÙˆØ¯ Ø¯Ø§Ø¦Ù….' });
       }
       const phone = String(b.phone || tempAcc.visitorPhone || '').trim();
       const branchId = String(b.branchId || tempAcc.branchId || 'branch-1');
@@ -1809,8 +1809,8 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       const traineeId = `trainee-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const today = new Date().toISOString().split('T')[0];
       const ARABIC_MONTHS_MAP: Record<number, string> = {
-        1: 'يناير', 2: 'فبراير', 3: 'مارس', 4: 'أبريل', 5: 'مايو', 6: 'يونيو',
-        7: 'يوليو', 8: 'أغسطس', 9: 'سبتمبر', 10: 'أكتوبر', 11: 'نوفمبر', 12: 'ديسمبر'
+        1: 'ÙŠÙ†Ø§ÙŠØ±', 2: 'ÙØ¨Ø±Ø§ÙŠØ±', 3: 'Ù…Ø§Ø±Ø³', 4: 'Ø£Ø¨Ø±ÙŠÙ„', 5: 'Ù…Ø§ÙŠÙˆ', 6: 'ÙŠÙˆÙ†ÙŠÙˆ',
+        7: 'ÙŠÙˆÙ„ÙŠÙˆ', 8: 'Ø£ØºØ³Ø·Ø³', 9: 'Ø³Ø¨ØªÙ…Ø¨Ø±', 10: 'Ø£ÙƒØªÙˆØ¨Ø±', 11: 'Ù†ÙˆÙÙ…Ø¨Ø±', 12: 'Ø¯ÙŠØ³Ù…Ø¨Ø±'
       };
       const startBillingMonth = `${ARABIC_MONTHS_MAP[new Date().getMonth() + 1]} ${new Date().getFullYear()}`;
       const feeAmount = Number(courseObj?.price || courseObj?.feeAmount || 0) || 0;
@@ -1856,7 +1856,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
           courseId: courseId || '',
           traineeId: created.id,
           status: 'present',
-          notes: `حضور مُرحّل تلقائياً من كود الدخول المؤقت (${tempAcc.code})`
+          notes: `Ø­Ø¶ÙˆØ± Ù…ÙØ±Ø­Ù‘Ù„ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ù…Ù† ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª (${tempAcc.code})`
         };
         if (!Array.isArray(d.attendance)) d.attendance = [];
         d.attendance.push(attRec);
@@ -1867,11 +1867,11 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       db.logAudit({
         userId: req.user!.id,
         userName: req.user!.fullName || req.user!.username,
-        action: 'ترقية دخول مؤقت إلى طالب دائم',
-        entity: 'المتدربون',
+        action: 'ØªØ±Ù‚ÙŠØ© Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª Ø¥Ù„Ù‰ Ø·Ø§Ù„Ø¨ Ø¯Ø§Ø¦Ù…',
+        entity: 'Ø§Ù„Ù…ØªØ¯Ø±Ø¨ÙˆÙ†',
         entityId: created.id,
         branchId,
-        details: `تم تحويل الكود المؤقت [${tempAcc.code}] إلى متدرب دائم (${fullName}) بكود ثابت [${permanentCode}]`
+        details: `ØªÙ… ØªØ­ÙˆÙŠÙ„ Ø§Ù„ÙƒÙˆØ¯ Ø§Ù„Ù…Ø¤Ù‚Øª [${tempAcc.code}] Ø¥Ù„Ù‰ Ù…ØªØ¯Ø±Ø¨ Ø¯Ø§Ø¦Ù… (${fullName}) Ø¨ÙƒÙˆØ¯ Ø«Ø§Ø¨Øª [${permanentCode}]`
       } as any);
       await db.saveLocalOnly();
 
@@ -1892,14 +1892,14 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         account: updatedAcc
       });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || 'تعذر ترقية الطالب لكود دائم' });
+      return res.status(500).json({ success: false, error: err?.message || 'ØªØ¹Ø°Ø± ØªØ±Ù‚ÙŠØ© Ø§Ù„Ø·Ø§Ù„Ø¨ Ù„ÙƒÙˆØ¯ Ø¯Ø§Ø¦Ù…' });
     }
   });
 
   apiRouter.delete(['/test-access/:idOrCode', '/temp-access/:idOrCode'], requireRole(['super_admin', 'admin', 'branch_manager']), (req: AuthenticatedRequest, res: Response) => {
     const revoked = revokeTestAccessAccount(String(req.params.idOrCode || ''));
     if (!revoked) {
-      return res.status(404).json({ success: false, error: 'حساب الدخول المؤقت غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø­Ø³Ø§Ø¨ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     return res.json({ success: true, account: revoked });
   });
@@ -1909,35 +1909,35 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const b = req.body || {};
     const rawInput = String(b.code || b.codeOrPhone || '').trim();
     if (!rawInput) {
-      return res.status(400).json({ success: false, error: 'أدخل كود الدخول المؤقت أو رقم الهاتف.' });
+      return res.status(400).json({ success: false, error: 'Ø£Ø¯Ø®Ù„ ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ.' });
     }
     let lookupCode = rawInput;
     if (!isTempCodeSyntax(rawInput)) {
       const byPhone = findActiveTempAccessByPhone(rawInput);
       if (!byPhone) {
-        return res.status(400).json({ success: false, error: 'الكود أو رقم الهاتف غير مرتبط بتصريح دخول مؤقت نشط.' });
+        return res.status(400).json({ success: false, error: 'Ø§Ù„ÙƒÙˆØ¯ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ ØºÙŠØ± Ù…Ø±ØªØ¨Ø· Ø¨ØªØµØ±ÙŠØ­ Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª Ù†Ø´Ø·.' });
       }
       lookupCode = byPhone.code;
     }
 
     const preview = getTempAccessAccountByCode(lookupCode);
     if (!preview) {
-      return res.status(404).json({ success: false, error: 'كود الدخول المؤقت غير موجود.' });
+      return res.status(404).json({ success: false, error: 'ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     if (preview.status === 'paused' || preview.status === 'revoked') {
-      return res.status(403).json({ success: false, error: 'هذا التصريح المؤقت موقوف حالياً من الإدارة.' });
+      return res.status(403).json({ success: false, error: 'Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª Ù…ÙˆÙ‚ÙˆÙ Ø­Ø§Ù„ÙŠØ§Ù‹ Ù…Ù† Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©.' });
     }
     if (preview.approvalStatus === 'pending' || preview.status === 'pending_approval') {
-      return res.status(403).json({ success: false, error: 'هذا التصريح بانتظار موافقة الإدارة قبل استخدامه.' });
+      return res.status(403).json({ success: false, error: 'Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ù…ÙˆØ§ÙÙ‚Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ù‚Ø¨Ù„ Ø§Ø³ØªØ®Ø¯Ø§Ù…Ù‡.' });
     }
     if (preview.approvalStatus === 'rejected') {
-      return res.status(403).json({ success: false, error: 'تم رفض طلب التصريح المؤقت.' });
+      return res.status(403).json({ success: false, error: 'ØªÙ… Ø±ÙØ¶ Ø·Ù„Ø¨ Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª.' });
     }
     if (preview.status === 'expired' || new Date(preview.expiresAt).getTime() <= Date.now()) {
-      return res.status(403).json({ success: false, error: 'انتهت صلاحية التصريح المؤقت.' });
+      return res.status(403).json({ success: false, error: 'Ø§Ù†ØªÙ‡Øª ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª.' });
     }
     if (preview.maxUses && Number(preview.usageCount || 0) >= Number(preview.maxUses)) {
-      return res.status(403).json({ success: false, error: 'تم استنفاد عدد مرات استخدام هذا التصريح المؤقت.' });
+      return res.status(403).json({ success: false, error: 'ØªÙ… Ø§Ø³ØªÙ†ÙØ§Ø¯ Ø¹Ø¯Ø¯ Ù…Ø±Ø§Øª Ø§Ø³ØªØ®Ø¯Ø§Ù… Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª.' });
     }
     if ((preview.roleType === 'student' || preview.roleType === 'temp_lab_user') && !preview.visitorName && !String(b.visitorName || '').trim()) {
       return res.json({
@@ -1947,7 +1947,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
         groupName: preview.groupName || '',
         branchName: preview.branchName || '',
         lectureTitle: preview.lectureTitle || '',
-        message: 'أدخل اسمك ورقم هاتفك لتسجيل الحضور'
+        message: 'Ø£Ø¯Ø®Ù„ Ø§Ø³Ù…Ùƒ ÙˆØ±Ù‚Ù… Ù‡Ø§ØªÙÙƒ Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø­Ø¶ÙˆØ±'
       });
     }
 
@@ -1966,7 +1966,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       visitorPhone: b.visitorPhone ? String(b.visitorPhone) : undefined
     });
     if (!check.valid || !check.account) {
-      return res.status(403).json({ success: false, error: check.reason || 'تعذر التحقق من التصريح المؤقت.' });
+      return res.status(403).json({ success: false, error: check.reason || 'ØªØ¹Ø°Ø± Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª.' });
     }
     const acc = check.account;
     const mappedRole =
@@ -2013,7 +2013,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       trainerId: acc.roleType === 'trainer' || acc.roleType === 'accountant' ? acc.id : undefined,
       traineeId: acc.roleType === 'student' || acc.roleType === 'temp_lab_user' ? acc.id : undefined,
       allowedTraineeIds: [acc.id],
-      fullName: acc.visitorName ? `${acc.visitorName} (دخول مؤقت)` : `${acc.label}`
+      fullName: acc.visitorName ? `${acc.visitorName} (Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª)` : `${acc.label}`
     });
 
     return res.json({
@@ -2028,11 +2028,11 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post('/temp-access/checkout', (req: Request, res: Response) => {
     const code = String(req.body?.code || req.body?.idOrCode || '').trim();
     if (!code) {
-      return res.status(400).json({ success: false, error: 'كود التصريح مطلوب لتسجيل الخروج.' });
+      return res.status(400).json({ success: false, error: 'ÙƒÙˆØ¯ Ø§Ù„ØªØµØ±ÙŠØ­ Ù…Ø·Ù„ÙˆØ¨ Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬.' });
     }
     const updated = checkoutTemporaryAccessSession(code, req.body?.deviceId ? String(req.body.deviceId) : undefined);
     if (!updated) {
-      return res.status(404).json({ success: false, error: 'التصريح غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„ØªØµØ±ÙŠØ­ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     recordSandboxActivity(
       updated.code,
@@ -2047,7 +2047,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post(['/test-access/sandbox-activity', '/temp-access/sandbox-activity'], requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const { testAccessCode, branchId, action, details, roleType, passMode } = req.body || {};
     if (!testAccessCode) {
-      return res.status(400).json({ success: false, error: 'testAccessCode مطلوب.' });
+      return res.status(400).json({ success: false, error: 'testAccessCode Ù…Ø·Ù„ÙˆØ¨.' });
     }
     recordSandboxActivity(
       String(testAccessCode),
@@ -2066,7 +2066,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     const body = req.body || {};
     const idempotencyKey = String(req.headers['x-idempotency-key'] || body.idempotencyKey || '');
     if (!idempotencyKey || !body.entityType) {
-      return res.status(400).json({ success: false, error: 'idempotencyKey و entityType مطلوبان للمزامنة الآمنة.' });
+      return res.status(400).json({ success: false, error: 'idempotencyKey Ùˆ entityType Ù…Ø·Ù„ÙˆØ¨Ø§Ù† Ù„Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø¢Ù…Ù†Ø©.' });
     }
     const record = reconcileEntitySync({
       operationId: body.operationId,
@@ -2093,14 +2093,14 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post('/sync/conflicts/:operationId/resolve', requireRole(['super_admin', 'admin', 'branch_manager', 'accountant']), (req: AuthenticatedRequest, res: Response) => {
     const choice = req.body?.choice;
     if (!['keep_existing', 'accept_incoming', 'keep_both'].includes(choice)) {
-      return res.status(400).json({ success: false, error: 'خيار فض التعارض غير صالح.' });
+      return res.status(400).json({ success: false, error: 'Ø®ÙŠØ§Ø± ÙØ¶ Ø§Ù„ØªØ¹Ø§Ø±Ø¶ ØºÙŠØ± ØµØ§Ù„Ø­.' });
     }
     const resolved = resolveSyncConflictRecord(String(req.params.operationId || ''), choice, {
       id: req.user!.id,
       name: req.user!.fullName || req.user!.username
     });
     if (!resolved) {
-      return res.status(404).json({ success: false, error: 'التعارض غير موجود.' });
+      return res.status(404).json({ success: false, error: 'Ø§Ù„ØªØ¹Ø§Ø±Ø¶ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' });
     }
     return res.json({ success: true, record: resolved });
   });
@@ -2108,7 +2108,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
   apiRouter.post('/lab/submissions', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const b = req.body || {};
     if (!b.studentCode || !b.fileName || !b.localPath) {
-      return res.status(400).json({ success: false, error: 'كود الطالب واسم الملف والمسار المحلي مطلوبة لحفظ التسليم.' });
+      return res.status(400).json({ success: false, error: 'ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØ§Ø³Ù… Ø§Ù„Ù…Ù„Ù ÙˆØ§Ù„Ù…Ø³Ø§Ø± Ø§Ù„Ù…Ø­Ù„ÙŠ Ù…Ø·Ù„ÙˆØ¨Ø© Ù„Ø­ÙØ¸ Ø§Ù„ØªØ³Ù„ÙŠÙ….' });
     }
     const isLanOnly = b.origin === 'LOCAL' || b.origin === 'LAB';
     // LAN local transfers do NOT consume cloud Firestore quota!
@@ -2131,9 +2131,9 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       studentCode: String(b.studentCode).toUpperCase(),
       studentName: String(b.studentName || req.user?.fullName || b.studentCode),
       courseId: b.courseId,
-      courseName: String(b.courseName || 'دورة تدريبية'),
+      courseName: String(b.courseName || 'Ø¯ÙˆØ±Ø© ØªØ¯Ø±ÙŠØ¨ÙŠØ©'),
       groupId: b.groupId,
-      groupName: String(b.groupName || 'المجموعة'),
+      groupName: String(b.groupName || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©'),
       branchId: String(b.branchId || req.user?.branchId || 'branch-1'),
       deviceId: String(b.deviceId || 'LOCAL-PC'),
       origin: b.origin || 'LAB',
@@ -2205,7 +2205,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       return res.status(403).json({
         success: false,
         allowed: false,
-        error: `403 Forbidden: دورك الحالي (${isCollectorOrAccountant ? 'محاسب' : userRole}) غير مصرح له بالدخول عبر تطبيق (${canonicalRequested}).`
+        error: `403 Forbidden: Ø¯ÙˆØ±Ùƒ Ø§Ù„Ø­Ø§Ù„ÙŠ (${isCollectorOrAccountant ? 'Ù…Ø­Ø§Ø³Ø¨' : userRole}) ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ù‡ Ø¨Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø¹Ø¨Ø± ØªØ·Ø¨ÙŠÙ‚ (${canonicalRequested}).`
       });
     }
     return res.json({
@@ -2215,14 +2215,14 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       portalMode: isDualPortal ? 'dual' : isCollectorOrAccountant ? 'accountant' : isTrainerOnly ? 'trainer' : userRole,
       allowedTrModes,
       displayRoleAr: isDualPortal
-        ? 'مدرب + محاسب (صلاحية مزدوجة)'
+        ? 'Ù…Ø¯Ø±Ø¨ + Ù…Ø­Ø§Ø³Ø¨ (ØµÙ„Ø§Ø­ÙŠØ© Ù…Ø²Ø¯ÙˆØ¬Ø©)'
         : isCollectorOrAccountant
-        ? 'محاسب'
+        ? 'Ù…Ø­Ø§Ø³Ø¨'
         : userRole === 'trainer'
-        ? 'مدرب'
+        ? 'Ù…Ø¯Ø±Ø¨'
         : userRole === 'student'
-        ? 'طالب'
-        : 'إدارة',
+        ? 'Ø·Ø§Ù„Ø¨'
+        : 'Ø¥Ø¯Ø§Ø±Ø©',
       user: req.user
     });
   });

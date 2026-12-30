@@ -1,4 +1,4 @@
-import { cloudDb } from './cloudDatabase';
+﻿import { cloudDb } from './cloudDatabase';
 import { offlineSyncQueue } from './offlineSyncQueue';
 import {
   User,
@@ -42,7 +42,7 @@ const isRetiredEphemeralHost = (val: string) => {
     lower.includes('ais-dev-') ||
     lower.includes('ais-pre-') ||
     lower.includes('7wkppak7c63am6ebvulppu') ||
-    lower.includes('nagah-ms.vercel.app')
+    lower.includes('nagah-ms.Cloud.app')
   );
 };
 
@@ -60,7 +60,7 @@ const getApiBaseUrl = () => {
     if (isPrivateLan || proto === 'http:' || proto === 'https:') {
       const rawEnv = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL;
       const cleanEnv = typeof rawEnv === 'string' ? rawEnv.trim() : '';
-      if (!cleanEnv || cleanEnv.startsWith('/') || isPrivateLan || host.includes('vercel.app') || host.includes('netlify.app') || isRetiredEphemeralHost(cleanEnv)) {
+      if (!cleanEnv || cleanEnv.startsWith('/') || isPrivateLan || host.includes('Cloud.app') || host.includes('netlify.app') || isRetiredEphemeralHost(cleanEnv)) {
         return '/api';
       }
     }
@@ -179,7 +179,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
         window.dispatchEvent(new CustomEvent('nagah_auth_expired'));
       }
 
-      let errMsg = 'حدث خطأ في الاتصال بالخادم';
+      let errMsg = 'Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù…';
       if (isJson) {
         try {
           const errJson = await response.json();
@@ -194,8 +194,8 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
           }
         } catch {}
       }
-      if (errMsg === 'حدث خطأ في الاتصال بالخادم') {
-        errMsg = `خطأ ${response.status}: ${response.statusText}`;
+      if (errMsg === 'Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù…') {
+        errMsg = `Ø®Ø·Ø£ ${response.status}: ${response.statusText}`;
       }
 
       const isVercelPaused =
@@ -206,7 +206,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
         window.dispatchEvent(new CustomEvent('nagah-external-host-paused', { detail: { endpoint, status: response.status } }));
       }
 
-      // If Rate Exceeded / 429 / Resource Exhausted / Vercel Paused, queue locally and return optimistic success
+      // If Rate Exceeded / 429 / Resource Exhausted / Cloud Paused, queue locally and return optimistic success
       const isRateLimit = isVercelPaused || response.status === 429 || /rate exceeded|resource exhausted|quota/i.test(errMsg);
       if (isRateLimit && options.method && options.method !== 'GET') {
         try {
@@ -218,8 +218,8 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
             queuedOffline: true,
             externalPaused: isVercelPaused,
             message: isVercelPaused
-              ? 'الاستضافة الخارجية متوقفة مؤقتاً — تم الحفظ محلياً في syncOutbox وسيتم الرفع تلقائياً عند العودة.'
-              : 'تم حفظ العملية محلياً وتتم جدولتها للمزامنة التدريجية.'
+              ? 'Ø§Ù„Ø§Ø³ØªØ¶Ø§ÙØ© Ø§Ù„Ø®Ø§Ø±Ø¬ÙŠØ© Ù…ØªÙˆÙ‚ÙØ© Ù…Ø¤Ù‚ØªØ§Ù‹ â€” ØªÙ… Ø§Ù„Ø­ÙØ¸ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙÙŠ syncOutbox ÙˆØ³ÙŠØªÙ… Ø§Ù„Ø±ÙØ¹ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¹Ù†Ø¯ Ø§Ù„Ø¹ÙˆØ¯Ø©.'
+              : 'ØªÙ… Ø­ÙØ¸ Ø§Ù„Ø¹Ù…Ù„ÙŠØ© Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØªØªÙ… Ø¬Ø¯ÙˆÙ„ØªÙ‡Ø§ Ù„Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¬ÙŠØ©.'
           } as any;
         } catch {}
       }
@@ -254,7 +254,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
       const trimmed = text.trim();
       const lower = trimmed.toLowerCase();
       if (lower.startsWith('<!doctype') || lower.startsWith('<html') || lower.includes('<head>') || lower.includes('<body')) {
-        throw new Error(`انتهت الجلسة أو تعذر الاتصال بالخادم (${endpoint}). يرجى إعادة تحميل الصفحة.`);
+        throw new Error(`Ø§Ù†ØªÙ‡Øª Ø§Ù„Ø¬Ù„Ø³Ø© Ø£Ùˆ ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… (${endpoint}). ÙŠØ±Ø¬Ù‰ Ø¥Ø¹Ø§Ø¯Ø© ØªØ­Ù…ÙŠÙ„ Ø§Ù„ØµÙØ­Ø©.`);
       }
       try {
         return JSON.parse(text) as T;
@@ -289,7 +289,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
           queuedOffline: true,
           outboxId: queued.id,
           idempotencyKey: queued.idempotencyKey,
-          message: 'تم الحفظ محلياً في قائمة المزامنة الآمنة (Outbox) وسيُرفع تلقائياً عند عودة الاتصال.'
+          message: 'ØªÙ… Ø§Ù„Ø­ÙØ¸ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙÙŠ Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø¢Ù…Ù†Ø© (Outbox) ÙˆØ³ÙŠÙØ±ÙØ¹ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¹Ù†Ø¯ Ø¹ÙˆØ¯Ø© Ø§Ù„Ø§ØªØµØ§Ù„.'
         } as any;
       } catch {}
     }
@@ -978,7 +978,7 @@ export const api = {
       body: JSON.stringify(data)
     }),
 
-  // System & Cloud Quota Health Telemetry (Vercel & Firestore)
+  // System & Cloud Quota Health Telemetry (Cloud & Firestore)
   getSystemQuotaStatus: (forceRefresh = false) => request<any>(`/system/quota-status${forceRefresh ? '?forceRefresh=true' : ''}`),
   refreshQuotaStatus: () => request<any>('/system/quota-refresh', { method: 'POST' }),
   saveVercelApiConfig: (config: { token: string; projectId?: string; teamId?: string }) =>
@@ -1024,7 +1024,7 @@ export const api = {
       body: JSON.stringify(payload)
     });
   },
-  updateTraineePoints: (traineeId: string, points: number, reason: string = 'تحديث نقاط المتدرب', operationId?: string) => {
+  updateTraineePoints: (traineeId: string, points: number, reason: string = 'ØªØ­Ø¯ÙŠØ« Ù†Ù‚Ø§Ø· Ø§Ù„Ù…ØªØ¯Ø±Ø¨', operationId?: string) => {
     const opId = operationId || `pts-upd-${traineeId}-${points}-${Date.now()}`;
     return request<{ success: boolean }>('/points/add', {
       method: 'POST',
@@ -1032,7 +1032,7 @@ export const api = {
       body: JSON.stringify({ traineeId, traineeIds: [traineeId], points, reason, operationId: opId, idempotencyKey: opId })
     });
   },
-  awardPoints: (traineeId: string, points: number, reason: string = 'مكافأة الجلسة التفاعلية', operationId?: string) => {
+  awardPoints: (traineeId: string, points: number, reason: string = 'Ù…ÙƒØ§ÙØ£Ø© Ø§Ù„Ø¬Ù„Ø³Ø© Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©', operationId?: string) => {
     const opId = operationId || `pts-awd-${traineeId}-${points}-${Date.now()}`;
     return request<{ success: boolean }>('/points/add', {
       method: 'POST',
@@ -1359,7 +1359,7 @@ export const api = {
       body: JSON.stringify(data)
     }),
 
-  // Multi-Group Nagah Cup ("كأس النجاح")
+  // Multi-Group Nagah Cup ("ÙƒØ£Ø³ Ø§Ù„Ù†Ø¬Ø§Ø­")
   getNagahCup: (assignmentId?: string, grade?: string) => {
     const params = new URLSearchParams();
     if (assignmentId) params.set('assignmentId', assignmentId);

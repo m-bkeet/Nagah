@@ -1,4 +1,4 @@
-// server/api-entry.ts
+﻿// server/api-entry.ts
 import express6 from "express";
 import cors from "cors";
 import fs20 from "fs";
@@ -135,7 +135,7 @@ async function getFirestoreAdminAccessToken(customScope) {
   if (!creds) {
     if (!loggedMissingServiceAccountWarning) {
       loggedMissingServiceAccountWarning = true;
-      console.warn("[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment \u2014 falling back to Web API key. Configure Service Account env vars on Vercel when nagah_store rules are locked.");
+      console.warn("[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment \u2014 falling back to Web API key. Configure Service Account env vars on Cloud when nagah_store rules are locked.");
     }
     return null;
   }
@@ -272,7 +272,7 @@ var DOMAIN_QUOTA_CONFIG = {
   grades: { labelAr: "\u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u062F\u0631\u062C\u0627\u062A", dailyWriteLimit: 2500, protected: true, priority: 3 },
   points: { labelAr: "\u0646\u0642\u0627\u0637 \u0627\u0644\u0637\u0644\u0627\u0628 (tpts)", dailyWriteLimit: 2500, protected: true, priority: 3 },
   homework_status: { labelAr: "\u062D\u0627\u0644\u0629 \u062A\u0633\u0644\u064A\u0645 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A \u0641\u0642\u0637", dailyWriteLimit: 1e3, protected: true, priority: 3 },
-  // Tier 4 (15% = 3,000 units): Capped secondary domains — auto-deferred to End-of-Day / Friday queue at 70%/85% pressure
+  // Tier 4 (15% = 3,000 units): Capped secondary domains â€” auto-deferred to End-of-Day / Friday queue at 70%/85% pressure
   wall: { labelAr: "\u0627\u0644\u0646\u062C\u0627\u062D \u0628\u0648\u0643 \u0648\u0627\u0644\u0645\u0646\u0634\u0648\u0631\u0627\u062A", dailyWriteLimit: 900, protected: false, priority: 4 },
   lab_live: { labelAr: "\u0628\u062B \u0627\u0644\u0645\u0639\u0645\u0644 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0639\u0646 \u0628\u064F\u0639\u062F", dailyWriteLimit: 700, protected: false, priority: 4 },
   system: { labelAr: "\u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629 \u0648\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", dailyWriteLimit: 600, protected: false, priority: 4 },
@@ -474,7 +474,7 @@ function getNextPacificMidnightUtc(now = /* @__PURE__ */ new Date()) {
 }
 var MAX_CLOUD_MEDIA_BYTES = 512 * 1024;
 var isServerlessRuntime = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
 var QUOTA_STATE_FILE = isServerlessRuntime ? path.join(os.tmpdir(), "nagah_data", "quota_partitions.json") : path.join(process.cwd(), "data", "quota_partitions.json");
 function createEmptyDomainCounters() {
@@ -983,7 +983,7 @@ var cachedProfilesDelta = null;
 var lastProfilesDeltaReadAt = 0;
 var cachedNotifsDelta = null;
 var lastNotifsDeltaReadAt = 0;
-var IS_SERVERLESS_STORAGE = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+var IS_SERVERLESS_STORAGE = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 var IS_CLOUD_RUN = Boolean(process.env.K_SERVICE || process.env.CLOUD_RUN_JOB);
 var SOCIAL_DELTA_CACHE_TTL_MS = IS_SERVERLESS_STORAGE || IS_CLOUD_RUN ? 15e3 : 6e4;
 var DELTA_PREWRITE_SKIP_MS = IS_SERVERLESS_STORAGE || IS_CLOUD_RUN ? 0 : 15e3;
@@ -1691,7 +1691,7 @@ async function syncPointsDeltaToFirestore(affectedTrainees, newTransactions = []
       }
     }
     const isCloudContainer = Boolean(
-      process.env.NODE_ENV === "production" || process.env.K_SERVICE || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+      process.env.NODE_ENV === "production" || process.env.K_SERVICE || process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME
     );
     const immediateFlushIds = [];
     for (const t of affectedTrainees) {
@@ -2304,7 +2304,7 @@ function hashPayload(data) {
   const str = typeof data === "string" ? data : JSON.stringify(data);
   return crypto.createHash("md5").update(str).digest("hex");
 }
-var isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+var isServerless = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 var PURGED_DEMO_TRAINER_IDS = /* @__PURE__ */ new Set(["tr-1"]);
 var PURGED_DEMO_GROUP_IDS = /* @__PURE__ */ new Set(["grp-1"]);
 var PURGED_DEMO_COURSE_IDS = /* @__PURE__ */ new Set(["crs-1"]);
@@ -4063,7 +4063,7 @@ import fs2 from "fs";
 import path2 from "path";
 import crypto2 from "crypto";
 import os2 from "os";
-var isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+var isVercel = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 function resolveMediaDir() {
   const candidates = isVercel ? [path2.join(os2.tmpdir(), "nagah_media")] : [path2.join(process.cwd(), "data", "media"), path2.join(os2.tmpdir(), "nagah_media")];
   for (const dir of candidates) {
@@ -4282,7 +4282,7 @@ import path3 from "path";
 import os3 from "os";
 import crypto3 from "crypto";
 var isServerlessRuntime2 = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
 function isWritableDirSafe(dirPath) {
   try {
@@ -5185,7 +5185,7 @@ function computeSubstituteLecturePayout(input) {
 
 // server/db.ts
 var isServerless2 = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
 var ACTUAL_DATA_DIR = process.env.NAGAH_LOCAL_DATA_DIR ? path4.resolve(process.env.NAGAH_LOCAL_DATA_DIR) : isServerless2 ? path4.join(os4.tmpdir(), "nagah_data") : path4.join(process.cwd(), "data");
 var BACKUPS_DIR = path4.join(ACTUAL_DATA_DIR, "backups");
@@ -5194,7 +5194,7 @@ var BACKUP_FILE = path4.join(ACTUAL_DATA_DIR, "database.backup.json");
 var VAULT_FILE = path4.join(ACTUAL_DATA_DIR, "trainees_vault.json");
 var POINTS_ARCHIVE_FILE = path4.join(ACTUAL_DATA_DIR, "pointTransactions_archive.json");
 var ATTENDANCE_ARCHIVE_FILE = path4.join(ACTUAL_DATA_DIR, "attendance_archive.json");
-var BUNDLED_DB_PATHS = [path4.join(process.cwd(), "data", "database.json"), path4.join(process.cwd(), "database.json"), "/var/task/data/database.json", "/vercel/path0/data/database.json"];
+var BUNDLED_DB_PATHS = [path4.join(process.cwd(), "data", "database.json"), path4.join(process.cwd(), "database.json"), "/var/task/data/database.json", "/Cloud/path0/data/database.json"];
 function hashPassword(password) {
   return crypto4.createHash("sha256").update(password + "_success_v7_salt").digest("hex");
 }
@@ -8813,7 +8813,7 @@ var DatabaseManager = class {
     if (savedSyncMeta > 0) {
       this.lastRemoteSyncMetaTime = savedSyncMeta;
     }
-    const isServerlessRuntime5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime5 = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     if (this.hasLocalDbFile && !isServerlessRuntime5) {
       this.isFirestoreHydrated = true;
       setTimeout(() => {
@@ -8840,7 +8840,7 @@ var DatabaseManager = class {
     const result = [];
     const normName = (str) => {
       if (!str) return "";
-      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[ؤئ]/g, "\u0621").replace(/عبد\s+/g, "\u0639\u0628\u062F").replace(/ابو\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
+      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[Ø¤Ø¦]/g, "\u0621").replace(/Ø¹Ø¨Ø¯\s+/g, "\u0639\u0628\u062F").replace(/Ø§Ø¨Ùˆ\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
     };
     for (const t of list) {
       if (!t || typeof t !== "object") continue;
@@ -8941,7 +8941,7 @@ var DatabaseManager = class {
       if (!c.groupId && tr?.groupId) c.groupId = tr.groupId;
       if (!c.groupName && (grp?.name || tr?.groupName)) c.groupName = grp?.name || tr?.groupName;
       const ctxText = c.durationText || c.lectureTitle || "";
-      if (isFullScore(ctxText) && /المركز\s*#?[12]/.test(String(c.grade || c.awardTitle || ""))) {
+      if (isFullScore(ctxText) && /Ø§Ù„Ù…Ø±ÙƒØ²\s*#?[12]/.test(String(c.grade || c.awardTitle || ""))) {
         const examName = extractExamTitle(ctxText) || c.courseName || "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631";
         const fullGrade = `\u0627\u0644\u062F\u0631\u062C\u0629 \u0627\u0644\u0646\u0647\u0627\u0626\u064A\u0629 \u0648\u0627\u0644\u0645\u0631\u0643\u0632 \u0627\u0644\u0623\u0648\u0644 \u0641\u064A ${examName} (100 \u0646\u0642\u0637\u0629)`;
         c.grade = fullGrade;
@@ -9321,7 +9321,7 @@ var DatabaseManager = class {
     if (this.dirtyFlushRetryCount >= 12 || isFirestoreWriteBlocked()) {
       return;
     }
-    const isServerlessRuntime5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime5 = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     if (isServerlessRuntime5) return;
     const delayMs = Math.min(6e4, Math.round(12e3 * Math.pow(1.5, Math.min(this.dirtyFlushRetryCount, 4))));
     this.dirtyFlushRetryTimer = setTimeout(() => {
@@ -9352,7 +9352,7 @@ var DatabaseManager = class {
     }
     this.dirtyFlushRetryCount = 0;
     const isEphemeralServerless = Boolean(
-      process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV
+      process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV
     );
     const FINANCE_IMMEDIATE_SET = /* @__PURE__ */ new Set(["payments", "expenses", "trainerSettlements", "ownerWithdrawals"]);
     const hasImmediateFinance = immediate && valid.some((c) => FINANCE_IMMEDIATE_SET.has(c));
@@ -9460,7 +9460,7 @@ var DatabaseManager = class {
   }
   async ensureHydrated(force = false) {
     const now = Date.now();
-    const isServerlessRuntime5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime5 = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     if (isFirestoreReadBlocked()) {
       if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
         this.flushDirtyCollectionsToCloud().catch(() => {
@@ -10731,7 +10731,7 @@ var DatabaseManager = class {
     const clean = String(gradeOrCourse).trim();
     const prefixes = this.data.settings.gradePrefixes || {};
     if (prefixes[clean]) return prefixes[clean];
-    const norm = clean.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
+    const norm = clean.toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\s_\-]/g, "");
     if (norm.includes("\u0627\u0639\u062F\u0627\u062F\u064A") || norm.includes("prep") || norm.includes("ictp") || norm.includes("ict-p") || norm.includes("p1") || norm.includes("p2") || norm.includes("p3")) {
       if (norm.includes("\u0627\u0648\u0644") || norm.includes("1") || norm.includes("p1")) return "D";
       if (norm.includes("\u062B\u0627\u0646\u064A") || norm.includes("\u062A\u0627\u0646\u064A") || norm.includes("2") || norm.includes("p2")) return "E";
@@ -10748,7 +10748,7 @@ var DatabaseManager = class {
     if (norm.includes("\u062E\u0627\u0645\u0633") || norm.includes("\u062E\u0627\u0645\u0633\u0647") || norm.includes("5\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A5") || norm.includes("ict5") || norm.includes("grade5") || norm.includes("primary5") || norm === "5" || norm === "\u0635\u06415" || norm.includes("\u0627\u0644\u062E\u0627\u0645\u0633")) return "B";
     if (norm.includes("\u0633\u0627\u062F\u0633") || norm.includes("\u0633\u0627\u062F\u0633\u0647") || norm.includes("\u0633\u0627\u062A\u0647") || norm.includes("6\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || norm.includes("\u0627\u0628\u062A\u062F\u0627\u0626\u064A6") || norm.includes("ict6") || norm.includes("grade6") || norm.includes("primary6") || norm === "6" || norm === "\u0635\u06416" || norm.includes("\u0627\u0644\u0633\u0627\u062F\u0633")) return "C";
     for (const [k, v] of Object.entries(prefixes)) {
-      const kNorm = k.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
+      const kNorm = k.toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\s_\-]/g, "");
       if (kNorm === norm) {
         return v;
       }
@@ -11602,7 +11602,7 @@ function loadOrCreateSessionSecret() {
     } catch {
     }
   }
-  const isServerlessRuntime5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+  const isServerlessRuntime5 = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
   const privateEnvEntropy = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || "";
   if (isServerlessRuntime5 && !process.env.SESSION_SECRET) {
     console.warn("[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets for stable multi-instance sessions.");
@@ -11660,7 +11660,7 @@ function getAllowedCorsOrigin(originHeader, requestHost) {
   if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]" || isValidPrivateLanIpv4(hostname)) {
     return originHeader;
   }
-  if (parsed.protocol === "https:" && hostname === "ngah.vercel.app") {
+  if (parsed.protocol === "https:" && hostname === "ngah.Cloud.app") {
     return originHeader;
   }
   return null;
@@ -11941,7 +11941,7 @@ function normalizePortalDigits(str) {
   if (!str) return "";
   const arabicNumbers = ["\u0660", "\u0661", "\u0662", "\u0663", "\u0664", "\u0665", "\u0666", "\u0667", "\u0668", "\u0669"];
   const persianNumbers = ["\u06F0", "\u06F1", "\u06F2", "\u06F3", "\u06F4", "\u06F5", "\u06F6", "\u06F7", "\u06F8", "\u06F9"];
-  return String(str).replace(/[٠-٩]/g, (d) => String(arabicNumbers.indexOf(d))).replace(/[۰-۹]/g, (d) => String(persianNumbers.indexOf(d))).trim();
+  return String(str).replace(/[Ù -Ù©]/g, (d) => String(arabicNumbers.indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String(persianNumbers.indexOf(d))).trim();
 }
 function cleanPortalPhoneDigits(phone) {
   if (!phone) return "";
@@ -12052,7 +12052,7 @@ async function runDataIntegrityAudit() {
       let reviewReason = "";
       const nameStr = (t.fullName || "").toLowerCase();
       const codeStr = (t.code || t.studentCode || "").toLowerCase();
-      if (nameStr.includes("test") || nameStr.includes("\u062A\u062C\u0631\u064A\u0628\u064A") || nameStr.includes("demo") || nameStr.includes("sample") || nameStr.includes("vercel") || codeStr.includes("test")) {
+      if (nameStr.includes("test") || nameStr.includes("\u062A\u062C\u0631\u064A\u0628\u064A") || nameStr.includes("demo") || nameStr.includes("sample") || nameStr.includes("Cloud") || codeStr.includes("test")) {
         isTest = true;
         testCount++;
       }
@@ -12371,7 +12371,7 @@ function claimMatchStarAwardsOnce(matchId, players, totalQuestions, maxStars = D
 
 // src/utils/flexibleAnswerGrader.ts
 function normalizeAnswerText(input) {
-  return String(input || "").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  return String(input || "").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 function levenshteinDistance(a, b) {
   const m = a.length;
@@ -12515,7 +12515,7 @@ function resolveEffectiveAnswerSeconds(q, phaseAnswerSec, defaultTimeLimit) {
     return Math.max(5, Math.min(120, Math.round(qLimit)));
   }
   if (Number.isFinite(qLimit) && qLimit >= 5) {
-    if (isComplex && qLimit <= 20 && recommended > qLimit) {
+    if (isComplex && recommended > qLimit) {
       return Math.max(5, Math.min(120, recommended));
     }
     return Math.max(5, Math.min(120, Math.round(qLimit)));
@@ -12546,23 +12546,23 @@ function gradeWordBankAnswer(submittedWords, expectedAnswers, allowPartial = tru
 
 // src/utils/broadcastScope.ts
 function normalizeBroadcastText(raw) {
-  return String(raw || "").trim().toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/\s+/g, " ");
+  return String(raw || "").trim().toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/\s+/g, " ");
 }
 function normalizeBroadcastGradeKey(raw) {
   const s = normalizeBroadcastText(raw);
   if (!s) return "";
-  if (/(الصف الرابع|سنه رابعه|الرابع الابتدائي|رابعه ابتدائي|\bgrade\s*4\b|\bprimary\s*4\b|\bg4\b|\bp4\b|\b4th\b)/i.test(s)) return "grade4";
-  if (/(الصف الخامس|سنه خامسه|الخامس الابتدائي|خامسه ابتدائي|\bgrade\s*5\b|\bprimary\s*5\b|\bg5\b|\bp5\b|\b5th\b)/i.test(s)) return "grade5";
-  if (/(الصف السادس|سنه سادسه|السادس الابتدائي|سادسه ابتدائي|\bgrade\s*6\b|\bprimary\s*6\b|\bg6\b|\bp6\b|\b6th\b)/i.test(s)) return "grade6";
-  if (/(اولي اعدادي|الاول الاعدادي|الصف الاول الاعدادي|\bprep\s*1\b|\b1st\s*prep\b)/i.test(s)) return "prep1";
-  if (/(تانيه اعدادي|ثانيه اعدادي|الثاني الاعدادي|الصف الثاني الاعدادي|\bprep\s*2\b|\b2nd\s*prep\b)/i.test(s)) return "prep2";
-  if (/(تالته اعدادي|ثالثه اعدادي|الثالث الاعدادي|الصف الثالث الاعدادي|\bprep\s*3\b|\b3rd\s*prep\b)/i.test(s)) return "prep3";
-  if (/(اولي ثانوي|الاول الثانوي|الصف الاول الثانوي|\bsec\s*1\b|\b1st\s*sec\b)/i.test(s)) return "sec1";
-  if (/(تانيه ثانوي|ثانيه ثانوي|الثاني الثانوي|الصف الثاني الثانوي|\bsec\s*2\b|\b2nd\s*sec\b)/i.test(s)) return "sec2";
-  if (/(تالته ثانوي|ثالثه ثانوي|الثالث الثانوي|الصف الثالث الثانوي|\bsec\s*3\b|\b3rd\s*sec\b)/i.test(s)) return "sec3";
-  if (/(\bpython\b|بايثون)/i.test(s)) return "python";
-  if (/(\bscratch\b|سكراتش)/i.test(s)) return "scratch";
-  if (/(\brobotics\b|روبوت)/i.test(s)) return "robotics";
+  if (/(Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹|Ø³Ù†Ù‡ Ø±Ø§Ø¨Ø¹Ù‡|Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|Ø±Ø§Ø¨Ø¹Ù‡ Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|\bgrade\s*4\b|\bprimary\s*4\b|\bg4\b|\bp4\b|\b4th\b)/i.test(s)) return "grade4";
+  if (/(Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³|Ø³Ù†Ù‡ Ø®Ø§Ù…Ø³Ù‡|Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|Ø®Ø§Ù…Ø³Ù‡ Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|\bgrade\s*5\b|\bprimary\s*5\b|\bg5\b|\bp5\b|\b5th\b)/i.test(s)) return "grade5";
+  if (/(Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³|Ø³Ù†Ù‡ Ø³Ø§Ø¯Ø³Ù‡|Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|Ø³Ø§Ø¯Ø³Ù‡ Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ|\bgrade\s*6\b|\bprimary\s*6\b|\bg6\b|\bp6\b|\b6th\b)/i.test(s)) return "grade6";
+  if (/(Ø§ÙˆÙ„ÙŠ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|\bprep\s*1\b|\b1st\s*prep\b)/i.test(s)) return "prep1";
+  if (/(ØªØ§Ù†ÙŠÙ‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù†ÙŠÙ‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|\bprep\s*2\b|\b2nd\s*prep\b)/i.test(s)) return "prep2";
+  if (/(ØªØ§Ù„ØªÙ‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù„Ø«Ù‡ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|\bprep\s*3\b|\b3rd\s*prep\b)/i.test(s)) return "prep3";
+  if (/(Ø§ÙˆÙ„ÙŠ Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø§ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|\bsec\s*1\b|\b1st\s*sec\b)/i.test(s)) return "sec1";
+  if (/(ØªØ§Ù†ÙŠÙ‡ Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù†ÙŠÙ‡ Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|\bsec\s*2\b|\b2nd\s*sec\b)/i.test(s)) return "sec2";
+  if (/(ØªØ§Ù„ØªÙ‡ Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù„Ø«Ù‡ Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|\bsec\s*3\b|\b3rd\s*sec\b)/i.test(s)) return "sec3";
+  if (/(\bpython\b|Ø¨Ø§ÙŠØ«ÙˆÙ†)/i.test(s)) return "python";
+  if (/(\bscratch\b|Ø³ÙƒØ±Ø§ØªØ´)/i.test(s)) return "scratch";
+  if (/(\brobotics\b|Ø±ÙˆØ¨ÙˆØª)/i.test(s)) return "robotics";
   return "";
 }
 function cleanStringArray(arr) {
@@ -12743,7 +12743,7 @@ function provisionBranchEcosystem(params) {
     strictBranchKeyRequired: params.strictBranchKeyRequired ?? existing?.strictBranchKeyRequired ?? false,
     connectionMode: params.connectionMode || existing?.connectionMode || "dual",
     localServerUrl: String(params.localServerUrl || existing?.localServerUrl || process.env.NAGAH_LOCAL_LAN_URL || "http://192.168.1.10:3000").replace(/\/+$/, ""),
-    cloudServerUrl: String(params.cloudServerUrl || existing?.cloudServerUrl || process.env.APP_URL || "https://ngah.vercel.app").replace(/\/+$/, ""),
+    cloudServerUrl: String(params.cloudServerUrl || existing?.cloudServerUrl || process.env.APP_URL || "https://ngah.Cloud.app").replace(/\/+$/, ""),
     allowedLanCidrs: Array.isArray(params.allowedLanCidrs) && params.allowedLanCidrs.length > 0 ? params.allowedLanCidrs : existing?.allowedLanCidrs || ["192.168.0.0/16", "10.0.0.0/8"],
     localFolderRoot: String(params.localFolderRoot || existing?.localFolderRoot || "Nagah"),
     syncPolicy: existing?.syncPolicy || {
@@ -13332,7 +13332,7 @@ function revokeTestAccessAccount(idOrCode) {
   return toggleTemporaryAccessStatus(idOrCode, "revoked");
 }
 function normalizeTempDigits(raw) {
-  return String(raw || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  return String(raw || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
 }
 function normalizeTempPhone(raw) {
   const digits = normalizeTempDigits(raw).replace(/[^0-9]/g, "");
@@ -13720,7 +13720,7 @@ function defaultPolicy() {
   const base = {
     mode: "dual",
     localServerUrl: process.env.NAGAH_LOCAL_LAN_URL || "http://192.168.1.10:3000",
-    cloudServerUrl: process.env.APP_URL || "https://ngah.vercel.app",
+    cloudServerUrl: process.env.APP_URL || "https://ngah.Cloud.app",
     localPriority: true,
     autoFailoverToCloud: true,
     heartbeatIntervalSec: 4,
@@ -15334,13 +15334,9 @@ function applyRevisionStudentAction(event, rawData = {}, fallback) {
     const emoji = String(data.emoji || "\u{1F44D}").slice(0, 8);
     const rawGift = Number(data.giftPoints || 0);
     let giftPoints = rawGift === 1 || rawGift === 2 ? rawGift : void 0;
-    if (giftPoints) {
-      const alreadyGifted = revisionRoom.cheers.some(
-        (c) => c.fromCode === fromCode && (c.giftPoints === 1 || c.giftPoints === 2)
-      );
-      if (alreadyGifted) {
-        return sanitizeRevisionStateForRole("student");
-      }
+    const alreadySentFromSender = revisionRoom.cheers.some((c) => c.fromCode === fromCode);
+    if (alreadySentFromSender) {
+      return sanitizeRevisionStateForRole("student");
     }
     const entry = {
       id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -16501,33 +16497,31 @@ function startQuestionServer(qIndex) {
   r.stageStartedAt = nowTs;
   touchNagahHootUpdatedAt();
   broadcastNagahHootState();
-  if (r.gameMode !== "trainer_paced") {
-    nhTimerInterval = setInterval(() => {
-      if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "read_question") {
-        clearNagahHootTimers();
-        return;
-      }
-      const durMs = Math.max(1e3, readQSec * 1e3);
-      const elapsedMs = Math.max(0, Date.now() - nowTs);
-      r.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1e3));
-      touchNagahHootUpdatedAt();
-      if (r.timerSeconds <= 0) {
-        const nextReadOpts = Number(r.phaseDurations?.readOptions ?? 0);
-        if (nextReadOpts > 0) {
-          startReadOptionsPhaseServer(qIndex);
-        } else {
-          openAnswerPhaseServer(qIndex);
-        }
+  nhTimerInterval = setInterval(() => {
+    if (!r.isActive || r.questionEpoch !== epoch || r.stage !== "read_question") {
+      clearNagahHootTimers();
+      return;
+    }
+    const durMs = Math.max(1e3, readQSec * 1e3);
+    const elapsedMs = Math.max(0, Date.now() - nowTs);
+    r.timerSeconds = Math.max(0, Math.ceil((durMs - elapsedMs) / 1e3));
+    touchNagahHootUpdatedAt();
+    if (r.timerSeconds <= 0) {
+      const nextReadOpts = Number(r.phaseDurations?.readOptions ?? 0);
+      if (nextReadOpts > 0) {
+        startReadOptionsPhaseServer(qIndex);
       } else {
-        broadcastLabEvent("nagahhoot:tick", {
-          timerSeconds: r.timerSeconds,
-          stage: r.stage,
-          questionIndex: r.currentQuestionIndex,
-          questionEpoch: epoch
-        });
+        openAnswerPhaseServer(qIndex);
       }
-    }, 1e3);
-  }
+    } else {
+      broadcastLabEvent("nagahhoot:tick", {
+        timerSeconds: r.timerSeconds,
+        stage: r.stage,
+        questionIndex: r.currentQuestionIndex,
+        questionEpoch: epoch
+      });
+    }
+  }, 1e3);
 }
 function advanceFromRevealOrLeaderboard() {
   clearNagahHootTimers();
@@ -16833,11 +16827,19 @@ function applyPlayerAnswerServer(playerKey, payload) {
     const rawGrace = Number(r.phaseDurations?.allAnsweredGraceSec ?? 3);
     const graceSec = Math.max(2, Math.min(10, Number.isFinite(rawGrace) && rawGrace > 0 ? rawGrace : 3));
     const graceMs = graceSec * 1e3;
+    const minWindowMs = 2500;
+    const elapsedSinceStartMs = Math.max(0, Date.now() - Number(r.questionStartedAt || Date.now()));
+    const closeDelayMs = Math.max(graceMs, minWindowMs - elapsedSinceStartMs, 500);
     nhAllAnsweredTimeout = setTimeout(() => {
-      if (nagahHootRoom.isActive && nagahHootRoom.roomId === activeRoomId && nagahHootRoom.stage === "question" && nagahHootRoom.currentQuestionIndex === activeQIdx && (nagahHootRoom.questionEpoch || 0) === activeEpoch) {
-        triggerRevealAnswerServer();
+      if (!nagahHootRoom.isActive || nagahHootRoom.roomId !== activeRoomId || nagahHootRoom.stage !== "question" || nagahHootRoom.currentQuestionIndex !== activeQIdx || (nagahHootRoom.questionEpoch || 0) !== activeEpoch || nagahHootRoom.gameMode === "trainer_paced" || !nagahHootRoom.autoAdvance) {
+        return;
       }
-    }, graceMs);
+      const keysNow = Object.keys(nagahHootRoom.players || {});
+      if (keysNow.length === 0) return;
+      const allStillAnswered = keysNow.every((k) => nagahHootRoom.answeredThisQuestion[k] !== void 0);
+      if (!allStillAnswered) return;
+      triggerRevealAnswerServer();
+    }, closeDelayMs);
   }
   return true;
 }
@@ -17903,6 +17905,41 @@ function handleNagahHootHostCommand(event, data = {}, branchId = "global") {
       sendToStudentByCode(rawCode, "nagahhoot:kicked", kickPayload);
     }
     broadcastNagahHootState();
+    return true;
+  }
+  if (event === "nagahhoot:send_quiz_to_student") {
+    const targetCode = String(data?.studentCode || data?.traineeCode || "").trim().toUpperCase();
+    const targetName = String(data?.studentName || targetCode).trim().slice(0, 60);
+    if (!targetCode) return false;
+    const quizTitle = String(data?.quizTitle || data?.title || "\u0627\u062E\u062A\u0628\u0627\u0631 \u0646\u062C\u0627\u062D \u0647\u0648\u062A \u0627\u0644\u0645\u062E\u0635\u0635").trim().slice(0, 120);
+    const quizQuestions = Array.isArray(data?.questions) ? data.questions : [];
+    const payload = {
+      id: `tq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roomId: nagahHootRoom.roomId,
+      studentCode: targetCode,
+      studentName: targetName,
+      title: quizTitle,
+      questions: quizQuestions,
+      timeLimitSec: Number(data?.timeLimitSec || 0) || void 0,
+      message: String(data?.message || `\u0623\u0631\u0633\u0644 \u0644\u0643 \u0627\u0644\u0645\u062F\u0631\u0628 \u0627\u062E\u062A\u0628\u0627\u0631 \xAB${quizTitle}\xBB \u062E\u0635\u064A\u0635\u0627\u064B \u0644\u0643`).slice(0, 200),
+      sentByHost: true,
+      ts: Date.now()
+    };
+    sendToStudentByCode(targetCode, "nagahhoot:targeted_quiz", payload);
+    try {
+      labEphemeralMessages.push({
+        id: payload.id,
+        fromRole: "trainer",
+        studentCode: targetCode,
+        studentName: targetName,
+        text: `\u{1F4DD} \u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u062E\u0635\u0635: ${quizTitle} (${quizQuestions.length || 1} \u0633\u0624\u0627\u0644) \u2014 ${payload.message}`,
+        createdAt: Date.now(),
+        branchId: "global",
+        acked: false
+      });
+      if (labEphemeralMessages.length > 120) labEphemeralMessages.shift();
+    } catch {
+    }
     return true;
   }
   if (event === "nagahhoot:set_game_mode" && data?.gameMode) {
@@ -19024,7 +19061,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
         upstreamResp = resp;
         break;
       }
-      if (process.env.VERCEL && req.query.mode !== "stream") {
+      if (process.env.Cloud && req.query.mode !== "stream") {
         res.setHeader("Cache-Control", "no-store");
         return res.redirect(302, currentUrl.toString());
       }
@@ -19195,7 +19232,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
       const resolvedBranchId = String(branchId || defaultBranch?.id || "branch-1").trim();
       const matchedBranch = branchesList.find((b) => b && String(b.id) === resolvedBranchId) || defaultBranch;
       const remoteIp = String(req.socket?.remoteAddress || req.ip || "").replace(/^::ffff:/, "");
-      const isPrivateLanRequest = !process.env.VERCEL && (remoteIp === "127.0.0.1" || remoteIp === "::1" || /^192\.168\.\d{1,3}\.\d{1,3}$/.test(remoteIp) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(remoteIp) || /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(remoteIp));
+      const isPrivateLanRequest = !process.env.Cloud && (remoteIp === "127.0.0.1" || remoteIp === "::1" || /^192\.168\.\d{1,3}\.\d{1,3}$/.test(remoteIp) || /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(remoteIp) || /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(remoteIp));
       const isAuthorizedStaff = Boolean(req.user && LAB_OPERATIONAL_ROLES.includes(req.user.role));
       const enrolled = await autoEnrollLabAgentDevice({
         deviceId: deviceId ? String(deviceId) : void 0,
@@ -19671,8 +19708,8 @@ function mountPlatformExtensionRoutes(apiRouter2) {
     const scored = scopedGroups.map((g) => {
       const gDays = Array.isArray(g.days) && g.days.length > 0 ? g.days : Array.isArray(g.scheduleDays) ? g.scheduleDays : [];
       const isToday = gDays.some((day) => {
-        const clean = String(day || "").trim().replace(/[إأآ]/g, "\u0627").replace(/ة/g, "\u0647");
-        const todayClean = currentDayName.replace(/[إأآ]/g, "\u0627").replace(/ة/g, "\u0647");
+        const clean = String(day || "").trim().replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
+        const todayClean = currentDayName.replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
         return clean === todayClean || daysMap[String(day || "").trim()] === currentDayIndex;
       });
       let startM = 16 * 60;
@@ -19894,7 +19931,7 @@ function mountPlatformExtensionRoutes(apiRouter2) {
   const labUnlockLimiter = createRateLimiter(40, 6e4);
   apiRouter2.post("/temp-access/verify-unlock", labUnlockLimiter, async (req, res) => {
     try {
-      const normalizeDigits = (val) => String(val || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+      const normalizeDigits = (val) => String(val || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
       const rawCode = normalizeDigits(req.body?.code || "");
       const rawPassword = normalizeDigits(req.body?.password || "");
       const deviceId = String(req.body?.deviceId || "WIN-LAB").trim();
@@ -23887,7 +23924,7 @@ var PREP1_ICT_SLIDES = [
   }
 ];
 var RAW_PREP1_MCQ = [
-  // Official Section 1 — Choose the correct answer (Q1–Q44, Pages 15–19 -> Page 37)
+  // Official Section 1 â€” Choose the correct answer (Q1â€“Q44, Pages 15â€“19 -> Page 37)
   [1, 1, 1, "Electric vehicles use \u2026\u2026\u2026\u2026\u2026\u2026 to operate.", "\u062A\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u2026\u2026\u2026\u2026\u2026\u2026 \u0644\u0644\u0639\u0645\u0644.", ["gas", "batteries", "the sun", "wind"], 1, "\u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u062A\u0639\u0645\u0644 \u0628\u0627\u0644\u0628\u0637\u0627\u0631\u064A\u0627\u062A \u0648\u0645\u062D\u0637\u0627\u062A \u0627\u0644\u0634\u062D\u0646 \u0628\u062F\u0644\u0627\u064B \u0645\u0646 \u0627\u0644\u0648\u0642\u0648\u062F.", 5],
   [2, 1, 2, "You can make electronic payments through the \u2026\u2026\u2026\u2026\u2026\u2026 application.", "\u064A\u0645\u0643\u0646\u0643 \u0625\u062C\u0631\u0627\u0621 \u0627\u0644\u0645\u062F\u0641\u0648\u0639\u0627\u062A \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u0629 \u0645\u0646 \u062E\u0644\u0627\u0644 \u062A\u0637\u0628\u064A\u0642 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["InstaPay", "Google Meet", "WhatsApp", "Electronic Mail (Email)"], 0, "\u062A\u0637\u0628\u064A\u0642 \u0625\u0646\u0633\u062A\u0627\u0628\u0627\u064A (InstaPay) \u0647\u0648 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0641\u0639 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0627\u0644\u0645\u0631\u062E\u0651\u0635 \u0645\u0646 \u0627\u0644\u0628\u0646\u0643 \u0627\u0644\u0645\u0631\u0643\u0632\u064A.", 5],
   [3, 1, 3, "The Android operating system was developed by \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u062A\u0645 \u062A\u0637\u0648\u064A\u0631 \u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 \u0623\u0646\u062F\u0631\u0648\u064A\u062F (Android) \u0628\u0648\u0627\u0633\u0637\u0629 \u0634\u0631\u0643\u0629 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["Apple", "Google", "Amazon", "Microsoft"], 1, "\u0634\u0631\u0643\u0629 Google \u0647\u064A \u0627\u0644\u0645\u0637\u0648\u0651\u0631\u0629 \u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 Android.", 5],
@@ -23932,7 +23969,7 @@ var RAW_PREP1_MCQ = [
   [42, 2, 9, "The Criteria row in a query is used to \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0635\u0641 \u0627\u0644\u0645\u0639\u0627\u064A\u064A\u0631 (Criteria) \u0641\u064A \u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0644\u0640 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["rename fields", "specify conditions for obtaining data", "create new tables", "modify the table structure"], 1, "\u0635\u0641 Criteria \u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0634\u0631\u0648\u0637 \u0627\u0644\u0645\u0637\u0644\u0648\u0628\u0629 \u0644\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0633\u062C\u0644\u0627\u062A \u0645\u062D\u062F\u062F\u0629.", 6],
   [43, 2, 8, "The appropriate data type for the ID field in the \u201CStudents Degree\u201D table is \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u0646\u0648\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0646\u0627\u0633\u0628 \u0644\u062D\u0642\u0644 \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u062A\u0639\u0631\u064A\u0641\u064A (ID) \u0641\u064A \u062C\u062F\u0648\u0644 \u062F\u0631\u062C\u0627\u062A \u0627\u0644\u0637\u0644\u0627\u0628 \u0647\u0648 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["Short Text", "Date", "AutoNumber", "Long Text"], 2, "\u0646\u0648\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A AutoNumber \u064A\u0648\u0644\u0651\u062F \u0631\u0642\u0645\u0627\u064B \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0641\u0631\u064A\u062F\u0627\u064B \u0644\u0627 \u064A\u062A\u0643\u0631\u0631 \u0644\u062D\u0642\u0644 ID.", 7],
   [44, 2, 8, "To switch between Design View and Datasheet View, select \u2026\u2026\u2026\u2026\u2026\u2026 .", "\u0644\u0644\u062A\u0628\u062F\u064A\u0644 \u0628\u064A\u0646 \u0637\u0631\u064A\u0642\u0629 \u0639\u0631\u0636 \u0627\u0644\u062A\u0635\u0645\u064A\u0645 \u0648\u0639\u0631\u0636 \u0648\u0631\u0642\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A\u060C \u0646\u062E\u062A\u0627\u0631 \u2026\u2026\u2026\u2026\u2026\u2026 .", ["Create", "View", "Save", "File"], 1, "\u0646\u0633\u062A\u062E\u062F\u0645 \u0632\u0631 View \u0644\u0644\u062A\u0628\u062F\u064A\u0644 \u0628\u064A\u0646 Design View \u0648 Datasheet View.", 6],
-  // Official Section 3 — Complete (Q1–Q58, Pages 21–23 -> Exact Page 37 Official Answer Key!)
+  // Official Section 3 â€” Complete (Q1â€“Q58, Pages 21â€“23 -> Exact Page 37 Official Answer Key!)
   [45, 1, 1, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 is called clean and sustainable technology.", "[\u0623\u0643\u0645\u0644] \u062A\u064F\u0633\u0645\u0649 \u2026\u2026\u2026\u2026\u2026\u2026 \u0628\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0646\u0638\u064A\u0641\u0629 \u0648\u0627\u0644\u0645\u0633\u062A\u062F\u0627\u0645\u0629.", ["Green technology", "Big Data", "Query Design", "Spam"], 0, "\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 (Green technology) \u062A\u064F\u0639\u0631\u0641 \u0623\u064A\u0636\u0627\u064B \u0628\u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0633\u062A\u062F\u0627\u0645\u0629 \u0623\u0648 \u0627\u0644\u0646\u0638\u064A\u0641\u0629.", 5],
   [46, 1, 2, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 refers to the integration of digital technology into all aspects of work.", "[\u0623\u0643\u0645\u0644] \u064A\u0634\u064A\u0631 \u2026\u2026\u2026\u2026\u2026\u2026 \u0625\u0644\u0649 \u062F\u0645\u062C \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0631\u0642\u0645\u064A\u0629 \u0641\u064A \u062C\u0645\u064A\u0639 \u062C\u0648\u0627\u0646\u0628 \u0627\u0644\u0639\u0645\u0644.", ["Waste recycling", "Digital transformation", "Plug and Play", "Data backup"], 1, "\u0627\u0644\u062A\u062D\u0648\u0644 \u0627\u0644\u0631\u0642\u0645\u064A (Digital transformation) \u0647\u0648 \u062F\u0645\u062C \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0631\u0642\u0645\u064A\u0629 \u0641\u064A \u0643\u0644 \u062C\u0648\u0627\u0646\u0628 \u0627\u0644\u0639\u0645\u0644.", 5],
   [47, 1, 3, "[Complete] The \u2026\u2026\u2026\u2026\u2026\u2026 is responsible for managing the hardware components.", "[\u0623\u0643\u0645\u0644] \u064A\u064F\u0639\u062F \u2026\u2026\u2026\u2026\u2026\u2026 \u0645\u0633\u0624\u0648\u0644\u0627\u064B \u0639\u0646 \u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0643\u0648\u0646\u0627\u062A \u0627\u0644\u0645\u0627\u062F\u064A\u0629 \u0644\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631.", ["operating system", "word processor", "email server", "primary key"], 0, "\u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 (operating system) \u064A\u062F\u064A\u0631 \u0627\u0644\u0645\u0643\u0648\u0646\u0627\u062A \u0627\u0644\u0645\u0627\u062F\u064A\u0629 \u0648\u064A\u0634\u063A\u0651\u0644 \u0627\u0644\u0628\u0631\u0627\u0645\u062C.", 5],
@@ -23991,7 +24028,7 @@ var RAW_PREP1_MCQ = [
   [100, 1, 5, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 is a digital communication system used to send and receive messages between users over the Internet.", "[\u0623\u0643\u0645\u0644] \u2026\u2026\u2026\u2026\u2026\u2026 \u0647\u0648 \u0646\u0638\u0627\u0645 \u062A\u0648\u0627\u0635\u0644 \u0631\u0642\u0645\u064A \u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0625\u0631\u0633\u0627\u0644 \u0648\u0627\u0633\u062A\u0642\u0628\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0628\u064A\u0646 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.", ["Email", "Access", "Windows", "Hydropower"], 0, "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A (Email) \u0646\u0638\u0627\u0645 \u062A\u0648\u0627\u0635\u0644 \u0631\u0642\u0645\u064A \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.", 5],
   [101, 1, 1, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 are used to detect smoke from fires and regulate temperatures.", "[\u0623\u0643\u0645\u0644] \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u2026\u2026\u2026\u2026\u2026\u2026 \u0644\u0627\u0643\u062A\u0634\u0627\u0641 \u062F\u062E\u0627\u0646 \u0627\u0644\u062D\u0631\u0627\u0626\u0642 \u0648\u062A\u0646\u0638\u064A\u0645 \u062F\u0631\u062C\u0627\u062A \u0627\u0644\u062D\u0631\u0627\u0631\u0629.", ["Sensors", "Printers", "Routers", "Queries"], 0, "\u0627\u0644\u0645\u0633\u062A\u0634\u0639\u0631\u0627\u062A (Sensors) \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u062A\u0646\u0638\u064A\u0645 \u0627\u0644\u062D\u0631\u0627\u0631\u0629 \u0648\u0627\u0644\u062A\u062D\u0643\u0645 \u0628\u0627\u0644\u0625\u0636\u0627\u0621\u0629 \u0648\u0627\u0643\u062A\u0634\u0627\u0641 \u062F\u062E\u0627\u0646 \u0627\u0644\u062D\u0631\u0627\u0626\u0642.", 5],
   [102, 1, 5, "[Complete] \u2026\u2026\u2026\u2026\u2026\u2026 is one of the indirect communication methods and the most commonly used around the world.", "[\u0623\u0643\u0645\u0644] \u064A\u064F\u0639\u062F \u2026\u2026\u2026\u2026\u2026\u2026 \u0623\u062D\u062F \u0648\u0633\u0627\u0626\u0644 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u063A\u064A\u0631 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0648\u0627\u0644\u0623\u0643\u062B\u0631 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0627\u064B \u062D\u0648\u0644 \u0627\u0644\u0639\u0627\u0644\u0645.", ["Email", "Google Meet", "Zoom", "Phone call"], 0, "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u062A\u0648\u0627\u0635\u0644 \u063A\u064A\u0631 \u0645\u0628\u0627\u0634\u0631 (\u0644\u0627 \u064A\u0634\u062A\u0631\u0637 \u062A\u0648\u0627\u062C\u062F \u0627\u0644\u0637\u0631\u0641\u064A\u0646 \u0645\u0639\u0627\u064B \u0641\u064A \u0646\u0641\u0633 \u0627\u0644\u0644\u062D\u0638\u0629).", 6],
-  // 24 High-Yield Concept Questions directly from Official Section 4 Essay Answers (Pages 38–50)
+  // 24 High-Yield Concept Questions directly from Official Section 4 Essay Answers (Pages 38â€“50)
   [103, 1, 1, "What is the main function of photovoltaic solar panels?", "\u0645\u0627 \u0627\u0644\u0648\u0638\u064A\u0641\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0644\u0644\u0623\u0644\u0648\u0627\u062D \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0627\u0644\u0643\u0647\u0631\u0648\u0636\u0648\u0626\u064A\u0629\u061F", ["Converting solar energy into electrical energy", "Converting wind into heat", "Purifying contaminated water", "Storing files on the cloud"], 0, "\u062A\u062D\u0648\u0651\u0644 \u0627\u0644\u0623\u0644\u0648\u0627\u062D \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u0634\u0645\u0633\u064A\u0629 \u0625\u0644\u0649 \u0637\u0627\u0642\u0629 \u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 (\u0633\u0624\u0627\u0644 \u0645\u0642\u0627\u0644\u064A 55).", 6],
   [104, 1, 1, "What is meant by bioenergy?", "\u0645\u0627 \u0627\u0644\u0645\u0642\u0635\u0648\u062F \u0628\u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u062D\u064A\u0648\u064A\u0629 (Bioenergy)\u061F", ["Energy from wind turbines", "Energy generated from organic materials like soybeans and corn", "Energy from Earth\u2019s internal heat", "Energy from water dams"], 1, "\u0627\u0644\u0637\u0627\u0642\u0629 \u0627\u0644\u062D\u064A\u0648\u064A\u0629 \u062A\u064F\u0648\u0644\u0651\u062F \u0645\u0646 \u0627\u0644\u0645\u0648\u0627\u062F \u0627\u0644\u0639\u0636\u0648\u064A\u0629 \u0645\u062B\u0644 \u0641\u0648\u0644 \u0627\u0644\u0635\u0648\u064A\u0627 \u0648\u0627\u0644\u0630\u0631\u0629 (\u0633\u0624\u0627\u0644 \u0645\u0642\u0627\u0644\u064A 64).", 6],
   [105, 1, 1, "Which of the following is an example of smart efficient irrigation to conserve water?", "\u0623\u064A \u0645\u0645\u0627 \u064A\u0644\u064A \u0645\u062B\u0627\u0644 \u0639\u0644\u0649 \u0627\u0644\u0631\u064A \u0627\u0644\u0630\u0643\u064A \u0627\u0644\u0641\u0639\u0651\u0627\u0644 \u0644\u062A\u0631\u0634\u064A\u062F \u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0645\u064A\u0627\u0647\u061F", ["Drip irrigation", "Flood irrigation", "Burning fuel", "Manual watering"], 0, "\u0627\u0644\u0631\u064A \u0628\u0627\u0644\u062A\u0646\u0642\u064A\u0637 (Drip irrigation) \u0648\u0625\u0635\u0644\u0627\u062D \u0627\u0644\u062A\u0633\u0631\u064A\u0628\u0627\u062A \u0645\u0646 \u0637\u0631\u0642 \u062A\u0631\u0634\u064A\u062F \u0627\u0644\u0645\u064A\u0627\u0647 (\u0633\u0624\u0627\u0644 \u0645\u0642\u0627\u0644\u064A 101).", 5],
@@ -24018,7 +24055,7 @@ var RAW_PREP1_MCQ = [
   [126, 2, 9, "How do you hide a field from appearing in the query results in MS Access?", "\u0643\u064A\u0641 \u062A\u062E\u0641\u064A \u062D\u0642\u0644\u0627\u064B \u0645\u0646 \u0627\u0644\u0638\u0647\u0648\u0631 \u0641\u064A \u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0641\u064A MS Access\u061F", ["Open Design View, uncheck the Show checkbox for that field, then click Run", "Delete the entire database", "Close Access without saving", "Use Layout View"], 0, "\u0646\u0641\u062A\u062D \u0627\u0644\u0627\u0633\u062A\u0639\u0644\u0627\u0645 \u0641\u064A Design View \u0648\u0646\u0632\u064A\u0644 \u0639\u0644\u0627\u0645\u0629 \u0627\u0644\u0635\u062D \u0645\u0646 \u0645\u0631\u0628\u0639 Show \u062B\u0645 \u0646\u0636\u063A\u0637 Run (\u0633\u0624\u0627\u0644 81).", 7]
 ];
 var RAW_PREP1_TF = [
-  // Official Section 2 — Put (✓) or (✗) (Q1–Q34, Pages 19–21 -> Exact Page 37 Official Answer Key!)
+  // Official Section 2 â€” Put (âœ“) or (âœ—) (Q1â€“Q34, Pages 19â€“21 -> Exact Page 37 Official Answer Key!)
   [1, 1, 1, "The idea behind sensors in water taps is simply to stop the water flow automatically.", "\u0627\u0644\u0641\u0643\u0631\u0629 \u0648\u0631\u0627\u0621 \u0627\u0644\u0645\u0633\u062A\u0634\u0639\u0631\u0627\u062A \u0641\u064A \u0635\u0646\u0627\u0628\u064A\u0631 \u0627\u0644\u0645\u064A\u0627\u0647 \u0647\u064A \u0628\u0628\u0633\u0627\u0637\u0629 \u0625\u064A\u0642\u0627\u0641 \u062A\u062F\u0641\u0642 \u0627\u0644\u0645\u064A\u0627\u0647 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B.", true, "\u0635\u062D\u064A\u062D: \u0645\u0633\u062A\u0634\u0639\u0631\u0627\u062A \u0627\u0644\u062C\u0633\u0645 \u062A\u062A\u062D\u0643\u0645 \u0641\u064A \u062A\u062F\u0641\u0642 \u0627\u0644\u0645\u064A\u0627\u0647 \u0648\u062A\u0648\u0642\u0641\u0647 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0644\u062A\u0631\u0634\u064A\u062F \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643.", 5],
   [2, 1, 2, "One application of green technology and digital transformation is precision agriculture.", "\u0623\u062D\u062F \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062A\u0643\u0627\u0645\u0644 \u0628\u064A\u0646 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 \u0648\u0627\u0644\u062A\u062D\u0648\u0644 \u0627\u0644\u0631\u0642\u0645\u064A \u0647\u0648 \u0627\u0644\u0632\u0631\u0627\u0639\u0629 \u0627\u0644\u062F\u0642\u064A\u0642\u0629.", true, "\u0635\u062D\u064A\u062D: \u0627\u0644\u0632\u0631\u0627\u0639\u0629 \u0627\u0644\u062F\u0642\u064A\u0642\u0629 (Precision agriculture) \u0645\u0646 \u0623\u0628\u0631\u0632 \u062A\u0637\u0628\u064A\u0642\u0627\u062A \u0627\u0644\u062A\u0643\u0627\u0645\u0644.", 5],
   [3, 1, 3, "Device security and protection are among the features of the operating system.", "\u064A\u064F\u0639\u062F \u0623\u0645\u0627\u0646 \u0627\u0644\u062C\u0647\u0627\u0632 \u0648\u062D\u0645\u0627\u064A\u062A\u0647 \u0645\u0646 \u0645\u0645\u064A\u0632\u0627\u062A \u0648\u0648\u0638\u0627\u0626\u0641 \u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644.", true, "\u0635\u062D\u064A\u062D: \u064A\u0648\u0641\u0631 \u0646\u0638\u0627\u0645 \u0627\u0644\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0623\u0645\u0627\u0646 \u0648\u0627\u0644\u062D\u0645\u0627\u064A\u0629 \u0644\u0644\u062C\u0647\u0627\u0632 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062A.", 5],
@@ -24246,13 +24283,13 @@ var ICT_SYNONYM_GROUPS = [
   ["search", "find", "look up", "research", "query", "\u0628\u062D\u062B", "\u0627\u0633\u062A\u0639\u0644\u0627\u0645", "\u0627\u064A\u062C\u0627\u062F"]
 ];
 function normalizeExamTokenText(val) {
-  return String(val || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
+  return String(val || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
 }
 function normalizeCompactText(val) {
   return normalizeExamTokenText(val).replace(/\s+/g, "");
 }
 function normalizeTrueFalseValue(val) {
-  const v = String(val || "").toLowerCase().replace(/[\s\-_✓✗().]/g, "");
+  const v = String(val || "").toLowerCase().replace(/[\s\-_âœ“âœ—().]/g, "");
   if (["true", "t", "yes", "\u0635\u062D", "\u0635\u062D\u064A\u062D", "\u0635\u0648\u0627\u0628", "1"].includes(v)) return "true";
   if (["false", "f", "no", "\u062E\u0637\u0623", "\u062E\u0637\u0627", "\u063A\u0644\u0637", "0"].includes(v)) return "false";
   return v;
@@ -24286,7 +24323,7 @@ function canonicalizeIctToken(token) {
   }
   if (t.endsWith("es") && t.length > 5) t = t.slice(0, -2);
   else if (t.endsWith("s") && t.length > 4 && !t.endsWith("ss")) t = t.slice(0, -1);
-  t = t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/\beasy\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/روتر/g, "\u0631\u0627\u0648\u062A\u0631").replace(/سوتش/g, "\u0633\u0648\u064A\u062A\u0634");
+  t = t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/\beasy\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/Ø±ÙˆØªØ±/g, "\u0631\u0627\u0648\u062A\u0631").replace(/Ø³ÙˆØªØ´/g, "\u0633\u0648\u064A\u062A\u0634");
   return t;
 }
 function areTokensSimilar(tokenA, tokenB) {
@@ -24375,7 +24412,7 @@ function matchCurriculumContextAnswer(q, studentAns) {
   const stuNorm = normalizeExamTokenText(studentAns);
   if (!stuNorm || stuNorm.length < 2) return null;
   const anySpecMatches = (specs) => specs.some((s) => matchKeywordSpec(studentAns, s));
-  if (/(email|e mail|electronic mail|البريد الإلكتروني)/.test(qText) && /(advantage|benefit|feature|pros|mention|why|مميزات|فوائد|ميزة)/.test(qText)) {
+  if (/(email|e mail|electronic mail|Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ)/.test(qText) && /(advantage|benefit|feature|pros|mention|why|Ù…Ù…ÙŠØ²Ø§Øª|ÙÙˆØ§Ø¦Ø¯|Ù…ÙŠØ²Ø©)/.test(qText)) {
     if (anySpecMatches([
       "free",
       "easy",
@@ -24397,22 +24434,22 @@ function matchCurriculumContextAnswer(q, studentAns) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u0630\u0643\u0631\u062A \u0625\u062D\u062F\u0649 \u0627\u0644\u0645\u0645\u064A\u0632\u0627\u062A \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0641\u064A \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A \u0644\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u2705" };
     }
   }
-  if (/(project|المشروع)/.test(qText) && /(stage|step|phase|first|مراحل|مرحلة|أولى|الأولى)/.test(qText)) {
+  if (/(project|Ø§Ù„Ù…Ø´Ø±ÙˆØ¹)/.test(qText) && /(stage|step|phase|first|Ù…Ø±Ø§Ø­Ù„|Ù…Ø±Ø­Ù„Ø©|Ø£ÙˆÙ„Ù‰|Ø§Ù„Ø£ÙˆÙ„Ù‰)/.test(qText)) {
     if (anySpecMatches(["initiation", "planning", "team idea", "idea", "identify", "start", "begin", "prepare"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0639\u0628\u0651\u0631 \u0639\u0646 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0623\u0648\u0644\u0649 (\u0627\u0644\u0628\u062F\u0621 / \u0627\u0644\u062A\u062E\u0637\u064A\u0637 / \u0641\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639) \u0648\u062A\u062C\u0627\u0648\u0632 \u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u062A\u0647\u062C\u0626\u0629 \u2705" };
     }
   }
-  if (/(electric|green tech|ev|السيارات الكهربائية|التكنولوجيا الخضراء)/.test(qText)) {
+  if (/(electric|green tech|ev|Ø§Ù„Ø³ÙŠØ§Ø±Ø§Øª Ø§Ù„ÙƒÙ‡Ø±Ø¨Ø§Ø¦ÙŠØ©|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ø®Ø¶Ø±Ø§Ø¡)/.test(qText)) {
     if (anySpecMatches(["green technology", "pollution", "emission", "fuel", "environment", "clean", "eco", "energy", "save"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0648\u0645\u0637\u0627\u0628\u0642\u0629 \u0644\u0645\u0641\u0647\u0648\u0645 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 \u0648\u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u2705" };
     }
   }
-  if (/(virtual reality|\bvr\b|الواقع الافتراضي)/.test(qText)) {
+  if (/(virtual reality|\bvr\b|Ø§Ù„ÙˆØ§Ù‚Ø¹ Ø§Ù„Ø§ÙØªØ±Ø§Ø¶ÙŠ)/.test(qText)) {
     if (anySpecMatches(["learn", "explore", "visit", "3d", "experience", "museum", "pyramids", "interactive", "immersive", "simulate", "understand", "fun"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u062F\u0648\u0631 \u0627\u0644\u0648\u0627\u0642\u0639 \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0641\u064A \u0627\u0644\u062A\u0639\u0644\u0645 \u0648\u0627\u0644\u0627\u0633\u062A\u0643\u0634\u0627\u0641 \u2705" };
     }
   }
-  if (/(assistive|الهمم|التكنولوجيا المساعدة)/.test(qText)) {
+  if (/(assistive|Ø§Ù„Ù‡Ù…Ù…|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©)/.test(qText)) {
     if (anySpecMatches(["determination", "help", "read", "write", "blind", "deaf", "disabled", "learn", "communicate", "assist", "aid", "support", "independent", "wearable"])) {
       return { matched: true, reason: "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u0647\u062F\u0641 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u0629 \u0641\u064A \u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0630\u0648\u064A \u0627\u0644\u0647\u0645\u0645 \u2705" };
     }
@@ -24463,7 +24500,7 @@ function evaluateAnswerByKeywords(q, rawStudentAnswer) {
     };
   }
   if (qType === "mcq") {
-    const stripOptPrefix = (s) => String(s || "").trim().replace(/^\s*(?:\(?[A-Da-d1-4أابجدهـ]\)?[\)\].:\-–—\s]+)/u, "").trim();
+    const stripOptPrefix = (s) => String(s || "").trim().replace(/^\s*(?:\(?[A-Da-d1-4Ø£Ø§Ø¨Ø¬Ø¯Ù‡Ù€]\)?[\)\].:\-â€“â€”\s]+)/u, "").trim();
     const resolveOptIdx = (val, list) => {
       if (!Array.isArray(list) || list.length === 0) return -1;
       const trimmed = String(val || "").trim();
@@ -24678,7 +24715,7 @@ import path12 from "path";
 import os6 from "os";
 var MAX_EVENTS = 600;
 var isServerlessRuntime3 = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
 var ACTIVITY_FILE = isServerlessRuntime3 ? path12.join(os6.tmpdir(), "nagah_data", "portal_activity.json") : path12.join(process.cwd(), "data", "portal_activity.json");
 var eventsCache = null;
@@ -25013,12 +25050,12 @@ function normalizeArabicFull(str) {
   if (!str) return "";
   let s = str.trim().toLowerCase();
   s = s.replace(/[\u064B-\u065F\u0670\u0640]/g, "");
-  s = s.replace(/[أإآٱ]/g, "\u0627");
-  s = s.replace(/ة/g, "\u0647");
-  s = s.replace(/ى/g, "\u064A");
-  s = s.replace(/[ؤئ]/g, "\u0621");
-  s = s.replace(/عبد\s+/g, "\u0639\u0628\u062F");
-  s = s.replace(/ابو\s+/g, "\u0627\u0628\u0648");
+  s = s.replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627");
+  s = s.replace(/Ø©/g, "\u0647");
+  s = s.replace(/Ù‰/g, "\u064A");
+  s = s.replace(/[Ø¤Ø¦]/g, "\u0621");
+  s = s.replace(/Ø¹Ø¨Ø¯\s+/g, "\u0639\u0628\u062F");
+  s = s.replace(/Ø§Ø¨Ùˆ\s+/g, "\u0627\u0628\u0648");
   s = s.replace(/[\s\-_.]+/g, " ");
   return s.trim();
 }
@@ -25234,7 +25271,7 @@ async function handlePublicTrainerRegister(req, res) {
 
 // server/utils/monthDueDate.ts
 function normalizeArabicDigits(val) {
-  return String(val || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
+  return String(val || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
 }
 var MONTH_KEYWORDS = [
   ["\u064A\u0646\u0627\u064A\u0631", 1],
@@ -25351,7 +25388,7 @@ function parseSegmentYearMonthKeys(rawSegment, fallbackDate, explicitStringYear)
       found.push(`${y}-${String(mNum).padStart(2, "0")}`);
     }
   }
-  const shahrRegex = /شهر\s*(\d{1,2})/g;
+  const shahrRegex = /Ø´Ù‡Ø±\s*(\d{1,2})/g;
   let shahrMatch;
   while ((shahrMatch = shahrRegex.exec(str)) !== null) {
     const m = Number(shahrMatch[1]);
@@ -25372,7 +25409,7 @@ function extractAllYearMonthKeys(input, fallbackDateInput) {
     if (!raw) continue;
     const yearsInRaw = Array.from(raw.matchAll(/\b(20\d{2})\b/g)).map((m) => Number(m[1]));
     const sharedExplicitYear = yearsInRaw.length === 1 ? yearsInRaw[0] : void 0;
-    const segments = raw.split(/[+,،&|\n]+/).map((s) => s.trim()).filter(Boolean);
+    const segments = raw.split(/[+,ØŒ&|\n]+/).map((s) => s.trim()).filter(Boolean);
     if (segments.length > 1) {
       for (const seg of segments) {
         const segKeys = parseSegmentYearMonthKeys(seg, fallbackDate, sharedExplicitYear);
@@ -25538,7 +25575,7 @@ function computeTraineeMonthlyLedgerServer(trainee, courses = [], groups = [], t
   const isSuspendedOrDropped = !trainee || trainee.status === "suspended" || trainee.status === "dropped" || trainee.status === "inactive";
   const isUnassigned = !trainee || !trainee.groupId || String(trainee.groupId).trim() === "" || trainee.groupId === "unassigned";
   const isExempt = Boolean(
-    trainee && (trainee.isExempt === true || String(trainee.isExempt) === "true" || Boolean(trainee.exemptReason) || /إعفاء|معفى|معفي|أبناء|منحة|مالك|إداري|مجاني/i.test(trainee.notes || ""))
+    trainee && (trainee.isExempt === true || String(trainee.isExempt) === "true" || Boolean(trainee.exemptReason) || /Ø¥Ø¹ÙØ§Ø¡|Ù…Ø¹ÙÙ‰|Ù…Ø¹ÙÙŠ|Ø£Ø¨Ù†Ø§Ø¡|Ù…Ù†Ø­Ø©|Ù…Ø§Ù„Ùƒ|Ø¥Ø¯Ø§Ø±ÙŠ|Ù…Ø¬Ø§Ù†ÙŠ/i.test(trainee.notes || ""))
   );
   let fee = 0;
   let matchedGroup = null;
@@ -26117,7 +26154,7 @@ async function executeDatabaseImport(data, mode = "merge", options) {
 
 // server/migrationService.ts
 var isServerless3 = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
 var DATA_BASE_DIR = isServerless3 ? path13.join(os7.tmpdir(), "nagah_data") : path13.join(process.cwd(), "data");
 var MIGRATION_DIR = isServerless3 ? path13.join(os7.tmpdir(), "nagah_migration") : path13.join(process.cwd(), "migration-package");
@@ -26348,49 +26385,49 @@ var MigrationService = class {
       let confidence = "HIGH";
       let reason = "\u0645\u0637\u0627\u0628\u0642\u0629 \u062F\u0642\u064A\u0642\u0629 \u0644\u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0648\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062F\u0631\u0627\u0633\u064A\u0629";
       let needsReview = false;
-      if (/ICT\s*4|الصف الرابع|رابع|Grade\s*4/i.test(name) || code === "CRS-472") {
+      if (/ICT\s*4|Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹|Ø±Ø§Ø¨Ø¹|Grade\s*4/i.test(name) || code === "CRS-472") {
         proposedType = "\u0645\u0646\u0647\u062C ICT \u0644\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629";
         proposedCourse = "ICT4";
         proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A ICT \u0644\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
-      } else if (/ICT\s*5|الصف الخامس|خامس|Grade\s*5/i.test(name) || code === "CRS-695") {
+      } else if (/ICT\s*5|Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³|Ø®Ø§Ù…Ø³|Grade\s*5/i.test(name) || code === "CRS-695") {
         proposedType = "\u0645\u0646\u0647\u062C ICT \u0644\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629";
         proposedCourse = "ICT5";
         proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A ICT \u0644\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
-      } else if (/ICT\s*6|الصف السادس|سادس|Grade\s*6/i.test(name) || code === "CRS-182") {
+      } else if (/ICT\s*6|Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³|Ø³Ø§Ø¯Ø³|Grade\s*6/i.test(name) || code === "CRS-182") {
         proposedType = "\u0645\u0646\u0647\u062C ICT \u0644\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629";
         proposedCourse = "ICT6";
         proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A ICT \u0644\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
-      } else if (/ICT-P1|ICT-p1|الأول الإعدادي|أولى إعدادي|Prep\s*1/i.test(name) || code === "CRS-892" || code === "ICT-p1-L" || code === "ICT-p1") {
+      } else if (/ICT-P1|ICT-p1|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*1/i.test(name) || code === "CRS-892" || code === "ICT-p1-L" || code === "ICT-p1") {
         const isLang = name.includes("\u0644\u063A\u0627\u062A") || code.includes("-L");
         proposedType = isLang ? "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629 (\u0644\u063A\u0627\u062A)" : "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629";
         proposedCourse = isLang ? "ICT-PREP-1-LANG" : "ICT-PREP-1";
         proposedGrade = isLang ? "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A (\u0644\u063A\u0627\u062A)" : "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
-      } else if (/ICT-P2|ICT-p2|الثاني الإعدادي|ثانية إعدادي|Prep\s*2/i.test(name) || code === "CRS-573") {
+      } else if (/ICT-P2|ICT-p2|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù†ÙŠØ© Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*2/i.test(name) || code === "CRS-573") {
         proposedType = "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629";
         proposedCourse = "ICT-PREP-2";
         proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
-      } else if (/ICT-P3|ICT-p3|الثالث الإعدادي|ثالثة إعدادي|Prep\s*3/i.test(name) || code === "CRS-644" || code === "ICT-p3-L") {
+      } else if (/ICT-P3|ICT-p3|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù„Ø«Ø© Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*3/i.test(name) || code === "CRS-644" || code === "ICT-p3-L") {
         const isLang = name.includes("\u0644\u063A\u0627\u062A") || code.includes("-L");
         proposedType = isLang ? "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629 (\u0644\u063A\u0627\u062A)" : "\u062D\u0627\u0633\u0628 \u0622\u0644\u064A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A\u0629";
         proposedCourse = isLang ? "ICT-PREP-3-LANG" : "ICT-PREP-3";
         proposedGrade = isLang ? "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A (\u0644\u063A\u0627\u062A)" : "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0646\u0647\u062C \u0627\u0644\u062D\u0627\u0633\u0628 \u0627\u0644\u0622\u0644\u064A \u0648\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0644\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u064A";
-      } else if (/ICT-S1|ICT-s1|الأول الثانوي|أولى ثانوي|Sec\s*1/i.test(name) || code === "CRS-220") {
+      } else if (/ICT-S1|ICT-s1|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø£ÙˆÙ„Ù‰ Ø«Ø§Ù†ÙˆÙŠ|Sec\s*1/i.test(name) || code === "CRS-220") {
         proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0646\u0648\u064A\u0629";
         proposedCourse = "ICT-SEC-1";
         proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0642\u0631\u0631 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u062D\u0627\u0633\u0628 \u0644\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
-      } else if (/ICT-S2|ICT-s2|الثاني الثانوي|ثانية ثانوي|Sec\s*2/i.test(name) || code === "CRS-796") {
+      } else if (/ICT-S2|ICT-s2|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù†ÙŠØ© Ø«Ø§Ù†ÙˆÙŠ|Sec\s*2/i.test(name) || code === "CRS-796") {
         proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0646\u0648\u064A\u0629";
         proposedCourse = "ICT-SEC-2";
         proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
         reason = "\u062A\u0637\u0627\u0628\u0642 \u0645\u0639 \u0645\u0642\u0631\u0631 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u0627\u0644\u062D\u0627\u0633\u0628 \u0644\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
-      } else if (/ICT-S3|ICT-s3|الثالث الثانوي|ثالثة ثانوي|Sec\s*3/i.test(name) || code === "CRS-131") {
+      } else if (/ICT-S3|ICT-s3|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù„Ø«Ø© Ø«Ø§Ù†ÙˆÙŠ|Sec\s*3/i.test(name) || code === "CRS-131") {
         proposedType = "\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0648\u062D\u0627\u0633\u0628 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u062B\u0627\u0646\u0648\u064A\u0629";
         proposedCourse = "ICT-SEC-3";
         proposedGrade = "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u062B\u0627\u0646\u0648\u064A";
@@ -27358,7 +27395,7 @@ var MigrationService = class {
     }
     return { students, courses, groups, trainers };
   }
-  // PROMPT 17 & 18 — NAGAH LEGACY: Basic Data Export Only (Read-Only, Exact Student Code Preserved)
+  // PROMPT 17 & 18 â€” NAGAH LEGACY: Basic Data Export Only (Read-Only, Exact Student Code Preserved)
   static async exportLegacyBasicDataExcel() {
     const legacy = this.getLegacySourceFilesData();
     const data = legacy.students.length > 0 ? legacy : await this.extractAllData();
@@ -27699,7 +27736,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 // src/domain/curriculumRegistry.ts
 var MOE_CURRICULA = {
   // -------------------------------------------------------------
-  // GRADE 4 - الصف الرابع الابتدائي (رمز الكود A)
+  // GRADE 4 - Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ A)
   // -------------------------------------------------------------
   grade4: {
     gradeKey: "grade4",
@@ -27777,7 +27814,7 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // GRADE 5 - الصف الخامس الابتدائي (رمز الكود B)
+  // GRADE 5 - Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ B)
   // -------------------------------------------------------------
   grade5: {
     gradeKey: "grade5",
@@ -27855,7 +27892,7 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // GRADE 6 - الصف السادس الابتدائي (رمز الكود C)
+  // GRADE 6 - Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ C)
   // -------------------------------------------------------------
   grade6: {
     gradeKey: "grade6",
@@ -27933,8 +27970,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // PREP 1 (GRADE 7) - الصف الأول الإعدادي (رمز الكود D - مثل طالبة دارين D015)
-  // المنهج المعتمد رسمياً والمطور من وزارة التربية والتعليم للعام الدراسي 2024 / 2025 / 2026
+  // PREP 1 (GRADE 7) - Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ D - Ù…Ø«Ù„ Ø·Ø§Ù„Ø¨Ø© Ø¯Ø§Ø±ÙŠÙ† D015)
+  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ Ø±Ø³Ù…ÙŠØ§Ù‹ ÙˆØ§Ù„Ù…Ø·ÙˆØ± Ù…Ù† ÙˆØ²Ø§Ø±Ø© Ø§Ù„ØªØ±Ø¨ÙŠØ© ÙˆØ§Ù„ØªØ¹Ù„ÙŠÙ… Ù„Ù„Ø¹Ø§Ù… Ø§Ù„Ø¯Ø±Ø§Ø³ÙŠ 2024 / 2025 / 2026
   // -------------------------------------------------------------
   prep1: {
     gradeKey: "prep1",
@@ -28006,8 +28043,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // PREP 2 (GRADE 8) - الصف الثاني الإعدادي (رمز الكود E)
-  // المنهج المطوّر - تصميم وتطوير مواقع الويب HTML / CSS / JavaScript
+  // PREP 2 (GRADE 8) - Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ E)
+  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø·ÙˆÙ‘Ø± - ØªØµÙ…ÙŠÙ… ÙˆØªØ·ÙˆÙŠØ± Ù…ÙˆØ§Ù‚Ø¹ Ø§Ù„ÙˆÙŠØ¨ HTML / CSS / JavaScript
   // -------------------------------------------------------------
   prep2: {
     gradeKey: "prep2",
@@ -28080,8 +28117,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // PREP 3 (GRADE 9) - الصف الثالث الإعدادي (رمز الكود F)
-  // المنهج المطور الرسمي 2026/2027: الذكاء الاصطناعي، التفكير الحاسوبي، وبايثون
+  // PREP 3 (GRADE 9) - Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ F)
+  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø·ÙˆØ± Ø§Ù„Ø±Ø³Ù…ÙŠ 2026/2027: Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠØŒ Ø§Ù„ØªÙÙƒÙŠØ± Ø§Ù„Ø­Ø§Ø³ÙˆØ¨ÙŠØŒ ÙˆØ¨Ø§ÙŠØ«ÙˆÙ†
   // -------------------------------------------------------------
   prep3: {
     gradeKey: "prep3",
@@ -28136,8 +28173,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // SECONDARY 1 (GRADE 10) - الصف الأول الثانوي (رمز الكود G أو S1)
-  // المنهج المطوّر - الحوسبة السحابية، شبكات متقدمة، لغة Python، والذكاء الاصطناعي
+  // SECONDARY 1 (GRADE 10) - Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ G Ø£Ùˆ S1)
+  // Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø·ÙˆÙ‘Ø± - Ø§Ù„Ø­ÙˆØ³Ø¨Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©ØŒ Ø´Ø¨ÙƒØ§Øª Ù…ØªÙ‚Ø¯Ù…Ø©ØŒ Ù„ØºØ© PythonØŒ ÙˆØ§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ
   // -------------------------------------------------------------
   sec1: {
     gradeKey: "sec1",
@@ -28215,8 +28252,8 @@ var MOE_CURRICULA = {
     }
   },
   // -------------------------------------------------------------
-  // SECONDARY 2 (GRADE 11) - الصف الثاني الثانوي / نظام البكالوريا المصرية (رمز الكود H أو S2)
-  // الكتاب الوزاري الرسمي 2026/2027 (لغات): Programming and Artificial Intelligence — Part One
+  // SECONDARY 2 (GRADE 11) - Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ / Ù†Ø¸Ø§Ù… Ø§Ù„Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§ Ø§Ù„Ù…ØµØ±ÙŠØ© (Ø±Ù…Ø² Ø§Ù„ÙƒÙˆØ¯ H Ø£Ùˆ S2)
+  // Ø§Ù„ÙƒØªØ§Ø¨ Ø§Ù„ÙˆØ²Ø§Ø±ÙŠ Ø§Ù„Ø±Ø³Ù…ÙŠ 2026/2027 (Ù„ØºØ§Øª): Programming and Artificial Intelligence â€” Part One
   // -------------------------------------------------------------
   sec2: {
     gradeKey: "sec2",
@@ -28473,7 +28510,7 @@ function detectCurriculum(student) {
   }
   const code = (student.code || "").trim().toUpperCase();
   const rawGradeText = `${student.grade || ""} ${student.stage || ""} ${student.courseName || ""} ${student.groupName || ""} ${student.academicYear || ""}`.toLowerCase();
-  const gradeText = rawGradeText.replace(/[أإآ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647");
+  const gradeText = rawGradeText.replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ù‰/g, "\u064A").replace(/Ø©/g, "\u0647");
   if (code.startsWith("D")) {
     return MOE_CURRICULA.prep1;
   }
@@ -28923,7 +28960,7 @@ var OFFICIAL_ICT_CURRICULUM_2026_2027 = {
     }
   ],
   // -----------------------------------------------------------------------
-  // PREP 1 (Grade 7 Languages) - ICT & AI (المنهج المعتمد رسمياً 2024-2027)
+  // PREP 1 (Grade 7 Languages) - ICT & AI (Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ Ø±Ø³Ù…ÙŠØ§Ù‹ 2024-2027)
   // -----------------------------------------------------------------------
   prep1: [
     {
@@ -29205,7 +29242,7 @@ var OFFICIAL_ICT_CURRICULUM_2026_2027 = {
   ],
   // -----------------------------------------------------------------------
   // SECONDARY 2 BACCALAUREATE LANGUAGES (2nd Year / 2026-2027 Official Part 1)
-  // Programming and Artificial Intelligence — Part One (pp. 4–101)
+  // Programming and Artificial Intelligence â€” Part One (pp. 4â€“101)
   // -----------------------------------------------------------------------
   sec2: [
     {
@@ -29581,7 +29618,7 @@ var OFFICIAL_ICT_CURRICULUM_2026_2027 = {
 };
 function getOfficialLessonsForGrade(gradeQuery, term) {
   const rawQ = (gradeQuery || "").toLowerCase();
-  const q = rawQ.replace(/[أإآ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647");
+  const q = rawQ.replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ù‰/g, "\u064A").replace(/Ø©/g, "\u0647");
   let key = "grade4";
   if (q.includes("\u062B\u0627\u0646\u064A \u062B\u0627\u0646\u0648\u064A") || q.includes("\u062A\u0627\u0646\u064A\u0647 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u062A\u0627\u0646\u064A \u062B\u0627\u0646\u0648\u064A") || q.includes("\u062B\u0627\u0646\u064A\u0647 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u0627\u0644\u062B\u0627\u0646\u064A \u0627\u0644\u062B\u0627\u0646\u0648\u064A") || q.includes("2 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u0662 \u062B\u0627\u0646\u0648\u064A") || q.includes("\u0628\u0643\u0627\u0644\u0648\u0631\u064A\u0627") || q.includes("\u0628\u0643\u0644\u0648\u0631\u064A\u0627") || q.includes("baccalaureate") || q.includes("sec 2") || q.includes("sec2") || q.includes("ict-s2") || q.includes("ict s2") || q.includes("crs-796") || q.includes("2nd year") || q.includes("programming and artificial intelligence") || q.includes("grade 11")) {
     key = "sec2";
@@ -29672,38 +29709,38 @@ async function extractTextFromPdfBuffer(pdfBuffer) {
 function detectSectionHeader(line) {
   const clean = line.trim();
   const lower = clean.toLowerCase();
-  if (/^(model\s*answers?|answer\s*key|answers\s*:?|key\s*answers?|نموذج\s*الإجاب[ةه]|الإجابات\s*(النموذجية)?)/i.test(clean) && clean.length < 75) {
+  if (/^(model\s*answers?|answer\s*key|answers\s*:?|key\s*answers?|Ù†Ù…ÙˆØ°Ø¬\s*Ø§Ù„Ø¥Ø¬Ø§Ø¨[Ø©Ù‡]|Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª\s*(Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ©)?)/i.test(clean) && clean.length < 75) {
     return "answer_key";
   }
-  const startsWithBareNumber = /^\s*\d{1,3}\s*[.):\-–]\s+/.test(clean);
-  const looksLikeHeading = clean.length < 150 && (/^(question|sec|section|part|i|ii|iii|iv|v|first|second|third|fourth|fifth)\b/i.test(clean) || /^(?:أولا[ً]?|أولاً|ثانيا[ً]?|ثانياً|ثالثا[ً]?|ثالثاً|رابعا[ً]?|رابعاً|خامسا[ً]?|خامساً|السؤال|س\s*\d+)(?:\s|[:.):\-–]|$)/i.test(clean) || /^Q\s*\d+\s*[.):\-–]/i.test(clean) || /^[a-e]\s*[.):\-]\s*(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|true)/i.test(clean) || /^(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|أكمل|اكمل|اختر|ضع\s*علامة|أجب\s*(عن|على))/i.test(clean) || startsWithBareNumber && /(true\s*(&|and|or|\/)\s*false|multiple\s*choice|choose\s*(the\s*)?(correct|right)|complete\s*(the\s*)?following|fill\s*in\s*(the\s*)?blanks?|answer\s*(the\s*)?following|صح\s*(أم|أو|و)\s*خطأ|اختر\s*الإجابة|أكمل\s*العبارات|أجب\s*(عن|على)\s*الأسئلة)/i.test(
+  const startsWithBareNumber = /^\s*\d{1,3}\s*[.):\-â€“]\s+/.test(clean);
+  const looksLikeHeading = clean.length < 150 && (/^(question|sec|section|part|i|ii|iii|iv|v|first|second|third|fourth|fifth)\b/i.test(clean) || /^(?:Ø£ÙˆÙ„Ø§[Ù‹]?|Ø£ÙˆÙ„Ø§Ù‹|Ø«Ø§Ù†ÙŠØ§[Ù‹]?|Ø«Ø§Ù†ÙŠØ§Ù‹|Ø«Ø§Ù„Ø«Ø§[Ù‹]?|Ø«Ø§Ù„Ø«Ø§Ù‹|Ø±Ø§Ø¨Ø¹Ø§[Ù‹]?|Ø±Ø§Ø¨Ø¹Ø§Ù‹|Ø®Ø§Ù…Ø³Ø§[Ù‹]?|Ø®Ø§Ù…Ø³Ø§Ù‹|Ø§Ù„Ø³Ø¤Ø§Ù„|Ø³\s*\d+)(?:\s|[:.):\-â€“]|$)/i.test(clean) || /^Q\s*\d+\s*[.):\-â€“]/i.test(clean) || /^[a-e]\s*[.):\-]\s*(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|true)/i.test(clean) || /^(put|mark|write|read|choose|select|circle|pick|complete|fill|answer|Ø£ÙƒÙ…Ù„|Ø§ÙƒÙ…Ù„|Ø§Ø®ØªØ±|Ø¶Ø¹\s*Ø¹Ù„Ø§Ù…Ø©|Ø£Ø¬Ø¨\s*(Ø¹Ù†|Ø¹Ù„Ù‰))/i.test(clean) || startsWithBareNumber && /(true\s*(&|and|or|\/)\s*false|multiple\s*choice|choose\s*(the\s*)?(correct|right)|complete\s*(the\s*)?following|fill\s*in\s*(the\s*)?blanks?|answer\s*(the\s*)?following|ØµØ­\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£|Ø§Ø®ØªØ±\s*Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©|Ø£ÙƒÙ…Ù„\s*Ø§Ù„Ø¹Ø¨Ø§Ø±Ø§Øª|Ø£Ø¬Ø¨\s*(Ø¹Ù†|Ø¹Ù„Ù‰)\s*Ø§Ù„Ø£Ø³Ø¦Ù„Ø©)/i.test(
     lower
   ));
-  if (!looksLikeHeading && !/(true\s*(&|and|or|\/)\s*false|multiple\s*choice|fill\s*in\s*(the\s*)?blanks|صح\s*(أم|أو|و)\s*خطأ)/i.test(lower)) {
+  if (!looksLikeHeading && !/(true\s*(&|and|or|\/)\s*false|multiple\s*choice|fill\s*in\s*(the\s*)?blanks|ØµØ­\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£)/i.test(lower)) {
     return null;
   }
-  if (/(true\s*(&|and|or|\/)\s*false|put\s*\(?\s*(✓|✔|√|t|true)\s*\)?\s*(or|\/)?\s*\(?\s*(✗|✘|×|x|f|false)\s*\)?|mark\s+t\s+or\s+f|صح\s*(أم|أو|و)\s*خطأ|صواب\s*(أم|أو|و)\s*خطأ|علامة\s*\(?\s*صح|ضع\s*علامة)/i.test(
+  if (/(true\s*(&|and|or|\/)\s*false|put\s*\(?\s*(âœ“|âœ”|âˆš|t|true)\s*\)?\s*(or|\/)?\s*\(?\s*(âœ—|âœ˜|Ã—|x|f|false)\s*\)?|mark\s+t\s+or\s+f|ØµØ­\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£|ØµÙˆØ§Ø¨\s*(Ø£Ù…|Ø£Ùˆ|Ùˆ)\s*Ø®Ø·Ø£|Ø¹Ù„Ø§Ù…Ø©\s*\(?\s*ØµØ­|Ø¶Ø¹\s*Ø¹Ù„Ø§Ù…Ø©)/i.test(
     lower
   )) {
     return "true_false";
   }
-  if (/(choose\s*(the\s*)?(correct|right)|multiple\s*choice|circle\s*(the\s*)?correct|select\s*(the\s*)?correct|mcq|اختر\s*(الإجابة|الاجابة|الصواب))/i.test(
+  if (/(choose\s*(the\s*)?(correct|right)|multiple\s*choice|circle\s*(the\s*)?correct|select\s*(the\s*)?correct|mcq|Ø§Ø®ØªØ±\s*(Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©|Ø§Ù„Ø§Ø¬Ø§Ø¨Ø©|Ø§Ù„ØµÙˆØ§Ø¨))/i.test(
     lower
-  ) && !/from\s+the\s+(box|brackets|list|words)|من\s*بين\s*القوسين|من\s*الكلمات/i.test(lower)) {
+  ) && !/from\s+the\s+(box|brackets|list|words)|Ù…Ù†\s*Ø¨ÙŠÙ†\s*Ø§Ù„Ù‚ÙˆØ³ÙŠÙ†|Ù…Ù†\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª/i.test(lower)) {
     return "mcq";
   }
-  if (/(complete(\s+the\s+following)?|fill\s*in\s*(the\s*)?blanks?|use\s+words\s+from\s+the\s+box|choose\s+from\s+the\s+(box|brackets|list)|أكمل(\s*العبارات|\s*الجمل|\s*ما\s*يلي)?|اكمل)/i.test(
+  if (/(complete(\s+the\s+following)?|fill\s*in\s*(the\s*)?blanks?|use\s+words\s+from\s+the\s+box|choose\s+from\s+the\s+(box|brackets|list)|Ø£ÙƒÙ…Ù„(\s*Ø§Ù„Ø¹Ø¨Ø§Ø±Ø§Øª|\s*Ø§Ù„Ø¬Ù…Ù„|\s*Ù…Ø§\s*ÙŠÙ„ÙŠ)?|Ø§ÙƒÙ…Ù„)/i.test(
     lower
   )) {
     return "fill_blanks";
   }
-  if (/(answer\s*(the\s*following)?|short\s*answer|essay|أجب\s*(عن|على)\s*(الأسئلة|ما\s*يلي)|سؤال\s*مقالي|أسئلة\s*مقالية)/i.test(lower) || !startsWithBareNumber && /(explain|why\s+do|what\s+is\s+meant|give\s+reason|write\s+(a\s+)?(short|brief)|compare|define|علل|ما\s*المقصود|بم\s*تفسر|اذكر|قارن)/i.test(lower)) {
+  if (/(answer\s*(the\s*following)?|short\s*answer|essay|Ø£Ø¬Ø¨\s*(Ø¹Ù†|Ø¹Ù„Ù‰)\s*(Ø§Ù„Ø£Ø³Ø¦Ù„Ø©|Ù…Ø§\s*ÙŠÙ„ÙŠ)|Ø³Ø¤Ø§Ù„\s*Ù…Ù‚Ø§Ù„ÙŠ|Ø£Ø³Ø¦Ù„Ø©\s*Ù…Ù‚Ø§Ù„ÙŠØ©)/i.test(lower) || !startsWithBareNumber && /(explain|why\s+do|what\s+is\s+meant|give\s+reason|write\s+(a\s+)?(short|brief)|compare|define|Ø¹Ù„Ù„|Ù…Ø§\s*Ø§Ù„Ù…Ù‚ØµÙˆØ¯|Ø¨Ù…\s*ØªÙØ³Ø±|Ø§Ø°ÙƒØ±|Ù‚Ø§Ø±Ù†)/i.test(lower)) {
     return "short_answer";
   }
   return null;
 }
 function splitInlineMcqOptions(text) {
-  const optRegex = /(?:^|\s)(\(?([a-dA-D]|[أبجد])\s*[).:\-])\s+/g;
+  const optRegex = /(?:^|\s)(\(?([a-dA-D]|[Ø£Ø¨Ø¬Ø¯])\s*[).:\-])\s+/g;
   const matches = [];
   let m;
   while ((m = optRegex.exec(text)) !== null) {
@@ -29731,18 +29768,18 @@ function splitInlineMcqOptions(text) {
   return null;
 }
 function cleanQuestionPrefix(line) {
-  const m = line.match(/^\s*(?:Q|S|س)?\s*(\d{1,3})\s*[.):\-–]\s*(.+)$/i) || line.match(/^\s*\((\d{1,3})\)\s*(.+)$/);
+  const m = line.match(/^\s*(?:Q|S|Ø³)?\s*(\d{1,3})\s*[.):\-â€“]\s*(.+)$/i) || line.match(/^\s*\((\d{1,3})\)\s*(.+)$/);
   if (m) {
     return { num: Number(m[1]), text: m[2].trim() };
   }
-  const bulletMatch = line.match(/^\s*[•\-–*▪●]\s+(.+)$/);
+  const bulletMatch = line.match(/^\s*[â€¢\-â€“*â–ªâ—]\s+(.+)$/);
   if (bulletMatch) {
     return { text: bulletMatch[1].trim() };
   }
   return { text: line.trim() };
 }
 function isStandaloneOptionLine(line) {
-  const m = line.match(/^\s*\(?([a-dA-D]|[أبجد])\s*[).:\-–]\s*(.+)$/);
+  const m = line.match(/^\s*\(?([a-dA-D]|[Ø£Ø¨Ø¬Ø¯])\s*[).:\-â€“]\s*(.+)$/);
   if (m) {
     return { label: m[1].toLowerCase(), text: m[2].trim() };
   }
@@ -29756,10 +29793,10 @@ function detectLanguageFromText(text) {
 function normalizeAnswerHint(raw, lang, qType) {
   const clean = raw.trim();
   if (qType === "true_false") {
-    if (/^(t|true|✓|✔|√|ص|صح|صواب)$/i.test(clean)) {
+    if (/^(t|true|âœ“|âœ”|âˆš|Øµ|ØµØ­|ØµÙˆØ§Ø¨)$/i.test(clean)) {
       return lang === "en" ? "True" : "\u0635\u062D";
     }
-    if (/^(f|false|✗|✘|×|x|خ|خطأ|غلط)$/i.test(clean)) {
+    if (/^(f|false|âœ—|âœ˜|Ã—|x|Ø®|Ø®Ø·Ø£|ØºÙ„Ø·)$/i.test(clean)) {
       return lang === "en" ? "False" : "\u062E\u0637\u0623";
     }
   }
@@ -29767,14 +29804,14 @@ function normalizeAnswerHint(raw, lang, qType) {
 }
 function matchAnswerToMcqOption(rawAnswer, options) {
   if (!rawAnswer || !Array.isArray(options) || options.length === 0) return null;
-  const trimmed = rawAnswer.trim().replace(/[،,;]+$/, "").trim();
+  const trimmed = rawAnswer.trim().replace(/[ØŒ,;]+$/, "").trim();
   if (!trimmed) return null;
   if (options.includes(trimmed)) return trimmed;
   const normalizedTarget = trimmed.replace(/\.+$/, "").toLowerCase();
   const ciMatch = options.find((opt) => opt.trim().replace(/\.+$/, "").toLowerCase() === normalizedTarget);
   if (ciMatch) return ciMatch;
   const idxMap = { a: 0, b: 1, c: 2, d: 3, \u0623: 0, \u0628: 1, \u062C: 2, \u062F: 3 };
-  const letterPrefix = trimmed.match(/^\(?([a-dA-D]|[أبجد])\)?\s*(?:[).:\-–]\s*(.*))?$/);
+  const letterPrefix = trimmed.match(/^\(?([a-dA-D]|[Ø£Ø¨Ø¬Ø¯])\)?\s*(?:[).:\-â€“]\s*(.*))?$/);
   if (letterPrefix) {
     const letterIdx = idxMap[letterPrefix[1].toLowerCase()];
     const remainder = (letterPrefix[2] || "").trim();
@@ -29834,7 +29871,7 @@ function parseExamTextIntoQuestions(rawText, options) {
         pendingQuestion.questionType = "mcq";
       } else if (/(\.{3,}|_{2,}|\[?\s*\.{2,}\s*\]?)/.test(pendingQuestion.questionText)) {
         pendingQuestion.questionType = "fill_blanks";
-      } else if (/\(\s*(✓|✔|✗|✘|t\s*\/\s*f|true\s*\/\s*false|صح\s*\/\s*خطأ)?\s*\)\s*$/i.test(pendingQuestion.questionText)) {
+      } else if (/\(\s*(âœ“|âœ”|âœ—|âœ˜|t\s*\/\s*f|true\s*\/\s*false|ØµØ­\s*\/\s*Ø®Ø·Ø£)?\s*\)\s*$/i.test(pendingQuestion.questionText)) {
         pendingQuestion.questionType = "true_false";
       }
     }
@@ -29844,12 +29881,12 @@ function parseExamTextIntoQuestions(rawText, options) {
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i];
     if (i < 4 && !examTitle && currentSection === "unknown" && !/^\d+[.)\-]/.test(line) && !detectSectionHeader(line)) {
-      if (line.length >= 5 && line.length <= 110 && !/^(name|date|grade|class|time|marks|الاسم|التاريخ|الصف|الدرجة)/i.test(line)) {
+      if (line.length >= 5 && line.length <= 110 && !/^(name|date|grade|class|time|marks|Ø§Ù„Ø§Ø³Ù…|Ø§Ù„ØªØ§Ø±ÙŠØ®|Ø§Ù„ØµÙ|Ø§Ù„Ø¯Ø±Ø¬Ø©)/i.test(line)) {
         examTitle = line;
         continue;
       }
     }
-    if (/^(name|student\s*name|date|class|grade|time|score|total\s*marks|الاسم|اسم\s*الطالب|الفصل|التاريخ|الزمن|الدرجة)\s*[:\-_.]*$/i.test(line)) {
+    if (/^(name|student\s*name|date|class|grade|time|score|total\s*marks|Ø§Ù„Ø§Ø³Ù…|Ø§Ø³Ù…\s*Ø§Ù„Ø·Ø§Ù„Ø¨|Ø§Ù„ÙØµÙ„|Ø§Ù„ØªØ§Ø±ÙŠØ®|Ø§Ù„Ø²Ù…Ù†|Ø§Ù„Ø¯Ø±Ø¬Ø©)\s*[:\-_.]*$/i.test(line)) {
       continue;
     }
     const detectedSec = detectSectionHeader(line);
@@ -29864,7 +29901,7 @@ function parseExamTextIntoQuestions(rawText, options) {
         const afterColon = !bracketed ? line.match(/.*:\s*([^:]{4,})$/) : null;
         const candidate = (bracketed?.[1] || bracketed?.[2] || afterColon?.[1] || "").trim();
         if (candidate) {
-          const words = candidate.split(/[\-–,،/|•;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40);
+          const words = candidate.split(/[\-â€“,ØŒ/|â€¢;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40);
           if (words.length >= 2) {
             currentWordBank = words;
             allCollectedWordBank.push(...words);
@@ -29874,20 +29911,20 @@ function parseExamTextIntoQuestions(rawText, options) {
       continue;
     }
     if (currentSection === "answer_key") {
-      const ansPairs = line.matchAll(/(?:^|\s)(?:Q|S|س)?(\d{1,3})\s*[.):\-–]\s*(.+?)(?=\s+(?:Q|S|س)?\d{1,3}\s*[.):\-–]|$)/gi);
+      const ansPairs = line.matchAll(/(?:^|\s)(?:Q|S|Ø³)?(\d{1,3})\s*[.):\-â€“]\s*(.+?)(?=\s+(?:Q|S|Ø³)?\d{1,3}\s*[.):\-â€“]|$)/gi);
       let matchedAny = false;
       for (const m of ansPairs) {
         matchedAny = true;
-        const val = m[2].trim().replace(/[،,;]+$/, "").trim();
+        const val = m[2].trim().replace(/[ØŒ,;]+$/, "").trim();
         if (val) {
           answerKeyMap.set(Number(m[1]), val);
         }
       }
       if (matchedAny) continue;
     }
-    if ((currentSection === "fill_blanks" || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]/i.test(line)) && (/^\s*[\(\[]([^)\]]{4,})[\)\]]\s*$/.test(line) || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]\s*(.+)$/i.test(line) || currentSection === "fill_blanks" && currentWordBank.length === 0 && !/(\.{3,}|_{2,})/.test(line) && !/^\d+[.)\-]/.test(line) && /[\-–,،/|•;\t]/.test(line))) {
-      const inner = line.replace(/^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|الكلمات|بنك\s*الكلمات)\s*[:\-]\s*/i, "").replace(/^[\s(\[]+|[\s)\]]+$/g, "");
-      const words = inner.split(/[\-–,،/|•;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40 && !/^(complete|fill|choose|read|answer)/i.test(w));
+    if ((currentSection === "fill_blanks" || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|Ø§Ù„ÙƒÙ„Ù…Ø§Øª|Ø¨Ù†Ùƒ\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª)\s*[:\-]/i.test(line)) && (/^\s*[\(\[]([^)\]]{4,})[\)\]]\s*$/.test(line) || /^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|Ø§Ù„ÙƒÙ„Ù…Ø§Øª|Ø¨Ù†Ùƒ\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª)\s*[:\-]\s*(.+)$/i.test(line) || currentSection === "fill_blanks" && currentWordBank.length === 0 && !/(\.{3,}|_{2,})/.test(line) && !/^\d+[.)\-]/.test(line) && /[\-â€“,ØŒ/|â€¢;\t]/.test(line))) {
+      const inner = line.replace(/^(?:word\s*(?:bank|box)|words|use\s+words?\s+from\s+the\s+box|Ø§Ù„ÙƒÙ„Ù…Ø§Øª|Ø¨Ù†Ùƒ\s*Ø§Ù„ÙƒÙ„Ù…Ø§Øª)\s*[:\-]\s*/i, "").replace(/^[\s(\[]+|[\s)\]]+$/g, "");
+      const words = inner.split(/[\-â€“,ØŒ/|â€¢;\t]+|\s{2,}/).map((w) => w.trim()).filter((w) => w.length > 0 && w.length < 40 && !/^(complete|fill|choose|read|answer)/i.test(w));
       if (words.length >= 2) {
         currentWordBank = words;
         allCollectedWordBank.push(...words);
@@ -29916,10 +29953,10 @@ function parseExamTextIntoQuestions(rawText, options) {
       continue;
     }
     const { num, text } = cleanQuestionPrefix(line);
-    const hasExplicitNumber = num !== void 0 || /^\s*[•\-–*▪●]\s+/.test(line);
+    const hasExplicitNumber = num !== void 0 || /^\s*[â€¢\-â€“*â–ªâ—]\s+/.test(line);
     let inlineHint = "";
     let cleanBody = text;
-    const inlineAnsMatch = cleanBody.match(/[\(\[]\s*(?:ans(?:wer)?\s*[:\-]?\s*)?(true|false|✓|✔|✗|✘|صح|خطأ)\s*[\)\]]\s*$/i) || cleanBody.match(/(?:\bans(?:wer)?|\bالإجابة|(?:^|\s)الإجابة)\s*[:\-]\s*(.+)$/i);
+    const inlineAnsMatch = cleanBody.match(/[\(\[]\s*(?:ans(?:wer)?\s*[:\-]?\s*)?(true|false|âœ“|âœ”|âœ—|âœ˜|ØµØ­|Ø®Ø·Ø£)\s*[\)\]]\s*$/i) || cleanBody.match(/(?:\bans(?:wer)?|\bØ§Ù„Ø¥Ø¬Ø§Ø¨Ø©|(?:^|\s)Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©)\s*[:\-]\s*(.+)$/i);
     if (inlineAnsMatch) {
       inlineHint = inlineAnsMatch[1].trim();
       cleanBody = cleanBody.slice(0, inlineAnsMatch.index).trim();
@@ -29940,7 +29977,7 @@ function parseExamTextIntoQuestions(rawText, options) {
       };
       continue;
     }
-    const startsWithQuestionWord = /^(what|why|how|when|where|which|who|define|explain|write|compare|mention|list|is|are|do|does|can)\b/i.test(line) || /^(?:ما|ماذا|لماذا|كيف|اذكر|علل|اشرح|قارن|عرف|هل)(?:\s|$)/i.test(line);
+    const startsWithQuestionWord = /^(what|why|how|when|where|which|who|define|explain|write|compare|mention|list|is|are|do|does|can)\b/i.test(line) || /^(?:Ù…Ø§|Ù…Ø§Ø°Ø§|Ù„Ù…Ø§Ø°Ø§|ÙƒÙŠÙ|Ø§Ø°ÙƒØ±|Ø¹Ù„Ù„|Ø§Ø´Ø±Ø­|Ù‚Ø§Ø±Ù†|Ø¹Ø±Ù|Ù‡Ù„)(?:\s|$)/i.test(line);
     const endsSentenceLikeItem = line.endsWith("?") || line.endsWith("\u061F") || /\(\s*\)\s*$/.test(line) || /\.{3,}|_{2,}/.test(line);
     if (!hasExplicitNumber && pendingQuestion && !startsWithQuestionWord && !(currentSection !== "unknown" && (endsSentenceLikeItem || pendingQuestion.questionText.endsWith("?") || pendingQuestion.questionText.endsWith("\u061F") || pendingQuestion.questionText.endsWith(".")))) {
       pendingQuestion.questionText = `${pendingQuestion.questionText} ${cleanBody}`.trim();
@@ -29949,14 +29986,14 @@ function parseExamTextIntoQuestions(rawText, options) {
       }
       continue;
     }
-    if (/^(page\s*\d+(\s*of\s*\d+)?|\d+\s*\/\s*\d+|صفحة\s*\d+)$/i.test(line)) {
+    if (/^(page\s*\d+(\s*of\s*\d+)?|\d+\s*\/\s*\d+|ØµÙØ­Ø©\s*\d+)$/i.test(line)) {
       continue;
     }
     if (hasExplicitNumber || currentSection !== "unknown" || startsWithQuestionWord || endsSentenceLikeItem) {
       flushPending();
       globalQCounter++;
       const qNum = num || globalQCounter;
-      let inferredType = currentSection !== "unknown" && currentSection !== "answer_key" ? currentSection : /(\.{3,}|_{2,})/.test(cleanBody) ? "fill_blanks" : /\(\s*(✓|✔|✗|✘|t|f|true|false|صح|خطأ)?\s*\)\s*$/i.test(cleanBody) ? "true_false" : "short_answer";
+      let inferredType = currentSection !== "unknown" && currentSection !== "answer_key" ? currentSection : /(\.{3,}|_{2,})/.test(cleanBody) ? "fill_blanks" : /\(\s*(âœ“|âœ”|âœ—|âœ˜|t|f|true|false|ØµØ­|Ø®Ø·Ø£)?\s*\)\s*$/i.test(cleanBody) ? "true_false" : "short_answer";
       const cleanedStem = cleanBody.replace(/^\s*\(\s*\)\s*/, "").replace(/\s*\(\s*\)\s*$/, "").trim();
       if (!cleanedStem || cleanedStem.length < 3) continue;
       pendingQuestion = {
@@ -30995,7 +31032,7 @@ async function evaluateOpenExamAnswersWithAI(items) {
     "\u0647\u0648",
     "\u0647\u064A"
   ]);
-  const normalizeText = (s) => String(s || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const normalizeText = (s) => String(s || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/['"`]/g, "").replace(/[^\p{L}\p{N}<>\s]/gu, " ").replace(/\s+/g, " ").trim();
   const tokenize = (s) => normalizeText(s).split(/\s+/).filter((w) => w.length >= 2 && !stopWords.has(w));
   const calcLevenshteinDistance2 = (a, b) => {
     if (a === b) return 0;
@@ -31045,7 +31082,7 @@ async function evaluateOpenExamAnswersWithAI(items) {
     if (t.startsWith("\u0627\u0644") && t.length > 3) t = t.slice(2);
     if (t.endsWith("es") && t.length > 5) t = t.slice(0, -2);
     else if (t.endsWith("s") && t.length > 4 && !t.endsWith("ss")) t = t.slice(0, -1);
-    return t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/روتر/g, "\u0631\u0627\u0648\u062A\u0631").replace(/سوتش/g, "\u0633\u0648\u064A\u062A\u0634");
+    return t.replace(/tch/g, "ch").replace(/ck/g, "k").replace(/ph/g, "f").replace(/ee/g, "i").replace(/oo/g, "u").replace(/ou/g, "u").replace(/oa/g, "o").replace(/\bease\b/g, "easy").replace(/\besey\b/g, "easy").replace(/soshyal|soshial|sochial/g, "social").replace(/tecno\s*logy|technolgy|tecnology/g, "technology").replace(/intianation|intonation|italiation|initaliation/g, "initiation").replace(/determinate/g, "determination").replace(/modim/g, "modem").replace(/swich/g, "switch").replace(/inpot/g, "input").replace(/outpot/g, "output").replace(/hardwar/g, "hardware").replace(/hard\s*wear/g, "hardware").replace(/softwar/g, "software").replace(/soft\s*wear/g, "software").replace(/skreen/g, "screen").replace(/Ø±ÙˆØªØ±/g, "\u0631\u0627\u0648\u062A\u0631").replace(/Ø³ÙˆØªØ´/g, "\u0633\u0648\u064A\u062A\u0634");
   };
   const areTokensSimilar2 = (tokenA, tokenB) => {
     if (!tokenA || !tokenB) return false;
@@ -31139,23 +31176,23 @@ async function evaluateOpenExamAnswersWithAI(items) {
     const qCtx = normalizeText(`${item.questionText || ""} ${mod}`);
     const anySpec = (specs) => specs.some((s) => matchKeywordSpec2(stu, s));
     let ctxReason = "";
-    if (/(email|e mail|electronic mail|البريد الإلكتروني)/.test(qCtx) && /(advantage|benefit|feature|pros|mention|why|مميزات|فوائد|ميزة)/.test(qCtx)) {
+    if (/(email|e mail|electronic mail|Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ)/.test(qCtx) && /(advantage|benefit|feature|pros|mention|why|Ù…Ù…ÙŠØ²Ø§Øª|ÙÙˆØ§Ø¦Ø¯|Ù…ÙŠØ²Ø©)/.test(qCtx)) {
       if (anySpec(["free", "easy", "fast", "safe", "secure", "anywhere", "anytime", "attachment", "file", "document", "communicate", "social"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u0630\u0643\u0631\u062A \u0625\u062D\u062F\u0649 \u0627\u0644\u0645\u0645\u064A\u0632\u0627\u062A \u0627\u0644\u0645\u0639\u062A\u0645\u062F\u0629 \u0641\u064A \u0627\u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0645\u062F\u0631\u0633\u064A \u0644\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u2705";
       }
-    } else if (/(project|المشروع)/.test(qCtx) && /(stage|step|phase|first|مراحل|مرحلة|أولى|الأولى)/.test(qCtx)) {
+    } else if (/(project|Ø§Ù„Ù…Ø´Ø±ÙˆØ¹)/.test(qCtx) && /(stage|step|phase|first|Ù…Ø±Ø§Ø­Ù„|Ù…Ø±Ø­Ù„Ø©|Ø£ÙˆÙ„Ù‰|Ø§Ù„Ø£ÙˆÙ„Ù‰)/.test(qCtx)) {
       if (anySpec(["initiation", "planning", "team idea", "idea", "identify", "start", "begin"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0639\u0628\u0651\u0631 \u0639\u0646 \u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0623\u0648\u0644\u0649 (\u0627\u0644\u0628\u062F\u0621 / \u0627\u0644\u062A\u062E\u0637\u064A\u0637 / \u0641\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639) \u0648\u062A\u062C\u0627\u0648\u0632 \u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u062A\u0647\u062C\u0626\u0629 \u2705";
       }
-    } else if (/(electric|green tech|ev|السيارات الكهربائية|التكنولوجيا الخضراء)/.test(qCtx)) {
+    } else if (/(electric|green tech|ev|Ø§Ù„Ø³ÙŠØ§Ø±Ø§Øª Ø§Ù„ÙƒÙ‡Ø±Ø¨Ø§Ø¦ÙŠØ©|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ø®Ø¶Ø±Ø§Ø¡)/.test(qCtx)) {
       if (anySpec(["green technology", "pollution", "emission", "fuel", "environment", "clean", "eco", "energy"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u0648\u0645\u0637\u0627\u0628\u0642\u0629 \u0644\u0645\u0641\u0647\u0648\u0645 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u062E\u0636\u0631\u0627\u0621 \u0648\u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0628\u0627\u0626\u064A\u0629 \u2705";
       }
-    } else if (/(virtual reality|\bvr\b|الواقع الافتراضي)/.test(qCtx)) {
+    } else if (/(virtual reality|\bvr\b|Ø§Ù„ÙˆØ§Ù‚Ø¹ Ø§Ù„Ø§ÙØªØ±Ø§Ø¶ÙŠ)/.test(qCtx)) {
       if (anySpec(["learn", "explore", "visit", "3d", "experience", "museum", "pyramids", "interactive", "simulate"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u062F\u0648\u0631 \u0627\u0644\u0648\u0627\u0642\u0639 \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0641\u064A \u0627\u0644\u062A\u0639\u0644\u0645 \u0648\u0627\u0644\u0627\u0633\u062A\u0643\u0634\u0627\u0641 \u2705";
       }
-    } else if (/(assistive|الهمم|التكنولوجيا المساعدة)/.test(qCtx)) {
+    } else if (/(assistive|Ø§Ù„Ù‡Ù…Ù…|Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©)/.test(qCtx)) {
       if (anySpec(["determination", "help", "read", "write", "blind", "deaf", "disabled", "learn", "communicate", "assist", "wearable"])) {
         ctxReason = "\u0625\u062C\u0627\u0628\u0629 \u0635\u062D\u064A\u062D\u0629 \u2014 \u062A\u0648\u0636\u062D \u0647\u062F\u0641 \u0627\u0644\u062A\u0643\u0646\u0648\u0644\u0648\u062C\u064A\u0627 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u0629 \u0641\u064A \u062F\u0639\u0645 \u0648\u0645\u0633\u0627\u0639\u062F\u0629 \u0630\u0648\u064A \u0627\u0644\u0647\u0645\u0645 \u2705";
       }
@@ -31302,14 +31339,14 @@ async function gradeHomeworkOrExamFromImage(params) {
   const courseName = params.courseName || detectedCurriculum.subjectNameAr;
   const lessonName = params.lessonName || params.examOrHomeworkTitle || "\u0648\u0627\u062C\u0628 \u0648\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633";
   const officialLessons = getOfficialLessonsForGrade(gradeLevel);
-  const cleanStr = (s) => (s || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
+  const cleanStr = (s) => (s || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
   const targetClean = cleanStr(lessonName);
   const matchedLesson = officialLessons.find((l) => {
     const lClean = cleanStr(l.titleAr);
     const lEnClean = cleanStr(l.titleEn);
     if (lClean.includes(targetClean) || targetClean.includes(lClean) || lEnClean && (lEnClean.includes(targetClean) || targetClean.includes(lEnClean))) return true;
-    const lNum = lClean.match(/الدرس\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
-    const targetNum = targetClean.match(/الدرس\s*([\d\-]+)/) || targetClean.match(/lesson\s*([\d\-]+)/);
+    const lNum = lClean.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
+    const targetNum = targetClean.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || targetClean.match(/lesson\s*([\d\-]+)/);
     if (lNum && targetNum && lNum[1] === targetNum[1]) return true;
     const lWords = `${lClean} ${lEnClean}`.split(/\s+/).filter((w) => w.length > 3);
     const targetWords = targetClean.split(/\s+/).filter((w) => w.length > 3);
@@ -31319,7 +31356,7 @@ async function gradeHomeworkOrExamFromImage(params) {
     return false;
   }) || officialLessons[0];
   const effectiveLessonTitle = lessonName && !lessonName.includes("\u0648\u0627\u062C\u0628 \u0648\u062A\u0637\u0628\u064A\u0642") && !lessonName.includes("\u062A\u0637\u0628\u064A\u0642 \u0648\u062A\u0644\u062E\u064A\u0635") && !lessonName.includes("\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642\u064A") && lessonName !== "\u0648\u0627\u062C\u0628 \u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u062F\u0631\u0633 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0631\u0626\u064A\u0633\u064A" ? lessonName : matchedLesson?.titleAr || lessonName;
-  const isLanguagesTrack = detectedCurriculum.gradeKey === "sec2" || /لغات|languages|baccalaureate/i.test(`${gradeLevel} ${courseName}`);
+  const isLanguagesTrack = detectedCurriculum.gradeKey === "sec2" || /Ù„ØºØ§Øª|languages|baccalaureate/i.test(`${gradeLevel} ${courseName}`);
   const lessonConcepts = matchedLesson?.concepts?.map((c) => isLanguagesTrack ? `${c.nameEn} \u2014 (${c.nameAr})` : c.nameAr) || [
     `\u0627\u0644\u0645\u0641\u0627\u0647\u064A\u0645 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629 \u0627\u0644\u0645\u0642\u0631\u0631\u0629 \u0641\u064A \u062F\u0631\u0633 (${effectiveLessonTitle}) \u0644\u0640 (${gradeLevel})`,
     "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0639\u0645\u0644\u064A \u0648\u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062A\u0646\u0641\u064A\u0630\u064A\u0629",
@@ -33103,7 +33140,7 @@ ${rawText.slice(0, 26e3)}
       const converted = [];
       for (const pq of parsedExam.questions) {
         if (pq.questionType === "true_false") {
-          const isTrue = /^true|صواب|صح/i.test(String(pq.correctAnswer || "").trim());
+          const isTrue = /^true|ØµÙˆØ§Ø¨|ØµØ­/i.test(String(pq.correctAnswer || "").trim());
           converted.push({
             id: `nh-parse-${converted.length + 1}`,
             type: "true_false",
@@ -33214,7 +33251,7 @@ ${rawText.slice(0, 26e3)}
 // src/data/sec2BaccalaureateQuestionBank.ts
 var SEC2_BACCALAUREATE_BANK = [
   // =========================================================================
-  // UNIT 1 — LESSON 1-1: Development of IT and Social Transformation (pp. 4-11)
+  // UNIT 1 â€” LESSON 1-1: Development of IT and Social Transformation (pp. 4-11)
   // =========================================================================
   {
     id: "s2-u1l1-mcq1",
@@ -33329,7 +33366,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Answer Keys accepted: quantum tunneling / heat / atomic scale, AND lower latency / faster response / reduced network bandwidth."
   },
   // =========================================================================
-  // UNIT 1 — LESSON 1-2: How AI Works (pp. 12-18)
+  // UNIT 1 â€” LESSON 1-2: How AI Works (pp. 12-18)
   // =========================================================================
   {
     id: "s2-u1l2-mcq1",
@@ -33449,7 +33486,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concept: Supervised = labeled data; Unsupervised = unlabeled data / finding patterns or clusters."
   },
   // =========================================================================
-  // UNIT 1 — LESSON 1-3: AI in Daily Life and Industry (pp. 19-25)
+  // UNIT 1 â€” LESSON 1-3: AI in Daily Life and Industry (pp. 19-25)
   // =========================================================================
   {
     id: "s2-u1l3-mcq1",
@@ -33569,7 +33606,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Accepted Answer Keys: inability to trace/explain the AI decision + human oversight/accountability."
   },
   // =========================================================================
-  // UNIT 1 — LESSON 1-4: Ethical Issues with AI (pp. 26-32)
+  // UNIT 1 â€” LESSON 1-4: Ethical Issues with AI (pp. 26-32)
   // =========================================================================
   {
     id: "s2-u1l4-mcq1",
@@ -33684,7 +33721,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Answer Keys accepted: auditing/balancing data or removing proxies + anonymization/consent/XAI."
   },
   // =========================================================================
-  // UNIT 2 — LESSON 2-1: Cryptographic Technologies & Authentication (pp. 33-40)
+  // UNIT 2 â€” LESSON 2-1: Cryptographic Technologies & Authentication (pp. 33-40)
   // =========================================================================
   {
     id: "s2-u2l1-mcq1",
@@ -33809,7 +33846,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concept: Public-key safely shares the secret key; Common-key runs much faster for bulk data transfer."
   },
   // =========================================================================
-  // UNIT 2 — LESSON 2-2: Network Security Design (pp. 41-47)
+  // UNIT 2 â€” LESSON 2-2: Network Security Design (pp. 41-47)
   // =========================================================================
   {
     id: "s2-u2l2-mcq1",
@@ -33924,7 +33961,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concept: Perimeter trusts internal traffic; Zero Trust continuously verifies every request inside and outside."
   },
   // =========================================================================
-  // UNIT 2 — LESSON 2-3: Incident Response & Risk Management (pp. 48-54)
+  // UNIT 2 â€” LESSON 2-3: Incident Response & Risk Management (pp. 48-54)
   // =========================================================================
   {
     id: "s2-u2l3-mcq1",
@@ -34044,7 +34081,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key terms: Avoid / Mitigate / Transfer / Accept + root cause review / policy update to prevent repeat incidents."
   },
   // =========================================================================
-  // UNIT 3 — LESSON 3-1: Overall Structure of Web Applications (pp. 55-61)
+  // UNIT 3 â€” LESSON 3-1: Overall Structure of Web Applications (pp. 55-61)
   // =========================================================================
   {
     id: "s2-u3l1-mcq1",
@@ -34169,7 +34206,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key roles: Frontend = UI/display; Backend = logic/server; Database = data storage."
   },
   // =========================================================================
-  // UNIT 3 — LESSON 3-2: Web Application Communication Methods (pp. 62-67)
+  // UNIT 3 â€” LESSON 3-2: Web Application Communication Methods (pp. 62-67)
   // =========================================================================
   {
     id: "s2-u3l2-mcq1",
@@ -34284,7 +34321,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key terms: GET = URL/read; POST = body/submit data; 200 = OK/Success."
   },
   // =========================================================================
-  // UNIT 3 — LESSON 3-3: Fundamentals of Frontend Technology (pp. 68-74)
+  // UNIT 3 â€” LESSON 3-3: Fundamentals of Frontend Technology (pp. 68-74)
   // =========================================================================
   {
     id: "s2-u3l3-mcq1",
@@ -34404,7 +34441,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concepts: HTML=structure, CSS=style, JS=behavior/interactivity, Responsive=fits mobile & desktop screens."
   },
   // =========================================================================
-  // UNIT 4 — LESSON 4-1: Types & Characteristics of Media (pp. 75-80)
+  // UNIT 4 â€” LESSON 4-1: Types & Characteristics of Media (pp. 75-80)
   // =========================================================================
   {
     id: "s2-u4l1-mcq1",
@@ -34524,7 +34561,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concepts: Website strengths (fast updates / interactive / multimedia) + using SNS/ads/TV in Media Mixing to bring visitors."
   },
   // =========================================================================
-  // UNIT 4 — LESSON 4-2: Information Design & UX for Websites (pp. 81-87)
+  // UNIT 4 â€” LESSON 4-2: Information Design & UX for Websites (pp. 81-87)
   // =========================================================================
   {
     id: "s2-u4l2-mcq1",
@@ -34644,7 +34681,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Answer Keys: Wireframe = layout sketch/blueprint + any two CRAP principles clearly stated."
   },
   // =========================================================================
-  // UNIT 4 — LESSON 4-3: Methods for Evaluating Websites (pp. 88-94)
+  // UNIT 4 â€” LESSON 4-3: Methods for Evaluating Websites (pp. 88-94)
   // =========================================================================
   {
     id: "s2-u4l3-mcq1",
@@ -34764,7 +34801,7 @@ var SEC2_BACCALAUREATE_BANK = [
     explanation: "Key concepts: Quantitative = numbers/PV/CVR/Bounce Rate; Qualitative = observations/usability test/interviews."
   },
   // =========================================================================
-  // UNIT 4 — LESSON 4-4: The Iterative Improvement Process (pp. 95-101)
+  // UNIT 4 â€” LESSON 4-4: The Iterative Improvement Process (pp. 95-101)
   // =========================================================================
   {
     id: "s2-u4l4-mcq1",
@@ -35605,15 +35642,15 @@ function resolveShortCourseKey(course, track) {
     baseKey = rawCode.replace(/\s+/g, "");
   } else {
     const grade = String(course?.grade || rawName || "");
-    if (/رابع|4/.test(grade)) baseKey = "ICT4";
-    else if (/خامس|5/.test(grade)) baseKey = "ICT5";
-    else if (/سادس|6/.test(grade)) baseKey = "ICT6";
-    else if (/أول.*إعدادي|اول.*اعدادي|p1/i.test(grade)) baseKey = "ICT-P1";
-    else if (/ثان.*إعدادي|تان.*اعدادي|p2/i.test(grade)) baseKey = "ICT-P2";
-    else if (/ثالث.*إعدادي|تالت.*اعدادي|p3/i.test(grade)) baseKey = "ICT-P3";
-    else if (/أول.*ثانوي|اول.*ثانوي|s1/i.test(grade)) baseKey = "ICT-S1";
-    else if (/ثان.*ثانوي|تان.*ثانوي|s2/i.test(grade)) baseKey = "ICT-S2";
-    else if (/ثالث.*ثانوي|تالت.*ثانوي|s3/i.test(grade)) baseKey = "ICT-S3";
+    if (/Ø±Ø§Ø¨Ø¹|4/.test(grade)) baseKey = "ICT4";
+    else if (/Ø®Ø§Ù…Ø³|5/.test(grade)) baseKey = "ICT5";
+    else if (/Ø³Ø§Ø¯Ø³|6/.test(grade)) baseKey = "ICT6";
+    else if (/Ø£ÙˆÙ„.*Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§ÙˆÙ„.*Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|p1/i.test(grade)) baseKey = "ICT-P1";
+    else if (/Ø«Ø§Ù†.*Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù†.*Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|p2/i.test(grade)) baseKey = "ICT-P2";
+    else if (/Ø«Ø§Ù„Ø«.*Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù„Øª.*Ø§Ø¹Ø¯Ø§Ø¯ÙŠ|p3/i.test(grade)) baseKey = "ICT-P3";
+    else if (/Ø£ÙˆÙ„.*Ø«Ø§Ù†ÙˆÙŠ|Ø§ÙˆÙ„.*Ø«Ø§Ù†ÙˆÙŠ|s1/i.test(grade)) baseKey = "ICT-S1";
+    else if (/Ø«Ø§Ù†.*Ø«Ø§Ù†ÙˆÙŠ|ØªØ§Ù†.*Ø«Ø§Ù†ÙˆÙŠ|s2/i.test(grade)) baseKey = "ICT-S2";
+    else if (/Ø«Ø§Ù„Ø«.*Ø«Ø§Ù†ÙˆÙŠ|ØªØ§Ù„Øª.*Ø«Ø§Ù†ÙˆÙŠ|s3/i.test(grade)) baseKey = "ICT-S3";
     else baseKey = rawCode || rawName.slice(0, 8).toUpperCase().replace(/\s+/g, "") || "ICT";
   }
   const cleanWithoutArabicSuffix = baseKey.replace(/-A$/i, "");
@@ -35681,7 +35718,7 @@ function computeNextGroupIdentity(params) {
 
 // server/routes/trainerPortalRoutes.ts
 function normalizeTrainerDigits(v) {
-  return String(v || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).replace(/[\s\-+]/g, "").trim();
+  return String(v || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).replace(/[\s\-+]/g, "").trim();
 }
 function buildTrainerFeeSnapshot(trainee, allCourses, allGroups = [], traineePayments) {
   const ledger = computeTraineeMonthlyLedgerServer(trainee, allCourses, allGroups, traineePayments, /* @__PURE__ */ new Date());
@@ -35826,7 +35863,7 @@ function createTrainerPortalRouter(deps) {
         if (staffUser) {
           const pwdInput2 = String(password || "").trim();
           const storedStaffHash = db.getPasswordHash(staffUser.id);
-          const allowInsecureDefaults = process.env.ALLOW_DEFAULT_PASSWORDS === "true" || process.env.NODE_ENV !== "production" && !process.env.VERCEL;
+          const allowInsecureDefaults = process.env.ALLOW_DEFAULT_PASSWORDS === "true" || process.env.NODE_ENV !== "production" && !process.env.Cloud;
           const isValidStaff = storedStaffHash ? constantTimeEqual(storedStaffHash, hashPassword(pwdInput2)) : allowInsecureDefaults && pwdInput2 === "1234";
           if (!isValidStaff) {
             return res.status(401).json({
@@ -38327,7 +38364,7 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
   }
   try {
     const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
-    const projectUrl = `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${teamParam}`;
+    const projectUrl = `https://api.Cloud.com/v9/projects/${encodeURIComponent(projectId)}${teamParam}`;
     const projectRes = await fetch(projectUrl, {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -38336,7 +38373,7 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
       signal: AbortSignal.timeout(4e3)
     });
     if (!projectRes.ok) {
-      internalOnlyUsage.errorNotice = `\u0631\u0641\u0636 \u0631\u0645\u0632 Vercel API (HTTP ${projectRes.status}) \u2014 \u062A\u0623\u0643\u062F \u0645\u0646 \u0635\u062D\u0629 VERCEL_TOKEN \u0648\u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0644\u0644\u0645\u0634\u0631\u0648\u0639.`;
+      internalOnlyUsage.errorNotice = `\u0631\u0641\u0636 \u0631\u0645\u0632 Cloud API (HTTP ${projectRes.status}) \u2014 \u062A\u0623\u0643\u062F \u0645\u0646 \u0635\u062D\u0629 VERCEL_TOKEN \u0648\u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0644\u0644\u0645\u0634\u0631\u0648\u0639.`;
       cachedVercelData = internalOnlyUsage;
       lastVercelFetchTime = now;
       return internalOnlyUsage;
@@ -38353,7 +38390,7 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
     else if (readyState === "BUILDING") deploymentStatus = "BUILDING";
     else if (readyState === "INITIALIZING") deploymentStatus = "INITIALIZING";
     else if (pJson.paused) deploymentStatus = "PAUSED";
-    const usageUrl = `https://api.vercel.com/v2/usage${teamParam}`;
+    const usageUrl = `https://api.Cloud.com/v2/usage${teamParam}`;
     const usageRes = await fetch(usageUrl, {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -38427,7 +38464,7 @@ async function fetchLiveVercelUsage(forceRefresh = false) {
     lastVercelFetchTime = now;
     return result;
   } catch (err) {
-    internalOnlyUsage.errorNotice = "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 Vercel API: " + (err?.message || "\u062E\u0637\u0623 \u0627\u062A\u0635\u0627\u0644");
+    internalOnlyUsage.errorNotice = "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 Cloud API: " + (err?.message || "\u062E\u0637\u0623 \u0627\u062A\u0635\u0627\u0644");
     cachedVercelData = internalOnlyUsage;
     lastVercelFetchTime = now;
     return internalOnlyUsage;
@@ -38491,7 +38528,7 @@ function buildLocalSyncAndStorageTelemetry(rawDb) {
     }
   }
   const primaryBackupCandidate = "H:\\\u0645\u0646\u0635\u0629\\NAGAH\\Nagah_MS_Fixed_Backup.json";
-  const primaryBackupFound = !Boolean(process.env.VERCEL) && fs14.existsSync(primaryBackupCandidate);
+  const primaryBackupFound = !Boolean(process.env.Cloud) && fs14.existsSync(primaryBackupCandidate);
   return {
     syncOutbox: {
       pending: syncSnap.outbox.pending,
@@ -38526,7 +38563,7 @@ function buildLocalSyncAndStorageTelemetry(rawDb) {
   };
 }
 async function getSystemQuotaStatus(forceRefresh = false) {
-  const isVercel2 = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const isVercel2 = Boolean(process.env.Cloud || process.env.VERCEL_ENV);
   const mem = process.memoryUsage();
   const firestoreRaw = getFirestoreQuotaMetrics();
   const now = /* @__PURE__ */ new Date();
@@ -38586,8 +38623,8 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     resetCountdownMinutes,
     storageUsageNote: "\u0646\u0633\u062E\u0629 Firestore Enterprise \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629: 50,000 \u0648\u062D\u062F\u0629 \u0642\u0631\u0627\u0621\u0629 (4KiB) \u064820,000 \u0648\u062D\u062F\u0629 \u0643\u062A\u0627\u0628\u0629 (1KiB) \u064A\u0648\u0645\u064A\u0627\u064B \u2014 \u0627\u0644\u0645\u0639\u0645\u0644 LAN \u064A\u0639\u0645\u0644 \u0628\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0633\u062D\u0627\u0628\u064A 0%."
   };
-  const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || "https://ngah.vercel.app").replace(/\/+$/, "");
-  const cloudRunProd = publicFallbackUrl.includes("ais-pre-") || publicFallbackUrl.includes("ais-dev-") ? "https://ngah.vercel.app" : publicFallbackUrl;
+  const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || "https://ngah.Cloud.app").replace(/\/+$/, "");
+  const cloudRunProd = publicFallbackUrl.includes("ais-pre-") || publicFallbackUrl.includes("ais-dev-") ? "https://ngah.Cloud.app" : publicFallbackUrl;
   let localDbSummary;
   try {
     const items = Object.entries(rawDbForQuota).map(([name, val]) => {
@@ -38626,7 +38663,7 @@ async function getSystemQuotaStatus(forceRefresh = false) {
       secondaryDeferredToEodFriday: firestoreRaw.pressure.secondaryDeferredToCatchup
     },
     runtime: {
-      platform: isVercel2 ? "vercel" : process.env.K_SERVICE ? "cloudrun" : "development",
+      platform: isVercel2 ? "Cloud" : process.env.K_SERVICE ? "cloudrun" : "development",
       isVercel: isVercel2,
       vercelEnv: process.env.VERCEL_ENV || "production",
       vercelRegion: process.env.VERCEL_REGION || process.env.AWS_REGION || "europe-west2",
@@ -38637,7 +38674,7 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     },
     firestore: firestoreMetrics,
     geminiAi: getAiQuotaMetrics(),
-    vercel: vercelUsage,
+    Cloud: vercelUsage,
     localSyncTelemetry,
     vercelTelemetry: {
       monthlyInvocationLimit: 1e5,
@@ -38645,7 +38682,7 @@ async function getSystemQuotaStatus(forceRefresh = false) {
       monthlyExecutionLimitGBHours: 100,
       estimatedInvocationsToday: dailyInvocations,
       totalTrackedInvocations: totalInvocations,
-      accountCycleNote: "\u062A\u062A\u062C\u062F\u062F \u0643\u0648\u062A\u0627 Vercel Hobby \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062D\u0633\u0627\u0628. \u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0631\u0633\u0645\u064A \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0623\u0636\u0641 VERCEL_TOKEN.",
+      accountCycleNote: "\u062A\u062A\u062C\u062F\u062F \u0643\u0648\u062A\u0627 Cloud Hobby \u0643\u0644 30 \u064A\u0648\u0645\u0627\u064B \u0645\u0646 \u062A\u0627\u0631\u064A\u062E \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062D\u0633\u0627\u0628. \u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0631\u0633\u0645\u064A \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0623\u0636\u0641 VERCEL_TOKEN.",
       commonBlockReasons: [
         {
           code: "402_PAYMENT_REQUIRED",
@@ -38664,7 +38701,7 @@ async function getSystemQuotaStatus(forceRefresh = false) {
     localDbSummary,
     actions: {
       howToUnpauseVercel: [
-        "\u0627\u062F\u062E\u0644 \u0625\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 Vercel \u0648\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0646\u0634\u0631 \u0648\u062A\u0627\u0631\u064A\u062E \u062A\u062C\u062F\u064A\u062F \u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u0634\u0647\u0631\u064A\u0629 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 Usage."
+        "\u0627\u062F\u062E\u0644 \u0625\u0644\u0649 \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 Cloud \u0648\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0646\u0634\u0631 \u0648\u062A\u0627\u0631\u064A\u062E \u062A\u062C\u062F\u064A\u062F \u0627\u0644\u062F\u0648\u0631\u0629 \u0627\u0644\u0634\u0647\u0631\u064A\u0629 \u0641\u064A \u062A\u0628\u0648\u064A\u0628 Usage."
       ],
       howToReduceVercelQuota: [
         "\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062D\u0635\u0635 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0639\u0645\u0644 \u0639\u0628\u0631 \u0627\u0644\u0633\u064A\u0631\u0641\u0631 \u0627\u0644\u0645\u062D\u0644\u064A (LAN 0% \u0633\u062D\u0627\u0628\u0629).",
@@ -38680,7 +38717,7 @@ import fs15 from "fs";
 import os8 from "os";
 import path15 from "path";
 var isServerlessRuntime4 = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV || process.cwd().startsWith("/var/task") || process.cwd() === "/"
 );
 var STATE_FILE = isServerlessRuntime4 ? path15.join(os8.tmpdir(), "nagah_data", "portal_control.json") : path15.join(process.cwd(), "data", "portal_control.json");
 var DEFAULT_FIREWALL = {
@@ -39269,12 +39306,12 @@ apiRouter.post("/system/quota-config", requireRole(["super_admin", "admin"]), as
     const updatedStatus = await getSystemQuotaStatus(true);
     res.json({
       success: true,
-      message: updatedStatus.vercel.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Vercel \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
-      vercel: updatedStatus.vercel,
+      message: updatedStatus.Cloud.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Cloud \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
+      Cloud: updatedStatus.Cloud,
       status: updatedStatus
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Vercel: " + err.message });
+    res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Cloud: " + err.message });
   }
 });
 apiRouter.get("/system/portal-control", async (req, res) => {
@@ -40034,7 +40071,7 @@ apiRouter.put("/settings", requireRole(["super_admin", "admin", "branch_manager"
   try {
     const data = db.getData();
     const isStrictAdmin = Boolean(req.user && ["super_admin", "admin"].includes(req.user.role));
-    const normPin = (v) => String(v ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normPin = (v) => String(v ?? "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const incomingSettings = { ...req.body || {} };
     if (!isStrictAdmin) {
       delete incomingSettings.adminPasscode;
@@ -40777,7 +40814,7 @@ var handleLoginRequest = async (req, res) => {
       storedHash = db.getPasswordHash(user.id);
     } catch {
     }
-    const allowInsecureDefaults = process.env.ALLOW_DEFAULT_PASSWORDS === "true" || process.env.NODE_ENV !== "production" && !process.env.VERCEL;
+    const allowInsecureDefaults = process.env.ALLOW_DEFAULT_PASSWORDS === "true" || process.env.NODE_ENV !== "production" && !process.env.Cloud;
     const expectedDefault = allowInsecureDefaults ? defaultPasswords[user.username.toLowerCase()] : void 0;
     const isValid = storedHash ? constantTimeEqual(storedHash, hashedInput) : Boolean(expectedDefault) && constantTimeEqual(expectedDefault, String(password));
     if (!isValid) {
@@ -40825,7 +40862,7 @@ apiRouter.all(["/auth/login", "/login"], (req, res) => {
   handleLoginRequest(req, res);
 });
 function normalizePasscodeDigits(v) {
-  return String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+  return String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
 }
 function resolveConfiguredPortalPasscodes() {
   const settingsObj = db.getData().settings || {};
@@ -41403,7 +41440,7 @@ apiRouter.post("/trainees", requireRole(STAFF_ROLES), traineeWriteIdempotency, a
     const list = await TraineeRepo.getAll();
     const normalizeArabic = (str) => {
       if (!str) return "";
-      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[ؤئ]/g, "\u0621").replace(/عبد\s+/g, "\u0639\u0628\u062F").replace(/ابو\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
+      return String(str).trim().toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[Ø£Ø¥Ø¢Ù±]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[Ø¤Ø¦]/g, "\u0621").replace(/Ø¹Ø¨Ø¯\s+/g, "\u0639\u0628\u062F").replace(/Ø§Ø¨Ùˆ\s+/g, "\u0627\u0628\u0648").replace(/[\s\-_.]+/g, " ").trim();
     };
     const normName = normalizeArabic(data.fullName);
     const normPhone = String(data.phone || "").replace(/[^0-9]/g, "").slice(-10);
@@ -42189,7 +42226,7 @@ apiRouter.post("/trainees/batch-sync-records", requireRole(STAFF_ROLES), async (
       }
       const note = t.notes || "";
       const isExemptDetected = Boolean(
-        t.isExempt === true || String(t.isExempt) === "true" || Boolean(t.exemptReason) || /إعفاء|معفى|معفي|أبناء|منحة|مالك|إداري|استثنائي|مجاني/i.test(note)
+        t.isExempt === true || String(t.isExempt) === "true" || Boolean(t.exemptReason) || /Ø¥Ø¹ÙØ§Ø¡|Ù…Ø¹ÙÙ‰|Ù…Ø¹ÙÙŠ|Ø£Ø¨Ù†Ø§Ø¡|Ù…Ù†Ø­Ø©|Ù…Ø§Ù„Ùƒ|Ø¥Ø¯Ø§Ø±ÙŠ|Ø§Ø³ØªØ«Ù†Ø§Ø¦ÙŠ|Ù…Ø¬Ø§Ù†ÙŠ/i.test(note)
       );
       if (isExemptDetected) {
         updates.isExempt = true;
@@ -42324,7 +42361,7 @@ apiRouter.get("/trainees/promotion-preview", requireRole(STAFF_ROLES), (req, res
     const targetCourse = !isGraduating ? dbData.courses.find((c) => c.code === nextCourseCode || c.name.includes(nextGradeName) || c.name === nextCourseCode) : null;
     let suggestedGroupName = "";
     if (currentGroup?.name && nextCourseCode) {
-      suggestedGroupName = currentGroup.name.replace(/ICT4|ICT5|ICT6|ICT-P1|ICT-P2|ICT-P3|الصف الرابع|الصف الخامس|الصف السادس|الأول الإعدادي|الثاني الإعدادي|الثالث الإعدادي/i, nextCourseCode);
+      suggestedGroupName = currentGroup.name.replace(/ICT4|ICT5|ICT6|ICT-P1|ICT-P2|ICT-P3|Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹|Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³|Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ/i, nextCourseCode);
     }
     return {
       traineeId: t.id,
@@ -42741,7 +42778,7 @@ apiRouter.post("/trainees/bulk-import", requireRole(STAFF_ROLES), async (req, re
 });
 function normalizeGradeName(gradeStr) {
   if (!gradeStr) return "";
-  const clean = String(gradeStr).trim().toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\s_\-]/g, "");
+  const clean = String(gradeStr).trim().toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\s_\-]/g, "");
   if (clean.includes("\u0631\u0627\u0628\u0639") || clean === "4" || clean.includes("4\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || clean.includes("\u0631\u0627\u0628\u0639\u0647") || clean.includes("ict4")) return "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
   if (clean.includes("\u062E\u0627\u0645\u0633") || clean === "5" || clean.includes("5\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || clean.includes("\u062E\u0627\u0645\u0633\u0647") || clean.includes("ict5")) return "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
   if (clean.includes("\u0633\u0627\u062F\u0633") || clean === "6" || clean.includes("6\u0627\u0628\u062A\u062F\u0627\u0626\u064A") || clean.includes("\u0633\u0627\u062A\u0647") || clean.includes("\u0633\u0627\u062F\u0633\u0647") || clean.includes("ict6")) return "\u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A";
@@ -42911,7 +42948,7 @@ apiRouter.post("/trainers/attestations", requireRole(STAFF_ROLES), async (req, r
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "";
     const proto = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
     const isEphemeralAiStudioHost = !safeHost || safeHost.includes("ais-dev-") || safeHost.includes("ais-pre-");
-    const baseVerifyUrl = isEphemeralAiStudioHost ? "https://ngah.vercel.app" : `${proto}://${safeHost}`;
+    const baseVerifyUrl = isEphemeralAiStudioHost ? "https://ngah.Cloud.app" : `${proto}://${safeHost}`;
     const newAttestation = {
       id: "trcert-" + Date.now(),
       attestationNumber,
@@ -46040,7 +46077,7 @@ apiRouter.delete("/finance/owner-withdrawal/:id", requireRole(ADMIN_FINANCE_ROLE
 apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req, res) => {
   try {
     const { archiveTitle, pin, userId, userName } = req.body || {};
-    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
     ));
@@ -46146,7 +46183,7 @@ apiRouter.post("/finance/reset-and-archive", requireRole(ADMIN_FINANCE_ROLES), p
 apiRouter.post("/finance/secret-archives", requireRole(ADMIN_FINANCE_ROLES), passcodeRateLimiter, async (req, res) => {
   try {
     const { pin } = req.body || {};
-    const normalizeDigits = (v) => String(v || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normalizeDigits = (v) => String(v || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
     ));
@@ -46185,7 +46222,7 @@ apiRouter.post("/finance/secret-archives", requireRole(ADMIN_FINANCE_ROLES), pas
 apiRouter.post("/finance/reset-secret-treasury", requireRole(["super_admin", "admin"]), passcodeRateLimiter, async (req, res) => {
   try {
     const { pin, userId, userName } = req.body || {};
-    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const normalizeDigits = (v) => String(v || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     const configuredPin = normalizeDigits(String(
       process.env.SECRET_TREASURY_PASSCODE || process.env.ADMIN_PASSCODE || db.getData().settings?.adminPasscode || ""
     ));
@@ -46861,16 +46898,16 @@ apiRouter.post(["/ai/generate-exam-questions", "/ai/generate-exam-questions/"], 
     });
     const gradeLevel = targetGradeCurriculum.gradeNameAr;
     const isSec2Bacc = targetGradeCurriculum.gradeKey === "sec2";
-    const isLangTrack = isSec2Bacc || /لغات|languages|baccalaureate/i.test(`${effectiveCourseName} ${effectiveTopic}`);
+    const isLangTrack = isSec2Bacc || /Ù„ØºØ§Øª|languages|baccalaureate/i.test(`${effectiveCourseName} ${effectiveTopic}`);
     const officialLessons = getOfficialLessonsForGrade(gradeLevel);
-    const cleanStr = (s) => (s || "").toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
+    const cleanStr = (s) => (s || "").toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/[\(\)\-\:\,\.]/g, " ").trim();
     const cleanTopic = cleanStr(effectiveTopic || "");
     const matchedLesson = officialLessons.find((l) => {
       const lClean = cleanStr(l.titleAr || "");
       const lEnClean = cleanStr(l.titleEn || "");
       if (lClean.includes(cleanTopic) || cleanTopic.includes(lClean) || lEnClean && (lEnClean.includes(cleanTopic) || cleanTopic.includes(lEnClean))) return true;
-      const lNum = lClean.match(/الدرس\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
-      const targetNum = cleanTopic.match(/الدرس\s*([\d\-]+)/) || cleanTopic.match(/lesson\s*([\d\-]+)/);
+      const lNum = lClean.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || lEnClean.match(/lesson\s*([\d\-]+)/);
+      const targetNum = cleanTopic.match(/Ø§Ù„Ø¯Ø±Ø³\s*([\d\-]+)/) || cleanTopic.match(/lesson\s*([\d\-]+)/);
       if (lNum && targetNum && lNum[1] === targetNum[1]) return true;
       return Boolean(l.concepts && l.concepts.some(
         (c) => cleanTopic.includes(cleanStr(c.nameAr).slice(0, 8)) || c.nameEn && cleanTopic.includes(cleanStr(c.nameEn).slice(0, 8))
@@ -47353,7 +47390,7 @@ apiRouter.post("/assignments", requireRole(LAB_OPERATIONAL_ROLES), (req, res) =>
   const normalizedTargetGroupNames = Array.isArray(targetGroupNames) ? targetGroupNames.map((g) => String(g).trim()).filter(Boolean) : groupName ? [String(groupName).trim()] : [];
   const generatedCode = shareableCode || "KHT-" + Math.floor(1e3 + Math.random() * 9e3);
   const cleanScheduledAt = scheduledAt ? String(scheduledAt).trim() : void 0;
-  const parsedAnswerKeys = Array.isArray(answerKeys) ? answerKeys.map((k) => String(k).trim()).filter(Boolean) : typeof answerKeys === "string" ? answerKeys.split(/[,،\n]+/).map((k) => k.trim()).filter(Boolean) : [];
+  const parsedAnswerKeys = Array.isArray(answerKeys) ? answerKeys.map((k) => String(k).trim()).filter(Boolean) : typeof answerKeys === "string" ? answerKeys.split(/[,ØŒ\n]+/).map((k) => k.trim()).filter(Boolean) : [];
   const newAssignment = {
     id: "assign-" + Date.now(),
     title: title.trim(),
@@ -47529,7 +47566,7 @@ apiRouter.get("/public/nagah-cup", (req, res) => {
     const allTrainees = Array.isArray(data.trainees) ? data.trainees : [];
     const allGroups = Array.isArray(data.groups) ? data.groups : [];
     const cupAssignments = allAssignments.filter(
-      (a) => a && (a.isCupCompetition === true || a.assignmentType === "interactive_quiz" && /كأس|cup/i.test(String(a.title || a.cupTitle || "")))
+      (a) => a && (a.isCupCompetition === true || a.assignmentType === "interactive_quiz" && /ÙƒØ£Ø³|cup/i.test(String(a.title || a.cupTitle || "")))
     );
     let activeCup = assignmentId ? cupAssignments.find((a) => a.id === assignmentId) || allAssignments.find((a) => a.id === assignmentId) : cupAssignments[0];
     if (!activeCup && grade) {
@@ -48040,7 +48077,7 @@ apiRouter.post("/exams/create-full", requireRole(LAB_OPERATIONAL_ROLES), async (
         return true;
       }
       if (qt === "mcq" || qt === "true_false") return false;
-      return /(\.{3,}|_{2,}|…{2,})/.test(String(q?.questionText || ""));
+      return /(\.{3,}|_{2,}|â€¦{2,})/.test(String(q?.questionText || ""));
     };
     const rawWordBank = [];
     if (Array.isArray(exam.wordBank)) {
@@ -48051,7 +48088,7 @@ apiRouter.post("/exams/create-full", requireRole(LAB_OPERATIONAL_ROLES), async (
         if (isBlankQuestionLike(q)) {
           if (Array.isArray(q.options)) rawWordBank.push(...q.options);
           const ans = String(q.correctAnswer || "").trim();
-          if (ans && ans.length <= 55 && !/model answer|إجابة مقالية/i.test(ans)) {
+          if (ans && ans.length <= 55 && !/model answer|Ø¥Ø¬Ø§Ø¨Ø© Ù…Ù‚Ø§Ù„ÙŠØ©/i.test(ans)) {
             rawWordBank.push(ans.includes("|") ? ans.split("|")[0].trim() : ans);
           }
         }
@@ -48209,7 +48246,7 @@ function saveServerPrivateExamKeys(examId, questions) {
 }
 function resolveBuiltInRevisionModelQuestionsServer(examId, examTitle) {
   const cleanId = String(examId || "").trim();
-  const norm = (v) => String(v || "").toLowerCase().replace(/[\s\-–_]+/g, " ").trim();
+  const norm = (v) => String(v || "").toLowerCase().replace(/[\s\-â€“_]+/g, " ").trim();
   const targetTitle = norm(examTitle);
   const detMatch = cleanId.match(/^rev-([a-z0-9]+)-model-(\d+)$/i);
   for (const pack of ALL_REVISION_PACKS) {
@@ -48358,14 +48395,14 @@ apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
     const group = exam.groupId ? db.getData().groups?.find((g) => g.id === exam.groupId) : void 0;
     const inferExamGradeLabel = (raw) => {
       const s = String(raw || "").toLowerCase();
-      if (/sec\s*2|2nd\s*sec|بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|s2/.test(s)) return "2nd Sec (Baccalaureate)";
-      if (/sec\s*1|1st\s*sec|أول\s*ثانوي|اولى\s*ثانوي|أولى\s*ثانوي|s1|qureo/.test(s)) return "1st Sec";
-      if (/prep\s*3|3rd\s*prep|ثالث\s*[إا]عدادي|تالتة\s*[إا]عدادي|p3/.test(s)) return "3rd Prep";
-      if (/prep\s*2|2nd\s*prep|ثاني\s*[إا]عدادي|تانية\s*[إا]عدادي|p2/.test(s)) return "2nd Prep";
-      if (/prep\s*1|1st\s*prep|[أا]ولى\s*[إا]عدادي|[أا]ول\s*[إا]عدادي|p1|[إا]عدادي/.test(s)) return "1st Prep";
-      if (/grade\s*6|primary\s*6|prim\s*6|ict\s*-?\s*6|\bg6\b|سادس|ساتة|سته/.test(s)) return "Grade 6";
-      if (/grade\s*5|primary\s*5|prim\s*5|ict\s*-?\s*5|\bg5\b|خامس|خامسة|خمسة/.test(s)) return "Grade 5";
-      if (/grade\s*4|primary\s*4|prim\s*4|ict\s*-?\s*4|\bg4\b|رابع|رابعة|ربعة/.test(s)) return "Grade 4";
+      if (/sec\s*2|2nd\s*sec|Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|Ø«Ø§Ù†ÙŠ\s*Ø«Ø§Ù†ÙˆÙŠ|ØªØ§Ù†ÙŠØ©\s*Ø«Ø§Ù†ÙˆÙŠ|s2/.test(s)) return "2nd Sec (Baccalaureate)";
+      if (/sec\s*1|1st\s*sec|Ø£ÙˆÙ„\s*Ø«Ø§Ù†ÙˆÙŠ|Ø§ÙˆÙ„Ù‰\s*Ø«Ø§Ù†ÙˆÙŠ|Ø£ÙˆÙ„Ù‰\s*Ø«Ø§Ù†ÙˆÙŠ|s1|qureo/.test(s)) return "1st Sec";
+      if (/prep\s*3|3rd\s*prep|Ø«Ø§Ù„Ø«\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù„ØªØ©\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p3/.test(s)) return "3rd Prep";
+      if (/prep\s*2|2nd\s*prep|Ø«Ø§Ù†ÙŠ\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù†ÙŠØ©\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p2/.test(s)) return "2nd Prep";
+      if (/prep\s*1|1st\s*prep|[Ø£Ø§]ÙˆÙ„Ù‰\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|[Ø£Ø§]ÙˆÙ„\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p1|[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ/.test(s)) return "1st Prep";
+      if (/grade\s*6|primary\s*6|prim\s*6|ict\s*-?\s*6|\bg6\b|Ø³Ø§Ø¯Ø³|Ø³Ø§ØªØ©|Ø³ØªÙ‡/.test(s)) return "Grade 6";
+      if (/grade\s*5|primary\s*5|prim\s*5|ict\s*-?\s*5|\bg5\b|Ø®Ø§Ù…Ø³|Ø®Ø§Ù…Ø³Ø©|Ø®Ù…Ø³Ø©/.test(s)) return "Grade 5";
+      if (/grade\s*4|primary\s*4|prim\s*4|ict\s*-?\s*4|\bg4\b|Ø±Ø§Ø¨Ø¹|Ø±Ø§Ø¨Ø¹Ø©|Ø±Ø¨Ø¹Ø©/.test(s)) return "Grade 4";
       return "";
     };
     const rawGradeHint = [
@@ -48384,7 +48421,7 @@ apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
         return true;
       }
       if (qt === "mcq" || qt === "true_false") return false;
-      return /(\.{3,}|_{2,}|…{2,})/.test(String(q?.questionText || ""));
+      return /(\.{3,}|_{2,}|â€¦{2,})/.test(String(q?.questionText || ""));
     };
     const collectedWordBank = [];
     if (Array.isArray(exam.wordBank)) {
@@ -48396,7 +48433,7 @@ apiRouter.get(["/public/exams/:id", "/exams/:id/public"], async (req, res) => {
           collectedWordBank.push(...q.options);
         }
         const ans = String(q.correctAnswer || "").trim();
-        if (ans && ans !== "-" && ans !== "\u2014" && ans.length <= 55 && !/model answer|إجابة مقالية/i.test(ans)) {
+        if (ans && ans !== "-" && ans !== "\u2014" && ans.length <= 55 && !/model answer|Ø¥Ø¬Ø§Ø¨Ø© Ù…Ù‚Ø§Ù„ÙŠØ©/i.test(ans)) {
           collectedWordBank.push(ans.includes("|") ? ans.split("|")[0].trim() : ans);
         }
       }
@@ -48498,7 +48535,7 @@ function extractAllAnswerKeys(q) {
 }
 function stripGlossaryPrefixServer(val) {
   const s = String(val || "").trim();
-  const parts = s.split(/\s+[—–]\s+/);
+  const parts = s.split(/\s+[â€”â€“]\s+/);
   if (parts.length === 2) {
     const leftHasAr = /[\u0600-\u06FF]/.test(parts[0]);
     const rightHasEn = /[A-Za-z]{2,}/.test(parts[1]);
@@ -48507,10 +48544,10 @@ function stripGlossaryPrefixServer(val) {
   return s;
 }
 function stripOptionLabelPrefix(val) {
-  return String(val || "").trim().replace(/^(?:\(?[A-Fa-fأ-و]\)?|[0-9]+)\s*[\)\.\-:\]]\s*/, "").trim();
+  return String(val || "").trim().replace(/^(?:\(?[A-Fa-fØ£-Ùˆ]\)?|[0-9]+)\s*[\)\.\-:\]]\s*/, "").trim();
 }
 function normalizeExamOptionText(val) {
-  return stripOptionLabelPrefix(stripGlossaryPrefixServer(val)).toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[\u064B-\u065F]/g, "").replace(/[\s\-_.,:;()'"`?؟!]/g, "");
+  return stripOptionLabelPrefix(stripGlossaryPrefixServer(val)).toLowerCase().replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/[\u064B-\u065F]/g, "").replace(/[\s\-_.,:;()'"`?ØŸ!]/g, "");
 }
 function resolveOptionIndexFromKey(rawVal, options) {
   if (!Array.isArray(options) || options.length === 0) return -1;
@@ -48541,7 +48578,7 @@ function resolveOptionIndexFromKey(rawVal, options) {
   if (compact in letterMap && letterMap[compact] < options.length) {
     return letterMap[compact];
   }
-  const leadLetter = trimmed.match(/^\(?([A-Fa-fأابجدهو])\)?[\)\.\-:\]]\s+/);
+  const leadLetter = trimmed.match(/^\(?([A-Fa-fØ£Ø§Ø¨Ø¬Ø¯Ù‡Ùˆ])\)?[\)\.\-:\]]\s+/);
   if (leadLetter) {
     const k = leadLetter[1].toLowerCase();
     if (k in letterMap && letterMap[k] < options.length) return letterMap[k];
@@ -48579,13 +48616,13 @@ function resolveCanonicalQuestionType(q) {
   return "short_answer";
 }
 function normalizeTFServer(val) {
-  const v = String(val || "").toLowerCase().replace(/[\s\-_✓✗().!]/g, "");
+  const v = String(val || "").toLowerCase().replace(/[\s\-_âœ“âœ—().!]/g, "");
   if (["true", "t", "yes", "y", "\u0635\u062D", "\u0635\u062D\u064A\u062D", "\u0635\u0648\u0627\u0628", "\u0635\u062Dtrue", "1", "\u2713"].includes(v) || /\(true\)/i.test(val)) return "true";
   if (["false", "f", "no", "n", "\u062E\u0637\u0623", "\u062E\u0637\u0627", "\u063A\u0644\u0637", "\u062E\u0637\u0623false", "0", "\u2717"].includes(v) || /\(false\)/i.test(val)) return "false";
   return v;
 }
 function resolveSubmittedAnswerForQuestion(q, idx, submittedAnswers, opts) {
-  const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, "");
+  const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?ØŸ]+/g, "");
   const pick = (obj, key) => {
     if (!obj || key === void 0 || key === null) return "";
     const v = obj[String(key)];
@@ -48715,7 +48752,7 @@ apiRouter.post(["/public/exams/:id/preview-grade", "/exams/:id/preview-grade"], 
     const exam = db.getData().exams?.find((e) => e.id === id);
     const serverQuestions = await fetchAuthoritativeExamQuestionsServer(id);
     const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
-    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, "");
+    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?ØŸ]+/g, "");
     const serverById = new Map(serverQuestions.map((q) => [String(q.id), q]));
     const serverByText = /* @__PURE__ */ new Map();
     serverQuestions.forEach((q) => {
@@ -48907,7 +48944,7 @@ apiRouter.post(["/public/exams/:id/submit", "/exams/:id/public-submit"], async (
     const studentCode = student?.code || traineeCode || "\u0637\u0627\u0644\u0628";
     const serverQuestions = await fetchAuthoritativeExamQuestionsServer(id);
     const fallbackList = Array.isArray(questionsFallback) ? questionsFallback : [];
-    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, "");
+    const normKeyText = (v) => String(v || "").toLowerCase().replace(/[\s\-_.,:;()'"`?ØŸ]+/g, "");
     const serverById = new Map(serverQuestions.map((q) => [String(q.id), q]));
     const serverByText = /* @__PURE__ */ new Map();
     serverQuestions.forEach((q) => {
@@ -51115,7 +51152,7 @@ apiRouter.get("/wall/posts", async (req, res) => {
       }
       return p.authorPhoto || "";
     };
-    const rawWallPosts = (Array.isArray(dbData.wallPosts) ? [...dbData.wallPosts] : []).map((p) => ({
+    const rawWallPosts = (Array.isArray(dbData.wallPosts) ? [...dbData.wallPosts] : []).filter((p) => p && typeof p === "object").map((p) => ({
       ...p,
       authorPhoto: resolveLiveAuthorPhoto(p)
     }));
@@ -51136,65 +51173,69 @@ apiRouter.get("/wall/posts", async (req, res) => {
     }));
     const certificates = Array.isArray(dbData.certificates) ? dbData.certificates : [];
     const settingsObj = dbData.settings || {};
-    const certPosts = [...certificates].sort((a, b) => new Date(b.createdAt || b.issueDate || 0).getTime() - new Date(a.createdAt || a.issueDate || 0).getTime()).map((c, idx) => {
-      const serial = c.serialNumber || c.certificateNumber || c.id || "";
-      const matchedTrainee = trainees.find(
-        (t) => c.traineeId && t.id === c.traineeId || c.traineeCode && t.code && String(t.code).toUpperCase() === String(c.traineeCode).toUpperCase()
-      );
-      const isEn = Boolean(c.isEnglish || c.language === "en");
-      const traineeName = isEn ? c.traineeNameEn || (/[\u0600-\u06FF]/.test(c.traineeName || "") ? matchedTrainee?.englishTraineeName || c.traineeName : c.traineeName) || "Distinguished Trainee" : c.traineeName || c.studentName || matchedTrainee?.fullName || "\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0627\u0644\u0645\u062A\u0645\u064A\u0632";
-      const trainerDisplay = isEn ? c.trainerNameEn || c.trainerName || "Course Instructor" : c.trainerName || "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0641\u0631\u064A\u0642 \u0627\u0644\u062A\u062F\u0631\u064A\u0628";
-      const verifyUrl = serial ? `/?verify=${encodeURIComponent(serial)}${c.traineeCode || matchedTrainee?.code ? `&code=${encodeURIComponent(c.traineeCode || matchedTrainee?.code)}` : ""}` : "";
-      const certComments = Array.isArray(c.wallComments) ? c.wallComments : [];
-      const certLikes = typeof c.wallLikesCount === "number" ? c.wallLikesCount : typeof c.likesCount === "number" ? c.likesCount : 0;
-      return {
-        id: `cert-post-${c.id || idx}`,
-        authorName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-        authorRole: "admin",
-        type: "certificate",
-        tag: isEn ? "Accredited Certificate" : "\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629",
-        content: isEn ? `Congratulations to ${traineeName} on earning "${c.certificateTitleEn || "Certificate of Appreciation"}" in ${c.courseNameEn || c.courseName || "Training Program"}${c.awardTitleEn || c.grade ? ` \u2014 ${c.awardTitleEn || c.grade}` : ""}.` : `\u0645\u0628\u0627\u0631\u0643 \u0644\u0644\u0645\u062A\u062F\u0631\u0628/\u0629 (${traineeName}) \u0644\u062D\u0635\u0648\u0644\u0647/\u0627 \u0639\u0644\u0649 ${c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642"} \u0641\u064A \u062F\u0648\u0631\u0629 ${c.courseName || "\u0627\u0644\u062A\u062F\u0631\u064A\u0628"}${c.grade || c.awardTitle ? ` \u0628\u062A\u0642\u062F\u064A\u0631 ${c.grade || c.awardTitle}` : ""}.`,
-        certificateData: {
-          id: c.id,
-          serialNumber: serial,
-          certificateNumber: c.certificateNumber || serial,
-          verifyUrl,
-          issueDate: c.issueDate || (c.createdAt ? String(c.createdAt).split("T")[0] : (/* @__PURE__ */ new Date()).toISOString().split("T")[0]),
-          language: isEn ? "en" : "ar",
-          isEnglish: isEn,
-          type: c.type || "appreciation",
-          certificateType: c.certificateType,
-          templateTheme: c.templateTheme || "royal_gold",
-          customAccentColor: c.customAccentColor,
-          certificateTitle: c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642",
-          certificateTitleEn: c.certificateTitleEn || "Certificate of Appreciation",
-          certificateText: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.certificateText || c.customPraise || "",
-          customPraise: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.customPraise || c.certificateText || "",
-          durationText: isEn ? c.durationTextEn || (c.durationText && !/[\u0600-\u06FF]/.test(c.durationText) ? c.durationText : "") : c.durationText || "",
-          lectureTitle: isEn ? c.lectureTitleEn || (c.lectureTitle && !/[\u0600-\u06FF]/.test(c.lectureTitle) ? c.lectureTitle : "") : c.lectureTitle || "",
-          awardTitle: isEn ? c.awardTitleEn || (c.awardTitle && !/[\u0600-\u06FF]/.test(c.awardTitle) ? c.awardTitle : "") : c.awardTitle || c.grade || "",
-          grade: isEn ? c.gradeEn || (c.grade && !/[\u0600-\u06FF]/.test(c.grade) ? c.grade : "Distinction") : c.grade || c.awardTitle || "",
-          traineeName,
-          traineeCode: c.traineeCode || matchedTrainee?.code || "",
-          traineePhoto: matchedTrainee?.photoUrl || matchedTrainee?.photo || c.traineePhoto || "",
-          courseName: isEn ? c.courseNameEn || c.courseName || "Accredited Training Program" : c.courseName || "\u0628\u0631\u0646\u0627\u0645\u062C \u062A\u062F\u0631\u064A\u0628\u064A \u0645\u0639\u062A\u0645\u062F",
-          groupName: c.groupName || matchedTrainee?.groupName || "",
-          trainerName: trainerDisplay,
-          managerName: isEn ? c.managerNameEn || "Dr. M. Ramadan Bkeet" : c.managerName || settingsObj.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
-          logoUrl: c.logoUrl || settingsObj.logoUrl || "/icon-512.png",
-          signatureImageUrl: c.signatureImageUrl || settingsObj.signatureImageUrl || "",
-          trainerSignatureUrl: c.trainerSignatureUrl || settingsObj.trainerSignatureUrl || "",
-          sealImageUrl: c.sealImageUrl || settingsObj.sealImageUrl || "",
-          centerName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
-          pointsEarned: c.pointsEarned,
-          starsCount: c.starsCount || 5
-        },
-        likesCount: certLikes,
-        commentsCount: certComments.length,
-        comments: certComments,
-        createdAt: c.createdAt || c.issueDate || (/* @__PURE__ */ new Date()).toISOString()
-      };
-    });
+    const certPosts = [...certificates].filter((c) => c && typeof c === "object").sort((a, b) => new Date(b.createdAt || b.issueDate || 0).getTime() - new Date(a.createdAt || a.issueDate || 0).getTime()).map((c, idx) => {
+      try {
+        const serial = c.serialNumber || c.certificateNumber || c.id || "";
+        const matchedTrainee = trainees.find(
+          (t) => c.traineeId && t.id === c.traineeId || c.traineeCode && t.code && String(t.code).toUpperCase() === String(c.traineeCode).toUpperCase()
+        );
+        const isEn = Boolean(c.isEnglish || c.language === "en");
+        const traineeName = isEn ? c.traineeNameEn || (/[\u0600-\u06FF]/.test(c.traineeName || "") ? matchedTrainee?.englishTraineeName || c.traineeName : c.traineeName) || "Distinguished Trainee" : c.traineeName || c.studentName || matchedTrainee?.fullName || "\u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0627\u0644\u0645\u062A\u0645\u064A\u0632";
+        const trainerDisplay = isEn ? c.trainerNameEn || c.trainerName || "Course Instructor" : c.trainerName || "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0645\u0631\u0643\u0632 \u0648\u0641\u0631\u064A\u0642 \u0627\u0644\u062A\u062F\u0631\u064A\u0628";
+        const verifyUrl = serial ? `/?verify=${encodeURIComponent(serial)}${c.traineeCode || matchedTrainee?.code ? `&code=${encodeURIComponent(c.traineeCode || matchedTrainee?.code)}` : ""}` : "";
+        const certComments = Array.isArray(c.wallComments) ? c.wallComments : [];
+        const certLikes = typeof c.wallLikesCount === "number" ? c.wallLikesCount : typeof c.likesCount === "number" ? c.likesCount : 0;
+        return {
+          id: `cert-post-${c.id || idx}`,
+          authorName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+          authorRole: "admin",
+          type: "certificate",
+          tag: isEn ? "Accredited Certificate" : "\u0634\u0647\u0627\u062F\u0629 \u0645\u0639\u062A\u0645\u062F\u0629",
+          content: isEn ? `Congratulations to ${traineeName} on earning "${c.certificateTitleEn || "Certificate of Appreciation"}" in ${c.courseNameEn || c.courseName || "Training Program"}${c.awardTitleEn || c.grade ? ` \u2014 ${c.awardTitleEn || c.grade}` : ""}.` : `\u0645\u0628\u0627\u0631\u0643 \u0644\u0644\u0645\u062A\u062F\u0631\u0628/\u0629 (${traineeName}) \u0644\u062D\u0635\u0648\u0644\u0647/\u0627 \u0639\u0644\u0649 ${c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642"} \u0641\u064A \u062F\u0648\u0631\u0629 ${c.courseName || "\u0627\u0644\u062A\u062F\u0631\u064A\u0628"}${c.grade || c.awardTitle ? ` \u0628\u062A\u0642\u062F\u064A\u0631 ${c.grade || c.awardTitle}` : ""}.`,
+          certificateData: {
+            id: c.id,
+            serialNumber: serial,
+            certificateNumber: c.certificateNumber || serial,
+            verifyUrl,
+            issueDate: c.issueDate || (c.createdAt ? String(c.createdAt).split("T")[0] : (/* @__PURE__ */ new Date()).toISOString().split("T")[0]),
+            language: isEn ? "en" : "ar",
+            isEnglish: isEn,
+            type: c.type || "appreciation",
+            certificateType: c.certificateType,
+            templateTheme: c.templateTheme || "royal_gold",
+            customAccentColor: c.customAccentColor,
+            certificateTitle: c.certificateTitle || "\u0634\u0647\u0627\u062F\u0629 \u062A\u0642\u062F\u064A\u0631 \u0648\u062A\u0641\u0648\u0642",
+            certificateTitleEn: c.certificateTitleEn || "Certificate of Appreciation",
+            certificateText: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.certificateText || c.customPraise || "",
+            customPraise: isEn ? c.customPraiseEn || (c.customPraise && !/[\u0600-\u06FF]/.test(c.customPraise) ? c.customPraise : "") : c.customPraise || c.certificateText || "",
+            durationText: isEn ? c.durationTextEn || (c.durationText && !/[\u0600-\u06FF]/.test(c.durationText) ? c.durationText : "") : c.durationText || "",
+            lectureTitle: isEn ? c.lectureTitleEn || (c.lectureTitle && !/[\u0600-\u06FF]/.test(c.lectureTitle) ? c.lectureTitle : "") : c.lectureTitle || "",
+            awardTitle: isEn ? c.awardTitleEn || (c.awardTitle && !/[\u0600-\u06FF]/.test(c.awardTitle) ? c.awardTitle : "") : c.awardTitle || c.grade || "",
+            grade: isEn ? c.gradeEn || (c.grade && !/[\u0600-\u06FF]/.test(c.grade) ? c.grade : "Distinction") : c.grade || c.awardTitle || "",
+            traineeName,
+            traineeCode: c.traineeCode || matchedTrainee?.code || "",
+            traineePhoto: matchedTrainee?.photoUrl || matchedTrainee?.photo || c.traineePhoto || "",
+            courseName: isEn ? c.courseNameEn || c.courseName || "Accredited Training Program" : c.courseName || "\u0628\u0631\u0646\u0627\u0645\u062C \u062A\u062F\u0631\u064A\u0628\u064A \u0645\u0639\u062A\u0645\u062F",
+            groupName: c.groupName || matchedTrainee?.groupName || "",
+            trainerName: trainerDisplay,
+            managerName: isEn ? c.managerNameEn || "Dr. M. Ramadan Bkeet" : c.managerName || settingsObj.managerName || "\u062F. \u0645\u062D\u0645\u062F \u0631\u0645\u0636\u0627\u0646 \u0628\u062E\u064A\u062A",
+            logoUrl: c.logoUrl || settingsObj.logoUrl || "/icon-512.png",
+            signatureImageUrl: c.signatureImageUrl || settingsObj.signatureImageUrl || "",
+            trainerSignatureUrl: c.trainerSignatureUrl || settingsObj.trainerSignatureUrl || "",
+            sealImageUrl: c.sealImageUrl || settingsObj.sealImageUrl || "",
+            centerName: settingsObj.centerName || "\u0627\u0644\u0646\u062C\u0627\u062D \u0644\u0644\u062A\u062F\u0631\u064A\u0628 \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+            pointsEarned: c.pointsEarned,
+            starsCount: c.starsCount || 5
+          },
+          likesCount: certLikes,
+          commentsCount: certComments.length,
+          comments: certComments,
+          createdAt: c.createdAt || c.issueDate || (/* @__PURE__ */ new Date()).toISOString()
+        };
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
     const allPosts = [...rawWallPosts, ...certPosts];
     allPosts.sort((a, b) => {
       const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
@@ -51224,7 +51265,7 @@ apiRouter.get("/wall/posts", async (req, res) => {
 apiRouter.get("/wall/my-rank", (req, res) => {
   try {
     const rawCode = typeof req.query.code === "string" ? req.query.code : "";
-    const normalizedCode = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim().toUpperCase().slice(0, 32);
+    const normalizedCode = rawCode.replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim().toUpperCase().slice(0, 32);
     if (!normalizedCode) {
       return res.status(400).json({ success: false, found: false, error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648\u0644\u0627\u064B" });
     }
@@ -51233,7 +51274,7 @@ apiRouter.get("/wall/my-rank", (req, res) => {
       const p = Number(t?.points ?? t?.totalPoints ?? t?.stars ?? 0);
       return Number.isFinite(p) ? p : 0;
     };
-    const normalizeGroupKey = (v) => String(v || "").trim().toLowerCase().replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/\s+/g, " ");
+    const normalizeGroupKey = (v) => String(v || "").trim().toLowerCase().replace(/[\u064B-\u065F\u0670]/g, "").replace(/[Ø£Ø¥Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647").replace(/Ù‰/g, "\u064A").replace(/\s+/g, " ");
     const active = trainees.filter((t) => t && t.fullName && t.status !== "withdrawn" && t.status !== "stopped" && !t.isSuspended).sort((a, b) => getTraineePoints(b) - getTraineePoints(a));
     const target = active.find((t) => {
       const c1 = String(t.code || "").trim().toUpperCase();
@@ -52981,7 +53022,7 @@ apiRouter.get("/devices", async (req, res) => {
       synthesizeOnlineBrowserDevice(codeUpper, pulse.studentName || codeUpper, pulse.lastSeenAt, false);
     }
   });
-  const desktopCloudUrl = !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.K_SERVICE && process.env.NAGAH_CLOUD_URL && /^https?:\/\//i.test(process.env.NAGAH_CLOUD_URL) ? process.env.NAGAH_CLOUD_URL.replace(/\/+$/, "") : "";
+  const desktopCloudUrl = !process.env.Cloud && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.K_SERVICE && process.env.NAGAH_CLOUD_URL && /^https?:\/\//i.test(process.env.NAGAH_CLOUD_URL) ? process.env.NAGAH_CLOUD_URL.replace(/\/+$/, "") : "";
   if (desktopCloudUrl) {
     try {
       const cacheObj = globalThis.__nagahCloudDevicesCache ||= { at: 0, list: [] };
@@ -54154,13 +54195,13 @@ function normalizeCodeLetter(letter) {
 function findTraineeMatch(trainees, queryStr) {
   if (!Array.isArray(trainees) || !queryStr) return null;
   const rawQuery = String(queryStr).trim();
-  const normQuery = rawQuery.replace(/[٠۰]/g, "0").replace(/[١۱]/g, "1").replace(/[٢۲]/g, "2").replace(/[٣۳]/g, "3").replace(/[٤۴]/g, "4").replace(/[٥۵]/g, "5").replace(/[٦۶]/g, "6").replace(/[٧۷]/g, "7").replace(/[٨۸]/g, "8").replace(/[٩۹]/g, "9").toLowerCase();
+  const normQuery = rawQuery.replace(/[Ù Û°]/g, "0").replace(/[Ù¡Û±]/g, "1").replace(/[Ù¢Û²]/g, "2").replace(/[Ù£Û³]/g, "3").replace(/[Ù¤Û´]/g, "4").replace(/[Ù¥Ûµ]/g, "5").replace(/[Ù¦Û¶]/g, "6").replace(/[Ù§Û·]/g, "7").replace(/[Ù¨Û¸]/g, "8").replace(/[Ù©Û¹]/g, "9").toLowerCase();
   if (!normQuery) return null;
   const cleanQuery = normQuery.replace(/[\s\-_]/g, "");
   const digitsQuery = normQuery.replace(/\D/g, "");
   const queryLetterPrefix = cleanQuery.replace(/[0-9]/g, "");
   const queryNumStr = cleanQuery.replace(/\D/g, "");
-  const normalizeCodeField = (val) => String(val || "").replace(/[٠۰]/g, "0").replace(/[١۱]/g, "1").replace(/[٢۲]/g, "2").replace(/[٣۳]/g, "3").replace(/[٤۴]/g, "4").replace(/[٥۵]/g, "5").replace(/[٦۶]/g, "6").replace(/[٧۷]/g, "7").replace(/[٨۸]/g, "8").replace(/[٩۹]/g, "9").trim().toLowerCase();
+  const normalizeCodeField = (val) => String(val || "").replace(/[Ù Û°]/g, "0").replace(/[Ù¡Û±]/g, "1").replace(/[Ù¢Û²]/g, "2").replace(/[Ù£Û³]/g, "3").replace(/[Ù¤Û´]/g, "4").replace(/[Ù¥Ûµ]/g, "5").replace(/[Ù¦Û¶]/g, "6").replace(/[Ù§Û·]/g, "7").replace(/[Ù¨Û¸]/g, "8").replace(/[Ù©Û¹]/g, "9").trim().toLowerCase();
   const exactOrPrefixMatch = trainees.find((t) => {
     if (!t) return false;
     const normCode = normalizeCodeField(t.code || t.studentCode || t.traineeCode || "");
@@ -54962,8 +55003,8 @@ function evaluateGroupLectureWindow(group, checkDate = /* @__PURE__ */ new Date(
   const currentDayName = arabicDayNames[currentDayIndex];
   const gDays = Array.isArray(group?.days) && group.days.length > 0 ? group.days : Array.isArray(group?.scheduleDays) && group.scheduleDays.length > 0 ? group.scheduleDays : [];
   const isTodayLecture = gDays.some((d) => {
-    const clean = d.trim().replace(/[إأآ]/g, "\u0627").replace(/ة/g, "\u0647");
-    const todayClean = currentDayName.replace(/[إأآ]/g, "\u0627").replace(/ة/g, "\u0647");
+    const clean = d.trim().replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
+    const todayClean = currentDayName.replace(/[Ø¥Ø£Ø¢]/g, "\u0627").replace(/Ø©/g, "\u0647");
     if (clean === todayClean) return true;
     const targetIdx = daysMap[d.trim()];
     return targetIdx === currentDayIndex;
@@ -55122,7 +55163,7 @@ var studentRefreshRateLimiter = createRateLimiter(120, 60 * 1e3);
 var lastStudentLoginMissHydrateAt = 0;
 apiRouter.get("/agent/student-refresh", studentRefreshRateLimiter, async (req, res) => {
   const rawCode = String(req.query.code || "").trim();
-  const code = rawCode.replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
+  const code = rawCode.replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)));
   if (!code) {
     return res.status(400).json({ error: "\u0643\u0648\u062F \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
   }
@@ -55203,7 +55244,7 @@ apiRouter.get("/agent/student-refresh", studentRefreshRateLimiter, async (req, r
 apiRouter.post("/agent/student-login", portalAuthRateLimiter, async (req, res) => {
   try {
     const { codeOrPhone: rawCodeOrPhone, deviceId, deviceName, ipAddress } = req.body || {};
-    const codeOrPhone = String(rawCodeOrPhone || "").replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
+    const codeOrPhone = String(rawCodeOrPhone || "").replace(/[Ù -Ù©]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[Û°-Û¹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).trim();
     if (!codeOrPhone) {
       return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0643\u0648\u062F \u0627\u0644\u0645\u062A\u062F\u0631\u0628 \u0623\u0648 \u0631\u0642\u0645 \u0647\u0627\u062A\u0641\u0647" });
     }
@@ -56334,7 +56375,7 @@ registerNagahHootStateChangeHook((snapshot) => {
   });
 });
 var IS_SERVERLESS_BRIDGE_DISABLED = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
 );
 if (!IS_SERVERLESS_BRIDGE_DISABLED) {
   let cloudBridgeBusy = false;
@@ -60824,7 +60865,7 @@ var ensureSec2StandardRecapPresent = (data) => {
     return true;
   }
   const hasSec2 = data.lectureRecaps.some(
-    (r) => /بكالوريا|بكلوريا|sec2|ict-s2|ثاني ثانوي|crs-1787428009076/i.test(`${r.gradeLevel || ""} ${r.courseName || ""} ${r.courseId || ""} ${r.title || ""}`)
+    (r) => /Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|sec2|ict-s2|Ø«Ø§Ù†ÙŠ Ø«Ø§Ù†ÙˆÙŠ|crs-1787428009076/i.test(`${r.gradeLevel || ""} ${r.courseName || ""} ${r.courseId || ""} ${r.title || ""}`)
   );
   if (!hasSec2) {
     data.lectureRecaps.unshift(getStandardSec2Recap());
@@ -60843,7 +60884,7 @@ function doesRecapMatchFilter(recap, opts) {
   const qCourseId = opts.courseId && opts.courseId !== "all" ? String(opts.courseId).trim() : "";
   const qGradeLevel = opts.gradeLevel ? String(opts.gradeLevel).trim() : "";
   const qGradeKey = normalizeBroadcastGradeKey(qGradeLevel);
-  const isExplicitlyAllGrades = /^(جميع الصفوف|كل الصفوف|all grades|all)$/i.test(String(recap.gradeLevel || "").trim());
+  const isExplicitlyAllGrades = /^(Ø¬Ù…ÙŠØ¹ Ø§Ù„ØµÙÙˆÙ|ÙƒÙ„ Ø§Ù„ØµÙÙˆÙ|all grades|all)$/i.test(String(recap.gradeLevel || "").trim());
   if (qGroupId) {
     const grp = (db.getData().groups || []).find((g) => String(g.id) === qGroupId);
     const targetGName = String(grp?.name || "").trim().toLowerCase();
@@ -63492,7 +63533,7 @@ Context: "${context}"` : ""}`;
           }),
           new Promise((resolve) => setTimeout(() => resolve(null), 4500))
         ]);
-        const raw = interaction ? String(interaction?.output_text || "").trim().replace(/^["«]|["»]$/g, "").trim() : "";
+        const raw = interaction ? String(interaction?.output_text || "").trim().replace(/^["Â«]|["Â»]$/g, "").trim() : "";
         if (raw) translation = raw;
       } catch {
       }
@@ -63641,7 +63682,7 @@ function isPrivateLanAddress(ip) {
   return false;
 }
 apiRouter.get("/system/network-context", (req, res) => {
-  const isVercel2 = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const isVercel2 = Boolean(process.env.Cloud || process.env.VERCEL_ENV);
   const host = String(req.headers.host || "").split(":")[0].toLowerCase();
   const clientIp = extractClientIp(req);
   const serverLanIps = getLocalLanIpv4Addresses();
@@ -65151,7 +65192,7 @@ import path19 from "path";
 import os10 from "os";
 var MigrationManager = class {
   constructor(historyFilePath) {
-    const isServerless5 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerless5 = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     const dataDir = isServerless5 ? path19.join(os10.tmpdir(), "nagah_data") : path19.join(process.cwd(), "data");
     try {
       if (!fs18.existsSync(dataDir)) {
@@ -65373,7 +65414,7 @@ function getPublicOriginFromReq(req) {
   if (hostHeader) {
     return `${protoHeader}://${hostHeader}`;
   }
-  return "https://ngah.vercel.app";
+  return "https://ngah.Cloud.app";
 }
 function findCertificateRecord(serialInput) {
   const clean = cleanParam(serialInput, 120);
@@ -65881,7 +65922,7 @@ app.use((req, res, next) => {
   }
   next();
 });
-var isServerless4 = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+var isServerless4 = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 if (!isServerless4) {
   try {
     secureDb.verifyIntegrity();
@@ -65983,12 +66024,12 @@ app.post(["/system/quota-config", "/api/system/quota-config"], requireRole(["sup
     const updatedStatus = await getSystemQuotaStatus(true);
     res.json({
       success: true,
-      message: updatedStatus.vercel.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Vercel \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
-      vercel: updatedStatus.vercel,
+      message: updatedStatus.Cloud.connected ? "\u062A\u0645 \u0631\u0628\u0637 \u062D\u0633\u0627\u0628 Cloud \u0628\u0646\u062C\u0627\u062D \u0648\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0644\u062D\u0638\u064A!" : "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0628\u0646\u062C\u0627\u062D.",
+      Cloud: updatedStatus.Cloud,
       status: updatedStatus
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Vercel: " + err.message });
+    res.status(500).json({ success: false, error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A Cloud: " + err.message });
   }
 });
 app.use((req, res, next) => {

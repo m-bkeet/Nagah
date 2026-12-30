@@ -1,9 +1,9 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
 
-const isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+const isVercel = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 
 function resolveMediaDir(): string {
   const candidates = isVercel

@@ -118,7 +118,7 @@ export interface DatabaseSchema {
 }
 
 const isServerless = Boolean(
-  process.env.VERCEL ||
+  process.env.Cloud ||
   process.env.AWS_LAMBDA_FUNCTION_NAME ||
   process.env.VERCEL_ENV ||
   process.cwd().startsWith('/var/task') ||
@@ -135,7 +135,7 @@ const BACKUP_FILE = path.join(ACTUAL_DATA_DIR, 'database.backup.json');
 const VAULT_FILE = path.join(ACTUAL_DATA_DIR, 'trainees_vault.json');
 const POINTS_ARCHIVE_FILE = path.join(ACTUAL_DATA_DIR, 'pointTransactions_archive.json');
 const ATTENDANCE_ARCHIVE_FILE = path.join(ACTUAL_DATA_DIR, 'attendance_archive.json');
-const BUNDLED_DB_PATHS = [ path.join(process.cwd(), 'data', 'database.json'), path.join(process.cwd(), 'database.json'), '/var/task/data/database.json', '/vercel/path0/data/database.json' ];
+const BUNDLED_DB_PATHS = [ path.join(process.cwd(), 'data', 'database.json'), path.join(process.cwd(), 'database.json'), '/var/task/data/database.json', '/Cloud/path0/data/database.json' ];
 
 // Simple secure hash
 export function hashPassword(password: string): string {
@@ -3959,7 +3959,7 @@ class DatabaseManager {
     if (savedSyncMeta > 0) {
       this.lastRemoteSyncMetaTime = savedSyncMeta;
     }
-    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     if (this.hasLocalDbFile && !isServerlessRuntime) {
       // Local JSON on disk is immediately authoritative; perform one lightweight sync_meta check (1 read unit) on boot
       // so unchanged containers never waste hundreds of read units re-downloading full blobs.
@@ -3971,7 +3971,7 @@ class DatabaseManager {
         } catch {}
       }, 400);
     } else if (this.hasLocalDbFile && isServerlessRuntime) {
-      // Serverless (Vercel) WITH bundled data/database.json: check sync_meta first (force=false) instead of downloading all blobs on every cold start
+      // Serverless (Cloud) WITH bundled data/database.json: check sync_meta first (force=false) instead of downloading all blobs on every cold start
       this.isFirestoreHydrated = false;
       this.hydrationPromise = this.ensureHydrated(false);
     } else {
@@ -4385,7 +4385,7 @@ class DatabaseManager {
     if (this.dirtyFlushRetryCount >= 12 || isFirestoreWriteBlocked()) {
       return;
     }
-    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     if (isServerlessRuntime) return;
     const delayMs = Math.min(60000, Math.round(12000 * Math.pow(1.5, Math.min(this.dirtyFlushRetryCount, 4))));
     this.dirtyFlushRetryTimer = setTimeout(() => {
@@ -4417,10 +4417,10 @@ class DatabaseManager {
     }
     this.dirtyFlushRetryCount = 0;
 
-    // Ephemeral serverless functions (Vercel / AWS Lambda) AND immediate financial mutations
+    // Ephemeral serverless functions (Cloud / AWS Lambda) AND immediate financial mutations
     // flush synchronously right away so finances are persisted both locally and on Cloud Firestore immediately.
     const isEphemeralServerless = Boolean(
-      process.env.VERCEL ||
+      process.env.Cloud ||
       process.env.AWS_LAMBDA_FUNCTION_NAME ||
       process.env.VERCEL_ENV
     );
@@ -4541,7 +4541,7 @@ class DatabaseManager {
 
   public async ensureHydrated(force = false): Promise<void> {
     const now = Date.now();
-    const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+    const isServerlessRuntime = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
     if (isFirestoreReadBlocked()) {
       // Even when daily READ quota is exhausted, opportunistically flush pending zero-read writes if writes are open
       if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
@@ -4555,7 +4555,7 @@ class DatabaseManager {
       return;
     }
 
-    // Lightweight 1-doc sync_meta heartbeat (15 min on long-lived containers, 10 min on Vercel) to preserve 50K daily read-unit cap
+    // Lightweight 1-doc sync_meta heartbeat (15 min on long-lived containers, 10 min on Cloud) to preserve 50K daily read-unit cap
     const CACHE_TTL_MS = isServerlessRuntime ? 10 * 60 * 1000 : 15 * 60 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
@@ -4874,7 +4874,7 @@ class DatabaseManager {
           if (meta?.lastCollection && CORE_COLLECTION_SET.has(meta.lastCollection) && remoteTime > this.lastRemoteSyncMetaTime) {
             changedCoreCols.add(meta.lastCollection);
           }
-          // On a fresh cold boot (Vercel / freshly started container) OR forced sync when colVersions is empty,
+          // On a fresh cold boot (Cloud / freshly started container) OR forced sync when colVersions is empty,
           // only sync lightweight config/academic collections — heavy collections (examResults, homeworkSubmissions, certificates)
           // are served from bundled local DB + lightweight gzipped *_delta docs to prevent 49K-read cold-start storms!
           const hasIncompleteVersions = !meta?.colVersions || Object.keys(meta.colVersions).length === 0;
@@ -5539,7 +5539,7 @@ class DatabaseManager {
         }
       }
 
-      // 5. Bundled database file (for Vercel / serverless deployments)
+      // 5. Bundled database file (for Cloud / serverless deployments)
       if (!parsed) {
         for (const p of BUNDLED_DB_PATHS) {
           parsed = this.tryParseDatabaseCandidate(p, 'BUNDLED_DB_PATH');

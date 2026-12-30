@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import type express from 'express';
 import { db } from './db';
@@ -101,7 +101,7 @@ function cleanParam(raw: unknown, maxLen = 120): string {
 function truncateText(text: string, maxChars: number): string {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (clean.length <= maxChars) return clean;
-  return clean.slice(0, maxChars - 1).trimEnd() + '…';
+  return clean.slice(0, maxChars - 1).trimEnd() + 'â€¦';
 }
 
 function wrapLines(text: string, maxCharsPerLine: number, maxLines: number): string[] {
@@ -115,7 +115,7 @@ function wrapLines(text: string, maxCharsPerLine: number, maxLines: number): str
       current = candidate;
     } else {
       if (current) lines.push(current);
-      current = w.length > maxCharsPerLine ? w.slice(0, maxCharsPerLine - 1) + '…' : w;
+      current = w.length > maxCharsPerLine ? w.slice(0, maxCharsPerLine - 1) + 'â€¦' : w;
       if (lines.length >= maxLines - 1) break;
     }
   }
@@ -197,7 +197,7 @@ export function getPublicOriginFromReq(req: express.Request): string {
   if (hostHeader) {
     return `${protoHeader}://${hostHeader}`;
   }
-  return 'https://ngah.vercel.app';
+  return 'https://ngah.Cloud.app';
 }
 
 function findCertificateRecord(serialInput: string): {
@@ -214,7 +214,7 @@ function findCertificateRecord(serialInput: string): {
   if (!clean) return null;
   const target = clean.toLowerCase();
   const data: any = db.getData() || {};
-  const centerName = data.settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
+  const centerName = data.settings?.centerName || 'Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª';
 
   // 1. Search official certificates table
   const certs: any[] = Array.isArray(data.certificates) ? data.certificates : [];
@@ -229,13 +229,13 @@ function findCertificateRecord(serialInput: string): {
     const trainee = (Array.isArray(data.trainees) ? data.trainees : []).find(
       (t: any) => t && (t.id === foundCert.traineeId || (foundCert.traineeCode && t.code === foundCert.traineeCode))
     );
-    const title = foundCert.certificateTitle || foundCert.title || 'شهادة تقدير معتمدة';
-    const isMedal = foundCert.type === 'excellence' || String(title).includes('وسام');
+    const title = foundCert.certificateTitle || foundCert.title || 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù…Ø¹ØªÙ…Ø¯Ø©';
+    const isMedal = foundCert.type === 'excellence' || String(title).includes('ÙˆØ³Ø§Ù…');
     return {
       serialNumber: foundCert.serialNumber || foundCert.certificateNumber || foundCert.id || clean,
-      traineeName: foundCert.traineeName || trainee?.fullName || trainee?.name || 'متدرب متميز',
-      courseName: foundCert.courseName || 'الدورة التدريبية المعتمدة',
-      grade: foundCert.grade || 'ممتاز',
+      traineeName: foundCert.traineeName || trainee?.fullName || trainee?.name || 'Ù…ØªØ¯Ø±Ø¨ Ù…ØªÙ…ÙŠØ²',
+      courseName: foundCert.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø©',
+      grade: foundCert.grade || 'Ù…Ù…ØªØ§Ø²',
       certificateTitle: title,
       issueDate: foundCert.issueDate || new Date().toISOString().slice(0, 10),
       isMedal,
@@ -256,13 +256,13 @@ function findCertificateRecord(serialInput: string): {
   });
   if (foundPost?.certificateData) {
     const cd = foundPost.certificateData;
-    const title = cd.certificateTitle || cd.title || 'شهادة تقدير معتمدة';
-    const isMedal = cd.certificateType === 'excellence' || String(title).includes('وسام');
+    const title = cd.certificateTitle || cd.title || 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù…Ø¹ØªÙ…Ø¯Ø©';
+    const isMedal = cd.certificateType === 'excellence' || String(title).includes('ÙˆØ³Ø§Ù…');
     return {
       serialNumber: cd.serialNumber || clean,
-      traineeName: cd.traineeName || foundPost.authorName || 'متدرب متميز',
-      courseName: cd.courseName || 'الدورة التدريبية المعتمدة',
-      grade: cd.grade || 'ممتاز',
+      traineeName: cd.traineeName || foundPost.authorName || 'Ù…ØªØ¯Ø±Ø¨ Ù…ØªÙ…ÙŠØ²',
+      courseName: cd.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø©',
+      grade: cd.grade || 'Ù…Ù…ØªØ§Ø²',
       certificateTitle: title,
       issueDate: cd.issueDate || new Date().toISOString().slice(0, 10),
       isMedal,
@@ -281,10 +281,10 @@ function findCertificateRecord(serialInput: string): {
   if (foundAtt) {
     return {
       serialNumber: foundAtt.attestationNumber || clean,
-      traineeName: foundAtt.trainerName || 'مدرب معتمد',
-      courseName: foundAtt.specialty || 'شهادة خبرة واعتماد تدريب',
-      grade: 'معتمد رسمياً',
-      certificateTitle: 'إفادة اعتماد مدرب رسمية',
+      traineeName: foundAtt.trainerName || 'Ù…Ø¯Ø±Ø¨ Ù…Ø¹ØªÙ…Ø¯',
+      courseName: foundAtt.specialty || 'Ø´Ù‡Ø§Ø¯Ø© Ø®Ø¨Ø±Ø© ÙˆØ§Ø¹ØªÙ…Ø§Ø¯ ØªØ¯Ø±ÙŠØ¨',
+      grade: 'Ù…Ø¹ØªÙ…Ø¯ Ø±Ø³Ù…ÙŠØ§Ù‹',
+      certificateTitle: 'Ø¥ÙØ§Ø¯Ø© Ø§Ø¹ØªÙ…Ø§Ø¯ Ù…Ø¯Ø±Ø¨ Ø±Ø³Ù…ÙŠØ©',
       issueDate: foundAtt.issueDate || new Date().toISOString().slice(0, 10),
       isMedal: false,
       centerName
@@ -329,11 +329,11 @@ function buildCertificateCardSvg(cert: {
   const logoUri = getCenterLogoDataUri();
   const accent = cert.isMedal ? '#b45309' : '#0f766e';
   const accentSoft = cert.isMedal ? '#fef3c7' : '#ccfbf1';
-  const ribbonText = cert.isMedal ? 'وسام تميز وتفوق معتمد' : truncateText(cert.certificateTitle || 'شهادة تقدير معتمدة', 42);
-  const studentName = truncateText(cert.traineeName || 'متدرب متميز', 36);
-  const courseName = truncateText(cert.courseName || 'الدورة التدريبية', 54);
-  const centerName = truncateText(cert.centerName || 'مركز النجاح للتدريب والاستشارات', 48);
-  const gradeText = truncateText(cert.grade || 'ممتاز', 28);
+  const ribbonText = cert.isMedal ? 'ÙˆØ³Ø§Ù… ØªÙ…ÙŠØ² ÙˆØªÙÙˆÙ‚ Ù…Ø¹ØªÙ…Ø¯' : truncateText(cert.certificateTitle || 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù…Ø¹ØªÙ…Ø¯Ø©', 42);
+  const studentName = truncateText(cert.traineeName || 'Ù…ØªØ¯Ø±Ø¨ Ù…ØªÙ…ÙŠØ²', 36);
+  const courseName = truncateText(cert.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©', 54);
+  const centerName = truncateText(cert.centerName || 'Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª', 48);
+  const gradeText = truncateText(cert.grade || 'Ù…Ù…ØªØ§Ø²', 28);
   const serialText = truncateText(cert.serialNumber || '', 34);
   const dateText = truncateText(cert.issueDate || '', 20);
 
@@ -363,29 +363,29 @@ function buildCertificateCardSvg(cert: {
   ${logoUri ? `<rect x="1034" y="58" width="84" height="84" rx="18" fill="#ffffff" stroke="#f59e0b" stroke-width="3"/>
   <image href="${logoUri}" x="1042" y="66" width="68" height="68" preserveAspectRatio="xMidYMid meet"/>` : ''}
   <text x="995" y="96" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${escapeXml(centerName)}</text>
-  <text x="995" y="133" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="19" fill="#fbbf24">وثيقة رسمية موثقة إلكترونياً</text>
+  <text x="995" y="133" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="19" fill="#fbbf24">ÙˆØ«ÙŠÙ‚Ø© Ø±Ø³Ù…ÙŠØ© Ù…ÙˆØ«Ù‚Ø© Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ§Ù‹</text>
 
   <!-- Verified Pill on Left -->
   <rect x="74" y="76" width="230" height="48" rx="24" fill="#10b981"/>
-  <text x="189" y="108" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#ffffff">شهادة معتمدة ✓</text>
+  <text x="189" y="108" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#ffffff">Ø´Ù‡Ø§Ø¯Ø© Ù…Ø¹ØªÙ…Ø¯Ø© âœ“</text>
 
   <!-- Certificate Ribbon Badge -->
   <rect x="360" y="182" width="480" height="56" rx="28" fill="${accentSoft}" stroke="${accent}" stroke-width="2.5"/>
   <text x="600" y="219" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="28" font-weight="700" fill="${accent}">${escapeXml(ribbonText)}</text>
 
   <!-- Honoree Name -->
-  <text x="600" y="280" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" fill="#475569">تُمنح بكل فخر وتقدير إلى المتدرب / المتدربة</text>
+  <text x="600" y="280" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" fill="#475569">ØªÙÙ…Ù†Ø­ Ø¨ÙƒÙ„ ÙØ®Ø± ÙˆØªÙ‚Ø¯ÙŠØ± Ø¥Ù„Ù‰ Ø§Ù„Ù…ØªØ¯Ø±Ø¨ / Ø§Ù„Ù…ØªØ¯Ø±Ø¨Ø©</text>
   <text x="600" y="346" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="48" font-weight="700" fill="#0f172a">${escapeXml(studentName)}</text>
   <rect x="340" y="366" width="520" height="4" rx="2" fill="url(#goldBar)"/>
 
   <!-- Course & Grade -->
   <text x="600" y="424" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="28" font-weight="700" fill="#1e293b">${escapeXml(courseName)}</text>
-  <text x="600" y="468" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="23" font-weight="700" fill="${accent}">التقدير: ${escapeXml(gradeText)}</text>
+  <text x="600" y="468" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="23" font-weight="700" fill="${accent}">Ø§Ù„ØªÙ‚Ø¯ÙŠØ±: ${escapeXml(gradeText)}</text>
 
   <!-- Bottom Metadata Strip -->
   <rect x="72" y="502" width="1056" height="62" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
-  <text x="1095" y="541" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#334155">رقم التوثيق: ${escapeXml(serialText)}</text>
-  <text x="105" y="541" text-anchor="start" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#475569">التاريخ: ${escapeXml(dateText)}</text>
+  <text x="1095" y="541" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#334155">Ø±Ù‚Ù… Ø§Ù„ØªÙˆØ«ÙŠÙ‚: ${escapeXml(serialText)}</text>
+  <text x="105" y="541" text-anchor="start" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" font-weight="700" fill="#475569">Ø§Ù„ØªØ§Ø±ÙŠØ®: ${escapeXml(dateText)}</text>
 </svg>`;
 }
 
@@ -396,10 +396,10 @@ function buildWallPostCardSvg(post: {
   centerName: string;
 }): string {
   const logoUri = getCenterLogoDataUri();
-  const centerName = truncateText(post.centerName || 'النجاح للتدريب والاستشارات', 44);
+  const centerName = truncateText(post.centerName || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª', 44);
   const author = truncateText(post.authorName || centerName, 38);
-  const tagText = truncateText(post.tag || 'النجاح بوك', 24);
-  const lines = wrapLines(post.content || 'منشور جديد على منصة النجاح بوك للتفوق والأنشطة التدريبية', 44, 4);
+  const tagText = truncateText(post.tag || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ', 24);
+  const lines = wrapLines(post.content || 'Ù…Ù†Ø´ÙˆØ± Ø¬Ø¯ÙŠØ¯ Ø¹Ù„Ù‰ Ù…Ù†ØµØ© Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ Ù„Ù„ØªÙÙˆÙ‚ ÙˆØ§Ù„Ø£Ù†Ø´Ø·Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©', 44, 4);
 
   const linesSvg = lines
     .map(
@@ -427,15 +427,15 @@ function buildWallPostCardSvg(post: {
   ${logoUri ? `<rect x="1044" y="48" width="86" height="86" rx="20" fill="#ffffff"/>
   <image href="${logoUri}" x="1052" y="56" width="70" height="70" preserveAspectRatio="xMidYMid meet"/>` : ''}
   <text x="1010" y="90" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="31" font-weight="700" fill="#ffffff">${escapeXml(author)}</text>
-  <text x="1010" y="128" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#d1fae5">${escapeXml(centerName)} • ${escapeXml(tagText)}</text>
+  <text x="1010" y="128" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#d1fae5">${escapeXml(centerName)} â€¢ ${escapeXml(tagText)}</text>
 
   <rect x="64" y="66" width="184" height="48" rx="24" fill="#fbbf24"/>
-  <text x="156" y="98" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" font-weight="700" fill="#0f172a">النجاح بوك</text>
+  <text x="156" y="98" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="22" font-weight="700" fill="#0f172a">Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ</text>
 
   <rect x="64" y="190" width="1072" height="316" rx="20" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
   ${linesSvg}
 
-  <text x="1100" y="564" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#047857">اضغط على الرابط لعرض المنشور كاملاً والتفاعل معه</text>
+  <text x="1100" y="564" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" font-weight="700" fill="#047857">Ø§Ø¶ØºØ· Ø¹Ù„Ù‰ Ø§Ù„Ø±Ø§Ø¨Ø· Ù„Ø¹Ø±Ø¶ Ø§Ù„Ù…Ù†Ø´ÙˆØ± ÙƒØ§Ù…Ù„Ø§Ù‹ ÙˆØ§Ù„ØªÙØ§Ø¹Ù„ Ù…Ø¹Ù‡</text>
 </svg>`;
 }
 
@@ -454,14 +454,14 @@ function buildReceiptCardSvg(receipt: {
   ${logoUri ? `<rect x="1040" y="50" width="84" height="84" rx="18" fill="#ffffff"/>
   <image href="${logoUri}" x="1048" y="58" width="68" height="68" preserveAspectRatio="xMidYMid meet"/>` : ''}
   <text x="1005" y="94" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${escapeXml(truncateText(receipt.centerName, 44))}</text>
-  <text x="1005" y="130" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#34d399">إيصال سداد رسمي موثق إلكترونياً ✓</text>
+  <text x="1005" y="130" text-anchor="end" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="20" fill="#34d399">Ø¥ÙŠØµØ§Ù„ Ø³Ø¯Ø§Ø¯ Ø±Ø³Ù…ÙŠ Ù…ÙˆØ«Ù‚ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ§Ù‹ âœ“</text>
 
   <text x="600" y="250" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="34" font-weight="700" fill="#0f172a">${escapeXml(truncateText(receipt.traineeName, 40))}</text>
   <rect x="380" y="290" width="440" height="90" rx="20" fill="#ecfdf5" stroke="#10b981" stroke-width="3"/>
-  <text x="600" y="349" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="42" font-weight="700" fill="#047857">${escapeXml(String(receipt.amount || 0))} ج.م</text>
+  <text x="600" y="349" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="42" font-weight="700" fill="#047857">${escapeXml(String(receipt.amount || 0))} Ø¬.Ù…</text>
 
-  <text x="600" y="454" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#334155">رقم الإيصال: ${escapeXml(truncateText(receipt.receiptNumber, 36))}</text>
-  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" fill="#64748b">تاريخ الإصدار: ${escapeXml(truncateText(receipt.date, 24))}</text>
+  <text x="600" y="454" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#334155">Ø±Ù‚Ù… Ø§Ù„Ø¥ÙŠØµØ§Ù„: ${escapeXml(truncateText(receipt.receiptNumber, 36))}</text>
+  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="21" fill="#64748b">ØªØ§Ø±ÙŠØ® Ø§Ù„Ø¥ØµØ¯Ø§Ø±: ${escapeXml(truncateText(receipt.date, 24))}</text>
 </svg>`;
 }
 
@@ -479,9 +479,9 @@ function buildDefaultCardSvg(centerName: string): string {
   ${logoUri ? `<rect x="520" y="96" width="160" height="160" rx="34" fill="#ffffff" stroke="#f59e0b" stroke-width="4"/>
   <image href="${logoUri}" x="536" y="112" width="128" height="128" preserveAspectRatio="xMidYMid meet"/>` : ''}
   <text x="600" y="346" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="46" font-weight="700" fill="#ffffff">${escapeXml(truncateText(centerName, 44))}</text>
-  <text x="600" y="416" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="26" fill="#fbbf24">منصة التدريب وتكنولوجيا المعلومات والشهادات الموثقة</text>
+  <text x="600" y="416" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="26" fill="#fbbf24">Ù…Ù†ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„Ù…ÙˆØ«Ù‚Ø©</text>
   <rect x="350" y="472" width="500" height="58" rx="29" fill="#f59e0b"/>
-  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#0f172a">النجاح بوك • بوابات الطلاب وأولياء الأمور</text>
+  <text x="600" y="510" text-anchor="middle" font-family="Noto Kufi Arabic, Noto Naskh Arabic, sans-serif" font-size="24" font-weight="700" fill="#0f172a">Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ â€¢ Ø¨ÙˆØ§Ø¨Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ±</text>
 </svg>`;
 }
 
@@ -495,7 +495,7 @@ export async function generateOgImageBuffer(
   if (cached) return cached;
 
   const data: any = db.getData() || {};
-  const centerName = data.settings?.centerName || 'النجاح للتدريب والاستشارات';
+  const centerName = data.settings?.centerName || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª';
 
   let result: { buf: Buffer; mime: string };
 
@@ -504,10 +504,10 @@ export async function generateOgImageBuffer(
     const svg = buildCertificateCardSvg(
       cert || {
         serialNumber: cleanId || 'CERT-NAGAH',
-        traineeName: 'شهادة تقدير معتمدة',
-        courseName: 'مركز النجاح للتدريب والاستشارات',
-        grade: 'موثقة إلكترونياً',
-        certificateTitle: 'شهادة تقدير معتمدة',
+        traineeName: 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù…Ø¹ØªÙ…Ø¯Ø©',
+        courseName: 'Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
+        grade: 'Ù…ÙˆØ«Ù‚Ø© Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ§Ù‹',
+        certificateTitle: 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù…Ø¹ØªÙ…Ø¯Ø©',
         issueDate: new Date().toISOString().slice(0, 10),
         isMedal: false,
         centerName
@@ -525,15 +525,15 @@ export async function generateOgImageBuffer(
       } else if (post.type === 'certificate' && post.certificateData) {
         // 2. If post is a certificate card on Nagah Book, render the certificate PNG!
         const cd = post.certificateData;
-        const title = cd.certificateTitle || cd.title || 'شهادة تقدير معتمدة';
+        const title = cd.certificateTitle || cd.title || 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù…Ø¹ØªÙ…Ø¯Ø©';
         const svg = buildCertificateCardSvg({
           serialNumber: cd.serialNumber || cleanId,
-          traineeName: cd.traineeName || post.authorName || 'متدرب متميز',
-          courseName: cd.courseName || 'الدورة التدريبية المعتمدة',
-          grade: cd.grade || 'ممتاز',
+          traineeName: cd.traineeName || post.authorName || 'Ù…ØªØ¯Ø±Ø¨ Ù…ØªÙ…ÙŠØ²',
+          courseName: cd.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø©',
+          grade: cd.grade || 'Ù…Ù…ØªØ§Ø²',
           certificateTitle: title,
           issueDate: cd.issueDate || new Date().toISOString().slice(0, 10),
-          isMedal: cd.certificateType === 'excellence' || String(title).includes('وسام'),
+          isMedal: cd.certificateType === 'excellence' || String(title).includes('ÙˆØ³Ø§Ù…'),
           centerName
         });
         result = { buf: await renderSvgToPng(svg), mime: 'image/png' };
@@ -541,8 +541,8 @@ export async function generateOgImageBuffer(
         // 3. Render branded Nagah Book post card PNG
         const svg = buildWallPostCardSvg({
           authorName: post.authorName || centerName,
-          content: post.content || post.title || 'منشور مميز على النجاح بوك',
-          tag: post.tag || 'النجاح بوك',
+          content: post.content || post.title || 'Ù…Ù†Ø´ÙˆØ± Ù…Ù…ÙŠØ² Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ',
+          tag: post.tag || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ',
           centerName
         });
         result = { buf: await renderSvgToPng(svg), mime: 'image/png' };
@@ -557,7 +557,7 @@ export async function generateOgImageBuffer(
       : null;
     const svg = buildReceiptCardSvg({
       receiptNumber: rec?.receiptNumber || cleanId || 'REC',
-      traineeName: rec?.traineeName || trainee?.fullName || 'متدرب بالمركز',
+      traineeName: rec?.traineeName || trainee?.fullName || 'Ù…ØªØ¯Ø±Ø¨ Ø¨Ø§Ù„Ù…Ø±ÙƒØ²',
       amount: Number(rec?.amount || 0),
       date: rec?.date || new Date().toISOString().slice(0, 10),
       centerName
@@ -574,7 +574,7 @@ export async function generateOgImageBuffer(
 export function resolveOgMetaForRequest(req: express.Request): OgMetadata | null {
   const origin = getPublicOriginFromReq(req);
   const data: any = db.getData() || {};
-  const centerName = data.settings?.centerName || 'النجاح للتدريب والاستشارات';
+  const centerName = data.settings?.centerName || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª';
 
   const qVerify = cleanParam(req.query?.verify || req.query?.serial || req.query?.attestation, 120);
   const qReceipt = cleanParam(req.query?.verifyReceipt, 120);
@@ -591,11 +591,11 @@ export function resolveOgMetaForRequest(req: express.Request): OgMetadata | null
   if (certSerial) {
     const cert = findCertificateRecord(certSerial);
     const title = cert
-      ? `${cert.isMedal ? 'وسام تميز' : 'شهادة تقدير'}: ${cert.traineeName} — ${centerName}`
-      : `توثيق شهادة رسمية (${certSerial}) — ${centerName}`;
+      ? `${cert.isMedal ? 'ÙˆØ³Ø§Ù… ØªÙ…ÙŠØ²' : 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ±'}: ${cert.traineeName} â€” ${centerName}`
+      : `ØªÙˆØ«ÙŠÙ‚ Ø´Ù‡Ø§Ø¯Ø© Ø±Ø³Ù…ÙŠØ© (${certSerial}) â€” ${centerName}`;
     const description = cert
-      ? `شهادة معتمدة وموثقة إلكترونياً في ${cert.courseName} بتقدير (${cert.grade}) • الرقم المرجعي: ${cert.serialNumber}`
-      : `اضغط للتحقق الإلكتروني الرسمي من صحة الشهادة الصادرة من ${centerName}.`;
+      ? `Ø´Ù‡Ø§Ø¯Ø© Ù…Ø¹ØªÙ…Ø¯Ø© ÙˆÙ…ÙˆØ«Ù‚Ø© Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ§Ù‹ ÙÙŠ ${cert.courseName} Ø¨ØªÙ‚Ø¯ÙŠØ± (${cert.grade}) â€¢ Ø§Ù„Ø±Ù‚Ù… Ø§Ù„Ù…Ø±Ø¬Ø¹ÙŠ: ${cert.serialNumber}`
+      : `Ø§Ø¶ØºØ· Ù„Ù„ØªØ­Ù‚Ù‚ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ Ø§Ù„Ø±Ø³Ù…ÙŠ Ù…Ù† ØµØ­Ø© Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© Ø§Ù„ØµØ§Ø¯Ø±Ø© Ù…Ù† ${centerName}.`;
     return {
       title,
       description,
@@ -612,13 +612,13 @@ export function resolveOgMetaForRequest(req: express.Request): OgMetadata | null
     const post = findWallPostRecord(postId);
     const isCertPost = post?.type === 'certificate' && post?.certificateData;
     const title = isCertPost
-      ? `شهادة تقدير: ${post.certificateData.traineeName} — النجاح بوك`
+      ? `Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ±: ${post.certificateData.traineeName} â€” Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ`
       : post
-      ? `${post.authorName || centerName} على النجاح بوك`
-      : `النجاح بوك — ${centerName}`;
+      ? `${post.authorName || centerName} Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ`
+      : `Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ â€” ${centerName}`;
     const description = isCertPost
-      ? `تهنئة بتفوق ${post.certificateData.traineeName} في ${post.certificateData.courseName || 'الدورة التدريبية'} — ${centerName}`
-      : truncateText(post?.content || `شاهد أحدث إنجازات ومنشورات طلاب ${centerName} على النجاح بوك.`, 155);
+      ? `ØªÙ‡Ù†Ø¦Ø© Ø¨ØªÙÙˆÙ‚ ${post.certificateData.traineeName} ÙÙŠ ${post.certificateData.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'} â€” ${centerName}`
+      : truncateText(post?.content || `Ø´Ø§Ù‡Ø¯ Ø£Ø­Ø¯Ø« Ø¥Ù†Ø¬Ø§Ø²Ø§Øª ÙˆÙ…Ù†Ø´ÙˆØ±Ø§Øª Ø·Ù„Ø§Ø¨ ${centerName} Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ.`, 155);
     return {
       title,
       description,
@@ -633,10 +633,10 @@ export function resolveOgMetaForRequest(req: express.Request): OgMetadata | null
 
   if (receiptNo) {
     const rec = findReceiptRecord(receiptNo);
-    const title = `إيصال سداد موثق (${receiptNo}) — ${centerName}`;
+    const title = `Ø¥ÙŠØµØ§Ù„ Ø³Ø¯Ø§Ø¯ Ù…ÙˆØ«Ù‚ (${receiptNo}) â€” ${centerName}`;
     const description = rec
-      ? `إيصال سداد رسمي معتمد للطالب ${rec.traineeName || ''} بمبلغ ${rec.amount || 0} ج.م.`
-      : `اضغط للتحقق الإلكتروني الرسمي من صحة إيصال السداد الصادر من ${centerName}.`;
+      ? `Ø¥ÙŠØµØ§Ù„ Ø³Ø¯Ø§Ø¯ Ø±Ø³Ù…ÙŠ Ù…Ø¹ØªÙ…Ø¯ Ù„Ù„Ø·Ø§Ù„Ø¨ ${rec.traineeName || ''} Ø¨Ù…Ø¨Ù„Øº ${rec.amount || 0} Ø¬.Ù….`
+      : `Ø§Ø¶ØºØ· Ù„Ù„ØªØ­Ù‚Ù‚ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ Ø§Ù„Ø±Ø³Ù…ÙŠ Ù…Ù† ØµØ­Ø© Ø¥ÙŠØµØ§Ù„ Ø§Ù„Ø³Ø¯Ø§Ø¯ Ø§Ù„ØµØ§Ø¯Ø± Ù…Ù† ${centerName}.`;
     return {
       title,
       description,
@@ -725,7 +725,7 @@ export function buildShareLandingHtml(meta: OgMetadata, spaDestinationPath: stri
   <img src="${safeImg}" alt="${safeTitle}" style="max-width:600px;width:100%;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,0.12);margin-bottom:20px;" />
   <h1 style="font-size:20px;margin:0 0 8px;">${safeTitle}</h1>
   <p style="font-size:14px;color:#475569;margin:0 0 20px;">${safeDesc}</p>
-  <a href="${escapeHtmlAttr(safeDest)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:bold;">فتح الصفحة الآن</a>
+  <a href="${escapeHtmlAttr(safeDest)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:bold;">ÙØªØ­ Ø§Ù„ØµÙØ­Ø© Ø§Ù„Ø¢Ù†</a>
   <script>window.location.replace(${JSON.stringify(safeDest)});</script>
 </body>
 </html>`;
@@ -788,7 +788,7 @@ export function registerOgPreviewRoutes(app: express.Express) {
     }
   });
 
-  // Dedicated /share/* landing routes (works on BOTH Express server & Vercel serverless rewrites)
+  // Dedicated /share/* landing routes (works on BOTH Express server & Cloud serverless rewrites)
   app.get('/share/cert/:serial', async (req, res) => {
     await db.ensureHydrated(false).catch(() => {});
     const meta = resolveOgMetaForRequest(req);

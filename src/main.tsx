@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+﻿import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
@@ -75,7 +75,7 @@ if ('serviceWorker' in navigator) {
           emitUpdateProgress(msg.updatePhase, Number(msg.downloadProgressPct) || 50);
         } else if (msg.type === 'SW_ACTIVATED') {
           if (sawSwUpdate) {
-            emitUpdateProgress('installed', 100, 'تم تحديث المنصة بنجاح');
+            emitUpdateProgress('installed', 100, 'ØªÙ… ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù…Ù†ØµØ© Ø¨Ù†Ø¬Ø§Ø­');
           }
         }
       });
@@ -103,18 +103,18 @@ if ('serviceWorker' in navigator) {
             if (newWorker) {
               if (navigator.serviceWorker.controller) {
                 sawSwUpdate = true;
-                emitUpdateProgress('downloading', 25, 'جارٍ تنزيل تحديث جديد 25%');
+                emitUpdateProgress('downloading', 25, 'Ø¬Ø§Ø±Ù ØªÙ†Ø²ÙŠÙ„ ØªØ­Ø¯ÙŠØ« Ø¬Ø¯ÙŠØ¯ 25%');
               }
               newWorker.addEventListener('statechange', () => {
                 if (newWorker.state === 'installing' && navigator.serviceWorker.controller) {
-                  emitUpdateProgress('downloading', 60, 'جارٍ تنزيل تحديث جديد 60%');
+                  emitUpdateProgress('downloading', 60, 'Ø¬Ø§Ø±Ù ØªÙ†Ø²ÙŠÙ„ ØªØ­Ø¯ÙŠØ« Ø¬Ø¯ÙŠØ¯ 60%');
                 } else if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
                   console.log('[PWA] New version detected, updating immediately...');
                   sawSwUpdate = true;
-                  emitUpdateProgress('installing', 90, 'جارٍ تثبيت التحديث...');
+                  emitUpdateProgress('installing', 90, 'Ø¬Ø§Ø±Ù ØªØ«Ø¨ÙŠØª Ø§Ù„ØªØ­Ø¯ÙŠØ«...');
                   newWorker.postMessage({ type: 'SKIP_WAITING' });
                 } else if (newWorker.state === 'activated' && sawSwUpdate) {
-                  emitUpdateProgress('installed', 100, 'تم تحديث المنصة بنجاح');
+                  emitUpdateProgress('installed', 100, 'ØªÙ… ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù…Ù†ØµØ© Ø¨Ù†Ø¬Ø§Ø­');
                 }
               });
             }
@@ -127,7 +127,7 @@ if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (sawSwUpdate && !refreshing) {
           refreshing = true;
-          emitUpdateProgress('installed', 100, 'تم التحديث — جارٍ إعادة التحميل');
+          emitUpdateProgress('installed', 100, 'ØªÙ… Ø§Ù„ØªØ­Ø¯ÙŠØ« â€” Ø¬Ø§Ø±Ù Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„ØªØ­Ù…ÙŠÙ„');
           window.setTimeout(() => window.location.reload(), 650);
         }
       });
@@ -149,7 +149,7 @@ if ('serviceWorker' in navigator) {
   }
 }
 
-// Fallback live-deploy watcher: catches new GitHub/Vercel builds even on kiosks/browsers without an active Service Worker
+// Fallback live-deploy watcher: catches new GitHub/Cloud builds even on kiosks/browsers without an active Service Worker
 if (typeof window !== 'undefined') {
   const host = window.location.hostname || '';
   const isPreviewOrLocal =
@@ -200,7 +200,7 @@ if (typeof window !== 'undefined') {
             detail: {
               updatePhase: 'installed',
               downloadProgressPct: 100,
-              tooltipText: 'تم تحديث المنصة — جارٍ تحديث الشاشة تلقائياً'
+              tooltipText: 'ØªÙ… ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù…Ù†ØµØ© â€” Ø¬Ø§Ø±Ù ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø´Ø§Ø´Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹'
             }
           })
         );
@@ -229,7 +229,7 @@ if (typeof window !== 'undefined') {
                 detail: {
                   updatePhase: 'installing',
                   downloadProgressPct: 90,
-                  tooltipText: 'يتوفر تحديث جديد — جارٍ تطبيقه تلقائياً'
+                  tooltipText: 'ÙŠØªÙˆÙØ± ØªØ­Ø¯ÙŠØ« Ø¬Ø¯ÙŠØ¯ â€” Ø¬Ø§Ø±Ù ØªØ·Ø¨ÙŠÙ‚Ù‡ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹'
                 }
               })
             );
@@ -257,7 +257,7 @@ if (typeof window !== 'undefined') {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary fallbackTitle="حدث خطأ في واجهة المنصة">
+    <ErrorBoundary fallbackTitle="Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ ÙˆØ§Ø¬Ù‡Ø© Ø§Ù„Ù…Ù†ØµØ©">
       <App />
     </ErrorBoundary>
   </StrictMode>,

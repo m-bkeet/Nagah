@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Helper to generate public shareable URLs that bypass developer authentication requirements.
  */
 export function getPublicBaseUrl(): string {
@@ -14,7 +14,7 @@ export function getPublicBaseUrl(): string {
 export function sanitizePublicVerificationUrl(rawUrl?: string | null): string {
   const url = String(rawUrl || '').trim();
   if (!url) return '';
-  if (url.includes('ais-dev-') || url.includes('ais-pre-') || url.includes('nagah-ms.vercel.app')) {
+  if (url.includes('ais-dev-') || url.includes('ais-pre-') || url.includes('nagah-ms.Cloud.app')) {
     try {
       const parsed = new URL(url);
       return `${getPublicBaseUrl()}${parsed.pathname}${parsed.search}${parsed.hash}`;
@@ -25,15 +25,15 @@ export function sanitizePublicVerificationUrl(rawUrl?: string | null): string {
   return url;
 }
 
-export const DEFAULT_VERCEL_URL = 'https://ngah.vercel.app';
+export const DEFAULT_VERCEL_URL = 'https://ngah.Cloud.app';
 
 export function getVercelBaseUrl(): string {
   if (typeof window === 'undefined') return DEFAULT_VERCEL_URL;
   const custom = localStorage.getItem('nagah_custom_vercel_url')?.trim();
-  if (custom && !custom.includes('nagah-ms.vercel.app')) {
+  if (custom && !custom.includes('nagah-ms.Cloud.app')) {
     return custom.replace(/\/+$/, '');
   }
-  if (window.location.origin.includes('vercel.app')) {
+  if (window.location.origin.includes('Cloud.app')) {
     return window.location.origin;
   }
   return DEFAULT_VERCEL_URL;
@@ -50,7 +50,7 @@ export function isNonLiveLabHost(): { isVercel: boolean; isDevContainer: boolean
     return { isVercel: false, isDevContainer: false, isLiveLabHost: true };
   }
   const host = window.location.hostname || '';
-  const isVercel = host.includes('vercel.app') || host.includes('versia.com');
+  const isVercel = host.includes('Cloud.app') || host.includes('versia.com');
   const isDevContainer = host.includes('ais-dev-') || host.includes('ais-pre-');
   return {
     isVercel,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import {
   ThumbsUp,
   MessageCircle,
@@ -114,11 +114,11 @@ export interface MentionCandidate {
 export type WallReactionKey = 'like' | 'love' | 'star' | 'clap' | 'fire';
 
 const WALL_REACTIONS: Array<{ key: WallReactionKey; emoji: string; label: string; colorClass: string; bgClass: string }> = [
-  { key: 'like', emoji: '👍', label: 'أعجبني', colorClass: 'text-blue-600 dark:text-blue-400', bgClass: 'bg-blue-50/60 dark:bg-blue-500/10' },
-  { key: 'love', emoji: '❤️', label: 'أحببته', colorClass: 'text-rose-600 dark:text-rose-400', bgClass: 'bg-rose-50/60 dark:bg-rose-500/10' },
-  { key: 'star', emoji: '🌟', label: 'مبدع', colorClass: 'text-amber-600 dark:text-amber-400', bgClass: 'bg-amber-50/60 dark:bg-amber-500/10' },
-  { key: 'clap', emoji: '👏', label: 'أحسنت', colorClass: 'text-emerald-600 dark:text-emerald-400', bgClass: 'bg-emerald-50/60 dark:bg-emerald-500/10' },
-  { key: 'fire', emoji: '🔥', label: 'رائع', colorClass: 'text-orange-600 dark:text-orange-400', bgClass: 'bg-orange-50/60 dark:bg-orange-500/10' }
+  { key: 'like', emoji: 'ðŸ‘', label: 'Ø£Ø¹Ø¬Ø¨Ù†ÙŠ', colorClass: 'text-blue-600 dark:text-blue-400', bgClass: 'bg-blue-50/60 dark:bg-blue-500/10' },
+  { key: 'love', emoji: 'â¤ï¸', label: 'Ø£Ø­Ø¨Ø¨ØªÙ‡', colorClass: 'text-rose-600 dark:text-rose-400', bgClass: 'bg-rose-50/60 dark:bg-rose-500/10' },
+  { key: 'star', emoji: 'ðŸŒŸ', label: 'Ù…Ø¨Ø¯Ø¹', colorClass: 'text-amber-600 dark:text-amber-400', bgClass: 'bg-amber-50/60 dark:bg-amber-500/10' },
+  { key: 'clap', emoji: 'ðŸ‘', label: 'Ø£Ø­Ø³Ù†Øª', colorClass: 'text-emerald-600 dark:text-emerald-400', bgClass: 'bg-emerald-50/60 dark:bg-emerald-500/10' },
+  { key: 'fire', emoji: 'ðŸ”¥', label: 'Ø±Ø§Ø¦Ø¹', colorClass: 'text-orange-600 dark:text-orange-400', bgClass: 'bg-orange-50/60 dark:bg-orange-500/10' }
 ];
 
 export interface WallPost {
@@ -232,35 +232,35 @@ interface PublicExcellenceWallProps {
 
 const COVER_THEMES: Record<string, { label: string; gradient: string; accent: string; ring: string; button: string }> = {
   emerald: {
-    label: 'زمردي',
+    label: 'Ø²Ù…Ø±Ø¯ÙŠ',
     gradient: 'from-emerald-700 via-teal-600 to-emerald-900',
     accent: 'text-emerald-600 dark:text-emerald-400',
     ring: 'ring-emerald-500/40',
     button: 'bg-emerald-600 hover:bg-emerald-500 text-white'
   },
   indigo: {
-    label: 'ملكي',
+    label: 'Ù…Ù„ÙƒÙŠ',
     gradient: 'from-indigo-700 via-blue-700 to-slate-900',
     accent: 'text-indigo-600 dark:text-indigo-400',
     ring: 'ring-indigo-500/40',
     button: 'bg-indigo-600 hover:bg-indigo-500 text-white'
   },
   amber: {
-    label: 'ذهبي',
+    label: 'Ø°Ù‡Ø¨ÙŠ',
     gradient: 'from-amber-500 via-orange-600 to-amber-800',
     accent: 'text-amber-600 dark:text-amber-400',
     ring: 'ring-amber-500/40',
     button: 'bg-amber-500 hover:bg-amber-400 text-slate-950'
   },
   slate: {
-    label: 'ليلي',
+    label: 'Ù„ÙŠÙ„ÙŠ',
     gradient: 'from-slate-800 via-slate-900 to-zinc-950',
     accent: 'text-slate-700 dark:text-slate-300',
     ring: 'ring-slate-500/40',
     button: 'bg-slate-800 hover:bg-slate-700 text-white'
   },
   rose: {
-    label: 'عنابي',
+    label: 'Ø¹Ù†Ø§Ø¨ÙŠ',
     gradient: 'from-rose-700 via-pink-700 to-slate-900',
     accent: 'text-rose-600 dark:text-rose-400',
     ring: 'ring-rose-500/40',
@@ -272,13 +272,13 @@ function formatTimeAgo(dateStr: string): string {
   try {
     const diff = Date.now() - new Date(dateStr).getTime();
     const mins = Math.floor(diff / 60000);
-    if (mins < 1) return 'الآن';
-    if (mins < 60) return `منذ ${mins} د`;
+    if (mins < 1) return 'Ø§Ù„Ø¢Ù†';
+    if (mins < 60) return `Ù…Ù†Ø° ${mins} Ø¯`;
     const hours = Math.floor(mins / 60);
-    if (hours < 24) return `منذ ${hours} س`;
+    if (hours < 24) return `Ù…Ù†Ø° ${hours} Ø³`;
     const days = Math.floor(hours / 24);
-    if (days === 1) return 'أمس';
-    if (days < 7) return `منذ ${days} أيام`;
+    if (days === 1) return 'Ø£Ù…Ø³';
+    if (days < 7) return `Ù…Ù†Ø° ${days} Ø£ÙŠØ§Ù…`;
     return new Date(dateStr).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
   } catch {
     return '';
@@ -332,11 +332,11 @@ const CartoonPodiumAvatar: React.FC<{ champion: WallChampion }> = ({ champion })
     ? 'w-[68px] h-[68px] sm:w-20 sm:h-20 lg:w-[86px] lg:h-[86px] ring-2 ring-sky-300/90 shadow-[0_6px_16px_-6px_rgba(14,165,233,0.4)] nagah-float-silver'
     : 'w-[68px] h-[68px] sm:w-20 sm:h-20 lg:w-[86px] lg:h-[86px] ring-2 ring-orange-300/90 shadow-[0_6px_16px_-6px_rgba(234,88,12,0.38)] nagah-float-bronze';
 
-  // Clean FIRST NAME inside the circular frame (e.g. يوسف, حنين, رفيف) — sized to fit gracefully!
-  const firstName = String(champion.name || 'بطل')
+  // Clean FIRST NAME inside the circular frame (e.g. ÙŠÙˆØ³Ù, Ø­Ù†ÙŠÙ†, Ø±ÙÙŠÙ) â€” sized to fit gracefully!
+  const firstName = String(champion.name || 'Ø¨Ø·Ù„')
     .trim()
     .split(/\s+/)
-    .filter(Boolean)[0] || 'بطل';
+    .filter(Boolean)[0] || 'Ø¨Ø·Ù„';
   const nameLen = firstName.length;
   const firstNameSizeClass = isFirst
     ? nameLen <= 4
@@ -360,7 +360,7 @@ const CartoonPodiumAvatar: React.FC<{ champion: WallChampion }> = ({ champion })
     <div className={`relative aspect-square rounded-2xl overflow-hidden mx-auto shrink-0 transition-transform duration-300 group-hover:scale-105 ${frameShellClass}`}>
       <img
         src={frameImg}
-        alt={`إطار المركز ${champion.rank}`}
+        alt={`Ø¥Ø·Ø§Ø± Ø§Ù„Ù…Ø±ÙƒØ² ${champion.rank}`}
         className="w-full h-full object-cover select-none pointer-events-none"
       />
       <div
@@ -501,7 +501,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   useEffect(() => {
     postsRef.current = posts;
   }, [posts]);
-  const [serverCenterName, setServerCenterName] = useState<string>('النجاح للتدريب والاستشارات');
+  const [serverCenterName, setServerCenterName] = useState<string>('Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª');
   const [serverCenterLogo, setServerCenterLogo] = useState<string>('/logo.png');
 
   // Joyful Celebration Confetti + Private Anti-Bullying Personal Rank Lookup
@@ -521,12 +521,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
 
   const fetchMyRank = async (rawCode: string, saveToDevice = true) => {
     const cleaned = rawCode
-      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[Ù -Ù©]/g, d => String('Ù Ù¡Ù¢Ù£Ù¤Ù¥Ù¦Ù§Ù¨Ù©'.indexOf(d)))
+      .replace(/[Û°-Û¹]/g, d => String('Û°Û±Û²Û³Û´ÛµÛ¶Û·Û¸Û¹'.indexOf(d)))
       .trim()
       .toUpperCase();
     if (!cleaned) {
-      setMyRankError('اكتب كود الطالب أولاً');
+      setMyRankError('Ø§ÙƒØªØ¨ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£ÙˆÙ„Ø§Ù‹');
       return;
     }
     setIsLoadingMyRank(true);
@@ -544,10 +544,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           triggerConfetti();
         }
       } else {
-        setMyRankError(data?.error || 'لم يتم العثور على هذا الكود');
+        setMyRankError(data?.error || 'Ù„Ù… ÙŠØªÙ… Ø§Ù„Ø¹Ø«ÙˆØ± Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„ÙƒÙˆØ¯');
       }
     } catch {
-      setMyRankError('تعذر الاتصال لعرض ترتيبك الآن');
+      setMyRankError('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ù„Ø¹Ø±Ø¶ ØªØ±ØªÙŠØ¨Ùƒ Ø§Ù„Ø¢Ù†');
     } finally {
       setIsLoadingMyRank(false);
     }
@@ -573,7 +573,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     return {
       coverTheme: mode === 'student' ? 'indigo' : mode === 'trainer' ? 'slate' : mode === 'parent' ? 'amber' : 'emerald',
       coverImage: '',
-      tagline: 'معمل ومنصة التدريب وتكنولوجيا المعلومات ICT واللغات'
+      tagline: 'Ù…Ø¹Ù…Ù„ ÙˆÙ…Ù†ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT ÙˆØ§Ù„Ù„ØºØ§Øª'
     };
   });
   const [showCustomizeModal, setShowCustomizeModal] = useState<boolean>(false);
@@ -647,7 +647,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       } catch {}
       return next;
     });
-    onShowToast('تم إرسال البلاغ للمراجعة', 'info');
+    onShowToast('ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø¨Ù„Ø§Øº Ù„Ù„Ù…Ø±Ø§Ø¬Ø¹Ø©', 'info');
   };
   const [editingPost, setEditingPost] = useState<WallPost | null>(null);
   const [editContent, setEditContent] = useState<string>('');
@@ -668,9 +668,9 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
   const isFlushingRef = useRef<boolean>(false);
 
-  const effectiveCenterName = String(propCenterName || serverCenterName || 'النجاح للتدريب والاستشارات')
-    .replace(/^مركز\s+/, '')
-    .trim() || 'النجاح للتدريب والاستشارات';
+  const effectiveCenterName = String(propCenterName || serverCenterName || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª')
+    .replace(/^Ù…Ø±ÙƒØ²\s+/, '')
+    .trim() || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª';
   const effectiveCenterLogo = getEffectiveCenterLogo(propCenterLogo || serverCenterLogo);
   const theme = COVER_THEMES[wallSettings.coverTheme] || COVER_THEMES.emerald;
 
@@ -833,19 +833,19 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           }
         }
         if (fresh) {
-          onShowToast('تم تحديث النجاح بوك والمزامنة بنجاح', 'success');
+          onShowToast('ØªÙ… ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ ÙˆØ§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø¨Ù†Ø¬Ø§Ø­', 'success');
         }
       }
     } catch {
       if (seq !== fetchSeqRef.current) return;
       // Keep whatever is already visible (or load device snapshot) instead of showing fake zeros/loading forever.
-      setWallLoadError('تعذر تحميل النجاح بوك من الخادم حالياً. قد يكون الموقع مستضافاً بدون واجهة API أو الاتصال بطيئاً — يتم عرض النسخة المحفوظة على جهازك إن وجدت.');
+      setWallLoadError('ØªØ¹Ø°Ø± ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ Ù…Ù† Ø§Ù„Ø®Ø§Ø¯Ù… Ø­Ø§Ù„ÙŠØ§Ù‹. Ù‚Ø¯ ÙŠÙƒÙˆÙ† Ø§Ù„Ù…ÙˆÙ‚Ø¹ Ù…Ø³ØªØ¶Ø§ÙØ§Ù‹ Ø¨Ø¯ÙˆÙ† ÙˆØ§Ø¬Ù‡Ø© API Ø£Ùˆ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø·ÙŠØ¦Ø§Ù‹ â€” ÙŠØªÙ… Ø¹Ø±Ø¶ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø²Ùƒ Ø¥Ù† ÙˆØ¬Ø¯Øª.');
       const fallback = await mergeWallFeedWithLocalCache(null).catch(() => []);
       if (seq !== fetchSeqRef.current) return;
       if (fallback.length > 0 && postsRef.current.length === 0) {
         applyPosts(fallback);
       }
-      if (fresh) onShowToast('تم تحميل النسخة المحفوظة على الجهاز لعدم توفر السحابة حالياً', 'warning');
+      if (fresh) onShowToast('ØªÙ… ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø² Ù„Ø¹Ø¯Ù… ØªÙˆÙØ± Ø§Ù„Ø³Ø­Ø§Ø¨Ø© Ø­Ø§Ù„ÙŠØ§Ù‹', 'warning');
     } finally {
       clearTimeout(timeoutId);
       if (seq === fetchSeqRef.current) {
@@ -859,7 +859,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     const updated: WallProfileSettings = {
       coverTheme: draftTheme,
       coverImage: draftCoverImg,
-      tagline: draftTagline.trim() || 'معمل ومنصة التدريب وتكنولوجيا المعلومات ICT واللغات',
+      tagline: draftTagline.trim() || 'Ù…Ø¹Ù…Ù„ ÙˆÙ…Ù†ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT ÙˆØ§Ù„Ù„ØºØ§Øª',
       accentColor: draftTheme
     };
 
@@ -872,15 +872,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         });
         const data = await res.json();
         if (!res.ok) {
-          onShowToast(data.error || 'تعذر حفظ الغلاف سحابياً — تأكد من تسجيل دخول الإدارة', 'error');
+          onShowToast(data.error || 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø§Ù„ØºÙ„Ø§Ù Ø³Ø­Ø§Ø¨ÙŠØ§Ù‹ â€” ØªØ£ÙƒØ¯ Ù…Ù† ØªØ³Ø¬ÙŠÙ„ Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©', 'error');
           return;
         }
         const saved = data.wallSettings || updated;
         setWallSettings(saved);
         try { localStorage.setItem(profileStorageKey, JSON.stringify(saved)); } catch {}
-        onShowToast(data.synced ? 'تم حفظ الغلاف ومزامنته على جميع الأجهزة والسحابة' : 'تم حفظ الغلاف محلياً فقط — يرجى التحقق من اتصال السحابة', data.synced ? 'success' : 'warning');
+        onShowToast(data.synced ? 'ØªÙ… Ø­ÙØ¸ Ø§Ù„ØºÙ„Ø§Ù ÙˆÙ…Ø²Ø§Ù…Ù†ØªÙ‡ Ø¹Ù„Ù‰ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£Ø¬Ù‡Ø²Ø© ÙˆØ§Ù„Ø³Ø­Ø§Ø¨Ø©' : 'ØªÙ… Ø­ÙØ¸ Ø§Ù„ØºÙ„Ø§Ù Ù…Ø­Ù„ÙŠØ§Ù‹ ÙÙ‚Ø· â€” ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø§ØªØµØ§Ù„ Ø§Ù„Ø³Ø­Ø§Ø¨Ø©', data.synced ? 'success' : 'warning');
       } catch {
-        onShowToast('تعذر الاتصال بالسحابة لحفظ الغلاف', 'error');
+        onShowToast('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø³Ø­Ø§Ø¨Ø© Ù„Ø­ÙØ¸ Ø§Ù„ØºÙ„Ø§Ù', 'error');
         return;
       }
       setShowCustomizeModal(false);
@@ -912,12 +912,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             setWallSettings(prev => ({ ...prev, coverImage: data.profile.coverImage }));
           }
           onProfileUpdated?.(data.profile || {});
-          onShowToast(data.synced ? 'تم حفظ المظهر ومزامنته فوراً' : 'تم الحفظ', 'success');
+          onShowToast(data.synced ? 'ØªÙ… Ø­ÙØ¸ Ø§Ù„Ù…Ø¸Ù‡Ø± ÙˆÙ…Ø²Ø§Ù…Ù†ØªÙ‡ ÙÙˆØ±Ø§Ù‹' : 'ØªÙ… Ø§Ù„Ø­ÙØ¸', 'success');
         } else {
-          onShowToast(data.error || 'تم الحفظ محلياً فقط', 'warning');
+          onShowToast(data.error || 'ØªÙ… Ø§Ù„Ø­ÙØ¸ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙÙ‚Ø·', 'warning');
         }
       } catch {
-        onShowToast('تم الحفظ محلياً فقط', 'warning');
+        onShowToast('ØªÙ… Ø§Ù„Ø­ÙØ¸ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙÙ‚Ø·', 'warning');
       }
     }
     setShowCustomizeModal(false);
@@ -952,7 +952,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      onShowToast('يرجى اختيار ملف صورة فقط', 'warning');
+      onShowToast('ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± Ù…Ù„Ù ØµÙˆØ±Ø© ÙÙ‚Ø·', 'warning');
       return;
     }
     setIsUploadingAvatar(true);
@@ -994,12 +994,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             (currentUser?.name && p.authorName === currentUser.name);
           return sameUser ? { ...p, authorPhoto: savedUrl } : p;
         }));
-        onShowToast(data.synced ? 'تم تحديث صورتك الشخصية ومزامنتها فوراً' : 'تم تحديث صورتك الشخصية', 'success');
+        onShowToast(data.synced ? 'ØªÙ… ØªØ­Ø¯ÙŠØ« ØµÙˆØ±ØªÙƒ Ø§Ù„Ø´Ø®ØµÙŠØ© ÙˆÙ…Ø²Ø§Ù…Ù†ØªÙ‡Ø§ ÙÙˆØ±Ø§Ù‹' : 'ØªÙ… ØªØ­Ø¯ÙŠØ« ØµÙˆØ±ØªÙƒ Ø§Ù„Ø´Ø®ØµÙŠØ©', 'success');
       } else {
-        onShowToast(data.error || 'تعذر حفظ الصورة الشخصية', 'error');
+        onShowToast(data.error || 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø§Ù„ØµÙˆØ±Ø© Ø§Ù„Ø´Ø®ØµÙŠØ©', 'error');
       }
     } catch (err: any) {
-      onShowToast(err?.message || 'تعذر رفع الصورة الشخصية', 'error');
+      onShowToast(err?.message || 'ØªØ¹Ø°Ø± Ø±ÙØ¹ Ø§Ù„ØµÙˆØ±Ø© Ø§Ù„Ø´Ø®ØµÙŠØ©', 'error');
     } finally {
       setIsUploadingAvatar(false);
     }
@@ -1011,18 +1011,18 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   const processWallAttachedFile = async (file: File) => {
     const kind = classifyWallFile(file);
     if (!kind) {
-      onShowToast('نوع الملف غير مدعوم — يُسمح بالصور والفيديو وPDF وPowerPoint فقط', 'warning');
+      onShowToast('Ù†ÙˆØ¹ Ø§Ù„Ù…Ù„Ù ØºÙŠØ± Ù…Ø¯Ø¹ÙˆÙ… â€” ÙŠÙØ³Ù…Ø­ Ø¨Ø§Ù„ØµÙˆØ± ÙˆØ§Ù„ÙÙŠØ¯ÙŠÙˆ ÙˆPDF ÙˆPowerPoint ÙÙ‚Ø·', 'warning');
       return;
     }
     if (file.size > 45 * 1024 * 1024) {
-      onShowToast('حجم الملف أكبر من 45 ميجابايت', 'warning');
+      onShowToast('Ø­Ø¬Ù… Ø§Ù„Ù…Ù„Ù Ø£ÙƒØ¨Ø± Ù…Ù† 45 Ù…ÙŠØ¬Ø§Ø¨Ø§ÙŠØª', 'warning');
       return;
     }
 
     setShowCreateModal(true);
 
     if (kind === 'image') {
-      setAttachmentBusyLabel('جاري ضغط ورفع الصورة...');
+      setAttachmentBusyLabel('Ø¬Ø§Ø±ÙŠ Ø¶ØºØ· ÙˆØ±ÙØ¹ Ø§Ù„ØµÙˆØ±Ø©...');
       try {
         const compressed = await compressWallImage(file, 1180);
         const uploadedUrl = await uploadWallDataUrlMedia(compressed, file.name || 'image.webp');
@@ -1030,7 +1030,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         setPostImage(uploadedUrl);
         setPostAttachment(null);
       } catch (err: any) {
-        onShowToast(err?.message || 'تعذر تجهيز الصورة', 'error');
+        onShowToast(err?.message || 'ØªØ¹Ø°Ø± ØªØ¬Ù‡ÙŠØ² Ø§Ù„ØµÙˆØ±Ø©', 'error');
       } finally {
         setAttachmentBusyLabel('');
       }
@@ -1038,10 +1038,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     }
 
     if (kind === 'video') {
-      setAttachmentBusyLabel('جاري ضغط الفيديو للحفاظ على الجودة والمساحة...');
+      setAttachmentBusyLabel('Ø¬Ø§Ø±ÙŠ Ø¶ØºØ· Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ù„Ù„Ø­ÙØ§Ø¸ Ø¹Ù„Ù‰ Ø§Ù„Ø¬ÙˆØ¯Ø© ÙˆØ§Ù„Ù…Ø³Ø§Ø­Ø©...');
       try {
         const compressedVideo = await compressWallVideo(file, (lbl) => setAttachmentBusyLabel(lbl));
-        setAttachmentBusyLabel('جاري رفع الفيديو وحفظه محلياً وسحابياً...');
+        setAttachmentBusyLabel('Ø¬Ø§Ø±ÙŠ Ø±ÙØ¹ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ ÙˆØ­ÙØ¸Ù‡ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØ³Ø­Ø§Ø¨ÙŠØ§Ù‹...');
         const uploaded = await uploadWallMediaFile(compressedVideo);
         await saveWallMediaBlob(uploaded.url, compressedVideo);
         setPostImage('');
@@ -1052,16 +1052,16 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           fileSize: uploaded.fileSize
         });
         const savedRatio = compressedVideo.size < file.size
-          ? ` (تم تقليص الحجم إلى ${formatFileSizeLabel(compressedVideo.size)})`
+          ? ` (ØªÙ… ØªÙ‚Ù„ÙŠØµ Ø§Ù„Ø­Ø¬Ù… Ø¥Ù„Ù‰ ${formatFileSizeLabel(compressedVideo.size)})`
           : '';
         onShowToast(
           uploaded.cloudSaved
-            ? `تم رفع الفيديو بنجاح${savedRatio} — أضف وصفاً واضغط نشر`
-            : `تم حفظ الفيديو محلياً${savedRatio} — أضف وصفاً واضغط نشر`,
+            ? `ØªÙ… Ø±ÙØ¹ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ø¨Ù†Ø¬Ø§Ø­${savedRatio} â€” Ø£Ø¶Ù ÙˆØµÙØ§Ù‹ ÙˆØ§Ø¶ØºØ· Ù†Ø´Ø±`
+            : `ØªÙ… Ø­ÙØ¸ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ù…Ø­Ù„ÙŠØ§Ù‹${savedRatio} â€” Ø£Ø¶Ù ÙˆØµÙØ§Ù‹ ÙˆØ§Ø¶ØºØ· Ù†Ø´Ø±`,
           'success'
         );
       } catch (err: any) {
-        onShowToast(err?.message || 'تعذر رفع الفيديو', 'error');
+        onShowToast(err?.message || 'ØªØ¹Ø°Ø± Ø±ÙØ¹ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ', 'error');
       } finally {
         setAttachmentBusyLabel('');
       }
@@ -1070,7 +1070,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
 
     // PDF or PowerPoint: upload file, cache locally in IndexedDB AND render authentic slide previews
     setAttachmentBusyLabel(
-      kind === 'ppt' ? 'جاري رفع PowerPoint وتجهيز الشرائح بتصميمها الأصلي...' : 'جاري رفع PDF وتجهيز الصفحات...'
+      kind === 'ppt' ? 'Ø¬Ø§Ø±ÙŠ Ø±ÙØ¹ PowerPoint ÙˆØªØ¬Ù‡ÙŠØ² Ø§Ù„Ø´Ø±Ø§Ø¦Ø­ Ø¨ØªØµÙ…ÙŠÙ…Ù‡Ø§ Ø§Ù„Ø£ØµÙ„ÙŠ...' : 'Ø¬Ø§Ø±ÙŠ Ø±ÙØ¹ PDF ÙˆØªØ¬Ù‡ÙŠØ² Ø§Ù„ØµÙØ­Ø§Øª...'
     );
     try {
       const [uploaded, previews] = await Promise.all([
@@ -1102,12 +1102,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       });
       onShowToast(
         kind === 'ppt'
-          ? `تم تجهيز عرض PowerPoint (${previews.pageCount} شريحة)`
-          : `تم تجهيز ملف PDF (${previews.pageCount} صفحة)`,
+          ? `ØªÙ… ØªØ¬Ù‡ÙŠØ² Ø¹Ø±Ø¶ PowerPoint (${previews.pageCount} Ø´Ø±ÙŠØ­Ø©)`
+          : `ØªÙ… ØªØ¬Ù‡ÙŠØ² Ù…Ù„Ù PDF (${previews.pageCount} ØµÙØ­Ø©)`,
         'success'
       );
     } catch (err: any) {
-      onShowToast(err?.message || 'تعذر تجهيز الملف المرفق', 'error');
+      onShowToast(err?.message || 'ØªØ¹Ø°Ø± ØªØ¬Ù‡ÙŠØ² Ø§Ù„Ù…Ù„Ù Ø§Ù„Ù…Ø±ÙÙ‚', 'error');
     } finally {
       setAttachmentBusyLabel('');
     }
@@ -1177,14 +1177,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      onShowToast('يرجى اختيار صورة صالحة', 'warning');
+      onShowToast('ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± ØµÙˆØ±Ø© ØµØ§Ù„Ø­Ø©', 'warning');
       return;
     }
     try {
       const compressed = await compressWallImage(file, 1080);
       setDraftCoverImg(compressed);
     } catch {
-      onShowToast('تعذر تجهيز صورة الغلاف', 'error');
+      onShowToast('ØªØ¹Ø°Ø± ØªØ¬Ù‡ÙŠØ² ØµÙˆØ±Ø© Ø§Ù„ØºÙ„Ø§Ù', 'error');
     }
   };
 
@@ -1360,16 +1360,16 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     e.preventDefault();
     const fallbackLabel = postAttachment
       ? postAttachment.mediaType === 'video'
-        ? `مشاركة فيديو: ${postAttachment.fileName}`
+        ? `Ù…Ø´Ø§Ø±ÙƒØ© ÙÙŠØ¯ÙŠÙˆ: ${postAttachment.fileName}`
         : postAttachment.mediaType === 'ppt'
-        ? `عرض PowerPoint: ${postAttachment.fileName}`
-        : `مشاركة ملف PDF: ${postAttachment.fileName}`
+        ? `Ø¹Ø±Ø¶ PowerPoint: ${postAttachment.fileName}`
+        : `Ù…Ø´Ø§Ø±ÙƒØ© Ù…Ù„Ù PDF: ${postAttachment.fileName}`
       : postImage
-      ? 'مشاركة صورة'
+      ? 'Ù…Ø´Ø§Ø±ÙƒØ© ØµÙˆØ±Ø©'
       : '';
     const finalContent = postContent.trim() || fallbackLabel;
     if (!finalContent) {
-      onShowToast('اكتب نص المنشور أو الصق/ارفع صورة أو فيديو أو ملف أولاً', 'warning');
+      onShowToast('Ø§ÙƒØªØ¨ Ù†Øµ Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ø£Ùˆ Ø§Ù„ØµÙ‚/Ø§Ø±ÙØ¹ ØµÙˆØ±Ø© Ø£Ùˆ ÙÙŠØ¯ÙŠÙˆ Ø£Ùˆ Ù…Ù„Ù Ø£ÙˆÙ„Ø§Ù‹', 'warning');
       return;
     }
 
@@ -1387,12 +1387,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     };
     const optimisticPost: WallPost = {
       id: localId,
-      authorName: payload.authorName || 'متدرب',
+      authorName: payload.authorName || 'Ù…ØªØ¯Ø±Ø¨',
       authorRole: postRole,
       authorCode: postAuthorCode || undefined,
       authorPhoto: payload.authorPhoto || undefined,
       type: 'user_post',
-      tag: postRole === 'admin' ? 'إعلان رسمي' : postRole === 'trainer' ? 'مدرب' : postRole === 'student' ? 'طالب' : 'مشاركة',
+      tag: postRole === 'admin' ? 'Ø¥Ø¹Ù„Ø§Ù† Ø±Ø³Ù…ÙŠ' : postRole === 'trainer' ? 'Ù…Ø¯Ø±Ø¨' : postRole === 'student' ? 'Ø·Ø§Ù„Ø¨' : 'Ù…Ø´Ø§Ø±ÙƒØ©',
       content: finalContent,
       mentions: postMentions.length > 0 ? postMentions : undefined,
       imageUrl: postImage || undefined,
@@ -1438,11 +1438,11 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         setShowCreateModal(false);
         setShowTagPickerFor(null);
         onShowToast(
-          data.synced ? 'تم النشر والمزامنة السحابية بنجاح' : 'تم الحفظ على الجهاز وجاري المزامنة السحابية',
+          data.synced ? 'ØªÙ… Ø§Ù„Ù†Ø´Ø± ÙˆØ§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ© Ø¨Ù†Ø¬Ø§Ø­' : 'ØªÙ… Ø§Ù„Ø­ÙØ¸ Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø² ÙˆØ¬Ø§Ø±ÙŠ Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©',
           'success'
         );
       } else {
-        throw new Error(data.error || 'فشل النشر');
+        throw new Error(data.error || 'ÙØ´Ù„ Ø§Ù„Ù†Ø´Ø±');
       }
     } catch {
       await enqueueOutboxPost({
@@ -1462,7 +1462,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       setPostAttachment(null);
       setShowCreateModal(false);
       setShowTagPickerFor(null);
-      onShowToast('تم حفظ المشروع على الجهاز وسيتم نشره تلقائياً عند توفر الاتصال', 'warning');
+      onShowToast('ØªÙ… Ø­ÙØ¸ Ø§Ù„Ù…Ø´Ø±ÙˆØ¹ Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø² ÙˆØ³ÙŠØªÙ… Ù†Ø´Ø±Ù‡ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¹Ù†Ø¯ ØªÙˆÙØ± Ø§Ù„Ø§ØªØµØ§Ù„', 'warning');
     } finally {
       setIsSubmitting(false);
     }
@@ -1560,7 +1560,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     const authorName =
       currentUser?.name ||
       localStorage.getItem('nagah_visitor_name') ||
-      (mode === 'admin' ? 'إدارة المركز' : 'متابع');
+      (mode === 'admin' ? 'Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ²' : 'Ù…ØªØ§Ø¨Ø¹');
     const localComment = {
       id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       authorName,
@@ -1611,7 +1611,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         });
       }
     } catch {
-      onShowToast('تم حفظ التعليق محلياً وسيتم رفعه تلقائياً', 'warning');
+      onShowToast('ØªÙ… Ø­ÙØ¸ Ø§Ù„ØªØ¹Ù„ÙŠÙ‚ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØ³ÙŠØªÙ… Ø±ÙØ¹Ù‡ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹', 'warning');
     }
   };
 
@@ -1622,7 +1622,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     const myCode = String(currentUser?.code || '').trim().toUpperCase();
     const postCode = String(post.authorCode || '').trim().toUpperCase();
     if (myCode && postCode && myCode === postCode) return true;
-    const norm = (s?: string) => String(s || '').trim().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+    const norm = (s?: string) => String(s || '').trim().replace(/[Ø£Ø¥Ø¢]/g, 'Ø§').replace(/Ø©/g, 'Ù‡').replace(/Ù‰/g, 'ÙŠ');
     if (norm(currentUser?.name) && norm(post.authorName) && norm(currentUser?.name) === norm(post.authorName)) return true;
     return false;
   };
@@ -1649,7 +1649,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     if (!editingPost) return;
     const cleanContent = editContent.trim();
     if (!cleanContent && !editingPost.imageUrl && !editingPost.attachment) {
-      onShowToast('محتوى المنشور لا يمكن أن يكون فارغاً', 'warning');
+      onShowToast('Ù…Ø­ØªÙˆÙ‰ Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù„Ø§ ÙŠÙ…ÙƒÙ† Ø£Ù† ÙŠÙƒÙˆÙ† ÙØ§Ø±ØºØ§Ù‹', 'warning');
       return;
     }
     setIsSavingEdit(true);
@@ -1683,12 +1683,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             return next;
           });
         }
-        onShowToast('تم تعديل المنشور وحفظه بنجاح', 'success');
+        onShowToast('ØªÙ… ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù…Ù†Ø´ÙˆØ± ÙˆØ­ÙØ¸Ù‡ Ø¨Ù†Ø¬Ø§Ø­', 'success');
       } else {
-        onShowToast(data?.error || 'تم التعديل محلياً وجاري المزامنة', 'warning');
+        onShowToast(data?.error || 'ØªÙ… Ø§Ù„ØªØ¹Ø¯ÙŠÙ„ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØ¬Ø§Ø±ÙŠ Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©', 'warning');
       }
     } catch {
-      onShowToast('تم حفظ التعديل على الجهاز وسيُرفع عند عودة الاتصال', 'warning');
+      onShowToast('ØªÙ… Ø­ÙØ¸ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„ Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø² ÙˆØ³ÙŠÙØ±ÙØ¹ Ø¹Ù†Ø¯ Ø¹ÙˆØ¯Ø© Ø§Ù„Ø§ØªØµØ§Ù„', 'warning');
     } finally {
       setIsSavingEdit(false);
       setEditingPost(null);
@@ -1718,12 +1718,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       const data = await res.json();
       if (res.ok && data?.success) {
         await removePendingDelete(targetId);
-        onShowToast('تم حذف المنشور نهائياً من عند الجميع ✅', 'success');
+        onShowToast('ØªÙ… Ø­Ø°Ù Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù†Ù‡Ø§Ø¦ÙŠØ§Ù‹ Ù…Ù† Ø¹Ù†Ø¯ Ø§Ù„Ø¬Ù…ÙŠØ¹ âœ…', 'success');
       } else {
-        onShowToast(data?.error || 'تعذر الحذف من الخادم — تأكد من الصلاحية', 'warning');
+        onShowToast(data?.error || 'ØªØ¹Ø°Ø± Ø§Ù„Ø­Ø°Ù Ù…Ù† Ø§Ù„Ø®Ø§Ø¯Ù… â€” ØªØ£ÙƒØ¯ Ù…Ù† Ø§Ù„ØµÙ„Ø§Ø­ÙŠØ©', 'warning');
       }
     } catch {
-      onShowToast('تم حذف المنشور من جهازك وسيُحذف من السحابة والجميع تلقائياً', 'warning');
+      onShowToast('ØªÙ… Ø­Ø°Ù Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù…Ù† Ø¬Ù‡Ø§Ø²Ùƒ ÙˆØ³ÙŠÙØ­Ø°Ù Ù…Ù† Ø§Ù„Ø³Ø­Ø§Ø¨Ø© ÙˆØ§Ù„Ø¬Ù…ÙŠØ¹ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹', 'warning');
     }
   };
 
@@ -1748,7 +1748,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         body: JSON.stringify({ pinned: nextPinned })
       });
       if (res.ok) {
-        onShowToast(nextPinned ? 'تم تثبيت المنشور في أعلى النجاح بوك' : 'تم إلغاء تثبيت المنشور', 'success');
+        onShowToast(nextPinned ? 'ØªÙ… ØªØ«Ø¨ÙŠØª Ø§Ù„Ù…Ù†Ø´ÙˆØ± ÙÙŠ Ø£Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ' : 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ ØªØ«Ø¨ÙŠØª Ø§Ù„Ù…Ù†Ø´ÙˆØ±', 'success');
       }
     } catch {}
   };
@@ -1758,7 +1758,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     const next = await toggleSavedWallPostId(postId);
     setSavedPostIds(next);
     const isNowSaved = next.includes(postId);
-    onShowToast(isNowSaved ? 'تم حفظ المنشور في المحفوظات' : 'تمت إزالة المنشور من المحفوظات', 'success');
+    onShowToast(isNowSaved ? 'ØªÙ… Ø­ÙØ¸ Ø§Ù„Ù…Ù†Ø´ÙˆØ± ÙÙŠ Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø§Øª' : 'ØªÙ…Øª Ø¥Ø²Ø§Ù„Ø© Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù…Ù† Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø§Øª', 'success');
   };
 
   const handleDeleteComment = async (postId: string, commentId: string) => {
@@ -1822,7 +1822,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             document.body.removeChild(ta);
             onShowToast(label, 'success');
           } catch {
-            onShowToast('تعذر نسخ الرابط تلقائياً', 'warning');
+            onShowToast('ØªØ¹Ø°Ø± Ù†Ø³Ø® Ø§Ù„Ø±Ø§Ø¨Ø· ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹', 'warning');
           }
         });
     } else {
@@ -1837,14 +1837,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         document.body.removeChild(ta);
         onShowToast(label, 'success');
       } catch {
-        onShowToast('تعذر نسخ الرابط تلقائياً', 'warning');
+        onShowToast('ØªØ¹Ø°Ø± Ù†Ø³Ø® Ø§Ù„Ø±Ø§Ø¨Ø· ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹', 'warning');
       }
     }
   };
 
   const getWallShareOrigin = () => {
     return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-      ? 'https://ngah.vercel.app'
+      ? 'https://ngah.Cloud.app'
       : window.location.origin;
   };
 
@@ -1860,10 +1860,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     return `${origin}/share/post/${encodeURIComponent(post.id)}`;
   };
 
-  const handleShareUrl = (url: string, label = 'تم نسخ رابط النجاح بوك') => {
+  const handleShareUrl = (url: string, label = 'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ') => {
     const fullUrl = url.startsWith('http') ? url : `${window.location.origin}${url}`;
     if (navigator.share) {
-      navigator.share({ title: `${effectiveCenterName} — النجاح بوك`, url: fullUrl })
+      navigator.share({ title: `${effectiveCenterName} â€” Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ`, url: fullUrl })
         .catch(() => copyTextSafe(fullUrl, label));
     } else {
       copyTextSafe(fullUrl, label);
@@ -1935,8 +1935,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     ? effectiveCenterName
     : (currentUser?.name || effectiveCenterName);
   const profileSubtitle = mode === 'admin' || mode === 'public'
-    ? (wallSettings.tagline || 'معمل ومنصة التدريب وتكنولوجيا المعلومات ICT واللغات')
-    : [currentUser?.subtitle, currentUser?.groupName, currentUser?.code].filter(Boolean).join(' · ') || 'عضو في النجاح بوك';
+    ? (wallSettings.tagline || 'Ù…Ø¹Ù…Ù„ ÙˆÙ…Ù†ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT ÙˆØ§Ù„Ù„ØºØ§Øª')
+    : [currentUser?.subtitle, currentUser?.groupName, currentUser?.code].filter(Boolean).join(' Â· ') || 'Ø¹Ø¶Ùˆ ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ';
   const profileAvatar = mode === 'admin' || mode === 'public'
     ? effectiveCenterLogo
     : (localAvatarUrl || currentUser?.photo || '');
@@ -1946,7 +1946,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   const totalMediaPosts = posts.filter(p => Boolean(p.imageUrl || p.attachment)).length;
   const latestCertPosts = posts.filter(p => p.type === 'certificate' && p.certificateData).slice(0, 4);
 
-  const profileSubtitleClean = profileSubtitle.replace(/\bICT\b/gi, 'تكنولوجيا المعلومات');
+  const profileSubtitleClean = profileSubtitle.replace(/\bICT\b/gi, 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª');
 
   const orderedPodiumChampions = (() => {
     const first = champions.find(c => c.rank === 1) || champions[0];
@@ -1977,7 +1977,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               <button
                 type="button"
                 onClick={() => fetchMyRank(myRank.code, false)}
-                title="تحديث"
+                title="ØªØ­Ø¯ÙŠØ«"
                 className="no-3d p-1 rounded-lg text-slate-500 hover:text-indigo-600 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoadingMyRank ? 'animate-spin' : ''}`} />
@@ -1990,7 +1990,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 }}
                 className="no-3d portal-tab-3d text-[10px] font-bold px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-500/35 cursor-pointer"
               >
-                تغيير
+                ØªØºÙŠÙŠØ±
               </button>
             </div>
           </div>
@@ -1998,13 +1998,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl bg-gradient-to-b from-amber-50 to-amber-100/75 dark:from-amber-500/18 dark:to-amber-950/35 border border-amber-200 dark:border-amber-500/35 p-2 text-center shadow-xs">
               <span className="text-[10px] font-bold text-amber-800 dark:text-amber-200 block">
-                على المنصة
+                Ø¹Ù„Ù‰ Ø§Ù„Ù…Ù†ØµØ©
               </span>
               <div className="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-300 tabular-nums leading-tight">
                 #{myRank.platformRank}
               </div>
               <span className="text-[9.5px] font-bold text-amber-700/85 dark:text-amber-200/80 tabular-nums">
-                {myRank.points} ★
+                {myRank.points} â˜…
               </span>
             </div>
 
@@ -2016,7 +2016,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 #{myRank.groupRank}
               </div>
               <span className="text-[9.5px] font-bold text-sky-700/85 dark:text-sky-200/80 tabular-nums">
-                من {myRank.groupTotal}
+                Ù…Ù† {myRank.groupTotal}
               </span>
             </div>
           </div>
@@ -2025,8 +2025,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             <div className="flex items-center justify-between text-[10px] font-bold">
               <span className="text-slate-700 dark:text-slate-200 truncate">
                 {myRank.platformRank <= 3
-                  ? '🏆 على منصة التتويج!'
-                  : `باقي ${myRank.pointsToNextMilestone} نقطة للوسام القادم`}
+                  ? 'ðŸ† Ø¹Ù„Ù‰ Ù…Ù†ØµØ© Ø§Ù„ØªØªÙˆÙŠØ¬!'
+                  : `Ø¨Ø§Ù‚ÙŠ ${myRank.pointsToNextMilestone} Ù†Ù‚Ø·Ø© Ù„Ù„ÙˆØ³Ø§Ù… Ø§Ù„Ù‚Ø§Ø¯Ù…`}
               </span>
               <span className="font-mono text-indigo-600 dark:text-indigo-300 tabular-nums">
                 {myRank.milestoneProgress}%
@@ -2061,7 +2061,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 disabled={isLoadingMyRank}
                 className="no-3d portal-tab-3d px-3 py-1.5 rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border border-indigo-600 text-xs font-black cursor-pointer disabled:opacity-60"
               >
-                عرض
+                Ø¹Ø±Ø¶
               </button>
               <button
                 type="button"
@@ -2072,7 +2072,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 }}
                 className="no-3d portal-tab-3d px-2 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-200 border border-rose-200 dark:border-rose-500/35 text-[10px] font-bold cursor-pointer"
               >
-                إخفاء
+                Ø¥Ø®ÙØ§Ø¡
               </button>
             </form>
           )}
@@ -2087,7 +2087,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               <Rocket className="w-4 h-4" />
             </div>
             <h4 className="text-sm font-black text-slate-900 dark:text-white">
-              اعرف ترتيبك
+              Ø§Ø¹Ø±Ù ØªØ±ØªÙŠØ¨Ùƒ
             </h4>
           </div>
 
@@ -2106,7 +2106,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 setMyRankInputCode(e.target.value);
                 setMyRankError('');
               }}
-              placeholder="أدخل كودك (A001)"
+              placeholder="Ø£Ø¯Ø®Ù„ ÙƒÙˆØ¯Ùƒ (A001)"
               className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white/95 dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-400/45"
             />
             <button
@@ -2114,7 +2114,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               disabled={isLoadingMyRank}
               className="no-3d portal-tab-3d px-3.5 py-2 rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 hover:from-indigo-400 hover:to-indigo-500 text-white border border-indigo-600 text-xs font-black cursor-pointer shrink-0 disabled:opacity-60"
             >
-              {isLoadingMyRank ? '...' : 'عرض'}
+              {isLoadingMyRank ? '...' : 'Ø¹Ø±Ø¶'}
             </button>
           </form>
 
@@ -2124,14 +2124,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
 
           <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
             <Lock className="w-3 h-3 text-emerald-500 shrink-0" />
-            <span>بخصوصية تامة — يظهر لك وحدك</span>
+            <span>Ø¨Ø®ØµÙˆØµÙŠØ© ØªØ§Ù…Ø© â€” ÙŠØ¸Ù‡Ø± Ù„Ùƒ ÙˆØ­Ø¯Ùƒ</span>
           </p>
         </div>
       )}
     </div>
   );
 
-  /* Unified Compact Top Cover Frame (Brand + Logo + Actions — replaces lonely sidebar card!) */
+  /* Unified Compact Top Cover Frame (Brand + Logo + Actions â€” replaces lonely sidebar card!) */
   const unifiedBrandStrip = (
     <section className="rounded-2xl lg:rounded-3xl overflow-hidden border border-amber-200/85 dark:border-amber-500/30 shadow-sm relative">
       <div className={`relative w-full bg-gradient-to-l ${theme.gradient} px-3.5 sm:px-5 py-3 sm:py-3.5 overflow-hidden`}>
@@ -2172,7 +2172,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   type="button"
                   disabled={isUploadingAvatar}
                   onClick={() => avatarInputRef.current?.click()}
-                  title="تغيير الصورة"
+                  title="ØªØºÙŠÙŠØ± Ø§Ù„ØµÙˆØ±Ø©"
                   className="no-3d absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-amber-400 text-slate-950 border border-white flex items-center justify-center cursor-pointer shadow-sm disabled:opacity-60"
                 >
                   <Camera className="w-3 h-3" />
@@ -2189,7 +2189,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               <p className="text-[11px] sm:text-xs text-amber-100/95 font-semibold truncate mt-0.5">
                 {profileSubtitleClean}
                 {!isLoading && (mode === 'public' || mode === 'admin') && (posts.length > 0 || !wallLoadError)
-                  ? ` · ${posts.length} منشور · ${totalCertPosts} شهادة · ${totalMediaPosts} مشروع`
+                  ? ` Â· ${posts.length} Ù…Ù†Ø´ÙˆØ± Â· ${totalCertPosts} Ø´Ù‡Ø§Ø¯Ø© Â· ${totalMediaPosts} Ù…Ø´Ø±ÙˆØ¹`
                   : ''}
               </p>
             </div>
@@ -2204,7 +2204,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 className="no-3d portal-tab-3d px-2.5 py-1.5 rounded-xl bg-sky-100/95 hover:bg-sky-200 text-sky-900 border border-sky-200 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 cursor-pointer"
               >
                 <Home className="w-3.5 h-3.5" />
-                <span>الرئيسية</span>
+                <span>Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</span>
               </button>
             )}
             <button
@@ -2213,15 +2213,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               className="no-3d portal-tab-3d px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 text-slate-950 border border-amber-500/70 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 cursor-pointer"
             >
               <PartyPopper className="w-3.5 h-3.5" />
-              <span>احتفل</span>
+              <span>Ø§Ø­ØªÙÙ„</span>
             </button>
             <button
               type="button"
-              onClick={() => handleShareUrl(getWallShareUrl(), 'تم نسخ رابط النجاح بوك للمشاركة')}
+              onClick={() => handleShareUrl(getWallShareUrl(), 'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ Ù„Ù„Ù…Ø´Ø§Ø±ÙƒØ©')}
               className="no-3d portal-tab-3d px-2.5 py-1.5 rounded-xl bg-emerald-100/95 hover:bg-emerald-200 text-emerald-900 border border-emerald-200 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">مشاركة</span>
+              <span className="hidden sm:inline">Ù…Ø´Ø§Ø±ÙƒØ©</span>
             </button>
             {canCustomize && (
               <button
@@ -2235,7 +2235,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 className="no-3d portal-tab-3d px-2.5 py-1.5 rounded-xl bg-violet-100/95 hover:bg-violet-200 text-violet-900 border border-violet-200 text-[11px] sm:text-xs font-black inline-flex items-center gap-1 cursor-pointer"
               >
                 <Palette className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">تخصيص</span>
+                <span className="hidden sm:inline">ØªØ®ØµÙŠØµ</span>
               </button>
             )}
           </div>
@@ -2244,7 +2244,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     </section>
   );
 
-  /* Compact Balanced Podium + اعرف ترتيبك Row Directly Beneath the Brand Strip (or at top in Kiosk mode) */
+  /* Compact Balanced Podium + Ø§Ø¹Ø±Ù ØªØ±ØªÙŠØ¨Ùƒ Row Directly Beneath the Brand Strip (or at top in Kiosk mode) */
   const joyfulCelebrationShowcase = (
     <section className="space-y-3 mb-3.5">
       {!kioskCompactMode && unifiedBrandStrip}
@@ -2258,11 +2258,11 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 <Trophy className="w-3.5 h-3.5" />
               </div>
               <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
-                منصة التتويج
+                Ù…Ù†ØµØ© Ø§Ù„ØªØªÙˆÙŠØ¬
               </h3>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100/90 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-black">
                 <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
-                الأوائل
+                Ø§Ù„Ø£ÙˆØ§Ø¦Ù„
               </span>
             </div>
 
@@ -2274,15 +2274,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="no-3d px-2.5 py-1 rounded-lg bg-gradient-to-b from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 text-slate-950 border border-amber-500/70 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-2xs"
                 >
                   <PartyPopper className="w-3 h-3" />
-                  <span>احتفال</span>
+                  <span>Ø§Ø­ØªÙØ§Ù„</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleShareUrl(getWallShareUrl(), 'تم نسخ رابط النجاح بوك للمشاركة')}
+                  onClick={() => handleShareUrl(getWallShareUrl(), 'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ Ù„Ù„Ù…Ø´Ø§Ø±ÙƒØ©')}
                   className="no-3d px-2.5 py-1 rounded-lg bg-emerald-100/95 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 text-emerald-900 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-500/40 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-2xs"
                 >
                   <Share2 className="w-3 h-3" />
-                  <span>مشاركة</span>
+                  <span>Ù…Ø´Ø§Ø±ÙƒØ©</span>
                 </button>
                 {canCustomize && (
                   <button
@@ -2296,7 +2296,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                     className="no-3d px-2.5 py-1 rounded-lg bg-violet-100/95 hover:bg-violet-200 dark:bg-violet-500/20 dark:hover:bg-violet-500/30 text-violet-900 dark:text-violet-200 border border-violet-300/80 dark:border-violet-500/40 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-2xs"
                   >
                     <Palette className="w-3 h-3" />
-                    <span>تخصيص</span>
+                    <span>ØªØ®ØµÙŠØµ</span>
                   </button>
                 )}
               </div>
@@ -2334,7 +2334,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         {champ.rank}
                       </span>
                       <span className="px-1.5 py-0.5 rounded-full bg-white/85 text-slate-900 text-[9.5px] sm:text-[10px] font-mono font-black tabular-nums whitespace-nowrap">
-                        {champ.points} ★
+                        {champ.points} â˜…
                       </span>
                     </div>
                   </div>
@@ -2345,13 +2345,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             <div className="py-5 text-center space-y-1">
               <Trophy className="w-6 h-6 text-amber-400 mx-auto" />
               <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                منصة التتويج بانتظار أبطالنا!
+                Ù…Ù†ØµØ© Ø§Ù„ØªØªÙˆÙŠØ¬ Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ø£Ø¨Ø·Ø§Ù„Ù†Ø§!
               </p>
             </div>
           )}
         </div>
 
-        {/* Small Neat اعرف ترتيبك Card */}
+        {/* Small Neat Ø§Ø¹Ø±Ù ØªØ±ØªÙŠØ¨Ùƒ Card */}
         <div className="lg:col-span-4 flex flex-col">
           {personalRankCard}
         </div>
@@ -2366,14 +2366,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
         <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
           <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>أحدث الشهادات الموثقة</span>
+          <span>Ø£Ø­Ø¯Ø« Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„Ù…ÙˆØ«Ù‚Ø©</span>
         </h3>
         <button
           type="button"
           onClick={() => setFeedFilter('certificates')}
           className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
         >
-          عرض الكل
+          Ø¹Ø±Ø¶ Ø§Ù„ÙƒÙ„
         </button>
       </div>
       <div className="space-y-2.5">
@@ -2396,7 +2396,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 {cp.certificateData?.traineeName || cp.authorName}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {cp.certificateData?.courseName || cp.certificateData?.awardTitle || 'شهادة تقدير معتمدة'}
+                {cp.certificateData?.courseName || cp.certificateData?.awardTitle || 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù…Ø¹ØªÙ…Ø¯Ø©'}
               </div>
             </div>
           </button>
@@ -2421,8 +2421,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           className="flex-1 min-w-0 text-right px-3.5 sm:px-4 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 text-xs sm:text-sm font-medium transition-colors cursor-pointer truncate"
         >
           {mode === 'admin'
-            ? 'اكتب إعلاناً أو شارك إنجازاً جديداً...'
-            : 'شارك مشروعك أو إنجازك في النجاح بوك...'}
+            ? 'Ø§ÙƒØªØ¨ Ø¥Ø¹Ù„Ø§Ù†Ø§Ù‹ Ø£Ùˆ Ø´Ø§Ø±Ùƒ Ø¥Ù†Ø¬Ø§Ø²Ø§Ù‹ Ø¬Ø¯ÙŠØ¯Ø§Ù‹...'
+            : 'Ø´Ø§Ø±Ùƒ Ù…Ø´Ø±ÙˆØ¹Ùƒ Ø£Ùˆ Ø¥Ù†Ø¬Ø§Ø²Ùƒ ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ...'}
         </button>
         <button
           type="button"
@@ -2430,11 +2430,11 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           className={`px-3.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black shrink-0 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shadow-xs ${theme.button}`}
         >
           <Plus className="w-4 h-4" />
-          <span>نشر</span>
+          <span>Ù†Ø´Ø±</span>
         </button>
       </div>
 
-      {/* Quick Media Bar — Soft Tinted Balanced 3D Buttons */}
+      {/* Quick Media Bar â€” Soft Tinted Balanced 3D Buttons */}
       <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
         <button
           type="button"
@@ -2442,7 +2442,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           className="no-3d portal-tab-3d py-2 px-2 rounded-xl bg-gradient-to-b from-emerald-50 to-emerald-100 hover:from-emerald-100 hover:to-emerald-200 dark:from-emerald-500/20 dark:to-emerald-600/25 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-500/35 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <ImageIcon className="w-4 h-4 shrink-0" />
-          <span>صورة</span>
+          <span>ØµÙˆØ±Ø©</span>
         </button>
         <button
           type="button"
@@ -2450,7 +2450,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           className="no-3d portal-tab-3d py-2 px-2 rounded-xl bg-gradient-to-b from-sky-50 to-sky-100 hover:from-sky-100 hover:to-sky-200 dark:from-sky-500/20 dark:to-sky-600/25 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-500/35 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <Film className="w-4 h-4 shrink-0" />
-          <span>فيديو</span>
+          <span>ÙÙŠØ¯ÙŠÙˆ</span>
         </button>
         <button
           type="button"
@@ -2458,7 +2458,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           className="no-3d portal-tab-3d py-2 px-2 rounded-xl bg-gradient-to-b from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 dark:from-amber-500/20 dark:to-amber-600/25 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-500/35 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <Presentation className="w-4 h-4 shrink-0" />
-          <span>ملف / عرض</span>
+          <span>Ù…Ù„Ù / Ø¹Ø±Ø¶</span>
         </button>
       </div>
 
@@ -2468,25 +2468,25 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           {[
             {
               id: 'all',
-              label: `الكل (${posts.length})`,
+              label: `Ø§Ù„ÙƒÙ„ (${posts.length})`,
               activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border-indigo-600',
               idleCls: 'bg-gradient-to-b from-indigo-50 to-indigo-100/80 dark:from-indigo-500/18 dark:to-indigo-600/20 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35'
             },
             {
               id: 'certificates',
-              label: `الشهادات (${totalCertPosts})`,
+              label: `Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª (${totalCertPosts})`,
               activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600',
               idleCls: 'bg-gradient-to-b from-emerald-50 to-emerald-100/80 dark:from-emerald-500/18 dark:to-emerald-600/20 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/35'
             },
             {
               id: 'media',
-              label: 'المشاريع',
+              label: 'Ø§Ù„Ù…Ø´Ø§Ø±ÙŠØ¹',
               activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
               idleCls: 'bg-gradient-to-b from-sky-50 to-sky-100/80 dark:from-sky-500/18 dark:to-sky-600/20 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35'
             },
             {
               id: savedPostIds.length > 0 ? 'saved' : 'posts',
-              label: savedPostIds.length > 0 ? `المحفوظات (${savedPostIds.length})` : 'المشاركات',
+              label: savedPostIds.length > 0 ? `Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø§Øª (${savedPostIds.length})` : 'Ø§Ù„Ù…Ø´Ø§Ø±ÙƒØ§Øª',
               activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600',
               idleCls: 'bg-gradient-to-b from-violet-50 to-violet-100/80 dark:from-violet-500/18 dark:to-violet-600/20 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35'
             }
@@ -2507,7 +2507,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           type="button"
           disabled={isRefreshing}
           onClick={() => fetchPosts(true)}
-          title="تحديث المنشورات"
+          title="ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù…Ù†Ø´ÙˆØ±Ø§Øª"
           className="no-3d portal-tab-3d p-2 rounded-xl bg-gradient-to-b from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 dark:from-amber-500/20 dark:to-amber-600/25 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-500/35 shrink-0 cursor-pointer disabled:opacity-60"
         >
           <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -2570,10 +2570,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           <div className="bg-white dark:bg-slate-900 border-2 border-dashed border-emerald-500 rounded-3xl px-8 py-10 text-center space-y-2 shadow-2xl max-w-md w-full">
             <Upload className="w-10 h-10 text-emerald-500 mx-auto" />
             <p className="text-base font-black text-slate-900 dark:text-white">
-              أفلت الملف لنشره على النجاح بوك
+              Ø£ÙÙ„Øª Ø§Ù„Ù…Ù„Ù Ù„Ù†Ø´Ø±Ù‡ Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              صورة · فيديو · مستند · عرض تقديمي
+              ØµÙˆØ±Ø© Â· ÙÙŠØ¯ÙŠÙˆ Â· Ù…Ø³ØªÙ†Ø¯ Â· Ø¹Ø±Ø¶ ØªÙ‚Ø¯ÙŠÙ…ÙŠ
             </p>
           </div>
         </div>
@@ -2583,9 +2583,9 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       <NagahConfettiBurst burstKey={confettiBurstKey} />
       {joyfulCelebrationShowcase}
 
-      {/* CLEAN UNIFIED LAYOUT (Brand Strip -> Compact Podium + اعرف ترتيبك -> Full-Width Posts Feed) */}
+      {/* CLEAN UNIFIED LAYOUT (Brand Strip -> Compact Podium + Ø§Ø¹Ø±Ù ØªØ±ØªÙŠØ¨Ùƒ -> Full-Width Posts Feed) */}
       <div className={fullWidth && latestCertPosts.length > 0 ? 'grid grid-cols-1 2xl:grid-cols-12 gap-4 items-start' : 'space-y-3.5'}>
-        {/* MAIN FEED COLUMN — NO lonely detached sidebar profile box! */}
+        {/* MAIN FEED COLUMN â€” NO lonely detached sidebar profile box! */}
         <div className={fullWidth && latestCertPosts.length > 0 ? '2xl:col-span-9 space-y-3.5 min-w-0' : 'space-y-3.5 min-w-0'}>
           {composerAndFilterBlock}
 
@@ -2595,8 +2595,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 <div className="flex items-center gap-2 text-xs font-black text-amber-900 dark:text-amber-200 min-w-0">
                   <Search className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span className="truncate">
-                    نتائج البحث عن «{externalSearchQuery.trim()}»: {filteredPosts.length} منشور/شهادة
-                    {matchingChampions.length > 0 ? ` · ${matchingChampions.length} بطل` : ''}
+                    Ù†ØªØ§Ø¦Ø¬ Ø§Ù„Ø¨Ø­Ø« Ø¹Ù† Â«{externalSearchQuery.trim()}Â»: {filteredPosts.length} Ù…Ù†Ø´ÙˆØ±/Ø´Ù‡Ø§Ø¯Ø©
+                    {matchingChampions.length > 0 ? ` Â· ${matchingChampions.length} Ø¨Ø·Ù„` : ''}
                   </span>
                 </div>
                 {onClearExternalSearch && (
@@ -2606,7 +2606,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                     className="no-3d px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-amber-300 dark:border-amber-500/30 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span>مسح البحث</span>
+                    <span>Ù…Ø³Ø­ Ø§Ù„Ø¨Ø­Ø«</span>
                   </button>
                 )}
               </div>
@@ -2621,7 +2621,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                       <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                       <span className="font-black text-slate-900 dark:text-white">{champ.name}</span>
                       <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">{champ.code}</span>
-                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">{champ.points} نقطة</span>
+                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">{champ.points} Ù†Ù‚Ø·Ø©</span>
                     </div>
                   ))}
                 </div>
@@ -2633,7 +2633,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 rounded-2xl px-3 py-2 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 flex-wrap">
               <span className="flex items-center gap-1.5 min-w-0">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
-                <span>تعذر تحديث النجاح بوك من الخادم — يتم عرض آخر نسخة محفوظة على جهازك.</span>
+                <span>ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ Ù…Ù† Ø§Ù„Ø®Ø§Ø¯Ù… â€” ÙŠØªÙ… Ø¹Ø±Ø¶ Ø¢Ø®Ø± Ù†Ø³Ø®Ø© Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø²Ùƒ.</span>
               </span>
               <button
                 type="button"
@@ -2641,21 +2641,21 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 disabled={isRefreshing}
                 className="no-3d px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer disabled:opacity-60 shrink-0"
               >
-                إعادة المحاولة
+                Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©
               </button>
             </div>
           )}
 
           {isLoading ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500">
-              جاري تحميل المنشورات والشهادات...
+              Ø¬Ø§Ø±ÙŠ ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ù†Ø´ÙˆØ±Ø§Øª ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª...
             </div>
           ) : wallLoadError && posts.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-500/30 p-8 text-center space-y-3">
               <div className="mx-auto w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center">
                 <AlertTriangle className="w-6 h-6" />
               </div>
-              <p className="text-sm font-black text-slate-900 dark:text-white">تعذر الاتصال بخادم النجاح بوك</p>
+              <p className="text-sm font-black text-slate-900 dark:text-white">ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø®Ø§Ø¯Ù… Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ</p>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
                 {wallLoadError}
               </p>
@@ -2666,15 +2666,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 className="no-3d px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span>إعادة المحاولة</span>
+                <span>Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©</span>
               </button>
             </div>
           ) : filteredPosts.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2 text-xs text-slate-500 dark:text-slate-400">
               <p className="font-bold">
                 {isGlobalSearchActive
-                  ? `لم يتم العثور على نتائج مطابقة لـ «${externalSearchQuery.trim()}»`
-                  : 'لا توجد منشورات في هذا القسم حالياً'}
+                  ? `Ù„Ù… ÙŠØªÙ… Ø§Ù„Ø¹Ø«ÙˆØ± Ø¹Ù„Ù‰ Ù†ØªØ§Ø¦Ø¬ Ù…Ø·Ø§Ø¨Ù‚Ø© Ù„Ù€ Â«${externalSearchQuery.trim()}Â»`
+                  : 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…Ù†Ø´ÙˆØ±Ø§Øª ÙÙŠ Ù‡Ø°Ø§ Ø§Ù„Ù‚Ø³Ù… Ø­Ø§Ù„ÙŠØ§Ù‹'}
               </p>
               {isGlobalSearchActive && onClearExternalSearch && (
                 <button
@@ -2682,7 +2682,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   onClick={onClearExternalSearch}
                   className="no-3d px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer"
                 >
-                  عرض كل النجاح بوك
+                  Ø¹Ø±Ø¶ ÙƒÙ„ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ
                 </button>
               )}
             </div>
@@ -2718,7 +2718,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               {post.pinned && (
                 <div className="px-4 py-1.5 bg-amber-50/90 dark:bg-amber-500/10 border-b border-amber-200/70 dark:border-amber-500/20 rounded-t-2xl flex items-center gap-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
                   <Pin className="w-3.5 h-3.5 shrink-0" />
-                  <span>منشور مثبت في أعلى النجاح بوك</span>
+                  <span>Ù…Ù†Ø´ÙˆØ± Ù…Ø«Ø¨Øª ÙÙŠ Ø£Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ</span>
                 </div>
               )}
 
@@ -2732,7 +2732,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                       <img src={post.authorPhoto} alt={post.authorName} className="w-full h-full object-cover" />
                     ) : (
                       <span className="text-xs font-black text-slate-700 dark:text-slate-200">
-                        {(post.authorName || 'ع').charAt(0)}
+                        {(post.authorName || 'Ø¹').charAt(0)}
                       </span>
                     )}
                   </div>
@@ -2742,10 +2742,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                       {isOfficial && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
                       {Array.isArray(post.mentions) && post.mentions.length > 0 && (
                         <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                          — مع{' '}
+                          â€” Ù…Ø¹{' '}
                           {post.mentions.map((m, mIdx) => (
                             <React.Fragment key={`${m.name}-${mIdx}`}>
-                              {mIdx > 0 && <span className="text-slate-400">، </span>}
+                              {mIdx > 0 && <span className="text-slate-400">ØŒ </span>}
                               <span className="font-bold text-blue-600 dark:text-blue-400">{m.name}</span>
                             </React.Fragment>
                           ))}
@@ -2756,26 +2756,26 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                       <span>{formatTimeAgo(post.createdAt)}</span>
                       {post.editedAt && (
                         <>
-                          <span aria-hidden="true">·</span>
-                          <span>تم التعديل</span>
+                          <span aria-hidden="true">Â·</span>
+                          <span>ØªÙ… Ø§Ù„ØªØ¹Ø¯ÙŠÙ„</span>
                         </>
                       )}
                       {post.tag && (
                         <>
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true">Â·</span>
                           <span>{post.tag}</span>
                         </>
                       )}
                       {post.authorCode && (
                         <>
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true">Â·</span>
                           <span className="font-mono">{post.authorCode}</span>
                         </>
                       )}
                       {isSaved && (
                         <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-amber-600 dark:text-amber-400 font-bold">محفوظ</span>
+                          <span aria-hidden="true">Â·</span>
+                          <span className="text-amber-600 dark:text-amber-400 font-bold">Ù…Ø­ÙÙˆØ¸</span>
                         </>
                       )}
                     </div>
@@ -2790,7 +2790,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                       setConfirmDeletePostId(null);
                       setOpenMenuPostId(prev => (prev === post.id ? null : post.id));
                     }}
-                    aria-label="خيارات المنشور"
+                    aria-label="Ø®ÙŠØ§Ø±Ø§Øª Ø§Ù„Ù…Ù†Ø´ÙˆØ±"
                     className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center cursor-pointer transition-colors"
                   >
                     <MoreHorizontal className="w-5 h-5" />
@@ -2805,7 +2805,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold flex items-center gap-2.5 cursor-pointer text-right"
                         >
                           {post.pinned ? <PinOff className="w-4 h-4 text-amber-500 shrink-0" /> : <Pin className="w-4 h-4 text-amber-500 shrink-0" />}
-                          <span>{post.pinned ? 'إلغاء تثبيت المنشور' : 'تثبيت في الأعلى'}</span>
+                          <span>{post.pinned ? 'Ø¥Ù„ØºØ§Ø¡ ØªØ«Ø¨ÙŠØª Ø§Ù„Ù…Ù†Ø´ÙˆØ±' : 'ØªØ«Ø¨ÙŠØª ÙÙŠ Ø§Ù„Ø£Ø¹Ù„Ù‰'}</span>
                         </button>
                       )}
 
@@ -2816,7 +2816,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold flex items-center gap-2.5 cursor-pointer text-right"
                         >
                           <Edit3 className="w-4 h-4 text-blue-500 shrink-0" />
-                          <span>تعديل المنشور</span>
+                          <span>ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù…Ù†Ø´ÙˆØ±</span>
                         </button>
                       )}
 
@@ -2826,7 +2826,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold flex items-center gap-2.5 cursor-pointer text-right"
                       >
                         <Bookmark className={`w-4 h-4 shrink-0 ${isSaved ? 'fill-amber-500 text-amber-500' : 'text-slate-500'}`} />
-                        <span>{isSaved ? 'إزالة من المحفوظات' : 'حفظ المنشور'}</span>
+                        <span>{isSaved ? 'Ø¥Ø²Ø§Ù„Ø© Ù…Ù† Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø§Øª' : 'Ø­ÙØ¸ Ø§Ù„Ù…Ù†Ø´ÙˆØ±'}</span>
                       </button>
 
                       <button
@@ -2835,13 +2835,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           setOpenMenuPostId(null);
                           copyTextSafe(
                             getPostShareUrl(post),
-                            'تم نسخ رابط المنشور مع المعاينة'
+                            'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù…Ø¹ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©'
                           );
                         }}
                         className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold flex items-center gap-2.5 cursor-pointer text-right"
                       >
                         <Copy className="w-4 h-4 text-slate-500 shrink-0" />
-                        <span>نسخ رابط المنشور</span>
+                        <span>Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ù†Ø´ÙˆØ±</span>
                       </button>
 
                       {downloadableUrl && (
@@ -2854,7 +2854,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold flex items-center gap-2.5 text-right"
                         >
                           <Download className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span>تحميل المرفق</span>
+                          <span>ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ø±ÙÙ‚</span>
                         </a>
                       )}
 
@@ -2864,7 +2864,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-2.5 cursor-pointer text-right"
                       >
                         <Flag className="w-4 h-4 shrink-0" />
-                        <span>{reportedPostIds.includes(post.id) ? 'تم الإبلاغ' : 'إبلاغ'}</span>
+                        <span>{reportedPostIds.includes(post.id) ? 'ØªÙ… Ø§Ù„Ø¥Ø¨Ù„Ø§Øº' : 'Ø¥Ø¨Ù„Ø§Øº'}</span>
                       </button>
 
                       {canManage && (
@@ -2872,7 +2872,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           {confirmDeletePostId === post.id ? (
                             <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 space-y-2">
                               <p className="text-[11px] font-black text-rose-700 dark:text-rose-300">
-                                {(mode === 'admin' || mode === 'trainer') ? 'حذف هذا المنشور نهائياً من عند الجميع؟' : 'تأكيد حذف منشورك نهائياً؟'}
+                                {(mode === 'admin' || mode === 'trainer') ? 'Ø­Ø°Ù Ù‡Ø°Ø§ Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù†Ù‡Ø§Ø¦ÙŠØ§Ù‹ Ù…Ù† Ø¹Ù†Ø¯ Ø§Ù„Ø¬Ù…ÙŠØ¹ØŸ' : 'ØªØ£ÙƒÙŠØ¯ Ø­Ø°Ù Ù…Ù†Ø´ÙˆØ±Ùƒ Ù†Ù‡Ø§Ø¦ÙŠØ§Ù‹ØŸ'}
                               </p>
                               <div className="flex items-center gap-1.5">
                                 <button
@@ -2880,14 +2880,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                                   onClick={() => handleDeletePost(post)}
                                   className="flex-1 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
                                 >
-                                  حذف نهائي
+                                  Ø­Ø°Ù Ù†Ù‡Ø§Ø¦ÙŠ
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeletePostId(null)}
                                   className="flex-1 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
                                 >
-                                  إلغاء
+                                  Ø¥Ù„ØºØ§Ø¡
                                 </button>
                               </div>
                             </div>
@@ -2898,7 +2898,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                               className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold flex items-center gap-2.5 cursor-pointer text-right"
                             >
                               <Trash2 className="w-4 h-4 shrink-0" />
-                              <span>{(mode === 'admin' || mode === 'trainer') ? 'حذف المنشور من عند الجميع' : 'حذف المنشور'}</span>
+                              <span>{(mode === 'admin' || mode === 'trainer') ? 'Ø­Ø°Ù Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù…Ù† Ø¹Ù†Ø¯ Ø§Ù„Ø¬Ù…ÙŠØ¹' : 'Ø­Ø°Ù Ø§Ù„Ù…Ù†Ø´ÙˆØ±'}</span>
                             </button>
                           )}
                         </div>
@@ -2923,7 +2923,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 <WallCertificateFrame
                   cert={{
                     ...cert,
-                    traineeName: cert.traineeName || 'المتدرب المتميز',
+                    traineeName: cert.traineeName || 'Ø§Ù„Ù…ØªØ¯Ø±Ø¨ Ø§Ù„Ù…ØªÙ…ÙŠØ²',
                     logoUrl: cert.logoUrl || effectiveCenterLogo,
                     centerName: cert.centerName || effectiveCenterName
                   }}
@@ -2934,13 +2934,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                     setLightbox({
                       kind: 'certificate',
                       title: isEnCert
-                        ? `${cert.certificateTitleEn || 'Certificate'} — ${cert.traineeName}`
-                        : `${cert.certificateTitle || 'شهادة تقدير'} — ${cert.traineeName}`,
+                        ? `${cert.certificateTitleEn || 'Certificate'} â€” ${cert.traineeName}`
+                        : `${cert.certificateTitle || 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ±'} â€” ${cert.traineeName}`,
                       certificateHtml: srcDoc,
                       verifyUrl: cert.verifyUrl
                     })
                   }
-                  onCopyVerify={(url) => copyTextSafe(url, isEnCert ? 'Verification link copied' : 'تم نسخ رابط التوثيق')}
+                  onCopyVerify={(url) => copyTextSafe(url, isEnCert ? 'Verification link copied' : 'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„ØªÙˆØ«ÙŠÙ‚')}
                 />
               )}
 
@@ -2948,7 +2948,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               {post.type === 'notice' && (
                 <div className="mx-4 mb-3 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
                   <Megaphone className="w-4 h-4 shrink-0" />
-                  <span>إعلان رسمي — {effectiveCenterName}</span>
+                  <span>Ø¥Ø¹Ù„Ø§Ù† Ø±Ø³Ù…ÙŠ â€” {effectiveCenterName}</span>
                 </div>
               )}
 
@@ -2985,7 +2985,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 />
               )}
 
-              {/* Post Image if attached — crisp framing + IndexedDB fallback + click-to-zoom */}
+              {/* Post Image if attached â€” crisp framing + IndexedDB fallback + click-to-zoom */}
               {(post.imageUrl || (post.attachment?.mediaType === 'image' && post.attachment.url)) && (
                 <div className="w-full bg-slate-100 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800/70 flex items-center justify-center overflow-hidden">
                   <LocalResilientImg
@@ -3015,10 +3015,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                       ))}
                     </span>
                   ) : (
-                    <span className="text-xs leading-none">👍</span>
+                    <span className="text-xs leading-none">ðŸ‘</span>
                   )}
                   <span className="tabular-nums font-semibold">
-                    {post.likesCount || 0} {activeReactionSummary.length > 0 ? 'تفاعل' : 'إعجاب'}
+                    {post.likesCount || 0} {activeReactionSummary.length > 0 ? 'ØªÙØ§Ø¹Ù„' : 'Ø¥Ø¹Ø¬Ø§Ø¨'}
                   </span>
                 </div>
                 <button
@@ -3026,7 +3026,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   onClick={() => setExpandedCommentsMap(prev => ({ ...prev, [post.id]: !prev[post.id] }))}
                   className="hover:underline cursor-pointer tabular-nums"
                 >
-                  {post.commentsCount || 0} تعليق
+                  {post.commentsCount || 0} ØªØ¹Ù„ÙŠÙ‚
                 </button>
               </div>
 
@@ -3073,15 +3073,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                     ) : (
                       <>
                         <ThumbsUp className="w-4 h-4" />
-                        <span>إعجاب</span>
+                        <span>Ø¥Ø¹Ø¬Ø§Ø¨</span>
                       </>
                     )}
                   </button>
                   <button
                     type="button"
                     onClick={() => setReactionTrayPostId(prev => (prev === post.id ? null : post.id))}
-                    aria-label="اختيار تفاعل"
-                    title="تفاعلات إضافية"
+                    aria-label="Ø§Ø®ØªÙŠØ§Ø± ØªÙØ§Ø¹Ù„"
+                    title="ØªÙØ§Ø¹Ù„Ø§Øª Ø¥Ø¶Ø§ÙÙŠØ©"
                     className="px-1.5 py-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
                   >
                     <ChevronDown className="w-3.5 h-3.5" />
@@ -3094,15 +3094,15 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  <span>تعليق</span>
+                  <span>ØªØ¹Ù„ÙŠÙ‚</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleShareUrl(getPostShareUrl(post), 'تم نسخ رابط المنشور مع صورة المعاينة')}
+                  onClick={() => handleShareUrl(getPostShareUrl(post), 'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ù…Ø¹ ØµÙˆØ±Ø© Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©')}
                   className="py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                 >
                   <Share2 className="w-4 h-4" />
-                  <span>مشاركة</span>
+                  <span>Ù…Ø´Ø§Ø±ÙƒØ©</span>
                 </button>
               </div>
 
@@ -3116,13 +3116,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         onClick={() => setExpandedCommentsMap(prev => ({ ...prev, [post.id]: true }))}
                         className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                       >
-                        عرض جميع التعليقات ({post.comments.length})
+                        Ø¹Ø±Ø¶ Ø¬Ù…ÙŠØ¹ Ø§Ù„ØªØ¹Ù„ÙŠÙ‚Ø§Øª ({post.comments.length})
                       </button>
                     )}
                     {(showComments ? post.comments : post.comments.slice(-3)).map(c => (
                       <div key={c.id} className="flex items-start gap-2.5 group">
                         <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[11px] font-black shrink-0 mt-0.5">
-                          {(c.authorName || 'ع').charAt(0)}
+                          {(c.authorName || 'Ø¹').charAt(0)}
                         </div>
                         <div className="flex-1 min-w-0 bg-white dark:bg-slate-900 rounded-2xl px-3.5 py-2 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
                           <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -3133,7 +3133,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteComment(post.id, c.id)}
-                                  title="حذف التعليق"
+                                  title="Ø­Ø°Ù Ø§Ù„ØªØ¹Ù„ÙŠÙ‚"
                                   className="text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-3 h-3" />
@@ -3150,7 +3150,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 <div className="flex items-center gap-2 pt-0.5">
                   <input
                     type="text"
-                    placeholder="اكتب تعليقاً..."
+                    placeholder="Ø§ÙƒØªØ¨ ØªØ¹Ù„ÙŠÙ‚Ø§Ù‹..."
                     value={commentInputMap[post.id] || ''}
                     onChange={e => setCommentInputMap(prev => ({ ...prev, [post.id]: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter') handleAddComment(post.id); }}
@@ -3160,7 +3160,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                     type="button"
                     onClick={() => handleAddComment(post.id)}
                     className={`p-2 rounded-full cursor-pointer shrink-0 ${theme.button}`}
-                    aria-label="إرسال التعليق"
+                    aria-label="Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ØªØ¹Ù„ÙŠÙ‚"
                   >
                     <Send className="w-3.5 h-3.5" />
                   </button>
@@ -3184,7 +3184,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="portal-tab-3d px-6 py-2.5 rounded-2xl bg-gradient-to-b from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 dark:from-amber-500/20 dark:to-amber-600/25 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 text-xs font-black flex items-center gap-2 cursor-pointer"
                 >
                   <ChevronDown className="w-4 h-4" />
-                  <span>عرض المزيد من المنشورات والشهادات (متبقي {remainingPosts})</span>
+                  <span>Ø¹Ø±Ø¶ Ø§Ù„Ù…Ø²ÙŠØ¯ Ù…Ù† Ø§Ù„Ù…Ù†Ø´ÙˆØ±Ø§Øª ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª (Ù…ØªØ¨Ù‚ÙŠ {remainingPosts})</span>
                 </button>
               </div>
             )}
@@ -3193,7 +3193,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       })()}
         </div>
 
-        {/* LEFT COLUMN — WIDE DESKTOP (19"-24" / 2xl+) ONLY: Royal Honor Podium + Latest Certificates */}
+        {/* LEFT COLUMN â€” WIDE DESKTOP (19"-24" / 2xl+) ONLY: Royal Honor Podium + Latest Certificates */}
         {fullWidth && (honorBoardSection || latestCertsSpotlight) && (
           <aside className="hidden 2xl:block 2xl:col-span-3 space-y-4 2xl:sticky 2xl:top-4">
             {honorBoardSection}
@@ -3224,9 +3224,9 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               <X className="w-5 h-5" />
             </button>
             <div className="space-y-0.5">
-              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">مشاركة مشروع أو منشور جديد</h3>
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">Ù…Ø´Ø§Ø±ÙƒØ© Ù…Ø´Ø±ÙˆØ¹ Ø£Ùˆ Ù…Ù†Ø´ÙˆØ± Ø¬Ø¯ÙŠØ¯</h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                ارفع صورة أو فيديو أو PDF أو PowerPoint، أو اكتب <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">@</kbd> للإشارة لزميلك
+                Ø§Ø±ÙØ¹ ØµÙˆØ±Ø© Ø£Ùˆ ÙÙŠØ¯ÙŠÙˆ Ø£Ùˆ PDF Ø£Ùˆ PowerPointØŒ Ø£Ùˆ Ø§ÙƒØªØ¨ <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">@</kbd> Ù„Ù„Ø¥Ø´Ø§Ø±Ø© Ù„Ø²Ù…ÙŠÙ„Ùƒ
               </p>
             </div>
             <form onSubmit={handleCreatePost} className="space-y-3">
@@ -3234,14 +3234,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
-                    placeholder="الاسم"
+                    placeholder="Ø§Ù„Ø§Ø³Ù…"
                     value={postAuthorName}
                     onChange={e => setPostAuthorName(e.target.value)}
                     className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
                   />
                   <input
                     type="text"
-                    placeholder="كود الطالب (اختياري)"
+                    placeholder="ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ)"
                     value={postAuthorCode}
                     onChange={e => setPostAuthorCode(e.target.value)}
                     className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
@@ -3253,7 +3253,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 <textarea
                   ref={createTextareaRef}
                   rows={3}
-                  placeholder="اكتب وصف المشروع أو اكتب @ للإشارة لزميل أو مدرب..."
+                  placeholder="Ø§ÙƒØªØ¨ ÙˆØµÙ Ø§Ù„Ù…Ø´Ø±ÙˆØ¹ Ø£Ùˆ Ø§ÙƒØªØ¨ @ Ù„Ù„Ø¥Ø´Ø§Ø±Ø© Ù„Ø²Ù…ÙŠÙ„ Ø£Ùˆ Ù…Ø¯Ø±Ø¨..."
                   value={postContent}
                   onChange={e => handleMentionTextChange('create', e.target.value, e.target.selectionStart)}
                   className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 resize-none"
@@ -3277,7 +3277,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{cand.name}</span>
                         </div>
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0">
-                          {cand.role === 'trainer' ? 'مدرب' : cand.code || 'طالب'}
+                          {cand.role === 'trainer' ? 'Ù…Ø¯Ø±Ø¨' : cand.code || 'Ø·Ø§Ù„Ø¨'}
                         </span>
                       </button>
                     ))}
@@ -3319,14 +3319,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>إشارة لزميل أو مدرب (@)</span>
+                  <span>Ø¥Ø´Ø§Ø±Ø© Ù„Ø²Ù…ÙŠÙ„ Ø£Ùˆ Ù…Ø¯Ø±Ø¨ (@)</span>
                 </button>
 
                 {showTagPickerFor === 'create' && (
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
                     <input
                       type="text"
-                      placeholder="ابحث بالاسم أو الكود..."
+                      placeholder="Ø§Ø¨Ø­Ø« Ø¨Ø§Ù„Ø§Ø³Ù… Ø£Ùˆ Ø§Ù„ÙƒÙˆØ¯..."
                       value={tagSearchQuery}
                       onChange={e => setTagSearchQuery(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
@@ -3341,7 +3341,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         >
                           <span className="font-bold text-slate-800 dark:text-slate-100 truncate">{cand.name}</span>
                           <span className="text-[10px] text-slate-400 shrink-0">
-                            {cand.role === 'trainer' ? 'مدرب' : cand.code || 'طالب'}
+                            {cand.role === 'trainer' ? 'Ù…Ø¯Ø±Ø¨' : cand.code || 'Ø·Ø§Ù„Ø¨'}
                           </span>
                         </button>
                       ))}
@@ -3361,14 +3361,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               {/* Attached Image Preview */}
               {postImage && (
                 <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                  <LocalResilientImg src={postImage} alt="معاينة الصورة" className="w-full max-h-60 object-contain" />
+                  <LocalResilientImg src={postImage} alt="Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„ØµÙˆØ±Ø©" className="w-full max-h-60 object-contain" />
                   <button
                     type="button"
                     onClick={() => setPostImage('')}
                     className="absolute top-2 left-2 px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow"
                   >
                     <X className="w-3 h-3" />
-                    <span>حذف</span>
+                    <span>Ø­Ø°Ù</span>
                   </button>
                 </div>
               )}
@@ -3412,7 +3412,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                       className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <X className="w-3 h-3" />
-                      <span>إزالة</span>
+                      <span>Ø¥Ø²Ø§Ù„Ø©</span>
                     </button>
                   </div>
                 </div>
@@ -3427,7 +3427,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="py-2 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <ImageIcon className="w-4 h-4" />
-                  <span>صورة</span>
+                  <span>ØµÙˆØ±Ø©</span>
                 </button>
                 <button
                   type="button"
@@ -3436,7 +3436,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="py-2 px-2 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <Film className="w-4 h-4" />
-                  <span>فيديو</span>
+                  <span>ÙÙŠØ¯ÙŠÙˆ</span>
                 </button>
                 <button
                   type="button"
@@ -3454,7 +3454,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 disabled={isSubmitting || Boolean(attachmentBusyLabel)}
                 className={`w-full py-2.5 rounded-xl font-black text-xs sm:text-sm cursor-pointer disabled:opacity-60 ${theme.button}`}
               >
-                {isSubmitting ? 'جاري النشر والمزامنة...' : 'نشر على النجاح بوك'}
+                {isSubmitting ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ù†Ø´Ø± ÙˆØ§Ù„Ù…Ø²Ø§Ù…Ù†Ø©...' : 'Ù†Ø´Ø± Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ'}
               </button>
             </form>
           </div>
@@ -3478,7 +3478,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             </button>
             <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
               <Edit3 className="w-4 h-4 text-blue-500" />
-              <span>تعديل المنشور</span>
+              <span>ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù…Ù†Ø´ÙˆØ±</span>
             </h3>
             <form onSubmit={handleSaveEditPost} className="space-y-3">
               <div className="relative">
@@ -3487,7 +3487,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   rows={4}
                   value={editContent}
                   onChange={e => handleMentionTextChange('edit', e.target.value, e.target.selectionStart)}
-                  placeholder="عدّل نص المنشور أو اكتب @ للإشارة لشخص..."
+                  placeholder="Ø¹Ø¯Ù‘Ù„ Ù†Øµ Ø§Ù„Ù…Ù†Ø´ÙˆØ± Ø£Ùˆ Ø§ÙƒØªØ¨ @ Ù„Ù„Ø¥Ø´Ø§Ø±Ø© Ù„Ø´Ø®Øµ..."
                   className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40 resize-none"
                 />
                 {mentionAutocomplete?.target === 'edit' && filteredMentionMatches.length > 0 && (
@@ -3500,7 +3500,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                         className="w-full px-3 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center justify-between gap-2 text-right cursor-pointer"
                       >
                         <span className="text-xs font-bold text-slate-900 dark:text-white truncate">{cand.name}</span>
-                        <span className="text-[10px] text-slate-400 shrink-0">{cand.role === 'trainer' ? 'مدرب' : cand.code || 'طالب'}</span>
+                        <span className="text-[10px] text-slate-400 shrink-0">{cand.role === 'trainer' ? 'Ù…Ø¯Ø±Ø¨' : cand.code || 'Ø·Ø§Ù„Ø¨'}</span>
                       </button>
                     ))}
                   </div>
@@ -3539,14 +3539,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>تعديل الإشارة لأشخاص (@)</span>
+                  <span>ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø¥Ø´Ø§Ø±Ø© Ù„Ø£Ø´Ø®Ø§Øµ (@)</span>
                 </button>
 
                 {showTagPickerFor === 'edit' && (
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
                     <input
                       type="text"
-                      placeholder="ابحث بالاسم أو الكود..."
+                      placeholder="Ø§Ø¨Ø­Ø« Ø¨Ø§Ù„Ø§Ø³Ù… Ø£Ùˆ Ø§Ù„ÙƒÙˆØ¯..."
                       value={tagSearchQuery}
                       onChange={e => setTagSearchQuery(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
@@ -3560,7 +3560,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                           className="w-full px-2.5 py-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-900 flex items-center justify-between gap-2 text-right text-xs cursor-pointer"
                         >
                           <span className="font-bold text-slate-800 dark:text-slate-100 truncate">{cand.name}</span>
-                          <span className="text-[10px] text-slate-400 shrink-0">{cand.role === 'trainer' ? 'مدرب' : cand.code || 'طالب'}</span>
+                          <span className="text-[10px] text-slate-400 shrink-0">{cand.role === 'trainer' ? 'Ù…Ø¯Ø±Ø¨' : cand.code || 'Ø·Ø§Ù„Ø¨'}</span>
                         </button>
                       ))}
                     </div>
@@ -3574,14 +3574,14 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   onClick={() => setEditingPost(null)}
                   className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
                 >
-                  إلغاء
+                  Ø¥Ù„ØºØ§Ø¡
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingEdit}
                   className={`flex-1 py-2.5 rounded-xl font-black text-xs cursor-pointer disabled:opacity-60 ${theme.button}`}
                 >
-                  {isSavingEdit ? 'جاري الحفظ...' : 'حفظ التعديلات'}
+                  {isSavingEdit ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸...' : 'Ø­ÙØ¸ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª'}
                 </button>
               </div>
             </form>
@@ -3602,7 +3602,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             </button>
             <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
               <Palette className="w-4 h-4 text-amber-500" />
-              <span>تخصيص الصفحة</span>
+              <span>ØªØ®ØµÙŠØµ Ø§Ù„ØµÙØ­Ø©</span>
             </h3>
 
             {/* Preview */}
@@ -3617,7 +3617,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="px-2.5 py-1 rounded-lg bg-slate-950/70 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <span>صورة غلاف</span>
+                  <span>ØµÙˆØ±Ø© ØºÙ„Ø§Ù</span>
                 </button>
                 {draftCoverImg && (
                   <button
@@ -3625,7 +3625,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                     onClick={() => setDraftCoverImg('')}
                     className="px-2 py-1 rounded-lg bg-rose-600/80 text-white text-[11px] font-bold cursor-pointer"
                   >
-                    حذف
+                    Ø­Ø°Ù
                   </button>
                 )}
               </div>
@@ -3634,7 +3634,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
 
             {/* Color picker */}
             <div>
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-2">لون الغلاف</span>
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-2">Ù„ÙˆÙ† Ø§Ù„ØºÙ„Ø§Ù</span>
               <div className="grid grid-cols-5 gap-2">
                 {Object.entries(COVER_THEMES).map(([key, val]) => (
                   <button
@@ -3655,13 +3655,13 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             {/* Tagline edit for admin */}
             {mode === 'admin' && (
               <div>
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">وصف الصفحة</span>
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">ÙˆØµÙ Ø§Ù„ØµÙØ­Ø©</span>
                 <input
                   type="text"
                   value={draftTagline}
                   onChange={e => setDraftTagline(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
-                  placeholder="وصف مختصر للمركز"
+                  placeholder="ÙˆØµÙ Ù…Ø®ØªØµØ± Ù„Ù„Ù…Ø±ÙƒØ²"
                 />
               </div>
             )}
@@ -3675,7 +3675,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                   className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <span>{isUploadingAvatar ? 'جاري الرفع...' : 'تغيير صورتي'}</span>
+                  <span>{isUploadingAvatar ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø±ÙØ¹...' : 'ØªØºÙŠÙŠØ± ØµÙˆØ±ØªÙŠ'}</span>
                 </button>
               )}
               <button
@@ -3683,7 +3683,7 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
                 onClick={handleSaveProfileCustomization}
                 className={`${canEditAvatar ? 'flex-1' : 'w-full'} py-2.5 rounded-xl font-black text-xs cursor-pointer ${theme.button}`}
               >
-                حفظ التخصيص
+                Ø­ÙØ¸ Ø§Ù„ØªØ®ØµÙŠØµ
               </button>
             </div>
           </div>

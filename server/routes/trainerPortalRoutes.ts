@@ -1,4 +1,4 @@
-import express, { Request, Response, NextFunction } from 'express';
+﻿import express, { Request, Response, NextFunction } from 'express';
 import { db, hashPassword } from '../db';
 import { recordPortalActivity } from '../portalActivityStore.ts';
 import { broadcastLabEvent } from '../labWs.ts';
@@ -70,8 +70,8 @@ export interface TrainerPortalRouterDeps {
 
 function normalizeTrainerDigits(v: string): string {
   return String(v || '')
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[Ù -Ù©]/g, (d) => String('Ù Ù¡Ù¢Ù£Ù¤Ù¥Ù¦Ù§Ù¨Ù©'.indexOf(d)))
+    .replace(/[Û°-Û¹]/g, (d) => String('Û°Û±Û²Û³Û´ÛµÛ¶Û·Û¸Û¹'.indexOf(d)))
     .replace(/[\s\-+]/g, '')
     .trim();
 }
@@ -118,7 +118,7 @@ function requireTrainerAcademic(req: AuthenticatedRequest, res: Response, next: 
   if (req.user?.portalRole === 'collector') {
     return res.status(403).json({
       success: false,
-      error: '403 Forbidden: هذا الحساب مخصص للتحصيل والتقارير المالية فقط ولا يملك صلاحية الإجراءات الأكاديمية'
+      error: '403 Forbidden: Ù‡Ø°Ø§ Ø§Ù„Ø­Ø³Ø§Ø¨ Ù…Ø®ØµØµ Ù„Ù„ØªØ­ØµÙŠÙ„ ÙˆØ§Ù„ØªÙ‚Ø§Ø±ÙŠØ± Ø§Ù„Ù…Ø§Ù„ÙŠØ© ÙÙ‚Ø· ÙˆÙ„Ø§ ÙŠÙ…Ù„Ùƒ ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„Ø¥Ø¬Ø±Ø§Ø¡Ø§Øª Ø§Ù„Ø£ÙƒØ§Ø¯ÙŠÙ…ÙŠØ©'
     });
   }
   return next();
@@ -147,7 +147,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     syncCourseToGroups
   } = deps;
 
-  // Trainer & Accountant Unified Portal Login Endpoint (نجاح TR: Trainer + Collector/Accountant + Dual + Temp Codes)
+  // Trainer & Accountant Unified Portal Login Endpoint (Ù†Ø¬Ø§Ø­ TR: Trainer + Collector/Accountant + Dual + Temp Codes)
   router.post('/trainer-portal/login', portalAuthRateLimiter, async (req: Request, res: Response) => {
     try {
       const { identifier, phoneOrCode, password, requestedMode } = req.body;
@@ -155,7 +155,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       const input = rawInput.toLowerCase();
       const normalizedInputDigits = normalizeTrainerDigits(rawInput);
       if (!input) {
-        return res.status(400).json({ success: false, error: 'يرجى إدخال رقم الهاتف أو الكود أو اسم المستخدم' });
+        return res.status(400).json({ success: false, error: 'ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø£Ùˆ Ø§Ù„ÙƒÙˆØ¯ Ø£Ùˆ Ø§Ø³Ù… Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù…' });
       }
 
       // 0. Check Admin-issued Expiring Temporary Code (1L+3D e.g. T123 / M456 + legacy TMPTR-* / TMPAC-* / NTRN / NMHS)
@@ -177,14 +177,14 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         if (!check.valid || !check.account) {
           return res.status(403).json({
             success: false,
-            error: check.reason || 'كود الدخول المؤقت غير صالح أو منتهي الصلاحية.'
+            error: check.reason || 'ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ Ù…Ù†ØªÙ‡ÙŠ Ø§Ù„ØµÙ„Ø§Ø­ÙŠØ©.'
           });
         }
         const acc = check.account;
         if (!['trainer', 'accountant'].includes(acc.roleType)) {
           return res.status(403).json({
             success: false,
-            error: `هذا الكود مخصص لدور (${acc.roleType}) ولا يُسمح بدخوله من بوابة نجاح TR.`
+            error: `Ù‡Ø°Ø§ Ø§Ù„ÙƒÙˆØ¯ Ù…Ø®ØµØµ Ù„Ø¯ÙˆØ± (${acc.roleType}) ÙˆÙ„Ø§ ÙŠÙØ³Ù…Ø­ Ø¨Ø¯Ø®ÙˆÙ„Ù‡ Ù…Ù† Ø¨ÙˆØ§Ø¨Ø© Ù†Ø¬Ø§Ø­ TR.`
           });
         }
         const tempPortalRole: 'trainer' | 'collector' = acc.roleType === 'accountant' ? 'collector' : 'trainer';
@@ -204,7 +204,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           portalRole: tempPortalRole,
           branchId: acc.branchId,
           trainerId: acc.id,
-          fullName: `${acc.label} (دخول مؤقت)`
+          fullName: `${acc.label} (Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª)`
         });
         return res.json({
           success: true,
@@ -215,8 +215,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           trainer: {
             id: acc.id,
             code: acc.code,
-            name: `${acc.label} [دخول مؤقت]`,
-            title: tempPortalRole === 'collector' ? 'محاسب (تصريح مؤقت)' : 'مدرب (تصريح مؤقت)',
+            name: `${acc.label} [Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª]`,
+            title: tempPortalRole === 'collector' ? 'Ù…Ø­Ø§Ø³Ø¨ (ØªØµØ±ÙŠØ­ Ù…Ø¤Ù‚Øª)' : 'Ù…Ø¯Ø±Ø¨ (ØªØµØ±ÙŠØ­ Ù…Ø¤Ù‚Øª)',
             branchId: acc.branchId,
             portalRole: tempPortalRole,
             allowedModes,
@@ -238,7 +238,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         return p === input || (normalizedInputDigits && pNorm === normalizedInputDigits) || e === input || c === input || tc === input;
       });
 
-      // Fallback: allow staff Accountants / Admins / Managers / Trainers in `users` collection to sign into نجاح TR
+      // Fallback: allow staff Accountants / Admins / Managers / Trainers in `users` collection to sign into Ù†Ø¬Ø§Ø­ TR
       if (!trainer) {
         const staffUsers = (db.getData()?.users || []) as any[];
         const staffUser = staffUsers.find(
@@ -255,7 +255,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           const storedStaffHash = db.getPasswordHash(staffUser.id);
           const allowInsecureDefaults =
             process.env.ALLOW_DEFAULT_PASSWORDS === 'true' ||
-            (process.env.NODE_ENV !== 'production' && !process.env.VERCEL);
+            (process.env.NODE_ENV !== 'production' && !process.env.Cloud);
           const isValidStaff = storedStaffHash
             ? constantTimeEqual(storedStaffHash, hashPassword(pwdInput))
             : allowInsecureDefaults && pwdInput === '1234';
@@ -263,7 +263,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             return res.status(401).json({
               success: false,
               requiresPassword: true,
-              error: 'كلمة المرور غير صحيحة لحساب الموظف/المحاسب.'
+              error: 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ØºÙŠØ± ØµØ­ÙŠØ­Ø© Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ù…ÙˆØ¸Ù/Ø§Ù„Ù…Ø­Ø§Ø³Ø¨.'
             });
           }
           const isTopAdmin = ['super_admin', 'admin', 'branch_manager'].includes(staffUser.role);
@@ -282,13 +282,13 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           if (requestedMode === 'trainer' && !allowedModes.includes('trainer')) {
             return res.status(403).json({
               success: false,
-              error: '403 Forbidden: حسابك مخصص لدور المحاسب فقط ولا يملك صلاحية وضع المدرب.'
+              error: '403 Forbidden: Ø­Ø³Ø§Ø¨Ùƒ Ù…Ø®ØµØµ Ù„Ø¯ÙˆØ± Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ ÙÙ‚Ø· ÙˆÙ„Ø§ ÙŠÙ…Ù„Ùƒ ØµÙ„Ø§Ø­ÙŠØ© ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø¯Ø±Ø¨.'
             });
           }
           if (requestedMode === 'accountant' && !allowedModes.includes('accountant')) {
             return res.status(403).json({
               success: false,
-              error: '403 Forbidden: حسابك مخصص لدور المدرب فقط ولا يملك صلاحية المحاسب العام.'
+              error: '403 Forbidden: Ø­Ø³Ø§Ø¨Ùƒ Ù…Ø®ØµØµ Ù„Ø¯ÙˆØ± Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙÙ‚Ø· ÙˆÙ„Ø§ ÙŠÙ…Ù„Ùƒ ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ Ø§Ù„Ø¹Ø§Ù….'
             });
           }
 
@@ -312,10 +312,10 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
               name: staffUser.fullName || staffUser.username,
               title:
                 resolvedPortalRole === 'dual'
-                  ? 'صلاحية مزدوجة (مدرب + محاسب)'
+                  ? 'ØµÙ„Ø§Ø­ÙŠØ© Ù…Ø²Ø¯ÙˆØ¬Ø© (Ù…Ø¯Ø±Ø¨ + Ù…Ø­Ø§Ø³Ø¨)'
                   : resolvedPortalRole === 'collector'
-                  ? 'محاسب مالي'
-                  : 'مدرب معتمد',
+                  ? 'Ù…Ø­Ø§Ø³Ø¨ Ù…Ø§Ù„ÙŠ'
+                  : 'Ù…Ø¯Ø±Ø¨ Ù…Ø¹ØªÙ…Ø¯',
               branchId: staffUser.branchId || 'all',
               portalRole: resolvedPortalRole,
               allowedModes,
@@ -326,7 +326,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           });
         }
 
-        return res.status(404).json({ success: false, error: 'بيانات الدخول غير صحيحة أو الحساب غير مسجل بالنظام' });
+        return res.status(404).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ ØºÙŠØ± ØµØ­ÙŠØ­Ø© Ø£Ùˆ Ø§Ù„Ø­Ø³Ø§Ø¨ ØºÙŠØ± Ù…Ø³Ø¬Ù„ Ø¨Ø§Ù„Ù†Ø¸Ø§Ù…' });
       }
 
       const storedHash = (trainer as any).portalPasswordHash ? String((trainer as any).portalPasswordHash).trim() : '';
@@ -341,7 +341,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           return res.status(401).json({
             success: false,
             requiresPassword: true,
-            error: 'يرجى إدخال كلمة المرور الخاصة بك للدخول إلى بوابة المدرب.'
+            error: 'ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø®Ø§ØµØ© Ø¨Ùƒ Ù„Ù„Ø¯Ø®ÙˆÙ„ Ø¥Ù„Ù‰ Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨.'
           });
         }
         const matchesHash = storedHash && hashPassword(pwdInput) === storedHash;
@@ -350,7 +350,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           return res.status(401).json({
             success: false,
             requiresPassword: true,
-            error: 'كلمة السر غير صحيحة. يرجى التأكد من الرقم السري أو التواصل مع الإدارة لإعادة تعيينه.'
+            error: 'ÙƒÙ„Ù…Ø© Ø§Ù„Ø³Ø± ØºÙŠØ± ØµØ­ÙŠØ­Ø©. ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ£ÙƒØ¯ Ù…Ù† Ø§Ù„Ø±Ù‚Ù… Ø§Ù„Ø³Ø±ÙŠ Ø£Ùˆ Ø§Ù„ØªÙˆØ§ØµÙ„ Ù…Ø¹ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ù„Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ†Ù‡.'
           });
         }
         // Seamless migration from legacy plaintext to SHA-256 hash
@@ -369,7 +369,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             success: false,
             isFirstTimeLogin: true,
             requiresPassword: true,
-            error: 'لتسجيل الدخول لأول مرة، يرجى كتابة رقم هاتفك المسجل في خانة كلمة المرور، وسيُطلب منك تعيين كلمة سر جديدة فوراً.'
+            error: 'Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù„Ø£ÙˆÙ„ Ù…Ø±Ø©ØŒ ÙŠØ±Ø¬Ù‰ ÙƒØªØ§Ø¨Ø© Ø±Ù‚Ù… Ù‡Ø§ØªÙÙƒ Ø§Ù„Ù…Ø³Ø¬Ù„ ÙÙŠ Ø®Ø§Ù†Ø© ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±ØŒ ÙˆØ³ÙŠÙØ·Ù„Ø¨ Ù…Ù†Ùƒ ØªØ¹ÙŠÙŠÙ† ÙƒÙ„Ù…Ø© Ø³Ø± Ø¬Ø¯ÙŠØ¯Ø© ÙÙˆØ±Ø§Ù‹.'
           });
         }
         mustChangePassword = true;
@@ -400,7 +400,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         portalRole: resolvedPortalRole,
         branchId: (trainer as any).branchId || 'all',
         trainerId: trainer.id,
-        fullName: trainer.name || 'مدرب معتمد'
+        fullName: trainer.name || 'Ù…Ø¯Ø±Ø¨ Ù…Ø¹ØªÙ…Ø¯'
       });
 
       try {
@@ -408,9 +408,9 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           type: 'login',
           actorRole: 'trainer',
           actorId: trainer.id,
-          actorName: trainer.name || 'مدرب',
+          actorName: trainer.name || 'Ù…Ø¯Ø±Ø¨',
           actorCode: trainer.code,
-          detail: `دخول بوابة نجاح TR (${trainer.code || ''}) [${resolvedPortalRole}]`,
+          detail: `Ø¯Ø®ÙˆÙ„ Ø¨ÙˆØ§Ø¨Ø© Ù†Ø¬Ø§Ø­ TR (${trainer.code || ''}) [${resolvedPortalRole}]`,
           linkView: 'messages'
         });
       } catch {}
@@ -436,16 +436,16 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, currentPassword, newPassword } = req.body;
       if (!trainerId) {
-        return res.status(400).json({ success: false, error: 'معرف المدرب مطلوب' });
+        return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ Ù…Ø·Ù„ÙˆØ¨' });
       }
       const newPwd = String(newPassword || '').trim();
       if (newPwd.length < 4) {
-        return res.status(400).json({ success: false, error: 'يجب أن تتكون كلمة المرور الجديدة من 4 أحرف أو أرقام على الأقل' });
+        return res.status(400).json({ success: false, error: 'ÙŠØ¬Ø¨ Ø£Ù† ØªØªÙƒÙˆÙ† ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© Ù…Ù† 4 Ø£Ø­Ø±Ù Ø£Ùˆ Ø£Ø±Ù‚Ø§Ù… Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„' });
       }
 
       const trainer = await TrainerRepo.getById(trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: 'المدرب غير موجود' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…Ø¯Ø±Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
       }
 
       const storedHash = (trainer as any).portalPasswordHash ? String((trainer as any).portalPasswordHash).trim() : '';
@@ -457,16 +457,16 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         const okHash = storedHash && hashPassword(curPwd) === storedHash;
         const okLegacy = legacyPlain && curPwd === legacyPlain;
         if (!okHash && !okLegacy) {
-          return res.status(401).json({ success: false, error: 'كلمة المرور الحالية غير صحيحة' });
+          return res.status(401).json({ success: false, error: 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ© ØºÙŠØ± ØµØ­ÙŠØ­Ø©' });
         }
       } else {
         // First-time change: verify phone number OR accept active first-login session while rejecting keeping phone as new password
         const phoneDigits = normalizeTrainerDigits(trainer.phone || '');
         if (curPwd && phoneDigits && normalizeTrainerDigits(curPwd) !== phoneDigits) {
-          return res.status(401).json({ success: false, error: 'كلمة المرور المبدئية يجب أن تطابق رقم الهاتف المسجل' });
+          return res.status(401).json({ success: false, error: 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ù…Ø¨Ø¯Ø¦ÙŠØ© ÙŠØ¬Ø¨ Ø£Ù† ØªØ·Ø§Ø¨Ù‚ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø§Ù„Ù…Ø³Ø¬Ù„' });
         }
         if (phoneDigits && normalizeTrainerDigits(newPwd) === phoneDigits) {
-          return res.status(400).json({ success: false, error: 'لا يمكن استخدام رقم الهاتف ككلمة مرور دائمة. يرجى اختيار كلمة سر جديدة خاصة بك.' });
+          return res.status(400).json({ success: false, error: 'Ù„Ø§ ÙŠÙ…ÙƒÙ† Ø§Ø³ØªØ®Ø¯Ø§Ù… Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ ÙƒÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø¯Ø§Ø¦Ù…Ø©. ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± ÙƒÙ„Ù…Ø© Ø³Ø± Ø¬Ø¯ÙŠØ¯Ø© Ø®Ø§ØµØ© Ø¨Ùƒ.' });
         }
       }
 
@@ -482,7 +482,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         hasPassword: true,
         mustChangePassword: false,
         trainer: safeUpdated,
-        message: 'تم تعيين كلمة المرور الجديدة وتأمين حسابك بنجاح 🔐'
+        message: 'ØªÙ… ØªØ¹ÙŠÙŠÙ† ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© ÙˆØªØ£Ù…ÙŠÙ† Ø­Ø³Ø§Ø¨Ùƒ Ø¨Ù†Ø¬Ø§Ø­ ðŸ”'
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -499,7 +499,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         const tempList = listTestAccessAccounts();
         const tempAcc = tempList.accounts.find((a) => a.id === trainerId);
         if (!tempAcc || !['trainer', 'accountant'].includes(tempAcc.roleType)) {
-          return res.status(404).json({ success: false, error: 'التصريح المؤقت غير موجود أو غير مخصص لهذه البوابة.' });
+          return res.status(404).json({ success: false, error: 'Ø§Ù„ØªØµØ±ÙŠØ­ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø£Ùˆ ØºÙŠØ± Ù…Ø®ØµØµ Ù„Ù‡Ø°Ù‡ Ø§Ù„Ø¨ÙˆØ§Ø¨Ø©.' });
         }
         const safeSettings: any = { ...(db.getData().settings || {}) };
         delete safeSettings.adminPasscode;
@@ -515,8 +515,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           trainer: {
             id: tempAcc.id,
             code: tempAcc.code,
-            name: `${tempAcc.label} [بيئة تجربة مؤقتة]`,
-            title: isTempAcc ? 'محاسب (مؤقت معزول)' : 'مدرب (مؤقت معزول)',
+            name: `${tempAcc.label} [Ø¨ÙŠØ¦Ø© ØªØ¬Ø±Ø¨Ø© Ù…Ø¤Ù‚ØªØ©]`,
+            title: isTempAcc ? 'Ù…Ø­Ø§Ø³Ø¨ (Ù…Ø¤Ù‚Øª Ù…Ø¹Ø²ÙˆÙ„)' : 'Ù…Ø¯Ø±Ø¨ (Ù…Ø¤Ù‚Øª Ù…Ø¹Ø²ÙˆÙ„)',
             branchId: tempAcc.branchId,
             portalRole: isTempAcc ? 'collector' : 'trainer',
             allowedModes: isTempAcc ? ['accountant'] : ['trainer'],
@@ -551,7 +551,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         (t.email && t.email.trim().toLowerCase() === trainerId.trim().toLowerCase())
       );
 
-      // Fallback to Staff Users (Accountant / Admin) using نجاح TR
+      // Fallback to Staff Users (Accountant / Admin) using Ù†Ø¬Ø§Ø­ TR
       let isStaffBackedDual = false;
       if (!trainer) {
         const staffUsers = (db.getData()?.users || []) as any[];
@@ -563,7 +563,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             id: staff.id,
             code: String(staff.username || staff.id).toUpperCase(),
             name: staff.fullName || staff.username,
-            title: isTop ? 'إدارة (صلاحية مزدوجة)' : staff.role === 'accountant' ? 'محاسب مالي' : 'مدرب',
+            title: isTop ? 'Ø¥Ø¯Ø§Ø±Ø© (ØµÙ„Ø§Ø­ÙŠØ© Ù…Ø²Ø¯ÙˆØ¬Ø©)' : staff.role === 'accountant' ? 'Ù…Ø­Ø§Ø³Ø¨ Ù…Ø§Ù„ÙŠ' : 'Ù…Ø¯Ø±Ø¨',
             branchId: staff.branchId || 'all',
             portalRole: isTop ? 'dual' : staff.role === 'accountant' ? 'collector' : 'trainer',
             allowedPortalRoles: isTop ? ['trainer', 'collector'] : undefined,
@@ -573,7 +573,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       }
 
       if (!trainer) {
-        return res.status(404).json({ success: false, error: 'الحساب غير موجود بالنظام' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ø­Ø³Ø§Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø¨Ø§Ù„Ù†Ø¸Ø§Ù…' });
       }
 
       const [allGroups, allCourses, allPrograms, allTrainees, allAttendance, allExams, allPayments, settingsObj, allBranches, allTrainers] = await Promise.all([
@@ -772,7 +772,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             endDate: a.endDate,
             sessionTitle: a.sessionTitle || '',
             notes: a.notes || '',
-            originalTrainerName: a.originalTrainerName || 'الإدارة / المدرب الأساسي',
+            originalTrainerName: a.originalTrainerName || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© / Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ø£Ø³Ø§Ø³ÙŠ',
             allowReopenLater: a.allowReopenLater !== false,
             isFollowUpGrading
           };
@@ -784,7 +784,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       );
       const allTrainersCatalog = allTrainers.map((t: any) => ({
         id: t.id,
-        name: t.name || t.fullName || 'مدرب',
+        name: t.name || t.fullName || 'Ù…Ø¯Ø±Ø¨',
         specialty: t.specialty || t.specialization || '',
         phone: t.phone || ''
       }));
@@ -848,10 +848,10 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       const allGroups = db.getData().groups || [];
       const trainee = await TraineeRepo.getById(traineeId);
       if (!trainee) {
-        return res.status(404).json({ success: false, error: 'الطالب غير موجود' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
       }
       if (!isTraineeOwnedByTrainer(trainerId, trainee, allGroups)) {
-        return res.status(403).json({ success: false, error: 'غير مصرح للمدرب بالاطلاع على ملف طالب غير ملحق به' });
+        return res.status(403).json({ success: false, error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¨Ø§Ù„Ø§Ø·Ù„Ø§Ø¹ Ø¹Ù„Ù‰ Ù…Ù„Ù Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…Ù„Ø­Ù‚ Ø¨Ù‡' });
       }
 
       const keys = new Set<string>();
@@ -883,7 +883,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         .filter((er: any) => matchRecord(er.traineeId) || matchRecord(er.studentId) || matchRecord(er.traineeCode))
         .map((er: any) => ({
           ...er,
-          examTitle: er.examTitle || examTitleMap.get(er.examId) || 'اختبار تدريبي'
+          examTitle: er.examTitle || examTitleMap.get(er.examId) || 'Ø§Ø®ØªØ¨Ø§Ø± ØªØ¯Ø±ÙŠØ¨ÙŠ'
         }))
         .sort((a: any, b: any) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
 
@@ -917,14 +917,14 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, groupId, roomName, hallName, whatsappGroupLink, notes } = req.body;
       if (!trainerId || !groupId) {
-        return res.status(400).json({ success: false, error: 'معرف المدرب والمجموعة مطلوبان' });
+        return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØ§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ù…Ø·Ù„ÙˆØ¨Ø§Ù†' });
       }
       const group = await GroupRepo.getById(groupId);
       if (!group) {
-        return res.status(404).json({ success: false, error: 'المجموعة غير موجودة' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
       }
       if (!isGroupOwnedByTrainer(trainerId, group, db.getData().courses)) {
-        return res.status(403).json({ success: false, error: 'غير مصرح للمدرب بتعديل مجموعة لا تتبع له' });
+        return res.status(403).json({ success: false, error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¨ØªØ¹Ø¯ÙŠÙ„ Ù…Ø¬Ù…ÙˆØ¹Ø© Ù„Ø§ ØªØªØ¨Ø¹ Ù„Ù‡' });
       }
       const updates: any = {};
       if (roomName !== undefined) updates.roomName = String(roomName).trim();
@@ -944,21 +944,21 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, traineeId, targetGroupId, reason } = req.body;
       if (!trainerId || !traineeId || !targetGroupId) {
-        return res.status(400).json({ success: false, error: 'بيانات نقل الطالب غير مكتملة' });
+        return res.status(400).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ù†Ù‚Ù„ Ø§Ù„Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…ÙƒØªÙ…Ù„Ø©' });
       }
       const allGroups = db.getData().groups || [];
       const trainee = await TraineeRepo.getById(traineeId);
       if (!trainee) {
-        return res.status(404).json({ success: false, error: 'الطالب غير موجود' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
       }
       if (!isTraineeOwnedByTrainer(trainerId, trainee, allGroups)) {
-        return res.status(403).json({ success: false, error: 'غير مصرح بنقل طالب لا يتبع لك' });
+        return res.status(403).json({ success: false, error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ø¨Ù†Ù‚Ù„ Ø·Ø§Ù„Ø¨ Ù„Ø§ ÙŠØªØ¨Ø¹ Ù„Ùƒ' });
       }
       const targetGroup = await GroupRepo.getById(targetGroupId);
       if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, db.getData().courses)) {
-        return res.status(403).json({ success: false, error: 'المجموعة المستهدفة لا تتبع للمدرب الحالي' });
+        return res.status(403).json({ success: false, error: 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù…Ø³ØªÙ‡Ø¯ÙØ© Ù„Ø§ ØªØªØ¨Ø¹ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ø­Ø§Ù„ÙŠ' });
       }
-      const transferTag = `[تم النقل بواسطة المدرب إلى ${targetGroup.name}${reason ? ` (${reason})` : ''} بتاريخ ${new Date().toLocaleDateString('ar-EG')}]`;
+      const transferTag = `[ØªÙ… Ø§Ù„Ù†Ù‚Ù„ Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¥Ù„Ù‰ ${targetGroup.name}${reason ? ` (${reason})` : ''} Ø¨ØªØ§Ø±ÙŠØ® ${new Date().toLocaleDateString('ar-EG')}]`;
       const updated = await TraineeRepo.update(traineeId, {
         groupId: targetGroup.id,
         groupName: targetGroup.name,
@@ -975,16 +975,16 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, courseId, ministryAssessmentUrl } = req.body;
       if (!trainerId || !courseId) {
-        return res.status(400).json({ success: false, error: 'معرف المدرب والدورة مطلوبان' });
+        return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØ§Ù„Ø¯ÙˆØ±Ø© Ù…Ø·Ù„ÙˆØ¨Ø§Ù†' });
       }
       const course = await CourseRepo.getById(courseId);
       if (!course) {
-        return res.status(404).json({ success: false, error: 'الدورة غير موجودة' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ø¯ÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
       }
       const trainerGroups = (db.getData().groups || []).filter(g => isGroupOwnedByTrainer(trainerId, g));
       const teachesCourse = course.trainerId === trainerId || trainerGroups.some(g => g.courseId === courseId);
       if (!teachesCourse) {
-        return res.status(403).json({ success: false, error: 'غير مصرح للمدرب بتعديل دورة غير مسندة له' });
+        return res.status(403).json({ success: false, error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¨ØªØ¹Ø¯ÙŠÙ„ Ø¯ÙˆØ±Ø© ØºÙŠØ± Ù…Ø³Ù†Ø¯Ø© Ù„Ù‡' });
       }
       const updated = await CourseRepo.update(courseId, {
         ministryAssessmentUrl: String(ministryAssessmentUrl || '').trim()
@@ -1001,11 +1001,11 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, name, phone, email, portalPassword } = req.body;
       if (!trainerId) {
-        return res.status(400).json({ success: false, error: 'معرف المدرب مطلوب' });
+        return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ Ù…Ø·Ù„ÙˆØ¨' });
       }
       const trainer = await TrainerRepo.getById(trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: 'المدرب غير موجود' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…Ø¯Ø±Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
       }
       const updates: Partial<any> = {};
       if (name) updates.name = name;
@@ -1029,13 +1029,13 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, groupId, date, records } = req.body;
       if (!groupId || !date || !Array.isArray(records)) {
-        return res.status(400).json({ success: false, error: 'بيانات الحضور غير مكتملة' });
+        return res.status(400).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø­Ø¶ÙˆØ± ØºÙŠØ± Ù…ÙƒØªÙ…Ù„Ø©' });
       }
 
       const data = db.getData();
       const targetGroup = (data.groups || []).find(g => g.id === groupId);
       if (trainerId && targetGroup && !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
-        return res.status(403).json({ success: false, error: 'غير مصرح بتسجيل حضور مجموعة أخرى' });
+        return res.status(403).json({ success: false, error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ø¨ØªØ³Ø¬ÙŠÙ„ Ø­Ø¶ÙˆØ± Ù…Ø¬Ù…ÙˆØ¹Ø© Ø£Ø®Ø±Ù‰' });
       }
 
       if (!Array.isArray(data.attendance)) data.attendance = [];
@@ -1065,8 +1065,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         data.notifications.unshift({
           id: 'notif-tr-att-' + Date.now(),
           type: 'attendance' as any,
-          title: `📋 تسجيل حضور مجموعة (${targetGroup?.name || groupId})`,
-          message: `قام المدرب ${actingTrainer?.name || 'المدرب'} بتسجيل حضور وغياب ${savedRecords.length} طالب لتاريخ ${date}.`,
+          title: `ðŸ“‹ ØªØ³Ø¬ÙŠÙ„ Ø­Ø¶ÙˆØ± Ù…Ø¬Ù…ÙˆØ¹Ø© (${targetGroup?.name || groupId})`,
+          message: `Ù‚Ø§Ù… Ø§Ù„Ù…Ø¯Ø±Ø¨ ${actingTrainer?.name || 'Ø§Ù„Ù…Ø¯Ø±Ø¨'} Ø¨ØªØ³Ø¬ÙŠÙ„ Ø­Ø¶ÙˆØ± ÙˆØºÙŠØ§Ø¨ ${savedRecords.length} Ø·Ø§Ù„Ø¨ Ù„ØªØ§Ø±ÙŠØ® ${date}.`,
           linkView: 'groups',
           branchId: targetGroup?.branchId || actingTrainer?.branchId || 'branch-1',
           createdAt: new Date().toISOString(),
@@ -1098,7 +1098,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
 
       const sub = data.homeworkSubmissions.find((s: any) => s.id === submissionId);
       if (!sub) {
-        return res.status(404).json({ success: false, error: 'تسليم الواجب غير موجود بالنظام' });
+        return res.status(404).json({ success: false, error: 'ØªØ³Ù„ÙŠÙ… Ø§Ù„ÙˆØ§Ø¬Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø¨Ø§Ù„Ù†Ø¸Ø§Ù…' });
       }
 
       const trainee = (data.trainees || []).find((t: any) =>
@@ -1107,7 +1107,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         (t.code && sub.traineeCode && String(t.code).trim() === String(sub.traineeCode).trim())
       );
       if (trainerId && trainee && !isTraineeOwnedByTrainer(trainerId, trainee, data.groups)) {
-        return res.status(403).json({ success: false, error: 'غير مصرح بتقييم واجب طالب غير ملحق بك' });
+        return res.status(403).json({ success: false, error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ø¨ØªÙ‚ÙŠÙŠÙ… ÙˆØ§Ø¬Ø¨ Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…Ù„Ø­Ù‚ Ø¨Ùƒ' });
       }
 
       if (grade !== undefined && grade !== null && grade !== '') {
@@ -1134,9 +1134,9 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         sub.pointsAwarded = (sub.pointsAwarded || 0) + pts;
         const tid = sub.traineeId || sub.studentId || sub.traineeCode;
         if (tid) {
-          await awardTraineePoints(tid, pts, `🌟 نقاط تميز إضافية معتمدة من المدرب للواجب: (${sub.taskTitle || 'الواجب المباشر'})`, {
+          await awardTraineePoints(tid, pts, `ðŸŒŸ Ù†Ù‚Ø§Ø· ØªÙ…ÙŠØ² Ø¥Ø¶Ø§ÙÙŠØ© Ù…Ø¹ØªÙ…Ø¯Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨ Ù„Ù„ÙˆØ§Ø¬Ø¨: (${sub.taskTitle || 'Ø§Ù„ÙˆØ§Ø¬Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±'})`, {
             addedByUserId: trainerId || 'trainer',
-            addedByUserName: 'المدرب المشرف'
+            addedByUserName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø´Ø±Ù'
           });
         }
       }
@@ -1145,8 +1145,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       data.notifications.unshift({
         id: 'notif-tr-rev-' + Date.now(),
         type: 'system',
-        title: `✨ تم مراجعة واجب المتدرب: ${sub.traineeName || sub.studentName || trainee?.fullName || 'طالب'}`,
-        message: `قام المدرب بمراجعة واعتماد التقييم بدرجة ${sub.grade}/${sub.maxGrade || 100} وإضافة النقاط لسجله الأكاديمي.`,
+        title: `âœ¨ ØªÙ… Ù…Ø±Ø§Ø¬Ø¹Ø© ÙˆØ§Ø¬Ø¨ Ø§Ù„Ù…ØªØ¯Ø±Ø¨: ${sub.traineeName || sub.studentName || trainee?.fullName || 'Ø·Ø§Ù„Ø¨'}`,
+        message: `Ù‚Ø§Ù… Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¨Ù…Ø±Ø§Ø¬Ø¹Ø© ÙˆØ§Ø¹ØªÙ…Ø§Ø¯ Ø§Ù„ØªÙ‚ÙŠÙŠÙ… Ø¨Ø¯Ø±Ø¬Ø© ${sub.grade}/${sub.maxGrade || 100} ÙˆØ¥Ø¶Ø§ÙØ© Ø§Ù„Ù†Ù‚Ø§Ø· Ù„Ø³Ø¬Ù„Ù‡ Ø§Ù„Ø£ÙƒØ§Ø¯ÙŠÙ…ÙŠ.`,
         linkView: 'homeworks',
         branchId: trainee?.branchId || 'branch-1',
         createdAt: new Date().toISOString(),
@@ -1156,7 +1156,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
 
       await db.saveLocalOnly();
       await db.markCollectionsDirty(['homeworkSubmissions', 'notifications'], true);
-      res.json({ success: true, submission: sub, message: 'تم حفظ اعتماد الواجب ورصد النقاط والتقارير بنجاح' });
+      res.json({ success: true, submission: sub, message: 'ØªÙ… Ø­ÙØ¸ Ø§Ø¹ØªÙ…Ø§Ø¯ Ø§Ù„ÙˆØ§Ø¬Ø¨ ÙˆØ±ØµØ¯ Ø§Ù„Ù†Ù‚Ø§Ø· ÙˆØ§Ù„ØªÙ‚Ø§Ø±ÙŠØ± Ø¨Ù†Ø¬Ø§Ø­' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -1167,7 +1167,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, photoUrl } = req.body;
       if (!trainerId || !photoUrl) {
-        return res.status(400).json({ success: false, error: 'الصورة ومعرف المدرب مطلوبان' });
+        return res.status(400).json({ success: false, error: 'Ø§Ù„ØµÙˆØ±Ø© ÙˆÙ…Ø¹Ø±Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ Ù…Ø·Ù„ÙˆØ¨Ø§Ù†' });
       }
       const extracted = extractBase64ToMediaDetailed(photoUrl, 512);
       const resolvedPhotoUrl = extracted.url || String(photoUrl).trim();
@@ -1206,21 +1206,21 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       if (!trainerId || !fullName || !String(fullName).trim() || !groupId) {
         return res.status(400).json({
           success: false,
-          error: 'يرجى إدخال اسم الطالب بالكامل واختيار المجموعة المخصصة'
+          error: 'ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨ Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ ÙˆØ§Ø®ØªÙŠØ§Ø± Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù…Ø®ØµØµØ©'
         });
       }
 
       const data = db.getData();
       const trainer = (data.trainers || []).find((t: any) => t.id === trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: 'بيانات المدرب غير موجودة' });
+        return res.status(404).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¯Ø±Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
       }
 
       const targetGroup = (data.groups || []).find((g: any) => g.id === groupId);
       if (!targetGroup || !isGroupOwnedByTrainer(trainer.id, targetGroup, data.courses)) {
         return res.status(403).json({
           success: false,
-          error: 'لا يمكنك إضافة طلاب إلا داخل المجموعات المخصصة لك فقط'
+          error: 'Ù„Ø§ ÙŠÙ…ÙƒÙ†Ùƒ Ø¥Ø¶Ø§ÙØ© Ø·Ù„Ø§Ø¨ Ø¥Ù„Ø§ Ø¯Ø§Ø®Ù„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø§Ù„Ù…Ø®ØµØµØ© Ù„Ùƒ ÙÙ‚Ø·'
         });
       }
 
@@ -1239,7 +1239,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       if (duplicate) {
         return res.status(409).json({
           success: false,
-          error: `الطالب "${cleanName}" مسجل بالفعل في هذه المجموعة بكود (${duplicate.code || '-'})`
+          error: `Ø§Ù„Ø·Ø§Ù„Ø¨ "${cleanName}" Ù…Ø³Ø¬Ù„ Ø¨Ø§Ù„ÙØ¹Ù„ ÙÙŠ Ù‡Ø°Ù‡ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø¨ÙƒÙˆØ¯ (${duplicate.code || '-'})`
         });
       }
 
@@ -1307,8 +1307,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       data.notifications.unshift({
         id: 'notif-tr-add-st-' + Date.now(),
         type: 'system',
-        title: `👤 أضاف المدرب ${trainer.name} طالباً جديداً`,
-        message: `تم تسجيل الطالب "${cleanName}" بكود (${generatedCode}) في مجموعة "${targetGroup.name}" وتثبيته ضمن طلاب المدرب.`,
+        title: `ðŸ‘¤ Ø£Ø¶Ø§Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ ${trainer.name} Ø·Ø§Ù„Ø¨Ø§Ù‹ Ø¬Ø¯ÙŠØ¯Ø§Ù‹`,
+        message: `ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø·Ø§Ù„Ø¨ "${cleanName}" Ø¨ÙƒÙˆØ¯ (${generatedCode}) ÙÙŠ Ù…Ø¬Ù…ÙˆØ¹Ø© "${targetGroup.name}" ÙˆØªØ«Ø¨ÙŠØªÙ‡ Ø¶Ù…Ù† Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…Ø¯Ø±Ø¨.`,
         linkView: 'trainees',
         branchId: effectiveBranchId,
         createdAt: nowIso,
@@ -1323,7 +1323,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         success: true,
         trainee: sanitizeTraineeDTO(newTrainee, 'trainer'),
         code: generatedCode,
-        message: `تم تسجيل الطالب "${cleanName}" وإصدار كوده (${generatedCode}) بنجاح!`
+        message: `ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø·Ø§Ù„Ø¨ "${cleanName}" ÙˆØ¥ØµØ¯Ø§Ø± ÙƒÙˆØ¯Ù‡ (${generatedCode}) Ø¨Ù†Ø¬Ø§Ø­!`
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -1348,19 +1348,19 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       } = req.body || {};
 
       if (!trainerId || !courseId) {
-        return res.status(400).json({ success: false, error: 'يرجى تحديد المدرب والدورة التدريبية' });
+        return res.status(400).json({ success: false, error: 'ÙŠØ±Ø¬Ù‰ ØªØ­Ø¯ÙŠØ¯ Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØ§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©' });
       }
 
       const data = db.getData();
       const trainer = (data.trainers || []).find((t: any) => t.id === trainerId);
       if (!trainer) {
-        return res.status(404).json({ success: false, error: 'بيانات المدرب غير موجودة' });
+        return res.status(404).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¯Ø±Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
       }
 
       const allCourses = data.courses || [];
       let targetCourse = allCourses.find((c: any) => c.id === courseId || c.code === courseId);
       if (!targetCourse) {
-        return res.status(404).json({ success: false, error: 'الدورة التدريبية غير موجودة' });
+        return res.status(404).json({ success: false, error: 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
       }
 
       const requestedTrack: CurriculumTrack = track === 'arabic' ? 'arabic' : 'languages';
@@ -1383,11 +1383,11 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             id: newCourseId,
             name: expectedArabicCode,
             code: expectedArabicCode,
-            category: targetCourse.category || 'مادة الكمبيوتر',
+            category: targetCourse.category || 'Ù…Ø§Ø¯Ø© Ø§Ù„ÙƒÙ…Ø¨ÙŠÙˆØªØ±',
             grade: targetCourse.grade || '',
             programId: (targetCourse as any).programId || '',
             track: 'arabic',
-            description: `${targetCourse.grade || targetCourse.name} — المنهج العربي`,
+            description: `${targetCourse.grade || targetCourse.name} â€” Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ø¹Ø±Ø¨ÙŠ`,
             hoursCount: targetCourse.hoursCount || 30,
             lecturesCount: targetCourse.lecturesCount || 10,
             feeAmount: targetCourse.feeAmount || 0,
@@ -1423,10 +1423,10 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         ? scheduleDays
         : Array.isArray(days) && days.length > 0
         ? days
-        : ['السبت', 'الثلاثاء'];
+        : ['Ø§Ù„Ø³Ø¨Øª', 'Ø§Ù„Ø«Ù„Ø§Ø«Ø§Ø¡'];
       const cleanStart = String(startTime || '16:00').trim();
       const cleanEnd = String(endTime || '18:00').trim();
-      const maxCap = branchObj?.name?.includes('النجاح') ? 11 : 12;
+      const maxCap = branchObj?.name?.includes('Ø§Ù„Ù†Ø¬Ø§Ø­') ? 11 : 12;
 
       const newGroupId = 'grp-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5);
       const nowIso = new Date().toISOString();
@@ -1447,12 +1447,12 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         scheduleDays: cleanDays,
         startTime: cleanStart,
         endTime: cleanEnd,
-        roomName: String(roomName || (branchObj?.name?.includes('بدر') ? 'معمل بدر' : 'معمل النجاح')).trim(),
-        hallName: String(roomName || (branchObj?.name?.includes('بدر') ? 'معمل بدر' : 'معمل النجاح')).trim(),
+        roomName: String(roomName || (branchObj?.name?.includes('Ø¨Ø¯Ø±') ? 'Ù…Ø¹Ù…Ù„ Ø¨Ø¯Ø±' : 'Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­')).trim(),
+        hallName: String(roomName || (branchObj?.name?.includes('Ø¨Ø¯Ø±') ? 'Ù…Ø¹Ù…Ù„ Ø¨Ø¯Ø±' : 'Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­')).trim(),
         maxCapacity: maxCap,
         maxStudents: maxCap,
         whatsappGroupLink: String(whatsappGroupLink || '').trim(),
-        notes: notes ? String(notes).trim() : `تم فتح المجموعة بواسطة المدرب ${trainer.name}`,
+        notes: notes ? String(notes).trim() : `ØªÙ… ÙØªØ­ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ ${trainer.name}`,
         status: 'active',
         traineeIds: [],
         createdAt: nowIso,
@@ -1465,8 +1465,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       data.notifications.unshift({
         id: 'notif-tr-grp-' + Date.now(),
         type: 'system',
-        title: `🧩 فتح المدرب ${trainer.name} مجموعة جديدة (${coding.groupName})`,
-        message: `تم تكويد وإضافة المجموعة "${coding.groupName}" بكود (${coding.groupCode}) على دورة ${targetCourse.name} (${requestedTrack === 'arabic' ? 'منهج عربي' : 'منهج لغات'}).`,
+        title: `ðŸ§© ÙØªØ­ Ø§Ù„Ù…Ø¯Ø±Ø¨ ${trainer.name} Ù…Ø¬Ù…ÙˆØ¹Ø© Ø¬Ø¯ÙŠØ¯Ø© (${coding.groupName})`,
+        message: `ØªÙ… ØªÙƒÙˆÙŠØ¯ ÙˆØ¥Ø¶Ø§ÙØ© Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© "${coding.groupName}" Ø¨ÙƒÙˆØ¯ (${coding.groupCode}) Ø¹Ù„Ù‰ Ø¯ÙˆØ±Ø© ${targetCourse.name} (${requestedTrack === 'arabic' ? 'Ù…Ù†Ù‡Ø¬ Ø¹Ø±Ø¨ÙŠ' : 'Ù…Ù†Ù‡Ø¬ Ù„ØºØ§Øª'}).`,
         linkView: 'groups',
         branchId: effectiveBranchId,
         createdAt: nowIso,
@@ -1486,7 +1486,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         course: targetCourse,
         createdArabicCourse,
         coding,
-        message: `تم فتح وتكويد المجموعة (${coding.groupName} · ${coding.groupCode}) بنجاح!`
+        message: `ØªÙ… ÙØªØ­ ÙˆØªÙƒÙˆÙŠØ¯ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© (${coding.groupName} Â· ${coding.groupCode}) Ø¨Ù†Ø¬Ø§Ø­!`
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -1498,12 +1498,12 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
     try {
       const { trainerId, groupId, monthlyScheduleOverrides } = req.body || {};
       if (!trainerId || !groupId || !monthlyScheduleOverrides) {
-        return res.status(400).json({ success: false, error: 'بيانات الجدول أو المجموعة غير مكتملة' });
+        return res.status(400).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¬Ø¯ÙˆÙ„ Ø£Ùˆ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ØºÙŠØ± Ù…ÙƒØªÙ…Ù„Ø©' });
       }
       const data = db.getData();
       const targetGroup = (data.groups || []).find((g: any) => g.id === groupId);
       if (!targetGroup || !isGroupOwnedByTrainer(trainerId, targetGroup, data.courses)) {
-        return res.status(403).json({ success: false, error: 'غير مصرح لك بتعديل جدول هذه المجموعة' });
+        return res.status(403).json({ success: false, error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ùƒ Ø¨ØªØ¹Ø¯ÙŠÙ„ Ø¬Ø¯ÙˆÙ„ Ù‡Ø°Ù‡ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©' });
       }
       const updated = await GroupRepo.update(groupId, { monthlyScheduleOverrides });
       await db.saveLocalOnly();
@@ -1539,20 +1539,20 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         if (!trainerId || !traineeId || !Number.isFinite(payAmount) || payAmount <= 0) {
           return res.status(400).json({
             success: false,
-            error: 'بيانات الحساب والطالب والمبلغ (أكبر من صفر) مطلوبة لتسجيل التحصيل'
+            error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø­Ø³Ø§Ø¨ ÙˆØ§Ù„Ø·Ø§Ù„Ø¨ ÙˆØ§Ù„Ù…Ø¨Ù„Øº (Ø£ÙƒØ¨Ø± Ù…Ù† ØµÙØ±) Ù…Ø·Ù„ÙˆØ¨Ø© Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„ØªØ­ØµÙŠÙ„'
           });
         }
 
         const data = db.getData();
         const trainer = await TrainerRepo.getById(trainerId);
         if (!trainer) {
-          return res.status(404).json({ success: false, error: 'بيانات المدرب أو المحاسب غير موجودة' });
+          return res.status(404).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø£Ùˆ Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
         }
 
         const isCollector = (trainer as any).portalRole === 'collector';
         const trainee = await TraineeRepo.getById(traineeId);
         if (!trainee) {
-          return res.status(404).json({ success: false, error: 'بيانات الطالب غير موجودة' });
+          return res.status(404).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
         }
 
         const allGroups = await GroupRepo.getAll().catch(() => data.groups || []);
@@ -1564,13 +1564,13 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           if (branchScope !== 'all' && trainee.branchId && trainee.branchId !== branchScope) {
             return res.status(403).json({
               success: false,
-              error: 'غير مصرح للمحاسب بتحصيل اشتراك طالب من فرع خارج نطاق صلاحيته'
+              error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ù„Ù…Ø­Ø§Ø³Ø¨ Ø¨ØªØ­ØµÙŠÙ„ Ø§Ø´ØªØ±Ø§Ùƒ Ø·Ø§Ù„Ø¨ Ù…Ù† ÙØ±Ø¹ Ø®Ø§Ø±Ø¬ Ù†Ø·Ø§Ù‚ ØµÙ„Ø§Ø­ÙŠØªÙ‡'
             });
           }
         } else if (!isTraineeOwnedByTrainer(trainer.id, trainee, allGroups)) {
           return res.status(403).json({
             success: false,
-            error: 'غير مصرح للمدرب بتحصيل اشتراك من طالب غير مسجل ضمن مجموعاته'
+            error: 'ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¨ØªØ­ØµÙŠÙ„ Ø§Ø´ØªØ±Ø§Ùƒ Ù…Ù† Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…Ø³Ø¬Ù„ Ø¶Ù…Ù† Ù…Ø¬Ù…ÙˆØ¹Ø§ØªÙ‡'
           });
         }
 
@@ -1659,14 +1659,14 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           trainerName: actualTrainer?.name || (trainee as any).trainerName || '',
           trainerCode: actualTrainer?.code || (trainee as any).trainerCode || '',
           courseId: trainee.courseId || group?.courseId || '',
-          courseName: course?.name || trainee.courseName || 'دورة تدريبية',
+          courseName: course?.name || trainee.courseName || 'Ø¯ÙˆØ±Ø© ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
           branchId: trainee.branchId || group?.branchId || (trainer.branchId !== 'all' ? trainer.branchId : 'branch-1'),
           groupName: group?.name || trainee.groupName || '',
           groupId: trainee.groupId || group?.id || '',
           amount: payAmount,
           paymentMethod: cleanMethod,
           receivedByUserId: trainer.id,
-          receivedByUserName: isCollector ? `تحصيل مالي: ${trainer.name}` : `تحصيل المدرب: ${trainer.name}`,
+          receivedByUserName: isCollector ? `ØªØ­ØµÙŠÙ„ Ù…Ø§Ù„ÙŠ: ${trainer.name}` : `ØªØ­ØµÙŠÙ„ Ø§Ù„Ù…Ø¯Ø±Ø¨: ${trainer.name}`,
           collectedVia: isCollector ? 'collector_portal' : 'trainer_portal',
           collectedByTrainerId: trainer.id,
           collectedByTrainerName: trainer.name,
@@ -1684,7 +1684,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           ...(cleanWaivedAmount > 0 ? { waivedAmount: cleanWaivedAmount } : {}),
           notes: notes
             ? String(notes).trim()
-            : `تحصيل اشتراك ${currentTargetMonth} عبر ${isCollector ? 'بوابة المحاسب المالي' : 'بوابة المدرب'}`,
+            : `ØªØ­ØµÙŠÙ„ Ø§Ø´ØªØ±Ø§Ùƒ ${currentTargetMonth} Ø¹Ø¨Ø± ${isCollector ? 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ Ø§Ù„Ù…Ø§Ù„ÙŠ' : 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨'}`,
           createdAt: now.toISOString(),
           status: 'approved',
           gdriveSyncStatus: 'synced'
@@ -1733,8 +1733,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         data.notifications.unshift({
           id: 'notif-tr-pay-' + Date.now(),
           type: 'system',
-          title: `💰 ${isCollector ? 'تحصيل مالي جديد' : 'تحصيل اشتراك عبر بوابة المدرب'} (${trainer.name})`,
-          message: `قام ${isCollector ? 'المحاسب' : 'المدرب'} ${trainer.name} بتحصيل مبلغ ${payAmount} ج.م من الطالب "${trainee.fullName}" (${trainee.code || '-'}) عن ${currentTargetMonth} - إيصال رقم (${receiptNumber}).`,
+          title: `ðŸ’° ${isCollector ? 'ØªØ­ØµÙŠÙ„ Ù…Ø§Ù„ÙŠ Ø¬Ø¯ÙŠØ¯' : 'ØªØ­ØµÙŠÙ„ Ø§Ø´ØªØ±Ø§Ùƒ Ø¹Ø¨Ø± Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨'} (${trainer.name})`,
+          message: `Ù‚Ø§Ù… ${isCollector ? 'Ø§Ù„Ù…Ø­Ø§Ø³Ø¨' : 'Ø§Ù„Ù…Ø¯Ø±Ø¨'} ${trainer.name} Ø¨ØªØ­ØµÙŠÙ„ Ù…Ø¨Ù„Øº ${payAmount} Ø¬.Ù… Ù…Ù† Ø§Ù„Ø·Ø§Ù„Ø¨ "${trainee.fullName}" (${trainee.code || '-'}) Ø¹Ù† ${currentTargetMonth} - Ø¥ÙŠØµØ§Ù„ Ø±Ù‚Ù… (${receiptNumber}).`,
           linkView: 'finance',
           branchId: payment.branchId,
           createdAt: now.toISOString(),
@@ -1755,12 +1755,12 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
 
         db.logAudit({
           userId: trainer.id,
-          userName: isCollector ? `المحصل: ${trainer.name}` : `المدرب: ${trainer.name}`,
-          action: isCollector ? 'تحصيل اشتراك طالب وإصدار إيصال (حساب التحصيل)' : 'تحصيل اشتراك طالب وإصدار إيصال (بوابة المدرب)',
-          entity: 'الخزينة',
+          userName: isCollector ? `Ø§Ù„Ù…Ø­ØµÙ„: ${trainer.name}` : `Ø§Ù„Ù…Ø¯Ø±Ø¨: ${trainer.name}`,
+          action: isCollector ? 'ØªØ­ØµÙŠÙ„ Ø§Ø´ØªØ±Ø§Ùƒ Ø·Ø§Ù„Ø¨ ÙˆØ¥ØµØ¯Ø§Ø± Ø¥ÙŠØµØ§Ù„ (Ø­Ø³Ø§Ø¨ Ø§Ù„ØªØ­ØµÙŠÙ„)' : 'ØªØ­ØµÙŠÙ„ Ø§Ø´ØªØ±Ø§Ùƒ Ø·Ø§Ù„Ø¨ ÙˆØ¥ØµØ¯Ø§Ø± Ø¥ÙŠØµØ§Ù„ (Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨)',
+          entity: 'Ø§Ù„Ø®Ø²ÙŠÙ†Ø©',
           entityId: payment.id,
           branchId: payment.branchId,
-          details: `حصل ${trainer.name} مبلغ ${payAmount} ج.م من الطالب ${trainee.fullName} (${trainee.code}) عن ${currentTargetMonth} بسند ${receiptNumber}`
+          details: `Ø­ØµÙ„ ${trainer.name} Ù…Ø¨Ù„Øº ${payAmount} Ø¬.Ù… Ù…Ù† Ø§Ù„Ø·Ø§Ù„Ø¨ ${trainee.fullName} (${trainee.code}) Ø¹Ù† ${currentTargetMonth} Ø¨Ø³Ù†Ø¯ ${receiptNumber}`
         });
 
         res.json({
@@ -1770,7 +1770,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             ...sanitizeTraineeDTO(updatedTrainee || { ...trainee, ...traineeUpdates }, isCollector ? 'collector' : 'trainer'),
             ...buildTrainerFeeSnapshot(updatedTrainee || { ...trainee, ...traineeUpdates }, allCourses, allGroups, studentAllPayments)
           },
-          message: `تم تسجيل تحصيل ${payAmount} ج.م عن (${currentTargetMonth}) وإصدار الإيصال رقم (${receiptNumber}) بنجاح ✅`
+          message: `ØªÙ… ØªØ³Ø¬ÙŠÙ„ ØªØ­ØµÙŠÙ„ ${payAmount} Ø¬.Ù… Ø¹Ù† (${currentTargetMonth}) ÙˆØ¥ØµØ¯Ø§Ø± Ø§Ù„Ø¥ÙŠØµØ§Ù„ Ø±Ù‚Ù… (${receiptNumber}) Ø¨Ù†Ø¬Ø§Ø­ âœ…`
         });
       } catch (err: any) {
         res.status(500).json({ success: false, error: err.message });
@@ -1803,7 +1803,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           }
         }
         if (!trainer) {
-          return res.status(404).json({ success: false, error: 'الحساب غير موجود' });
+          return res.status(404).json({ success: false, error: 'Ø§Ù„Ø­Ø³Ø§Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
         }
 
         const authUser = (req as AuthenticatedRequest).user;
@@ -1818,7 +1818,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         if (requestedScope === 'all' && !isCollector) {
           return res.status(403).json({
             success: false,
-            error: '403 Forbidden: عرض التحصيل العام للفرع مقتصر على المحاسب أو الإدارة فقط.'
+            error: '403 Forbidden: Ø¹Ø±Ø¶ Ø§Ù„ØªØ­ØµÙŠÙ„ Ø§Ù„Ø¹Ø§Ù… Ù„Ù„ÙØ±Ø¹ Ù…Ù‚ØªØµØ± Ø¹Ù„Ù‰ Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ Ø£Ùˆ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙÙ‚Ø·.'
           });
         }
         const scopeMode = isCollector ? requestedScope : 'mine';
@@ -1923,7 +1923,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           const gKey = p.groupId || 'general';
           if (!byGroupMap[gKey]) {
             byGroupMap[gKey] = {
-              groupName: p.groupName || 'تحصيلات عامة',
+              groupName: p.groupName || 'ØªØ­ØµÙŠÙ„Ø§Øª Ø¹Ø§Ù…Ø©',
               count: 0,
               total: 0
             };
@@ -1944,8 +1944,8 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
             if (!byTrainerMap[unKey]) {
               byTrainerMap[unKey] = {
                 trainerId: unKey,
-                trainerName: p.trainerName || 'إيراد مباشر للمركز',
-                trainerCode: p.trainerCode || '—',
+                trainerName: p.trainerName || 'Ø¥ÙŠØ±Ø§Ø¯ Ù…Ø¨Ø§Ø´Ø± Ù„Ù„Ù…Ø±ÙƒØ²',
+                trainerCode: p.trainerCode || 'â€”',
                 percentage: 0,
                 collectedTotal: 0,
                 trainerShare: 0,
@@ -1966,7 +1966,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
                 byTrainerMap[share.trainerId] = {
                   trainerId: share.trainerId,
                   trainerName: share.trainerName,
-                  trainerCode: share.trainerCode || resolvedTr?.code || '—',
+                  trainerCode: share.trainerCode || resolvedTr?.code || 'â€”',
                   percentage: share.pct,
                   collectedTotal: 0,
                   trainerShare: 0,
@@ -2020,7 +2020,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
       try {
         const { trainerId, message } = req.body || {};
         if (!trainerId || !String(message || '').trim()) {
-          return res.status(400).json({ success: false, error: 'نص الرسالة ومعرف المدرب مطلوبان' });
+          return res.status(400).json({ success: false, error: 'Ù†Øµ Ø§Ù„Ø±Ø³Ø§Ù„Ø© ÙˆÙ…Ø¹Ø±Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ Ù…Ø·Ù„ÙˆØ¨Ø§Ù†' });
         }
         const data = db.getData();
         if (!Array.isArray(data.portalMessages)) data.portalMessages = [];
@@ -2030,12 +2030,12 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           id: 'msg-tr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
           traineeId: '',
           trainerId: trainer?.id || trainerId,
-          trainerName: trainer?.name || 'مدرب',
+          trainerName: trainer?.name || 'Ù…Ø¯Ø±Ø¨',
           recipientId: 'admin',
           recipientType: 'admin',
           portalSource: 'trainer',
           senderRole: 'trainer',
-          senderName: trainer?.name || 'مدرب',
+          senderName: trainer?.name || 'Ù…Ø¯Ø±Ø¨',
           message: String(message).trim(),
           messageType: 'message',
           read: false,
@@ -2048,7 +2048,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         const notif = {
           id: 'notif-trmsg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
           type: 'message',
-          title: `👨‍🏫 رسالة من المدرب: ${newMsg.trainerName}`,
+          title: `ðŸ‘¨â€ðŸ« Ø±Ø³Ø§Ù„Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨: ${newMsg.trainerName}`,
           message: newMsg.message.slice(0, 120),
           linkView: 'messages',
           createdAt: nowIso,
@@ -2068,7 +2068,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           actorId: newMsg.trainerId,
           actorName: newMsg.trainerName,
           actorCode: trainer?.code,
-          detail: `رسالة إلى الإدارة: ${newMsg.message.slice(0, 80)}`,
+          detail: `Ø±Ø³Ø§Ù„Ø© Ø¥Ù„Ù‰ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©: ${newMsg.message.slice(0, 80)}`,
           linkView: 'messages'
         });
 
@@ -2080,7 +2080,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
   );
 
   // ==========================================
-  // Substitute / Backup Trainer Assignments (مدرب احتياطي / بديل)
+  // Substitute / Backup Trainer Assignments (Ù…Ø¯Ø±Ø¨ Ø§Ø­ØªÙŠØ§Ø·ÙŠ / Ø¨Ø¯ÙŠÙ„)
   // Full academic permissions for 1 session, full day, or date range + optional follow-up grading access
   // ==========================================
   router.get(
@@ -2127,7 +2127,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         if (!substituteTrainerId || !Array.isArray(groupIds) || groupIds.length === 0) {
           return res.status(400).json({
             success: false,
-            error: 'يرجى اختيار المدرب الاحتياطي وتحديد مجموعة واحدة على الأقل'
+            error: 'ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠ ÙˆØªØ­Ø¯ÙŠØ¯ Ù…Ø¬Ù…ÙˆØ¹Ø© ÙˆØ§Ø­Ø¯Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„'
           });
         }
 
@@ -2148,14 +2148,14 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           if (unauthorized) {
             return res.status(403).json({
               success: false,
-              error: 'يمكنك فقط تكليف مدرب بديل للمجموعات المسندة إليك'
+              error: 'ÙŠÙ…ÙƒÙ†Ùƒ ÙÙ‚Ø· ØªÙƒÙ„ÙŠÙ Ù…Ø¯Ø±Ø¨ Ø¨Ø¯ÙŠÙ„ Ù„Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø§Ù„Ù…Ø³Ù†Ø¯Ø© Ø¥Ù„ÙŠÙƒ'
             });
           }
         }
 
         const subTrainer = allTrainers.find((t: any) => t.id === substituteTrainerId);
         if (!subTrainer) {
-          return res.status(404).json({ success: false, error: 'المدرب البديل غير موجود' });
+          return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ø¨Ø¯ÙŠÙ„ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
         }
         const resolvedOriginalId = String(originalTrainerId || (!isStaff ? actingTrainerId : '') || '').trim();
         const origTrainer = resolvedOriginalId
@@ -2170,9 +2170,9 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         const newAssignment: SubstituteAssignmentRecord = {
           id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           substituteTrainerId: subTrainer.id,
-          substituteTrainerName: subTrainer.name || subTrainer.fullName || 'مدرب',
+          substituteTrainerName: subTrainer.name || subTrainer.fullName || 'Ù…Ø¯Ø±Ø¨',
           originalTrainerId: resolvedOriginalId || undefined,
-          originalTrainerName: origTrainer?.name || origTrainer?.fullName || (isStaff ? 'إدارة المركز' : undefined),
+          originalTrainerName: origTrainer?.name || origTrainer?.fullName || (isStaff ? 'Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ²' : undefined),
           groupIds: cleanGroupIds,
           scope: safeScope,
           startDate: safeStart,
@@ -2183,7 +2183,7 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           allowReopenLater: allowReopenLater !== false,
           status: 'active',
           expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt || '')) ? String(expiresAt) : undefined,
-          createdByName: req.user?.name || origTrainer?.name || 'الإدارة',
+          createdByName: req.user?.name || origTrainer?.name || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©',
           createdAt: new Date().toISOString()
         };
 
@@ -2196,13 +2196,13 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
           const groupNames = cleanGroupIds
             .map((gid) => allGroups.find((g: any) => g.id === gid)?.name || gid)
             .slice(0, 4)
-            .join('، ');
+            .join('ØŒ ');
           if (!data.notifications) data.notifications = [];
           const notif = {
             id: `notif_sub_${Date.now()}`,
             type: 'system',
-            title: `🔄 تكليف احتياطي جديد: ${newAssignment.substituteTrainerName}`,
-            message: `تم تكليفه بتغطية (${groupNames}) من ${newAssignment.startDate}${newAssignment.endDate !== newAssignment.startDate ? ` إلى ${newAssignment.endDate}` : ''}${newAssignment.sessionTitle ? ` — ${newAssignment.sessionTitle}` : ''}`,
+            title: `ðŸ”„ ØªÙƒÙ„ÙŠÙ Ø§Ø­ØªÙŠØ§Ø·ÙŠ Ø¬Ø¯ÙŠØ¯: ${newAssignment.substituteTrainerName}`,
+            message: `ØªÙ… ØªÙƒÙ„ÙŠÙÙ‡ Ø¨ØªØºØ·ÙŠØ© (${groupNames}) Ù…Ù† ${newAssignment.startDate}${newAssignment.endDate !== newAssignment.startDate ? ` Ø¥Ù„Ù‰ ${newAssignment.endDate}` : ''}${newAssignment.sessionTitle ? ` â€” ${newAssignment.sessionTitle}` : ''}`,
             linkView: 'trainers',
             createdAt: new Date().toISOString(),
             read: false,
@@ -2229,13 +2229,13 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         const list = getSubstituteList();
         const idx = list.findIndex((a) => a.id === id);
         if (idx === -1) {
-          return res.status(404).json({ success: false, error: 'التكليف غير موجود' });
+          return res.status(404).json({ success: false, error: 'Ø§Ù„ØªÙƒÙ„ÙŠÙ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
         }
         const existing = list[idx];
         const role = req.user?.role || '';
         const isStaff = ['super_admin', 'admin', 'branch_manager', 'admin_staff'].includes(role);
         if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
-          return res.status(403).json({ success: false, error: 'ليس لديك صلاحية تعديل هذا التكليف' });
+          return res.status(403).json({ success: false, error: 'Ù„ÙŠØ³ Ù„Ø¯ÙŠÙƒ ØµÙ„Ø§Ø­ÙŠØ© ØªØ¹Ø¯ÙŠÙ„ Ù‡Ø°Ø§ Ø§Ù„ØªÙƒÙ„ÙŠÙ' });
         }
 
         const { status, allowReopenLater, endDate, expiresAt, notes, sessionTitle } = req.body || {};
@@ -2267,12 +2267,12 @@ export function createTrainerPortalRouter(deps: TrainerPortalRouterDeps): expres
         const list = getSubstituteList();
         const existing = list.find((a) => a.id === id);
         if (!existing) {
-          return res.status(404).json({ success: false, error: 'التكليف غير موجود' });
+          return res.status(404).json({ success: false, error: 'Ø§Ù„ØªÙƒÙ„ÙŠÙ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
         }
         const role = req.user?.role || '';
         const isStaff = ['super_admin', 'admin', 'branch_manager', 'admin_staff'].includes(role);
         if (!isStaff && existing.originalTrainerId !== req.user?.trainerId) {
-          return res.status(403).json({ success: false, error: 'ليس لديك صلاحية حذف هذا التكليف' });
+          return res.status(403).json({ success: false, error: 'Ù„ÙŠØ³ Ù„Ø¯ÙŠÙƒ ØµÙ„Ø§Ø­ÙŠØ© Ø­Ø°Ù Ù‡Ø°Ø§ Ø§Ù„ØªÙƒÙ„ÙŠÙ' });
         }
         const nextList = list.filter((a) => a.id !== id);
         await saveSubstituteList(nextList);

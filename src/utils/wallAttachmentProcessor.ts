@@ -1,4 +1,4 @@
-// Heavy PDF/PPT engines (pdfjs-dist, jszip) are dynamically imported only when processing a file.
+﻿// Heavy PDF/PPT engines (pdfjs-dist, jszip) are dynamically imported only when processing a file.
 
 export type WallMediaKind = 'image' | 'video' | 'pdf' | 'ppt';
 
@@ -44,7 +44,7 @@ export function classifyWallFile(file: File | null | undefined): WallMediaKind |
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذر قراءة الملف المحدد'));
+    reader.onerror = () => reject(new Error('ØªØ¹Ø°Ø± Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„Ù…Ù„Ù Ø§Ù„Ù…Ø­Ø¯Ø¯'));
     reader.onload = () => resolve(String(reader.result || ''));
     reader.readAsDataURL(file);
   });
@@ -98,11 +98,11 @@ export function canvasToCompactDataUrl(
 export function compressWallImageFile(file: File, maxDim = 1080, maxChars = 185_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+    reader.onerror = () => reject(new Error('ØªØ¹Ø°Ø± Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„ØµÙˆØ±Ø©'));
     reader.onload = () => {
       const src = String(reader.result || '');
       const img = new Image();
-      img.onerror = () => reject(new Error('ملف الصورة غير صالح'));
+      img.onerror = () => reject(new Error('Ù…Ù„Ù Ø§Ù„ØµÙˆØ±Ø© ØºÙŠØ± ØµØ§Ù„Ø­'));
       img.onload = () => {
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
@@ -114,7 +114,7 @@ export function compressWallImageFile(file: File, maxDim = 1080, maxChars = 185_
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return reject(new Error('تعذر ضغط الصورة'));
+        if (!ctx) return reject(new Error('ØªØ¹Ø°Ø± Ø¶ØºØ· Ø§Ù„ØµÙˆØ±Ø©'));
         ctx.drawImage(img, 0, 0, width, height);
         resolve(canvasToCompactDataUrl(canvas, 0.74, maxChars));
       };
@@ -255,7 +255,7 @@ export async function compressWallVideo(
         if (video.paused || video.ended) return;
         ctx.drawImage(video, 0, 0, targetW, targetH);
         const pct = Math.min(99, Math.round((video.currentTime / duration) * 100));
-        onStatus?.(`جاري ضغط الفيديو لتوفير المساحة (${pct}%)...`);
+        onStatus?.(`Ø¬Ø§Ø±ÙŠ Ø¶ØºØ· Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ù„ØªÙˆÙÙŠØ± Ø§Ù„Ù…Ø³Ø§Ø­Ø© (${pct}%)...`);
         rafId = requestAnimationFrame(drawLoop);
       };
 
@@ -885,7 +885,7 @@ export async function generatePptxSlidePreviews(
 ): Promise<ProcessedWallSlides> {
   const lower = (file.name || '').toLowerCase();
   if (lower.endsWith('.ppt')) {
-    const cover = renderFallbackPptCard(file.name, 'عرض تقديمي PowerPoint');
+    const cover = renderFallbackPptCard(file.name, 'Ø¹Ø±Ø¶ ØªÙ‚Ø¯ÙŠÙ…ÙŠ PowerPoint');
     return { pageCount: 1, slideImages: cover ? [cover] : [] };
   }
 
@@ -949,7 +949,7 @@ export async function generatePptxSlidePreviews(
 
     const totalSlides = slideEntries.length;
     if (totalSlides === 0) {
-      const cover = pptThumbnailDataUrl || renderFallbackPptCard(file.name, 'عرض PowerPoint');
+      const cover = pptThumbnailDataUrl || renderFallbackPptCard(file.name, 'Ø¹Ø±Ø¶ PowerPoint');
       return { pageCount: 1, slideImages: cover ? [cover] : [] };
     }
 
@@ -1173,7 +1173,7 @@ export async function generatePptxSlidePreviews(
       for (const el of elements) {
         const tag = el.localName;
 
-        // 1. Grouped shapes (<p:grpSp>) — transform children faithfully
+        // 1. Grouped shapes (<p:grpSp>) â€” transform children faithfully
         if (tag === 'grpSp') {
           const grpSpPr = firstDirectChildByLocalName(el, 'grpSpPr');
           const xfrm = firstDirectChildByLocalName(grpSpPr, 'xfrm');
@@ -1611,7 +1611,7 @@ export async function generatePptxSlidePreviews(
       }
 
       if (!paintedAnything && i === 0) {
-        slideImages.push(renderFallbackPptCard(file.name, `${totalSlides} شريحة`));
+        slideImages.push(renderFallbackPptCard(file.name, `${totalSlides} Ø´Ø±ÙŠØ­Ø©`));
       } else {
         slideImages.push(canvasToCompactDataUrl(canvas, 0.8, 175_000));
       }
@@ -1619,10 +1619,10 @@ export async function generatePptxSlidePreviews(
 
     return {
       pageCount: totalSlides,
-      slideImages: slideImages.length > 0 ? slideImages : [renderFallbackPptCard(file.name, `${totalSlides} شريحة`)]
+      slideImages: slideImages.length > 0 ? slideImages : [renderFallbackPptCard(file.name, `${totalSlides} Ø´Ø±ÙŠØ­Ø©`)]
     };
   } catch {
-    const cover = renderFallbackPptCard(file.name, 'عرض تقديمي PowerPoint');
+    const cover = renderFallbackPptCard(file.name, 'Ø¹Ø±Ø¶ ØªÙ‚Ø¯ÙŠÙ…ÙŠ PowerPoint');
     return { pageCount: 1, slideImages: cover ? [cover] : [] };
   }
 }
@@ -1664,12 +1664,12 @@ async function computeSha256Hex24(file: File): Promise<string | null> {
 
 export async function uploadWallMediaFile(file: File): Promise<UploadedWallMediaResult> {
   if (file.size > 18 * 1024 * 1024) {
-    throw new Error('حجم الملف أكبر من 18 ميجابايت — يرجى ضغط الفيديو أو الملف أولاً');
+    throw new Error('Ø­Ø¬Ù… Ø§Ù„Ù…Ù„Ù Ø£ÙƒØ¨Ø± Ù…Ù† 18 Ù…ÙŠØ¬Ø§Ø¨Ø§ÙŠØª â€” ÙŠØ±Ø¬Ù‰ Ø¶ØºØ· Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ø£Ùˆ Ø§Ù„Ù…Ù„Ù Ø£ÙˆÙ„Ø§Ù‹');
   }
   const cleanName = file.name || `upload-${Date.now()}`;
   const dataUrl = await readFileAsDataUrl(file);
 
-  // Use stateless chunked upload for files > 2.2MB (works seamlessly on both Vercel 4.5MB limit & Cloud Run up to 18MB)
+  // Use stateless chunked upload for files > 2.2MB (works seamlessly on both Cloud 4.5MB limit & Cloud Run up to 18MB)
   // If Firestore quota is temporarily full (503), fall back automatically to /api/wall/upload-media local disk storage.
   if (file.size > 2.2 * 1024 * 1024) {
     try {
@@ -1693,7 +1693,7 @@ export async function uploadWallMediaFile(file: File): Promise<UploadedWallMedia
                 });
                 const partData = await partRes.json().catch(() => null);
                 if (!partRes.ok || !partData?.success) {
-                  throw new Error(partData?.error || `تعذر رفع جزء (${partNumber}/${totalParts})`);
+                  throw new Error(partData?.error || `ØªØ¹Ø°Ø± Ø±ÙØ¹ Ø¬Ø²Ø¡ (${partNumber}/${totalParts})`);
                 }
               })
             );
@@ -1712,7 +1712,7 @@ export async function uploadWallMediaFile(file: File): Promise<UploadedWallMedia
           });
           const finData = await finRes.json().catch(() => null);
           if (!finRes.ok || !finData?.success || !finData?.url) {
-            throw new Error(finData?.error || 'تعذر تأكيد حفظ الملف في السحابة');
+            throw new Error(finData?.error || 'ØªØ¹Ø°Ø± ØªØ£ÙƒÙŠØ¯ Ø­ÙØ¸ Ø§Ù„Ù…Ù„Ù ÙÙŠ Ø§Ù„Ø³Ø­Ø§Ø¨Ø©');
           }
           return {
             url: finData.url,
@@ -1740,7 +1740,7 @@ export async function uploadWallMediaFile(file: File): Promise<UploadedWallMedia
   });
   const data = await res.json();
   if (!res.ok || !data?.success || !data?.url) {
-    throw new Error(data?.error || 'تعذر رفع الملف إلى الخادم');
+    throw new Error(data?.error || 'ØªØ¹Ø°Ø± Ø±ÙØ¹ Ø§Ù„Ù…Ù„Ù Ø¥Ù„Ù‰ Ø§Ù„Ø®Ø§Ø¯Ù…');
   }
   return {
     url: data.url,

@@ -1,4 +1,4 @@
-import QRCode from 'qrcode';
+﻿import QRCode from 'qrcode';
 import { normalizeSecretDigits } from './normalizeDigits';
 
 /**
@@ -64,8 +64,8 @@ export async function generateQrPngDataUrl(
 /**
  * Extract a clean student code from any scanned QR URL, JSON payload, or raw barcode string.
  * Supports:
- * - https://ngah.vercel.app/?view=student_portal&code=A001&action=checkin
- * - https://ngah.vercel.app/?view=smart_card&code=A001
+ * - https://ngah.Cloud.app/?view=student_portal&code=A001&action=checkin
+ * - https://ngah.Cloud.app/?view=smart_card&code=A001
  * - {"code":"A001"} or {"studentCode":"A001"}
  * - A001 / CODE:A001 / Arabic digits
  */

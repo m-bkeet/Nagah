@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+﻿import { Request, Response } from 'express';
 import { CourseRepo, GroupRepo, TraineeRepo, BranchRepo, SettingRepo, TrainerRepo } from './data';
 import { allocateNextTraineeCode } from './firestoreStorage';
 import { Trainee, Course, Group, Trainer } from '../src/types';
@@ -8,132 +8,132 @@ export function resolveGradePrefix(gradeOrCourse?: string): string {
   const clean = String(gradeOrCourse).trim();
   const lower = clean.toLowerCase();
 
-  // 1. Preparatory Grades (المرحلة الإعدادية) -> D, E, F
-  if (clean.includes('إعدادي') || clean.includes('اعدادي') || lower.includes('prep') || lower.includes('ict-p') || lower.includes('ictp') || lower.includes('p1') || lower.includes('p2') || lower.includes('p3')) {
-    if (clean.includes('أول') || clean.includes('اول') || clean.includes('1') || lower.includes('p1')) return 'D';
-    if (clean.includes('ثاني') || clean.includes('تاني') || clean.includes('2') || lower.includes('p2')) return 'E';
-    if (clean.includes('ثالث') || clean.includes('تالت') || clean.includes('3') || lower.includes('p3')) return 'F';
+  // 1. Preparatory Grades (Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠØ©) -> D, E, F
+  if (clean.includes('Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || clean.includes('Ø§Ø¹Ø¯Ø§Ø¯ÙŠ') || lower.includes('prep') || lower.includes('ict-p') || lower.includes('ictp') || lower.includes('p1') || lower.includes('p2') || lower.includes('p3')) {
+    if (clean.includes('Ø£ÙˆÙ„') || clean.includes('Ø§ÙˆÙ„') || clean.includes('1') || lower.includes('p1')) return 'D';
+    if (clean.includes('Ø«Ø§Ù†ÙŠ') || clean.includes('ØªØ§Ù†ÙŠ') || clean.includes('2') || lower.includes('p2')) return 'E';
+    if (clean.includes('Ø«Ø§Ù„Ø«') || clean.includes('ØªØ§Ù„Øª') || clean.includes('3') || lower.includes('p3')) return 'F';
     return 'D';
   }
 
-  // 2. Secondary Grades (المرحلة الثانوية) -> G, H, I
-  if (clean.includes('ثانوي') || lower.includes('sec') || lower.includes('ict-s') || lower.includes('icts') || lower.includes('s1') || lower.includes('s2') || lower.includes('s3')) {
-    if (clean.includes('أول') || clean.includes('اول') || clean.includes('1') || lower.includes('s1') || lower.includes('sec1')) return 'G';
-    if (clean.includes('ثاني') || clean.includes('تاني') || clean.includes('2') || lower.includes('s2') || lower.includes('sec2')) return 'H';
-    if (clean.includes('ثالث') || clean.includes('تالت') || clean.includes('3') || lower.includes('s3') || lower.includes('sec3')) return 'I';
+  // 2. Secondary Grades (Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø«Ø§Ù†ÙˆÙŠØ©) -> G, H, I
+  if (clean.includes('Ø«Ø§Ù†ÙˆÙŠ') || lower.includes('sec') || lower.includes('ict-s') || lower.includes('icts') || lower.includes('s1') || lower.includes('s2') || lower.includes('s3')) {
+    if (clean.includes('Ø£ÙˆÙ„') || clean.includes('Ø§ÙˆÙ„') || clean.includes('1') || lower.includes('s1') || lower.includes('sec1')) return 'G';
+    if (clean.includes('Ø«Ø§Ù†ÙŠ') || clean.includes('ØªØ§Ù†ÙŠ') || clean.includes('2') || lower.includes('s2') || lower.includes('sec2')) return 'H';
+    if (clean.includes('Ø«Ø§Ù„Ø«') || clean.includes('ØªØ§Ù„Øª') || clean.includes('3') || lower.includes('s3') || lower.includes('sec3')) return 'I';
     return 'G';
   }
 
-  // 3. Primary Grades (المرحلة الابتدائية) -> A, B, C
-  if (clean.includes('رابع') || lower.includes('ict4') || clean === '4' || clean.includes('الرابع')) return 'A';
-  if (clean.includes('خامس') || lower.includes('ict5') || clean === '5' || clean.includes('الخامس')) return 'B';
-  if (clean.includes('سادس') || lower.includes('ict6') || clean === '6' || clean.includes('السادس')) return 'C';
+  // 3. Primary Grades (Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠØ©) -> A, B, C
+  if (clean.includes('Ø±Ø§Ø¨Ø¹') || lower.includes('ict4') || clean === '4' || clean.includes('Ø§Ù„Ø±Ø§Ø¨Ø¹')) return 'A';
+  if (clean.includes('Ø®Ø§Ù…Ø³') || lower.includes('ict5') || clean === '5' || clean.includes('Ø§Ù„Ø®Ø§Ù…Ø³')) return 'B';
+  if (clean.includes('Ø³Ø§Ø¯Ø³') || lower.includes('ict6') || clean === '6' || clean.includes('Ø§Ù„Ø³Ø§Ø¯Ø³')) return 'C';
 
   return 'A';
 }
 
 export function matchCourseForRegistration(allCourses: Course[], grade: string, track: string): Course | null {
   const cleanGrade = (grade || '').trim();
-  const isLanguages = track === 'لغات' || track?.toLowerCase().includes('lang');
+  const isLanguages = track === 'Ù„ØºØ§Øª' || track?.toLowerCase().includes('lang');
 
   // 1. Grade 4 Primary
-  if (cleanGrade.includes('رابع') || cleanGrade.includes('4') || cleanGrade.includes('الرابع')) {
+  if (cleanGrade.includes('Ø±Ø§Ø¨Ø¹') || cleanGrade.includes('4') || cleanGrade.includes('Ø§Ù„Ø±Ø§Ø¨Ø¹')) {
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict4') || code.includes('ict4') || (n.includes('رابع') && !n.includes('إعدادي') && !n.includes('ثانوي'));
+      return n.includes('ict4') || code.includes('ict4') || (n.includes('Ø±Ø§Ø¨Ø¹') && !n.includes('Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') && !n.includes('Ø«Ø§Ù†ÙˆÙŠ'));
     });
     if (c) return c;
   }
 
   // 2. Grade 5 Primary
-  if (cleanGrade.includes('خامس') || cleanGrade.includes('5') || cleanGrade.includes('الخامس')) {
+  if (cleanGrade.includes('Ø®Ø§Ù…Ø³') || cleanGrade.includes('5') || cleanGrade.includes('Ø§Ù„Ø®Ø§Ù…Ø³')) {
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict5') || code.includes('ict5') || (n.includes('خامس') && !n.includes('إعدادي') && !n.includes('ثانوي'));
+      return n.includes('ict5') || code.includes('ict5') || (n.includes('Ø®Ø§Ù…Ø³') && !n.includes('Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') && !n.includes('Ø«Ø§Ù†ÙˆÙŠ'));
     });
     if (c) return c;
   }
 
   // 3. Grade 6 Primary
-  if (cleanGrade.includes('سادس') || cleanGrade.includes('6') || cleanGrade.includes('السادس')) {
+  if (cleanGrade.includes('Ø³Ø§Ø¯Ø³') || cleanGrade.includes('6') || cleanGrade.includes('Ø§Ù„Ø³Ø§Ø¯Ø³')) {
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict6') || code.includes('ict6') || (n.includes('سادس') && !n.includes('إعدادي') && !n.includes('ثانوي'));
+      return n.includes('ict6') || code.includes('ict6') || (n.includes('Ø³Ø§Ø¯Ø³') && !n.includes('Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') && !n.includes('Ø«Ø§Ù†ÙˆÙŠ'));
     });
     if (c) return c;
   }
 
   // 4. Prep 1
-  if (cleanGrade.includes('أول إعدادي') || cleanGrade.includes('اول اعدادي') || cleanGrade.includes('1 إعدادي') || cleanGrade.includes('الأول الإعدادي')) {
+  if (cleanGrade.includes('Ø£ÙˆÙ„ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('Ø§ÙˆÙ„ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('1 Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ')) {
     if (isLanguages) {
-      const langCourse = allCourses.find(c => (c.name && c.name.includes('الأول الإعدادي') && c.name.includes('لغات')) || (c.code && (c.code.toLowerCase().includes('p1-l') || c.code.toLowerCase().includes('p1_l'))));
+      const langCourse = allCourses.find(c => (c.name && c.name.includes('Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') && c.name.includes('Ù„ØºØ§Øª')) || (c.code && (c.code.toLowerCase().includes('p1-l') || c.code.toLowerCase().includes('p1_l'))));
       if (langCourse) return langCourse;
     }
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict-p1') || code.includes('ict-p1') || (n.includes('أول إعدادي') || n.includes('الأول الإعدادي') || n.includes('اول اعدادي'));
+      return n.includes('ict-p1') || code.includes('ict-p1') || (n.includes('Ø£ÙˆÙ„ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || n.includes('Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || n.includes('Ø§ÙˆÙ„ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ'));
     });
     if (c) return c;
   }
 
   // 5. Prep 2
-  if (cleanGrade.includes('ثاني إعدادي') || cleanGrade.includes('تاني اعدادي') || cleanGrade.includes('2 إعدادي') || cleanGrade.includes('الثاني الإعدادي')) {
+  if (cleanGrade.includes('Ø«Ø§Ù†ÙŠ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('ØªØ§Ù†ÙŠ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('2 Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ')) {
     if (isLanguages) {
-      const langCourse = allCourses.find(c => (c.name && c.name.includes('الثاني الإعدادي') && c.name.includes('لغات')) || (c.code && (c.code.toLowerCase().includes('p2-l') || c.code.toLowerCase().includes('p2_l'))));
+      const langCourse = allCourses.find(c => (c.name && c.name.includes('Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') && c.name.includes('Ù„ØºØ§Øª')) || (c.code && (c.code.toLowerCase().includes('p2-l') || c.code.toLowerCase().includes('p2_l'))));
       if (langCourse) return langCourse;
     }
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict-p2') || code.includes('ict-p2') || (n.includes('ثاني إعدادي') || n.includes('الثاني الإعدادي') || n.includes('تاني اعدادي'));
+      return n.includes('ict-p2') || code.includes('ict-p2') || (n.includes('Ø«Ø§Ù†ÙŠ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || n.includes('Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || n.includes('ØªØ§Ù†ÙŠ Ø§Ø¹Ø¯Ø§Ø¯ÙŠ'));
     });
     if (c) return c;
   }
 
   // 6. Prep 3
-  if (cleanGrade.includes('ثالث إعدادي') || cleanGrade.includes('تالت اعدادي') || cleanGrade.includes('3 إعدادي') || cleanGrade.includes('الثالث الإعدادي')) {
+  if (cleanGrade.includes('Ø«Ø§Ù„Ø« Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('ØªØ§Ù„Øª Ø§Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('3 Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || cleanGrade.includes('Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ')) {
     if (isLanguages) {
-      const langCourse = allCourses.find(c => (c.name && c.name.includes('الثالث الإعدادي') && c.name.includes('لغات')) || (c.code && (c.code.toLowerCase().includes('p3-l') || c.code.toLowerCase().includes('p3_l'))));
+      const langCourse = allCourses.find(c => (c.name && c.name.includes('Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') && c.name.includes('Ù„ØºØ§Øª')) || (c.code && (c.code.toLowerCase().includes('p3-l') || c.code.toLowerCase().includes('p3_l'))));
       if (langCourse) return langCourse;
     }
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict-p3') || code.includes('ict-p3') || (n.includes('ثالث إعدادي') || n.includes('الثالث الإعدادي') || n.includes('تالت اعدادي'));
+      return n.includes('ict-p3') || code.includes('ict-p3') || (n.includes('Ø«Ø§Ù„Ø« Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || n.includes('Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') || n.includes('ØªØ§Ù„Øª Ø§Ø¹Ø¯Ø§Ø¯ÙŠ'));
     });
     if (c) return c;
   }
 
   // 7. Sec 1
-  if (cleanGrade.includes('أول ثانوي') || cleanGrade.includes('اول ثانوي') || cleanGrade.includes('1 ثانوي') || cleanGrade.includes('الأول الثانوي')) {
+  if (cleanGrade.includes('Ø£ÙˆÙ„ Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('Ø§ÙˆÙ„ Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('1 Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ')) {
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict-s1') || code.includes('ict-s1') || n.includes('أول ثانوي') || n.includes('الأول الثانوي');
+      return n.includes('ict-s1') || code.includes('ict-s1') || n.includes('Ø£ÙˆÙ„ Ø«Ø§Ù†ÙˆÙŠ') || n.includes('Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ');
     });
     if (c) return c;
   }
 
   // 8. Sec 2
-  if (cleanGrade.includes('ثاني ثانوي') || cleanGrade.includes('تاني ثانوي') || cleanGrade.includes('2 ثانوي') || cleanGrade.includes('الثاني الثانوي')) {
+  if (cleanGrade.includes('Ø«Ø§Ù†ÙŠ Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('ØªØ§Ù†ÙŠ Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('2 Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ')) {
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict-s2') || code.includes('ict-s2') || n.includes('ثاني ثانوي') || n.includes('الثاني الثانوي');
+      return n.includes('ict-s2') || code.includes('ict-s2') || n.includes('Ø«Ø§Ù†ÙŠ Ø«Ø§Ù†ÙˆÙŠ') || n.includes('Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ');
     });
     if (c) return c;
   }
 
   // 9. Sec 3
-  if (cleanGrade.includes('ثالث ثانوي') || cleanGrade.includes('تالت ثانوي') || cleanGrade.includes('3 ثانوي') || cleanGrade.includes('الثالث الثانوي')) {
+  if (cleanGrade.includes('Ø«Ø§Ù„Ø« Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('ØªØ§Ù„Øª Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('3 Ø«Ø§Ù†ÙˆÙŠ') || cleanGrade.includes('Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ')) {
     const c = allCourses.find(c => {
       const n = (c.name || '').toLowerCase();
       const code = (c.code || '').toLowerCase();
-      return n.includes('ict-s3') || code.includes('ict-s3') || n.includes('ثالث ثانوي') || n.includes('الثالث الثانوي');
+      return n.includes('ict-s3') || code.includes('ict-s3') || n.includes('Ø«Ø§Ù„Ø« Ø«Ø§Ù†ÙˆÙŠ') || n.includes('Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ');
     });
     if (c) return c;
   }
@@ -146,12 +146,12 @@ export function normalizeArabicFull(str: string): string {
   if (!str) return '';
   let s = str.trim().toLowerCase();
   s = s.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
-  s = s.replace(/[أإآٱ]/g, 'ا');
-  s = s.replace(/ة/g, 'ه');
-  s = s.replace(/ى/g, 'ي');
-  s = s.replace(/[ؤئ]/g, 'ء');
-  s = s.replace(/عبد\s+/g, 'عبد');
-  s = s.replace(/ابو\s+/g, 'ابو');
+  s = s.replace(/[Ø£Ø¥Ø¢Ù±]/g, 'Ø§');
+  s = s.replace(/Ø©/g, 'Ù‡');
+  s = s.replace(/Ù‰/g, 'ÙŠ');
+  s = s.replace(/[Ø¤Ø¦]/g, 'Ø¡');
+  s = s.replace(/Ø¹Ø¨Ø¯\s+/g, 'Ø¹Ø¨Ø¯');
+  s = s.replace(/Ø§Ø¨Ùˆ\s+/g, 'Ø§Ø¨Ùˆ');
   s = s.replace(/[\s\-_.]+/g, ' ');
   return s.trim();
 }
@@ -163,13 +163,13 @@ export async function handlePublicRegister(req: Request, res: Response) {
       return res.status(403).json({
         success: false,
         registrationClosed: true,
-        error: 'عذراً، باب التسجيل الخارجي مغلق حالياً لاكتمال العدد المطلوب أو بقرار إداري. يمكنك التواصل المباشر مع إدارة المركز عبر الواتساب.'
+        error: 'Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø¨Ø§Ø¨ Ø§Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø§Ø±Ø¬ÙŠ Ù…ØºÙ„Ù‚ Ø­Ø§Ù„ÙŠØ§Ù‹ Ù„Ø§ÙƒØªÙ…Ø§Ù„ Ø§Ù„Ø¹Ø¯Ø¯ Ø§Ù„Ù…Ø·Ù„ÙˆØ¨ Ø£Ùˆ Ø¨Ù‚Ø±Ø§Ø± Ø¥Ø¯Ø§Ø±ÙŠ. ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ù„ØªÙˆØ§ØµÙ„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ù…Ø¹ Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ² Ø¹Ø¨Ø± Ø§Ù„ÙˆØ§ØªØ³Ø§Ø¨.'
       });
     }
 
     const data = req.body;
     if (!data.fullName || (!data.phone && !data.parentPhone)) {
-      return res.status(400).json({ success: false, error: 'اسم الطالب ورقم الهاتف حقول إجبارية' });
+      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØ±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø­Ù‚ÙˆÙ„ Ø¥Ø¬Ø¨Ø§Ø±ÙŠØ©' });
     }
 
     const cleanFullName = String(data.fullName).trim();
@@ -178,8 +178,8 @@ export async function handlePublicRegister(req: Request, res: Response) {
     const phoneDigits = cleanPhone.replace(/\D/g, '').slice(-10);
     const parentPhoneDigits = cleanParentPhone.replace(/\D/g, '').slice(-10);
     const branchId = data.branchId || 'branch-1';
-    const grade = String(data.grade || data.customGrade || 'الصف الرابع الابتدائي').trim();
-    const track = String(data.track || 'عربي').trim();
+    const grade = String(data.grade || data.customGrade || 'Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ').trim();
+    const track = String(data.track || 'Ø¹Ø±Ø¨ÙŠ').trim();
 
     const normInputName = normalizeArabicFull(cleanFullName);
 
@@ -223,13 +223,13 @@ export async function handlePublicRegister(req: Request, res: Response) {
       return res.json({
         success: true,
         alreadyRegistered: true,
-        message: 'تم التسجيل من قبل! أهلاً بك مجدداً في مركز النجاح للتدريب والاستشارات.',
+        message: 'ØªÙ… Ø§Ù„ØªØ³Ø¬ÙŠÙ„ Ù…Ù† Ù‚Ø¨Ù„! Ø£Ù‡Ù„Ø§Ù‹ Ø¨Ùƒ Ù…Ø¬Ø¯Ø¯Ø§Ù‹ ÙÙŠ Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª.',
         traineeCode: existingTrainee.code,
         traineeName: existingTrainee.fullName,
         grade: existingTrainee.grade || grade,
-        groupName: existingGroup?.name || 'المجموعة الأساسية',
-        courseName: existingCourse?.name || 'الدورة التدريبية',
-        branchName: existingBranch?.name || 'الفرع الرئيسي',
+        groupName: existingGroup?.name || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ©',
+        courseName: existingCourse?.name || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
+        branchName: existingBranch?.name || 'Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
         phone: existingTrainee.phone,
         parentPhone: existingTrainee.parentPhone,
         parentName: existingTrainee.parentName,
@@ -253,10 +253,10 @@ export async function handlePublicRegister(req: Request, res: Response) {
       const generatedCode = `CRS-${prefix}-${Date.now().toString().slice(-4)}`;
       const newCourse: Course = {
         id: 'crs-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-        name: `${grade}${track === 'لغات' ? ' (لغات)' : ''}`,
+        name: `${grade}${track === 'Ù„ØºØ§Øª' ? ' (Ù„ØºØ§Øª)' : ''}`,
         code: generatedCode,
         branchId: branchId,
-        category: 'المدارس',
+        category: 'Ø§Ù„Ù…Ø¯Ø§Ø±Ø³',
         hoursCount: 24,
         lecturesCount: 12,
         feeAmount: branchId === 'branch-2' ? 250 : 200,
@@ -293,14 +293,14 @@ export async function handlePublicRegister(req: Request, res: Response) {
         maxStudents: 25,
         maxCapacity: 25,
         status: 'active',
-        days: ['الجمعة'],
-        timeSlot: '04:00 م - 06:00 م'
+        days: ['Ø§Ù„Ø¬Ù…Ø¹Ø©'],
+        timeSlot: '04:00 Ù… - 06:00 Ù…'
       };
       await GroupRepo.create(newGroup.id, newGroup);
       targetGroup = newGroup;
     }
 
-    // Generate accurate, persistent, cloud-synchronized code (preventing any duplicate across Vercel serverless containers)
+    // Generate accurate, persistent, cloud-synchronized code (preventing any duplicate across Cloud serverless containers)
     const expectedPrefix = resolveGradePrefix(grade || targetCourse.name);
     const pfx = expectedPrefix.toUpperCase();
     const newCode = await allocateNextTraineeCode(pfx, allTrainees);
@@ -334,7 +334,7 @@ export async function handlePublicRegister(req: Request, res: Response) {
       points: 0,
       photoUrl: data.photoUrl || '',
       referralSource: data.source ? String(data.source).trim().slice(0, 60) : undefined,
-      notes: `[طالب حقيقي - تسجيل ذاتي عبر الرابط الخارجي${data.source ? ` | المصدر: ${String(data.source).trim().slice(0, 40)}` : ''}] - الصف: (${grade}) - المسار: (${track})`
+      notes: `[Ø·Ø§Ù„Ø¨ Ø­Ù‚ÙŠÙ‚ÙŠ - ØªØ³Ø¬ÙŠÙ„ Ø°Ø§ØªÙŠ Ø¹Ø¨Ø± Ø§Ù„Ø±Ø§Ø¨Ø· Ø§Ù„Ø®Ø§Ø±Ø¬ÙŠ${data.source ? ` | Ø§Ù„Ù…ØµØ¯Ø±: ${String(data.source).trim().slice(0, 40)}` : ''}] - Ø§Ù„ØµÙ: (${grade}) - Ø§Ù„Ù…Ø³Ø§Ø±: (${track})`
     } as any;
 
     await TraineeRepo.create(newTrainee.id, newTrainee);
@@ -360,13 +360,13 @@ export async function handlePublicTrainerRegister(req: Request, res: Response) {
       return res.status(403).json({
         success: false,
         registrationClosed: true,
-        error: 'عذراً، باب تسجيل المدربين مغلق حالياً بقرار إداري. يرجى التواصل مع إدارة المركز.'
+        error: 'Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø¨Ø§Ø¨ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† Ù…ØºÙ„Ù‚ Ø­Ø§Ù„ÙŠØ§Ù‹ Ø¨Ù‚Ø±Ø§Ø± Ø¥Ø¯Ø§Ø±ÙŠ. ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªÙˆØ§ØµÙ„ Ù…Ø¹ Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ².'
       });
     }
 
     const { name, phone, email, branchId, specialty, percentage, notes } = req.body;
     if (!name || !phone || !branchId || !specialty) {
-      return res.status(400).json({ success: false, error: 'جميع الحقول الأساسية مطلوبة' });
+      return res.status(400).json({ success: false, error: 'Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø­Ù‚ÙˆÙ„ Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ© Ù…Ø·Ù„ÙˆØ¨Ø©' });
     }
 
     const allTrainers = await TrainerRepo.getAll();
@@ -377,7 +377,7 @@ export async function handlePublicTrainerRegister(req: Request, res: Response) {
       return res.json({
         success: true,
         alreadyRegistered: true,
-        message: 'أهلاً بك! رقم هاتفك مسجل بالفعل كمدرب لدينا في النظام.',
+        message: 'Ø£Ù‡Ù„Ø§Ù‹ Ø¨Ùƒ! Ø±Ù‚Ù… Ù‡Ø§ØªÙÙƒ Ù…Ø³Ø¬Ù„ Ø¨Ø§Ù„ÙØ¹Ù„ ÙƒÙ…Ø¯Ø±Ø¨ Ù„Ø¯ÙŠÙ†Ø§ ÙÙŠ Ø§Ù„Ù†Ø¸Ø§Ù….',
         trainer: existing
       });
     }
@@ -393,7 +393,7 @@ export async function handlePublicTrainerRegister(req: Request, res: Response) {
       specialty: String(specialty).trim(),
       percentage: Number(percentage) || 50,
       centerPercentage: 100 - (Number(percentage) || 50),
-      notes: notes ? String(notes).trim() : '[تسجيل مدرب خارجي عبر الرابط الإلكتروني]',
+      notes: notes ? String(notes).trim() : '[ØªØ³Ø¬ÙŠÙ„ Ù…Ø¯Ø±Ø¨ Ø®Ø§Ø±Ø¬ÙŠ Ø¹Ø¨Ø± Ø§Ù„Ø±Ø§Ø¨Ø· Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ]',
       status: 'active'
     };
 
@@ -401,12 +401,12 @@ export async function handlePublicTrainerRegister(req: Request, res: Response) {
 
     return res.json({
       success: true,
-      message: 'تم تسجيل بيانات المدرب بنجاح!',
+      message: 'ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¨Ù†Ø¬Ø§Ø­!',
       trainer: newTrainer
     });
   } catch (err: any) {
     console.error('Trainer Registration error:', err);
-    return res.status(500).json({ success: false, error: err.message || 'خطأ في السيرفر أثناء تسجيل المدرب' });
+    return res.status(500).json({ success: false, error: err.message || 'Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø³ÙŠØ±ÙØ± Ø£Ø«Ù†Ø§Ø¡ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ù…Ø¯Ø±Ø¨' });
   }
 }
 

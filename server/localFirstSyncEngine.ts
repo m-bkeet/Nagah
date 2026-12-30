@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
@@ -56,7 +56,7 @@ export interface MediaInboxEntry {
 }
 
 const isServerlessRuntime = Boolean(
-  process.env.VERCEL ||
+  process.env.Cloud ||
   process.env.AWS_LAMBDA_FUNCTION_NAME ||
   process.env.VERCEL_ENV ||
   process.cwd().startsWith('/var/task') ||
@@ -93,7 +93,7 @@ export function resolveLabStoragePaths(): { rootDir: string; dataDir: string; me
   if (!isServerlessRuntime && process.platform === 'win32') {
     if (!cachedLabStorageRoot) {
       const eRoot = 'E:\\NagahLab';
-      if (fs.existsSync('E:\\') && !fs.existsSync('H:\\منصة\\NAGAH') && isWritableDirSafe(eRoot)) {
+      if (fs.existsSync('E:\\') && !fs.existsSync('H:\\Ù…Ù†ØµØ©\\NAGAH') && isWritableDirSafe(eRoot)) {
         cachedLabStorageRoot = eRoot;
       } else {
         cachedLabStorageRoot = '__FALLBACK__';

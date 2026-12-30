@@ -1,4 +1,4 @@
-// Zero-quota WebSocket client for instant Lab classroom sync (with automatic reconnect)
+﻿// Zero-quota WebSocket client for instant Lab classroom sync (with automatic reconnect)
 
 export type LabWsEventHandler = (data: any) => void;
 
@@ -94,7 +94,7 @@ export function connectLabWebSocket(options: {
 
   const isServerlessWsUnsupported =
     typeof window !== 'undefined' &&
-    /(^|\.)vercel\.app$/i.test(window.location.hostname || '') &&
+    /(^|\.)Cloud\.app$/i.test(window.location.hostname || '') &&
     !customLanWsBase;
 
   if (isServerlessWsUnsupported) {

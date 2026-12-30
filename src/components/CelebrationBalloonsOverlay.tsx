@@ -91,11 +91,8 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
 
   return (
     <div
-      onClick={dismissNow}
-      role="button"
-      tabIndex={0}
-      aria-label="إغلاق إشعار النقاط"
-      className="fixed inset-0 pointer-events-auto z-[9999] overflow-hidden flex flex-col items-center justify-center p-4 bg-slate-950/20 cursor-pointer"
+      aria-label="إشعار النقاط"
+      className="fixed inset-0 pointer-events-none z-[9999] overflow-hidden flex flex-col items-start sm:items-center justify-start pt-4 px-3"
     >
       {/* Floating Balloons */}
       <AnimatePresence>
@@ -128,20 +125,30 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
         ))}
       </AnimatePresence>
 
-      {/* Center Celebration Card Banner — auto-dismisses & click anywhere or X to dismiss */}
+      {/* Item 9: small lightweight bright stars toast — not a large black blocking modal */}
       {isActive && (title || pointsBadge) && (
         <motion.div
-          initial={{ scale: 0.4, opacity: 0, y: 30 }}
+          initial={{ scale: 0.85, opacity: 0, y: -16 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.8, opacity: 0, y: -20 }}
-          transition={{ type: 'spring', damping: 14 }}
+          exit={{ scale: 0.9, opacity: 0, y: -12 }}
+          transition={{ type: 'spring', damping: 18 }}
           onClick={(e) => {
             e.stopPropagation();
             dismissNow();
           }}
-          className="bg-slate-950/95 border-2 border-amber-400 p-6 rounded-3xl text-center shadow-2xl shadow-amber-500/40 max-w-md w-full relative z-10 pointer-events-auto backdrop-blur-xl cursor-pointer"
+          className="bg-amber-50/98 border-2 border-amber-400 px-3.5 py-2 rounded-2xl shadow-lg max-w-[92vw] sm:max-w-md relative z-10 pointer-events-auto flex items-center gap-2.5 text-slate-900 cursor-pointer"
           dir="rtl"
         >
+          <span className="text-xl leading-none shrink-0">⭐</span>
+          <div className="min-w-0 flex-1 text-right">
+            {pointsBadge && (
+              <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[11px] shadow-xs">
+                {pointsBadge}
+              </span>
+            )}
+            {title && <div className="text-xs sm:text-sm font-black text-slate-900 leading-snug">{title}</div>}
+            {subtitle && <div className="text-[10px] sm:text-[11px] text-amber-800 font-bold line-clamp-2">{subtitle}</div>}
+          </div>
           <button
             type="button"
             onClick={(e) => {
@@ -150,27 +157,10 @@ export const CelebrationBalloonsOverlay: React.FC<CelebrationBalloonsOverlayProp
             }}
             aria-label="إغلاق"
             title="إغلاق"
-            className="absolute top-3 left-3 w-9 h-9 rounded-full bg-white/15 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition-colors border border-white/25"
+            className="w-6 h-6 rounded-full bg-white hover:bg-rose-100 text-slate-700 hover:text-rose-700 flex items-center justify-center cursor-pointer border border-amber-200 shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-3.5 h-3.5" />
           </button>
-          <div className="text-4xl mb-2 animate-bounce">🎉 🏆 🎈</div>
-          {pointsBadge && (
-            <span className="inline-block px-4 py-1.5 rounded-full bg-amber-500 text-slate-950 font-black text-sm mb-3 shadow-lg">
-              {pointsBadge}
-            </span>
-          )}
-          {title && <h3 className="text-xl font-black text-white">{title}</h3>}
-          {subtitle && <p className="text-xs text-amber-200 mt-1 font-bold">{subtitle}</p>}
-          <div className="w-full h-1 bg-white/15 rounded-full overflow-hidden mt-3">
-            <motion.div
-              initial={{ width: '100%' }}
-              animate={{ width: '0%' }}
-              transition={{ duration: Math.max(3.5, Math.min(10, (Number(durationMs) || 5000) / 1000)), ease: 'linear' }}
-              className="h-full bg-amber-400"
-            />
-          </div>
-          <p className="text-[11px] text-slate-300 mt-2 font-bold">يُغلق تلقائياً أو اضغط × للإغلاق فوراً</p>
         </motion.div>
       )}
     </div>

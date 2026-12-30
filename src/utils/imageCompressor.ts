@@ -1,6 +1,6 @@
-/**
+﻿/**
  * High-performance client-side image compression utility
- * Prevents Vercel 413 Payload Too Large errors and speeds up AI image analysis.
+ * Prevents Cloud 413 Payload Too Large errors and speeds up AI image analysis.
  */
 
 export async function compressImage(

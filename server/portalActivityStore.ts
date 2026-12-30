@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
@@ -29,7 +29,7 @@ export interface PortalActivityEvent {
 const MAX_EVENTS = 600;
 
 const isServerlessRuntime = Boolean(
-  process.env.VERCEL ||
+  process.env.Cloud ||
   process.env.AWS_LAMBDA_FUNCTION_NAME ||
   process.env.VERCEL_ENV ||
   process.cwd().startsWith('/var/task') ||
@@ -99,7 +99,7 @@ export function recordPortalActivity(input: {
     type: input.type,
     actorRole: input.actorRole,
     actorId: String(input.actorId || ''),
-    actorName: String(input.actorName || 'مستخدم').slice(0, 80),
+    actorName: String(input.actorName || 'Ù…Ø³ØªØ®Ø¯Ù…').slice(0, 80),
     actorCode: input.actorCode ? String(input.actorCode).slice(0, 32) : undefined,
     detail: String(input.detail || '').slice(0, 220),
     timestamp: nowIso,
@@ -172,9 +172,9 @@ export function buildActivityDashboard(dbData: any) {
     .map((h) => ({
       id: h.id,
       traineeId: h.traineeId || h.studentId || '',
-      traineeName: h.traineeName || h.studentName || 'طالب',
+      traineeName: h.traineeName || h.studentName || 'Ø·Ø§Ù„Ø¨',
       traineeCode: h.traineeCode || h.studentCode || '',
-      title: h.assignmentTitle || h.title || 'واجب منزلـي',
+      title: h.assignmentTitle || h.title || 'ÙˆØ§Ø¬Ø¨ Ù…Ù†Ø²Ù„Ù€ÙŠ',
       status: h.status || 'pending',
       score: h.score,
       submittedAt: h.submittedAt || h.createdAt || ''
@@ -186,9 +186,9 @@ export function buildActivityDashboard(dbData: any) {
     .map((h) => ({
       id: h.id,
       traineeId: h.traineeId || h.studentId || '',
-      traineeName: h.traineeName || h.studentName || 'طالب',
+      traineeName: h.traineeName || h.studentName || 'Ø·Ø§Ù„Ø¨',
       traineeCode: h.traineeCode || h.studentCode || '',
-      title: h.assignmentTitle || h.title || 'واجب منزلـي',
+      title: h.assignmentTitle || h.title || 'ÙˆØ§Ø¬Ø¨ Ù…Ù†Ø²Ù„Ù€ÙŠ',
       status: h.status || 'submitted',
       score: h.score,
       submittedAt: h.submittedAt || h.createdAt || ''
@@ -220,7 +220,7 @@ export function buildActivityDashboard(dbData: any) {
         actorId: h.traineeId,
         actorName: h.traineeName,
         actorCode: h.traineeCode,
-        detail: `تسليم واجب: ${h.title}${h.score !== undefined ? ` (الدرجة: ${h.score})` : ' (بانتظار المراجعة)'}`,
+        detail: `ØªØ³Ù„ÙŠÙ… ÙˆØ§Ø¬Ø¨: ${h.title}${h.score !== undefined ? ` (Ø§Ù„Ø¯Ø±Ø¬Ø©: ${h.score})` : ' (Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø©)'}`,
         timestamp: ts,
         cairoDate: getCairoDateString(ts),
         linkView: 'homeworks'
@@ -241,9 +241,9 @@ export function buildActivityDashboard(dbData: any) {
         type: 'exam',
         actorRole: 'student',
         actorId: er.traineeId || '',
-        actorName: er.traineeName || 'طالب',
+        actorName: er.traineeName || 'Ø·Ø§Ù„Ø¨',
         actorCode: er.traineeCode,
-        detail: `أداء اختبار: ${er.examTitle || 'اختبار إلكتروني'} (الدرجة: ${er.score ?? '-'}${er.totalMarks ? `/${er.totalMarks}` : ''})`,
+        detail: `Ø£Ø¯Ø§Ø¡ Ø§Ø®ØªØ¨Ø§Ø±: ${er.examTitle || 'Ø§Ø®ØªØ¨Ø§Ø± Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ'} (Ø§Ù„Ø¯Ø±Ø¬Ø©: ${er.score ?? '-'}${er.totalMarks ? `/${er.totalMarks}` : ''})`,
         timestamp: ts,
         cairoDate: getCairoDateString(ts),
         linkView: 'exams'
@@ -258,8 +258,8 @@ export function buildActivityDashboard(dbData: any) {
       type: 'report',
       actorRole: 'admin',
       actorId: log.userId || 'admin',
-      actorName: log.userName || 'الإدارة',
-      detail: `${log.action || ''}${log.details ? ` — ${String(log.details).slice(0, 90)}` : ''}`,
+      actorName: log.userName || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©',
+      detail: `${log.action || ''}${log.details ? ` â€” ${String(log.details).slice(0, 90)}` : ''}`,
       timestamp: log.timestamp,
       cairoDate: getCairoDateString(log.timestamp)
     });
@@ -267,14 +267,14 @@ export function buildActivityDashboard(dbData: any) {
 
   timeline.sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
 
-  // Trainer unread stats for Admin ↔ Trainer messaging
+  // Trainer unread stats for Admin â†” Trainer messaging
   const trainerSummaries = trainers.map((tr) => {
     const unreadFromTrainer = portalMessages.filter(
       (m) => m && m.senderRole === 'trainer' && (m.trainerId === tr.id || m.senderId === tr.id) && !(m.read === true || m.isRead === true)
     ).length;
     return {
       id: tr.id,
-      name: tr.name || 'مدرب',
+      name: tr.name || 'Ù…Ø¯Ø±Ø¨',
       code: tr.code || '',
       phone: tr.phone || '',
       unreadCount: unreadFromTrainer

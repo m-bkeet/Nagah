@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+﻿import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -289,7 +289,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (!isTrainerScoped && ctxTrainees && ctxTrainees.length > 0) setTrainees(ctxTrainees);
   }, [isTrainerScoped, ctxTrainees]);
 
-  // Selected Group for the session — auto-matches today's current class time by default
+  // Selected Group for the session â€” auto-matches today's current class time by default
   const [selectedGroupId, setSelectedGroupId] = useState<string>(() => {
     try {
       const todayKey = new Date().toISOString().slice(0, 10);
@@ -586,7 +586,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
   // ClassPoint Bulk Award + Direct Inline Card Points + Practical Lab Step Tracking
   const [bulkAwardPointsInput, setBulkAwardPointsInput] = useState<number>(5);
-  const [bulkAwardReason, setBulkAwardReason] = useState<string>('مشاركة وتفاعل الحاضرين (ClassPoint)');
+  const [bulkAwardReason, setBulkAwardReason] = useState<string>('Ù…Ø´Ø§Ø±ÙƒØ© ÙˆØªÙØ§Ø¹Ù„ Ø§Ù„Ø­Ø§Ø¶Ø±ÙŠÙ† (ClassPoint)');
   const [inlinePointsByTrainee, setInlinePointsByTrainee] = useState<Record<string, string>>({});
   const [showPracticalLabPanel, setShowPracticalLabPanel] = useState<boolean>(false);
   const [selectedLabGradeKey, setSelectedLabGradeKey] = useState<'grade4' | 'grade5' | 'grade6' | 'prep1' | 'prep3' | 'sec2'>('grade4');
@@ -821,7 +821,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             if (!hydrationPending || incomingQ) {
               setActiveQuickQuestion((prev: any) => {
                 if (incomingQ) return incomingQ;
-                // Only clear an active question if it wasn't just created within the last 8s (guards Vercel multi-Lambda lag)
+                // Only clear an active question if it wasn't just created within the last 8s (guards Cloud multi-Lambda lag)
                 if (prev && Date.now() - Number(prev.updatedAt || prev.createdAt || 0) < 8000) return prev;
                 return null;
               });
@@ -834,7 +834,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   }
                   return incomingExt;
                 }
-                // Guard against cold Lambda flipping the RED "إيقاف البث" button back to BLUE right after broadcasting
+                // Guard against cold Lambda flipping the RED "Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ø¨Ø«" button back to BLUE right after broadcasting
                 if (prev && Date.now() - Number(prev.updatedAt || prev.startedAt || 0) < 12000) {
                   return prev;
                 }
@@ -860,7 +860,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           json.raisedHands.forEach((h: any) => {
             const code = String(h?.studentCode || '').toUpperCase();
             if (code && !lastRaisedHandCodesRef.current.has(code)) {
-              showDedupedToast(`hand:${code}`, `✋ الطالب ${h.studentName || code} رفع يده يطلب مساعدة!`, 'info', 15000);
+              showDedupedToast(`hand:${code}`, `âœ‹ Ø§Ù„Ø·Ø§Ù„Ø¨ ${h.studentName || code} Ø±ÙØ¹ ÙŠØ¯Ù‡ ÙŠØ·Ù„Ø¨ Ù…Ø³Ø§Ø¹Ø¯Ø©!`, 'info', 15000);
             }
           });
           lastRaisedHandCodesRef.current = nextCodes;
@@ -872,7 +872,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               .reverse()
               .find((m: any) => m?.fromRole === 'student' && m?.id && !prevIds.has(m.id));
             if (newStudentMsg && prev.length > 0) {
-              showDedupedToast(`msg:${newStudentMsg.id}`, `💬 ${newStudentMsg.studentName}: ${String(newStudentMsg.text || '').slice(0, 60)}`, 'info', 15000);
+              showDedupedToast(`msg:${newStudentMsg.id}`, `ðŸ’¬ ${newStudentMsg.studentName}: ${String(newStudentMsg.text || '').slice(0, 60)}`, 'info', 15000);
             }
             const byId = new Map<string, any>();
             [...prev, ...json.labMessages].forEach((m: any) => {
@@ -887,7 +887,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           json.studentScreens.forEach((s: any) => {
             const code = String(s?.studentCode || '').toUpperCase();
             if (code && !lastStudentScreenCodesRef.current.has(code)) {
-              showDedupedToast(`screen:${code}`, `🖥️ الطالب ${s.studentName || code} يشارك شاشته معك الآن!`, 'info', 15000);
+              showDedupedToast(`screen:${code}`, `ðŸ–¥ï¸ Ø§Ù„Ø·Ø§Ù„Ø¨ ${s.studentName || code} ÙŠØ´Ø§Ø±Ùƒ Ø´Ø§Ø´ØªÙ‡ Ù…Ø¹Ùƒ Ø§Ù„Ø¢Ù†!`, 'info', 15000);
             }
           });
           lastStudentScreenCodesRef.current = nextScreenCodes;
@@ -934,20 +934,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           data.forEach((h: any) => {
             const code = String(h?.studentCode || '').toUpperCase();
             if (code && !lastRaisedHandCodesRef.current.has(code)) {
-              showDedupedToast(`hand:${code}`, `✋ الطالب ${h.studentName || code} رفع يده يطلب مساعدة!`, 'info', 15000);
+              showDedupedToast(`hand:${code}`, `âœ‹ Ø§Ù„Ø·Ø§Ù„Ø¨ ${h.studentName || code} Ø±ÙØ¹ ÙŠØ¯Ù‡ ÙŠØ·Ù„Ø¨ Ù…Ø³Ø§Ø¹Ø¯Ø©!`, 'info', 15000);
             }
           });
           lastRaisedHandCodesRef.current = nextCodes;
         } else if (event === 'lab:student_message' && data?.id) {
           setLabStudentMessages((prev) => [...prev.filter((m) => m.id !== data.id), data].slice(-60));
           if (data.fromRole === 'student') {
-            showDedupedToast(`msg:${data.id}`, `💬 ${data.studentName}: ${String(data.text || '').slice(0, 60)}`, 'info', 15000);
+            showDedupedToast(`msg:${data.id}`, `ðŸ’¬ ${data.studentName}: ${String(data.text || '').slice(0, 60)}`, 'info', 15000);
           }
         } else if (event === 'lab:student_screen_frame' && data?.studentCode) {
           const code = String(data.studentCode).toUpperCase();
           if (!lastStudentScreenCodesRef.current.has(code)) {
             lastStudentScreenCodesRef.current.add(code);
-            showDedupedToast(`screen:${code}`, `🖥️ الطالب ${data.studentName || code} يشارك شاشته معك الآن!`, 'info', 15000);
+            showDedupedToast(`screen:${code}`, `ðŸ–¥ï¸ Ø§Ù„Ø·Ø§Ù„Ø¨ ${data.studentName || code} ÙŠØ´Ø§Ø±Ùƒ Ø´Ø§Ø´ØªÙ‡ Ù…Ø¹Ùƒ Ø§Ù„Ø¢Ù†!`, 'info', 15000);
           }
           setLabStudentScreens((prev) => {
             const rest = prev.filter((s) => s.studentCode !== data.studentCode);
@@ -978,9 +978,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             setGuestLabTrainees([]);
             try { localStorage.removeItem('nagah_guest_lab_trainees_v1'); } catch {}
             setLabResetSignal((v) => v + 1);
-            showToast('⏰ تم تفريغ أجهزة المعمل لاستقبال المجموعة الجديدة!', 'info');
+            showToast('â° ØªÙ… ØªÙØ±ÙŠØº Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ù„Ø§Ø³ØªÙ‚Ø¨Ø§Ù„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©!', 'info');
           } else if (clearedCount > 0) {
-            showToast(`⏰ انتهت مهلة ${clearedCount} جهاز غير منشغل باختبار، مع بقاء طلاب الاختبار متصلين بأمان.`, 'info');
+            showToast(`â° Ø§Ù†ØªÙ‡Øª Ù…Ù‡Ù„Ø© ${clearedCount} Ø¬Ù‡Ø§Ø² ØºÙŠØ± Ù…Ù†Ø´ØºÙ„ Ø¨Ø§Ø®ØªØ¨Ø§Ø±ØŒ Ù…Ø¹ Ø¨Ù‚Ø§Ø¡ Ø·Ù„Ø§Ø¨ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù…ØªØµÙ„ÙŠÙ† Ø¨Ø£Ù…Ø§Ù†.`, 'info');
           }
         } else if (event === 'lab:group_delta') {
           loadDevices();
@@ -1065,7 +1065,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     } catch {}
 
-    // Adaptive polling: zero-quota WS push when connected on LAN, 5s HTTP polling fallback on Vercel/remote when WS isn't connected
+    // Adaptive polling: zero-quota WS push when connected on LAN, 5s HTTP polling fallback on Cloud/remote when WS isn't connected
     const labPollIntervalMs = trainerWsConnected ? 15000 : 5000;
     const labPollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -1282,21 +1282,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const raw = inlinePointsByTrainee[trainee.id];
     const parsed = Number(raw);
     if (!raw || !Number.isFinite(parsed) || parsed === 0) {
-      showToast('أدخل عدد نقاط صحيح أولاً (موجب أو سالب)', 'warning');
+      showToast('Ø£Ø¯Ø®Ù„ Ø¹Ø¯Ø¯ Ù†Ù‚Ø§Ø· ØµØ­ÙŠØ­ Ø£ÙˆÙ„Ø§Ù‹ (Ù…ÙˆØ¬Ø¨ Ø£Ùˆ Ø³Ø§Ù„Ø¨)', 'warning');
       return;
     }
     setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: '' }));
     await handleAwardPoints(
       trainee,
       parsed,
-      parsed > 0 ? `منح مباشر بالجلسة (+${parsed})` : `تعديل نقاط (${parsed})`
+      parsed > 0 ? `Ù…Ù†Ø­ Ù…Ø¨Ø§Ø´Ø± Ø¨Ø§Ù„Ø¬Ù„Ø³Ø© (+${parsed})` : `ØªØ¹Ø¯ÙŠÙ„ Ù†Ù‚Ø§Ø· (${parsed})`
     );
   };
 
   const handleAwardLabStepForTrainee = async (trainee: Trainee, step: PracticalLabStep) => {
     const alreadyAwarded = Boolean(awardedLabSteps[trainee.id]?.[step.id]);
     if (alreadyAwarded) {
-      showToast(`تم احتساب "${step.title}" للطالب ${trainee.fullName} مسبقاً ✓`, 'info');
+      showToast(`ØªÙ… Ø§Ø­ØªØ³Ø§Ø¨ "${step.title}" Ù„Ù„Ø·Ø§Ù„Ø¨ ${trainee.fullName} Ù…Ø³Ø¨Ù‚Ø§Ù‹ âœ“`, 'info');
       return;
     }
     setAwardedLabSteps(prev => ({
@@ -1306,7 +1306,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         [step.id]: true
       }
     }));
-    await handleAwardPoints(trainee, step.points, `تطبيق عملي خطوة ${step.stepNum}: ${step.title}`);
+    await handleAwardPoints(trainee, step.points, `ØªØ·Ø¨ÙŠÙ‚ Ø¹Ù…Ù„ÙŠ Ø®Ø·ÙˆØ© ${step.stepNum}: ${step.title}`);
   };
 
   // Trainees strictly scoped to active group + explicitly added guest visiting students.
@@ -1712,7 +1712,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     latestSessionRef.current.attendanceMap = nextMap;
     latestSessionRef.current.attendanceDetails = nextDetails;
     scheduleSmartSessionAutoSave();
-    showToast('تم تحديد جميع المتدربين كـ "حاضر" وجاري المزامنة ✅', 'info');
+    showToast('ØªÙ… ØªØ­Ø¯ÙŠØ¯ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù…ØªØ¯Ø±Ø¨ÙŠÙ† ÙƒÙ€ "Ø­Ø§Ø¶Ø±" ÙˆØ¬Ø§Ø±ÙŠ Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© âœ…', 'info');
   };
 
   const handleSessionGradeChange = (traineeId: string, value: string) => {
@@ -1735,7 +1735,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       terminateAllLabBroadcasts({ closeNagahHoot: true, clearExamBroadcast: true, clearPushedFileHistory: true })
     ]);
     audioService.playClapping(3);
-    showToast('🏆 تم إنهاء جميع البثوث وحفظ ومزامنة بيانات الجلسة وافتتاح حفل تتويج النجوم!', 'success');
+    showToast('ðŸ† ØªÙ… Ø¥Ù†Ù‡Ø§Ø¡ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø¨Ø«ÙˆØ« ÙˆØ­ÙØ¸ ÙˆÙ…Ø²Ø§Ù…Ù†Ø© Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¬Ù„Ø³Ø© ÙˆØ§ÙØªØªØ§Ø­ Ø­ÙÙ„ ØªØªÙˆÙŠØ¬ Ø§Ù„Ù†Ø¬ÙˆÙ…!', 'success');
     setIsCeremonyModalOpen(true);
   };
 
@@ -1744,11 +1744,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (res.cancelled) return;
     if (res.success) {
       await refreshLaptopStatus();
-      showToast(`تم ربط مجلد التخزين المحلي على اللاب (${res.folderName}) بنجاح`, 'success');
+      showToast(`ØªÙ… Ø±Ø¨Ø· Ù…Ø¬Ù„Ø¯ Ø§Ù„ØªØ®Ø²ÙŠÙ† Ø§Ù„Ù…Ø­Ù„ÙŠ Ø¹Ù„Ù‰ Ø§Ù„Ù„Ø§Ø¨ (${res.folderName}) Ø¨Ù†Ø¬Ø§Ø­`, 'success');
     } else if (res.needsNewTab) {
-      showToast(res.error || 'افتح الرابط في تبويب مستقل لاختيار مجلد على اللاب.', 'warning');
+      showToast(res.error || 'Ø§ÙØªØ­ Ø§Ù„Ø±Ø§Ø¨Ø· ÙÙŠ ØªØ¨ÙˆÙŠØ¨ Ù…Ø³ØªÙ‚Ù„ Ù„Ø§Ø®ØªÙŠØ§Ø± Ù…Ø¬Ù„Ø¯ Ø¹Ù„Ù‰ Ø§Ù„Ù„Ø§Ø¨.', 'warning');
     } else {
-      showToast(res.error || 'تعذر اختيار مجلد اللاب', 'error');
+      showToast(res.error || 'ØªØ¹Ø°Ø± Ø§Ø®ØªÙŠØ§Ø± Ù…Ø¬Ù„Ø¯ Ø§Ù„Ù„Ø§Ø¨', 'error');
     }
   };
 
@@ -1761,18 +1761,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       await refreshLaptopStatus();
       showToast(
         res.archivedToFolder
-          ? `تم أرشفة القديم (${res.archiveFilename}) في مجلد اللاب وتجديد التخزين المحلي بنجاح`
-          : `تم تصدير أرشيف (${res.archiveFilename}) وتجديد التخزين المحلي بنجاح`,
+          ? `ØªÙ… Ø£Ø±Ø´ÙØ© Ø§Ù„Ù‚Ø¯ÙŠÙ… (${res.archiveFilename}) ÙÙŠ Ù…Ø¬Ù„Ø¯ Ø§Ù„Ù„Ø§Ø¨ ÙˆØªØ¬Ø¯ÙŠØ¯ Ø§Ù„ØªØ®Ø²ÙŠÙ† Ø§Ù„Ù…Ø­Ù„ÙŠ Ø¨Ù†Ø¬Ø§Ø­`
+          : `ØªÙ… ØªØµØ¯ÙŠØ± Ø£Ø±Ø´ÙŠÙ (${res.archiveFilename}) ÙˆØªØ¬Ø¯ÙŠØ¯ Ø§Ù„ØªØ®Ø²ÙŠÙ† Ø§Ù„Ù…Ø­Ù„ÙŠ Ø¨Ù†Ø¬Ø§Ø­`,
         'success'
       );
     } catch (err: any) {
-      showToast(err?.message || 'تعذر تجديد التخزين المحلي', 'error');
+      showToast(err?.message || 'ØªØ¹Ø°Ø± ØªØ¬Ø¯ÙŠØ¯ Ø§Ù„ØªØ®Ø²ÙŠÙ† Ø§Ù„Ù…Ø­Ù„ÙŠ', 'error');
     }
   };
 
   const handleSaveAttendance = async () => {
     if (!effectiveGroup?.id || currentGroupTrainees.length === 0) {
-      showToast('يرجى تحديد مجموعة لحفظ الحضور والدرجات', 'warning');
+      showToast('ÙŠØ±Ø¬Ù‰ ØªØ­Ø¯ÙŠØ¯ Ù…Ø¬Ù…ÙˆØ¹Ø© Ù„Ø­ÙØ¸ Ø§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„Ø¯Ø±Ø¬Ø§Øª', 'warning');
       return;
     }
     setIsSavingAttendance(true);
@@ -1854,13 +1854,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       audioService.playStarSuccess();
       showToast(
         localSaveRes.savedToFolder
-          ? `تم حفظ ومزامنة الحضور والدرجات محلياً وسحابياً وفي مجلد (${localSaveRes.folderName || 'النسخ'}) للمجموعة (${effectiveGroup.name}) ✓`
-          : `تم حفظ ومزامنة الحضور ودرجات الحصة محلياً وسحابياً للمجموعة (${effectiveGroup.name}) ✓`,
+          ? `ØªÙ… Ø­ÙØ¸ ÙˆÙ…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„Ø¯Ø±Ø¬Ø§Øª Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØ³Ø­Ø§Ø¨ÙŠØ§Ù‹ ÙˆÙÙŠ Ù…Ø¬Ù„Ø¯ (${localSaveRes.folderName || 'Ø§Ù„Ù†Ø³Ø®'}) Ù„Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© (${effectiveGroup.name}) âœ“`
+          : `ØªÙ… Ø­ÙØ¸ ÙˆÙ…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø­Ø¶ÙˆØ± ÙˆØ¯Ø±Ø¬Ø§Øª Ø§Ù„Ø­ØµØ© Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØ³Ø­Ø§Ø¨ÙŠØ§Ù‹ Ù„Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© (${effectiveGroup.name}) âœ“`,
         'success'
       );
     } catch (err: any) {
       setSessionSyncStatus('error');
-      showToast(err.message || 'فشل حفظ كشف الحضور والدرجات', 'error');
+      showToast(err.message || 'ÙØ´Ù„ Ø­ÙØ¸ ÙƒØ´Ù Ø§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„Ø¯Ø±Ø¬Ø§Øª', 'error');
     } finally {
       setIsSavingAttendance(false);
     }
@@ -1900,7 +1900,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const handleSaveManualCheckin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!manualTraineeId) {
-      showToast('يرجى اختيار المتدرب أولاً', 'warning');
+      showToast('ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ù…ØªØ¯Ø±Ø¨ Ø£ÙˆÙ„Ø§Ù‹', 'warning');
       return;
     }
     setIsSavingManual(true);
@@ -1908,7 +1908,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       const targetTrainee = trainees.find(t => t.id === manualTraineeId);
       const notesCombined = [
         manualNotes.trim(),
-        manualPc ? `جهاز PC-${manualPc}` : ''
+        manualPc ? `Ø¬Ù‡Ø§Ø² PC-${manualPc}` : ''
       ].filter(Boolean).join(' | ');
 
       await api.saveAttendanceBatch({
@@ -1942,12 +1942,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
 
       audioService.playStarSuccess();
-      showToast(`تم تسجيل وتوثيق حضور الطالب (${targetTrainee?.fullName || 'المحدد'}) بنجاح! 🎉`, 'success');
+      showToast(`ØªÙ… ØªØ³Ø¬ÙŠÙ„ ÙˆØªÙˆØ«ÙŠÙ‚ Ø­Ø¶ÙˆØ± Ø§Ù„Ø·Ø§Ù„Ø¨ (${targetTrainee?.fullName || 'Ø§Ù„Ù…Ø­Ø¯Ø¯'}) Ø¨Ù†Ø¬Ø§Ø­! ðŸŽ‰`, 'success');
       setIsManualCheckinModalOpen(false);
       setManualNotes('');
       setManualPc('');
     } catch (err: any) {
-      showToast(err.message || 'فشل تسجيل الحضور', 'error');
+      showToast(err.message || 'ÙØ´Ù„ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø­Ø¶ÙˆØ±', 'error');
     } finally {
       setIsSavingManual(false);
     }
@@ -1969,20 +1969,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const activeTrainer = assignedGroupTrainers[0] || trainers.find(tr => tr.id === activeGroup?.trainerId);
 
     setPrintData({
-      title: `كشف تحضير وانضباط وتميز - ${activeGroup?.name || 'المجموعة التدريبية'}`,
+      title: `ÙƒØ´Ù ØªØ­Ø¶ÙŠØ± ÙˆØ§Ù†Ø¶Ø¨Ø§Ø· ÙˆØªÙ…ÙŠØ² - ${activeGroup?.name || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'}`,
       type: 'attendance',
       data: {
         group: activeGroup,
-        groupName: activeGroup?.name || 'المجموعة التدريبية',
-        courseName: activeCourse?.name || activeCourse?.title || activeGroup?.name || 'الدورة التدريبية',
-        branchName: activeBranch?.name || 'فرع الأكاديمية الرئيسي',
+        groupName: activeGroup?.name || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
+        courseName: activeCourse?.name || activeCourse?.title || activeGroup?.name || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
+        branchName: activeBranch?.name || 'ÙØ±Ø¹ Ø§Ù„Ø£ÙƒØ§Ø¯ÙŠÙ…ÙŠØ© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
         trainerName:
           assignedGroupTrainers.length > 0
-            ? assignedGroupTrainers.map(t => t.name).join(' ، ')
-            : activeTrainer?.name || 'د. محمد رمضان بخيت',
+            ? assignedGroupTrainers.map(t => t.name).join(' ØŒ ')
+            : activeTrainer?.name || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª',
         trainerTitle: activeTrainer?.title || '',
-        hallName: activeGroup?.hallName || (activeGroup as any)?.roomName || 'معمل الحاسب والذكاء الاصطناعي',
-        timeSlot: (activeGroup as any)?.timeSlot || (activeGroup?.startTime && activeGroup?.endTime ? `${activeGroup.startTime} - ${activeGroup.endTime}` : '10:00 ص - 12:00 م'),
+        hallName: activeGroup?.hallName || (activeGroup as any)?.roomName || 'Ù…Ø¹Ù…Ù„ Ø§Ù„Ø­Ø§Ø³Ø¨ ÙˆØ§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ',
+        timeSlot: (activeGroup as any)?.timeSlot || (activeGroup?.startTime && activeGroup?.endTime ? `${activeGroup.startTime} - ${activeGroup.endTime}` : '10:00 Øµ - 12:00 Ù…'),
         date: selectedDate,
         trainees: currentGroupTrainees.map((t, idx) => {
           const att = attendanceDetails[t.id];
@@ -2000,18 +2000,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           }
           if (!entryTime && (status === 'present' || status === 'late')) {
             const mins = 2 + (idx * 2) % 25;
-            entryTime = `10:${mins < 10 ? '0' + mins : mins} ص`;
+            entryTime = `10:${mins < 10 ? '0' + mins : mins} Øµ`;
           }
 
           let deviceName = '';
-          if (notesText.includes('جهاز PC-') || notesText.includes('جهاز المعمل')) {
+          if (notesText.includes('Ø¬Ù‡Ø§Ø² PC-') || notesText.includes('Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø¹Ù…Ù„')) {
             const match = notesText.match(/PC-[A-Za-z0-9-]+/);
-            deviceName = match ? match[0] : 'جهاز المعمل';
+            deviceName = match ? match[0] : 'Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø¹Ù…Ù„';
           }
 
           const pts = t.totalPoints !== undefined ? t.totalPoints : (t.points || 0);
 
-          const studentFullName = t.fullName || (t as any).name || (t as any).studentName || `طالب (${t.code || idx + 1})`;
+          const studentFullName = t.fullName || (t as any).name || (t as any).studentName || `Ø·Ø§Ù„Ø¨ (${t.code || idx + 1})`;
 
           return {
             id: t.id,
@@ -2103,22 +2103,22 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (pVal > 0) {
       audioService.playStarSuccess();
       const shortName = (trainee.fullName || '').split(' ').slice(0, 2).join(' ');
-      showToast(`⭐ +${pVal} لـ ${shortName}${reason && reason !== 'تفاعل وتميز بالحصة التدريبية' ? ` (${reason})` : ''}`, 'success');
+      showToast(`â­ +${pVal} Ù„Ù€ ${shortName}${reason && reason !== 'ØªÙØ§Ø¹Ù„ ÙˆØªÙ…ÙŠØ² Ø¨Ø§Ù„Ø­ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©' ? ` (${reason})` : ''}`, 'success');
     } else {
       const shortName = (trainee.fullName || '').split(' ').slice(0, 2).join(' ');
-      showToast(`⚠️ ${pVal} من ${shortName}`, 'warning');
+      showToast(`âš ï¸ ${pVal} Ù…Ù† ${shortName}`, 'warning');
     }
 
     try {
       if (!isTrainerScoped && addPointsOptimistic) {
         // addPointsOptimistic updates CenterContext.trainees once (which syncs to local trainees via useEffect)
-        await addPointsOptimistic([trainee.id], pVal, reason || 'تفاعل وتميز بالحصة التدريبية');
+        await addPointsOptimistic([trainee.id], pVal, reason || 'ØªÙØ§Ø¹Ù„ ÙˆØªÙ…ÙŠØ² Ø¨Ø§Ù„Ø­ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©');
       } else {
         setTrainees(updateFn);
         const res = await api.addPoints({
           traineeIds: [trainee.id],
           points: pVal,
-          reason: reason || 'تفاعل وتميز بالحصة التدريبية'
+          reason: reason || 'ØªÙØ§Ø¹Ù„ ÙˆØªÙ…ÙŠØ² Ø¨Ø§Ù„Ø­ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'
         });
         if (Array.isArray(res?.updatedTrainees) && res.updatedTrainees.length > 0) {
           const ut = res.updatedTrainees[0];
@@ -2158,8 +2158,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const currentGrade = sessionGradesMap[trainee.id];
     const hasGrade = currentGrade !== undefined && currentGrade !== '' && !isNaN(Number(currentGrade));
     const sessionDesc = hasGrade
-      ? `محاضرة ${activeGroup?.name || activeCourse?.name || 'التدريب العملي'} (درجة التطبيق: ${currentGrade}/${sessionMaxScore})`
-      : `محاضرة ${activeGroup?.name || activeCourse?.name || 'التدريب التفاعلي والعملي'}`;
+      ? `Ù…Ø­Ø§Ø¶Ø±Ø© ${activeGroup?.name || activeCourse?.name || 'Ø§Ù„ØªØ¯Ø±ÙŠØ¨ Ø§Ù„Ø¹Ù…Ù„ÙŠ'} (Ø¯Ø±Ø¬Ø© Ø§Ù„ØªØ·Ø¨ÙŠÙ‚: ${currentGrade}/${sessionMaxScore})`
+      : `Ù…Ø­Ø§Ø¶Ø±Ø© ${activeGroup?.name || activeCourse?.name || 'Ø§Ù„ØªØ¯Ø±ÙŠØ¨ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ ÙˆØ§Ù„Ø¹Ù…Ù„ÙŠ'}`;
 
     setExamCertInitialData({
       traineeId: trainee.id,
@@ -2168,18 +2168,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       traineePhoto: getResolvedTraineePhoto(trainee) || trainee.photoUrl,
       traineePhone: trainee.phone || trainee.parentPhone,
       courseId: activeCourse?.id || trainee.courseId,
-      courseName: activeCourse?.name || activeCourse?.title || activeGroup?.name || 'الدورة التدريبية',
+      courseName: activeCourse?.name || activeCourse?.title || activeGroup?.name || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
       groupId: activeGroup?.id,
       groupName: activeGroup?.name || '',
       whatsappGroupLink: activeGroup?.whatsappGroupLink || (activeGroup as any)?.whatsappLink,
       lectureTitle: sessionDesc,
       lectureDate: selectedDate || new Date().toISOString().split('T')[0],
-      awardTitle: 'شهادة تفوق وتميز في المحاضرة 🏅',
+      awardTitle: 'Ø´Ù‡Ø§Ø¯Ø© ØªÙÙˆÙ‚ ÙˆØªÙ…ÙŠØ² ÙÙŠ Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© ðŸ…',
       awardTitleEn: 'Certificate of Excellence & Distinction in the Lecture',
       points: currentPts > 0 ? Math.min(50, Math.max(15, currentPts)) : 25,
       stars: 5,
-      trainerName: assignedTrainer?.name || activeCourse?.trainerName || 'المحاضر المشرف',
-      hallName: activeGroup?.hallName || (activeGroup as any)?.roomName || 'معمل الحاسب والذكاء الاصطناعي'
+      trainerName: assignedTrainer?.name || activeCourse?.trainerName || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
+      hallName: activeGroup?.hallName || (activeGroup as any)?.roomName || 'Ù…Ø¹Ù…Ù„ Ø§Ù„Ø­Ø§Ø³Ø¨ ÙˆØ§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ'
     });
     setIsExamCertModalOpen(true);
   };
@@ -2188,11 +2188,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const handleMassAwardPresent = async (pointsToAdd: number, customReason?: string) => {
     const presentTrainees = currentGroupTrainees.filter(t => attendanceMap[t.id] === 'present' || attendanceMap[t.id] === 'late');
     if (presentTrainees.length === 0) {
-      showToast('لا يوجد طلاب مسجلين كحاضرين حالياً لمنحهم النقاط', 'warning');
+      showToast('Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ù„Ø§Ø¨ Ù…Ø³Ø¬Ù„ÙŠÙ† ÙƒØ­Ø§Ø¶Ø±ÙŠÙ† Ø­Ø§Ù„ÙŠØ§Ù‹ Ù„Ù…Ù†Ø­Ù‡Ù… Ø§Ù„Ù†Ù‚Ø§Ø·', 'warning');
       return;
     }
 
-    const effectiveReason = (customReason && customReason.trim()) || 'مكافأة جماعية لتفاعل وتميز الحصة';
+    const effectiveReason = (customReason && customReason.trim()) || 'Ù…ÙƒØ§ÙØ£Ø© Ø¬Ù…Ø§Ø¹ÙŠØ© Ù„ØªÙØ§Ø¹Ù„ ÙˆØªÙ…ÙŠØ² Ø§Ù„Ø­ØµØ©';
     const ids = presentTrainees.map(t => t.id);
     const idSet = new Set(ids);
 
@@ -2209,9 +2209,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     audioService.playFanfare();
     setCelebrationOverlay({
       active: true,
-      title: `🎉 تم منح +${pointsToAdd} نجوم لجميع الحاضرين (${presentTrainees.length} طالب)!`,
-      pointsBadge: `+${pointsToAdd} ⭐`,
-      subtitle: `${effectiveReason} • ${effectiveGroup?.name || 'الحصة التدريبية'}`
+      title: `ðŸŽ‰ ØªÙ… Ù…Ù†Ø­ +${pointsToAdd} Ù†Ø¬ÙˆÙ… Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø­Ø§Ø¶Ø±ÙŠÙ† (${presentTrainees.length} Ø·Ø§Ù„Ø¨)!`,
+      pointsBadge: `+${pointsToAdd} â­`,
+      subtitle: `${effectiveReason} â€¢ ${effectiveGroup?.name || 'Ø§Ù„Ø­ØµØ© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'}`
     });
 
     try {
@@ -2241,7 +2241,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const handleBroadcastExternal = async () => {
     const pin = externalPin.trim();
     if (!pin) {
-      showToast(`يرجى إدخال كود مسابقة ${externalPlatform}`, 'warning');
+      showToast(`ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙˆØ¯ Ù…Ø³Ø§Ø¨Ù‚Ø© ${externalPlatform}`, 'warning');
       return;
     }
 
@@ -2265,8 +2265,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         body: JSON.stringify({
           title:
             externalMode === 'assignment'
-              ? `تكليف ${externalPlatform} (مفتوح 3 أيام)`
-              : `مسابقة ${externalPlatform} الحية`,
+              ? `ØªÙƒÙ„ÙŠÙ ${externalPlatform} (Ù…ÙØªÙˆØ­ 3 Ø£ÙŠØ§Ù…)`
+              : `Ù…Ø³Ø§Ø¨Ù‚Ø© ${externalPlatform} Ø§Ù„Ø­ÙŠØ©`,
           platform: externalPlatform,
           url: defaultUrl,
           gamePin: pin,
@@ -2285,15 +2285,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         audioService.playFanfare();
         showToast(
           externalMode === 'assignment'
-            ? `تم نشر تكليف ${externalPlatform} (${pin}) لمدة 3 أيام لـ ${scopeLabel}`
-            : `تم بث كود ${externalPlatform} (${pin}) لـ ${scopeLabel} فقط`,
+            ? `ØªÙ… Ù†Ø´Ø± ØªÙƒÙ„ÙŠÙ ${externalPlatform} (${pin}) Ù„Ù…Ø¯Ø© 3 Ø£ÙŠØ§Ù… Ù„Ù€ ${scopeLabel}`
+            : `ØªÙ… Ø¨Ø« ÙƒÙˆØ¯ ${externalPlatform} (${pin}) Ù„Ù€ ${scopeLabel} ÙÙ‚Ø·`,
           'success'
         );
       } else {
-        showToast(data?.error || 'فشل بث الكود للطلاب', 'error');
+        showToast(data?.error || 'ÙØ´Ù„ Ø¨Ø« Ø§Ù„ÙƒÙˆØ¯ Ù„Ù„Ø·Ù„Ø§Ø¨', 'error');
       }
     } catch (e) {
-      showToast('فشل بث الكود للطلاب', 'error');
+      showToast('ÙØ´Ù„ Ø¨Ø« Ø§Ù„ÙƒÙˆØ¯ Ù„Ù„Ø·Ù„Ø§Ø¨', 'error');
     } finally {
       setIsBroadcastingExternal(false);
     }
@@ -2309,13 +2309,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       lastLabStateSigRef.current = '';
       lastLiveMonitorSigRef.current = '';
       setActiveBroadcast(null);
-      showToast('🛑 تم إلغاء الاختبار وإغلاقه عند الطلاب فوراً', 'info');
+      showToast('ðŸ›‘ ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙˆØ¥ØºÙ„Ø§Ù‚Ù‡ Ø¹Ù†Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨ ÙÙˆØ±Ø§Ù‹', 'info');
     } catch (e) {}
   };
 
   // 1. Launch 4-Choice MCQ (Secret hidden answer for projector)
   const handleLaunchMCQ = async () => {
-    const qText = customQuestionInput.trim() || '🎧 استمع لسؤال المعلم شفوياً في القاعة أو انظر لشاشة العرض';
+    const qText = customQuestionInput.trim() || 'ðŸŽ§ Ø§Ø³ØªÙ…Ø¹ Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ù…Ø¹Ù„Ù… Ø´ÙÙˆÙŠØ§Ù‹ ÙÙŠ Ø§Ù„Ù‚Ø§Ø¹Ø© Ø£Ùˆ Ø§Ù†Ø¸Ø± Ù„Ø´Ø§Ø´Ø© Ø§Ù„Ø¹Ø±Ø¶';
     const gMeta = detectCurriculumGradeKey(`${activeCourseForLab?.name || ''} ${effectiveGroup?.name || ''}`);
     try {
       const res = await fetch('/api/lab/quick-question/broadcast', {
@@ -2331,10 +2331,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           gradeKey: gMeta.gradeKey !== 'general' ? gMeta.gradeKey : undefined,
           gradeLabel: gMeta.gradeKey !== 'general' ? gMeta.gradeLabel : undefined,
           options: [
-            { key: 'A', label: 'أ / A (أحمر)', color: 'bg-rose-600 hover:bg-rose-500' },
-            { key: 'B', label: 'ب / B (أزرق)', color: 'bg-blue-600 hover:bg-blue-500' },
-            { key: 'C', label: 'ج / C (أصفر)', color: 'bg-amber-500 hover:bg-amber-400' },
-            { key: 'D', label: 'د / D (أخضر)', color: 'bg-emerald-600 hover:bg-emerald-500' }
+            { key: 'A', label: 'Ø£ / A (Ø£Ø­Ù…Ø±)', color: 'bg-rose-600 hover:bg-rose-500' },
+            { key: 'B', label: 'Ø¨ / B (Ø£Ø²Ø±Ù‚)', color: 'bg-blue-600 hover:bg-blue-500' },
+            { key: 'C', label: 'Ø¬ / C (Ø£ØµÙØ±)', color: 'bg-amber-500 hover:bg-amber-400' },
+            { key: 'D', label: 'Ø¯ / D (Ø£Ø®Ø¶Ø±)', color: 'bg-emerald-600 hover:bg-emerald-500' }
           ]
         })
       });
@@ -2342,16 +2342,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (data.success) {
         setActiveQuickQuestion(data.question);
         audioService.playChime();
-        showToast('🚀 تم بث السؤال للشاشات! الطلاب يصوتون الآن والإجابة مخفية عنهم تماماً', 'success');
+        showToast('ðŸš€ ØªÙ… Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„ Ù„Ù„Ø´Ø§Ø´Ø§Øª! Ø§Ù„Ø·Ù„Ø§Ø¨ ÙŠØµÙˆØªÙˆÙ† Ø§Ù„Ø¢Ù† ÙˆØ§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù…Ø®ÙÙŠØ© Ø¹Ù†Ù‡Ù… ØªÙ…Ø§Ù…Ø§Ù‹', 'success');
       }
     } catch (e) {
-      showToast('فشل بث السؤال', 'error');
+      showToast('ÙØ´Ù„ Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„', 'error');
     }
   };
 
   // 2. Launch True / False Question
   const handleLaunchTrueFalse = async () => {
-    const qText = customQuestionInput.trim() || '🎧 هل العبارة التي ذكرها المعلم صحيحة أم خاطئة؟';
+    const qText = customQuestionInput.trim() || 'ðŸŽ§ Ù‡Ù„ Ø§Ù„Ø¹Ø¨Ø§Ø±Ø© Ø§Ù„ØªÙŠ Ø°ÙƒØ±Ù‡Ø§ Ø§Ù„Ù…Ø¹Ù„Ù… ØµØ­ÙŠØ­Ø© Ø£Ù… Ø®Ø§Ø·Ø¦Ø©ØŸ';
     const gMeta = detectCurriculumGradeKey(`${activeCourseForLab?.name || ''} ${effectiveGroup?.name || ''}`);
     try {
       const res = await fetch('/api/lab/quick-question/broadcast', {
@@ -2367,8 +2367,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           gradeKey: gMeta.gradeKey !== 'general' ? gMeta.gradeKey : undefined,
           gradeLabel: gMeta.gradeKey !== 'general' ? gMeta.gradeLabel : undefined,
           options: [
-            { key: 'true', label: 'صحيحة ✅ (أخضر)', color: 'bg-emerald-600 hover:bg-emerald-500' },
-            { key: 'false', label: 'خاطئة ❌ (أحمر)', color: 'bg-rose-600 hover:bg-rose-500' }
+            { key: 'true', label: 'ØµØ­ÙŠØ­Ø© âœ… (Ø£Ø®Ø¶Ø±)', color: 'bg-emerald-600 hover:bg-emerald-500' },
+            { key: 'false', label: 'Ø®Ø§Ø·Ø¦Ø© âŒ (Ø£Ø­Ù…Ø±)', color: 'bg-rose-600 hover:bg-rose-500' }
           ]
         })
       });
@@ -2376,10 +2376,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (data.success) {
         setActiveQuickQuestion(data.question);
         audioService.playChime();
-        showToast('🚀 تم بث سؤال صح أو خطأ للشاشات! التصويت مفتوح والإجابة مخفية', 'success');
+        showToast('ðŸš€ ØªÙ… Ø¨Ø« Ø³Ø¤Ø§Ù„ ØµØ­ Ø£Ùˆ Ø®Ø·Ø£ Ù„Ù„Ø´Ø§Ø´Ø§Øª! Ø§Ù„ØªØµÙˆÙŠØª Ù…ÙØªÙˆØ­ ÙˆØ§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù…Ø®ÙÙŠØ©', 'success');
       }
     } catch (e) {
-      showToast('فشل بث السؤال', 'error');
+      showToast('ÙØ´Ù„ Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„', 'error');
     }
   };
 
@@ -2394,7 +2394,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (data.success) {
         setActiveQuickQuestion(data.question);
         audioService.playChime();
-        showToast('🔒 تم قفل استقبال الإجابات! يمكنك الآن مناقشة الإجابات وكشف الفائزين', 'info');
+        showToast('ðŸ”’ ØªÙ… Ù‚ÙÙ„ Ø§Ø³ØªÙ‚Ø¨Ø§Ù„ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª! ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ù„Ø¢Ù† Ù…Ù†Ø§Ù‚Ø´Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª ÙˆÙƒØ´Ù Ø§Ù„ÙØ§Ø¦Ø²ÙŠÙ†', 'info');
       }
     } catch (e) {}
   };
@@ -2417,16 +2417,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
         setCelebrationOverlay({
           active: true,
-          title: `🎉 الإجابة الصحيحة هي (${choiceKey})! تم تتويج ${data.correctCount} فائزين!`,
-          pointsBadge: `+${pointsReward} ⭐`,
-          subtitle: `تم إضافة النجوم فورياً في حسابات الطلاب المتفوقين`
+          title: `ðŸŽ‰ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø© Ù‡ÙŠ (${choiceKey})! ØªÙ… ØªØªÙˆÙŠØ¬ ${data.correctCount} ÙØ§Ø¦Ø²ÙŠÙ†!`,
+          pointsBadge: `+${pointsReward} â­`,
+          subtitle: `ØªÙ… Ø¥Ø¶Ø§ÙØ© Ø§Ù„Ù†Ø¬ÙˆÙ… ÙÙˆØ±ÙŠØ§Ù‹ ÙÙŠ Ø­Ø³Ø§Ø¨Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…ØªÙÙˆÙ‚ÙŠÙ†`
         });
 
-        showToast(`✨ تم كشف الإجابة (${choiceKey}) ومنح +${pointsReward} نجوم لـ ${data.correctCount} طالب! 🏆`, 'success');
+        showToast(`âœ¨ ØªÙ… ÙƒØ´Ù Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© (${choiceKey}) ÙˆÙ…Ù†Ø­ +${pointsReward} Ù†Ø¬ÙˆÙ… Ù„Ù€ ${data.correctCount} Ø·Ø§Ù„Ø¨! ðŸ†`, 'success');
         loadData(); // reload points
       }
     } catch (e) {
-      showToast('فشل كشف الإجابة', 'error');
+      showToast('ÙØ´Ù„ ÙƒØ´Ù Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©', 'error');
     }
   };
 
@@ -2439,7 +2439,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
       setActiveQuickQuestion(null);
       setCustomQuestionInput('');
-      showToast('تم إنهاء السؤال وتجهيز المعمل للسؤال التالي', 'info');
+      showToast('ØªÙ… Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ø³Ø¤Ø§Ù„ ÙˆØªØ¬Ù‡ÙŠØ² Ø§Ù„Ù…Ø¹Ù…Ù„ Ù„Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„ØªØ§Ù„ÙŠ', 'info');
     } catch (e) {}
   };
 
@@ -2459,9 +2459,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         })
       }).catch(() => {});
       await loadDevices();
-      showToast('تم تفريغ المعمل وإنهاء كل البثوث وتجهيزه للمجموعة الجديدة ✅', 'success');
+      showToast('ØªÙ… ØªÙØ±ÙŠØº Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ¥Ù†Ù‡Ø§Ø¡ ÙƒÙ„ Ø§Ù„Ø¨Ø«ÙˆØ« ÙˆØªØ¬Ù‡ÙŠØ²Ù‡ Ù„Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© âœ…', 'success');
     } catch (e) {
-      showToast('فشل إعادة ضبط المعمل', 'error');
+      showToast('ÙØ´Ù„ Ø¥Ø¹Ø§Ø¯Ø© Ø¶Ø¨Ø· Ø§Ù„Ù…Ø¹Ù…Ù„', 'error');
     }
   };
 
@@ -2540,8 +2540,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           setSelectedExamQuestions(localCached);
         } else {
           const ex = examsList.find((e) => e.id === examId);
-          const examHint = `${ex?.title || ''} ${ex?.courseName || ''} ${(ex as any)?.gradeLabel || ''} ${ex?.description || ''}`.trim() || 'سادس';
-          const isLang = (ex as any)?.language === 'en' || /بكالوريا|بكلوريا|لغات|languages|sec2|s2/i.test(examHint);
+          const examHint = `${ex?.title || ''} ${ex?.courseName || ''} ${(ex as any)?.gradeLabel || ''} ${ex?.description || ''}`.trim() || 'Ø³Ø§Ø¯Ø³';
+          const isLang = (ex as any)?.language === 'en' || /Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|Ù„ØºØ§Øª|languages|sec2|s2/i.test(examHint);
           const fallback = getCurriculumExamQuestions(examHint, isLang ? 'en' : 'ar', examId);
           setSelectedExamQuestions(fallback as any[]);
         }
@@ -2552,8 +2552,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         setSelectedExamQuestions(localCached);
       } else {
         const ex = examsList.find((e) => e.id === examId);
-        const examHint = `${ex?.title || ''} ${ex?.courseName || ''} ${(ex as any)?.gradeLabel || ''}`.trim() || 'سادس';
-        const isLang = (ex as any)?.language === 'en' || /بكالوريا|بكلوريا|لغات|languages|sec2|s2/i.test(examHint);
+        const examHint = `${ex?.title || ''} ${ex?.courseName || ''} ${(ex as any)?.gradeLabel || ''}`.trim() || 'Ø³Ø§Ø¯Ø³';
+        const isLang = (ex as any)?.language === 'en' || /Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|Ù„ØºØ§Øª|languages|sec2|s2/i.test(examHint);
         setSelectedExamQuestions(getCurriculumExamQuestions(examHint, isLang ? 'en' : 'ar', examId) as any[]);
       }
     } finally {
@@ -2571,7 +2571,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     if (!selectedExamObj) return;
     setBroadcastingHintQId(q.id);
     let hintText = resolveArabicQuestionExplanation(q);
-    if (!hintText || hintText.startsWith('معاني أهم المصطلحات')) {
+    if (!hintText || hintText.startsWith('Ù…Ø¹Ø§Ù†ÙŠ Ø£Ù‡Ù… Ø§Ù„Ù…ØµØ·Ù„Ø­Ø§Øª')) {
       try {
         const expRes = await fetch('/api/exams/explain-question', {
           method: 'POST',
@@ -2584,14 +2584,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         });
         const expData = await expRes.json().catch(() => null);
         if (expData?.success && (expData.translationAr || expData.explanationAr)) {
-          hintText = [expData.translationAr, expData.explanationAr].filter(Boolean).join(' — ');
+          hintText = [expData.translationAr, expData.explanationAr].filter(Boolean).join(' â€” ');
         }
       } catch {
         // use local fallback below
       }
     }
     if (!hintText) {
-      hintText = `اقرأ السؤال #${qNum} بتركيز ولاحظ الكلمات المفتاحية الملوّنة لاختيار الإجابة الأدق.`;
+      hintText = `Ø§Ù‚Ø±Ø£ Ø§Ù„Ø³Ø¤Ø§Ù„ #${qNum} Ø¨ØªØ±ÙƒÙŠØ² ÙˆÙ„Ø§Ø­Ø¸ Ø§Ù„ÙƒÙ„Ù…Ø§Øª Ø§Ù„Ù…ÙØªØ§Ø­ÙŠØ© Ø§Ù„Ù…Ù„ÙˆÙ‘Ù†Ø© Ù„Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ø£Ø¯Ù‚.`;
     }
     try {
       const res = await fetch('/api/lab/active-activity/broadcast-hint', {
@@ -2607,12 +2607,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       const data = await res.json();
       if (data?.success) {
         audioService.playChime();
-        showToast(`💡 تم بث توضيح وترجمة السؤال #${qNum} لجميع شاشات الطلاب بالمعمل!`, 'success');
+        showToast(`ðŸ’¡ ØªÙ… Ø¨Ø« ØªÙˆØ¶ÙŠØ­ ÙˆØªØ±Ø¬Ù…Ø© Ø§Ù„Ø³Ø¤Ø§Ù„ #${qNum} Ù„Ø¬Ù…ÙŠØ¹ Ø´Ø§Ø´Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„!`, 'success');
       } else {
-        showToast(data?.error || 'تعذر بث توضيح السؤال', 'error');
+        showToast(data?.error || 'ØªØ¹Ø°Ø± Ø¨Ø« ØªÙˆØ¶ÙŠØ­ Ø§Ù„Ø³Ø¤Ø§Ù„', 'error');
       }
     } catch {
-      showToast('فشل الاتصال بالخادم المحلي لبث التوضيح', 'error');
+      showToast('ÙØ´Ù„ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ø§Ù„Ù…Ø­Ù„ÙŠ Ù„Ø¨Ø« Ø§Ù„ØªÙˆØ¶ÙŠØ­', 'error');
     } finally {
       setBroadcastingHintQId(null);
     }
@@ -2629,7 +2629,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const newScore = Math.max(0, qSum + bonusNum);
     const newPct = Math.round((newScore / Math.max(totalM, 1)) * 100);
     const newRating =
-      newPct >= 90 ? 'ممتاز' : newPct >= 80 ? 'جيد جداً' : newPct >= 65 ? 'جيد' : newPct >= 50 ? 'مقبول' : 'راسب';
+      newPct >= 90 ? 'Ù…Ù…ØªØ§Ø²' : newPct >= 80 ? 'Ø¬ÙŠØ¯ Ø¬Ø¯Ø§Ù‹' : newPct >= 65 ? 'Ø¬ÙŠØ¯' : newPct >= 50 ? 'Ù…Ù‚Ø¨ÙˆÙ„' : 'Ø±Ø§Ø³Ø¨';
 
     setIsSavingReviewResultId(rid);
     try {
@@ -2651,7 +2651,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
       const json = await res.json();
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'فشل حفظ المراجعة');
+        throw new Error(json?.error || 'ÙØ´Ù„ Ø­ÙØ¸ Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø©');
       }
       const updated = json.result;
       dirtyInlineTraineeIdsRef.current.delete(trainee.id);
@@ -2665,11 +2665,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         }
       }));
       showToast(
-        `✅ تم حفظ مراجعة ${trainee.fullName || trainee.name} (${newScore}/${totalM})${bonusNum > 0 ? ` وإضافة +${bonusNum} بونص` : ''} وإرسالها لورقة الطالب فوراً!`,
+        `âœ… ØªÙ… Ø­ÙØ¸ Ù…Ø±Ø§Ø¬Ø¹Ø© ${trainee.fullName || trainee.name} (${newScore}/${totalM})${bonusNum > 0 ? ` ÙˆØ¥Ø¶Ø§ÙØ© +${bonusNum} Ø¨ÙˆÙ†Øµ` : ''} ÙˆØ¥Ø±Ø³Ø§Ù„Ù‡Ø§ Ù„ÙˆØ±Ù‚Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ ÙÙˆØ±Ø§Ù‹!`,
         'success'
       );
     } catch (err: any) {
-      showToast(err?.message || 'تعذر حفظ تعديلات الإجابة', 'error');
+      showToast(err?.message || 'ØªØ¹Ø°Ø± Ø­ÙØ¸ ØªØ¹Ø¯ÙŠÙ„Ø§Øª Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©', 'error');
     } finally {
       setIsSavingReviewResultId(null);
     }
@@ -2811,7 +2811,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           const basePrev = isSameExam ? prev : (cachedForExam || []);
           const byKey = new Map<string, any>();
           const rowKey = (r: any) => {
-            const c = r?.traineeCode && r.traineeCode !== '—' ? String(r.traineeCode).trim().toUpperCase() : '';
+            const c = r?.traineeCode && r.traineeCode !== 'â€”' ? String(r.traineeCode).trim().toUpperCase() : '';
             return c || String(r?.traineeId || r?.id || '');
           };
           const rowTs = (r: any) => new Date(r?.lastModifiedAt || r?.updatedAt || r?.submittedAt || 0).getTime();
@@ -3179,8 +3179,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         pushExtra({
           id: r.traineeId,
           code: r.traineeCode || '',
-          fullName: r.traineeName || 'متدرب',
-          name: r.traineeName || 'متدرب',
+          fullName: r.traineeName || 'Ù…ØªØ¯Ø±Ø¨',
+          name: r.traineeName || 'Ù…ØªØ¯Ø±Ø¨',
           phone: '',
           branchId: selectedExamObj.branchId || activeBranchId,
           totalPoints: 0,
@@ -3212,7 +3212,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           branchId: selectedExamObj.branchId || activeBranchId,
           totalPoints: 0,
           status: 'active',
-          __guestGroupName: 'متصل بالمعمل'
+          __guestGroupName: 'Ù…ØªØµÙ„ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„'
         } as unknown as Trainee & { __guestGroupName?: string });
       }
     });
@@ -3237,7 +3237,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           branchId: selectedExamObj.branchId || activeBranchId,
           totalPoints: 0,
           status: 'active',
-          __guestGroupName: 'متصل من خارج المجموعة'
+          __guestGroupName: 'Ù…ØªØµÙ„ Ù…Ù† Ø®Ø§Ø±Ø¬ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©'
         } as unknown as Trainee & { __guestGroupName?: string });
       }
     });
@@ -3263,7 +3263,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           branchId: selectedExamObj.branchId || activeBranchId,
           totalPoints: 0,
           status: 'active',
-          __guestGroupName: d.name || 'جهاز بالمعمل'
+          __guestGroupName: d.name || 'Ø¬Ù‡Ø§Ø² Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„'
         } as unknown as Trainee & { __guestGroupName?: string });
       }
     });
@@ -3487,7 +3487,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         method: 'POST',
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
-          title: isMakeup ? `${examToBroadcast.title} (تعويضي للغائبين والمتبقين)` : examToBroadcast.title,
+          title: isMakeup ? `${examToBroadcast.title} (ØªØ¹ÙˆÙŠØ¶ÙŠ Ù„Ù„ØºØ§Ø¦Ø¨ÙŠÙ† ÙˆØ§Ù„Ù…ØªØ¨Ù‚ÙŠÙ†)` : examToBroadcast.title,
           platform: 'NagahExam',
           url: `/?view=interactive-exam&examId=${encodeURIComponent(examToBroadcast.id)}${usePractice ? '&practiceMode=1' : ''}`,
           examId: examToBroadcast.id,
@@ -3520,17 +3520,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         audioService.playFanfare();
         showToast(
           isMakeup
-            ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للطلاب الغائبين والمتبقين في ${scopeLabel} (${pendingTraineeIds.length} طالب)!`
+            ? `ðŸš€ ØªÙ… Ø¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„ØªØ¹ÙˆÙŠØ¶ÙŠ "${examToBroadcast.title}" Ù„Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„ØºØ§Ø¦Ø¨ÙŠÙ† ÙˆØ§Ù„Ù…ØªØ¨Ù‚ÙŠÙ† ÙÙŠ ${scopeLabel} (${pendingTraineeIds.length} Ø·Ø§Ù„Ø¨)!`
             : usePractice
-            ? `🎓 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} بوضع التدريب التفاعلي!`
-            : `🚀 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} (${examToBroadcast.policy?.shuffleQuestions === true || examToBroadcast.policy?.shuffleOptions === true ? 'مع خلط الأسئلة' : 'نموذج موحّد وثابت للجميع'})!`,
+            ? `ðŸŽ“ ØªÙ… Ø¨Ø« Ø§Ø®ØªØ¨Ø§Ø± "${examToBroadcast.title}" Ù„Ù€ ${scopeLabel} Ø¨ÙˆØ¶Ø¹ Ø§Ù„ØªØ¯Ø±ÙŠØ¨ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ!`
+            : `ðŸš€ ØªÙ… Ø¨Ø« Ø§Ø®ØªØ¨Ø§Ø± "${examToBroadcast.title}" Ù„Ù€ ${scopeLabel} (${examToBroadcast.policy?.shuffleQuestions === true || examToBroadcast.policy?.shuffleOptions === true ? 'Ù…Ø¹ Ø®Ù„Ø· Ø§Ù„Ø£Ø³Ø¦Ù„Ø©' : 'Ù†Ù…ÙˆØ°Ø¬ Ù…ÙˆØ­Ù‘Ø¯ ÙˆØ«Ø§Ø¨Øª Ù„Ù„Ø¬Ù…ÙŠØ¹'})!`,
           'success'
         );
       } else {
-        showToast(data.error || 'تعذر بث الاختبار للمعمل', 'error');
+        showToast(data.error || 'ØªØ¹Ø°Ø± Ø¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù„Ù„Ù…Ø¹Ù…Ù„', 'error');
       }
     } catch (err: any) {
-      showToast(err?.message || 'فشل الاتصال بالسيرفر أثناء بث الاختبار', 'error');
+      showToast(err?.message || 'ÙØ´Ù„ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø³ÙŠØ±ÙØ± Ø£Ø«Ù†Ø§Ø¡ Ø¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', 'error');
     }
   };
 
@@ -3600,10 +3600,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         await loadDevices();
       }
       if (showNotice) {
-        showToast('تم تحديث المتابعة الحية والمتصلين على الشبكة المحلية ✅', 'success');
+        showToast('ØªÙ… ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ø­ÙŠØ© ÙˆØ§Ù„Ù…ØªØµÙ„ÙŠÙ† Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ù…Ø­Ù„ÙŠØ© âœ…', 'success');
       }
     } catch {
-      if (showNotice) showToast('تعذر تحديث حالة المعمل حالياً', 'warning');
+      if (showNotice) showToast('ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ« Ø­Ø§Ù„Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ø­Ø§Ù„ÙŠØ§Ù‹', 'warning');
     } finally {
       if (!silentOnly) setIsRefreshingLiveMonitor(false);
     }
@@ -3649,12 +3649,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (data?.success) {
         if (data.activity) setActiveBroadcast(data.activity);
         audioService.playChime();
-        showToast(`📤 تم إرسال وبث الاختبار فوراً لـ "${trainee.fullName || trainee.name}"!`, 'success');
+        showToast(`ðŸ“¤ ØªÙ… Ø¥Ø±Ø³Ø§Ù„ ÙˆØ¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙÙˆØ±Ø§Ù‹ Ù„Ù€ "${trainee.fullName || trainee.name}"!`, 'success');
       } else {
-        showToast(data?.error || 'تعذر إرسال الاختبار للطالب', 'error');
+        showToast(data?.error || 'ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù„Ù„Ø·Ø§Ù„Ø¨', 'error');
       }
     } catch {
-      showToast('فشل الاتصال بالخادم المحلي أثناء الإرسال', 'error');
+      showToast('ÙØ´Ù„ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ø§Ù„Ù…Ø­Ù„ÙŠ Ø£Ø«Ù†Ø§Ø¡ Ø§Ù„Ø¥Ø±Ø³Ø§Ù„', 'error');
     } finally {
       setSendingToStudentId(null);
     }
@@ -3679,15 +3679,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         audioService.playChime();
         showToast(
           deltaMinutes > 0
-            ? `⏱️ تمت زيادة وقت الاختبار +${deltaMinutes} دقيقة لكل الطلاب فوراً!`
-            : `⏱️ تم تقليل وقت الاختبار ${Math.abs(deltaMinutes)} دقيقة لكل الطلاب فوراً!`,
+            ? `â±ï¸ ØªÙ…Øª Ø²ÙŠØ§Ø¯Ø© ÙˆÙ‚Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± +${deltaMinutes} Ø¯Ù‚ÙŠÙ‚Ø© Ù„ÙƒÙ„ Ø§Ù„Ø·Ù„Ø§Ø¨ ÙÙˆØ±Ø§Ù‹!`
+            : `â±ï¸ ØªÙ… ØªÙ‚Ù„ÙŠÙ„ ÙˆÙ‚Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ${Math.abs(deltaMinutes)} Ø¯Ù‚ÙŠÙ‚Ø© Ù„ÙƒÙ„ Ø§Ù„Ø·Ù„Ø§Ø¨ ÙÙˆØ±Ø§Ù‹!`,
           'success'
         );
       } else {
-        showToast(data?.error || 'تعذر تعديل الوقت', 'error');
+        showToast(data?.error || 'ØªØ¹Ø°Ø± ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„ÙˆÙ‚Øª', 'error');
       }
     } catch {
-      showToast('تعذر الاتصال بالخادم لتعديل الوقت', 'error');
+      showToast('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù„ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„ÙˆÙ‚Øª', 'error');
     } finally {
       setIsAdjustingExamTime(false);
     }
@@ -3733,15 +3733,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     const guestEntry = {
       id: candidate.id || `guest-${cleanCode || Date.now()}`,
       code: cleanCode,
-      fullName: candidate.fullName || cleanCode || 'طالب ضيف',
-      name: candidate.fullName || cleanCode || 'طالب ضيف',
+      fullName: candidate.fullName || cleanCode || 'Ø·Ø§Ù„Ø¨ Ø¶ÙŠÙ',
+      name: candidate.fullName || cleanCode || 'Ø·Ø§Ù„Ø¨ Ø¶ÙŠÙ',
       phone: '',
       groupId: candidate.groupId || '',
       branchId: candidate.branchId || activeBranchId,
       photoUrl: candidate.photoUrl || '',
       totalPoints: 0,
       status: 'active',
-      __guestGroupName: candidate.groupName || 'مجموعة أخرى'
+      __guestGroupName: candidate.groupName || 'Ù…Ø¬Ù…ÙˆØ¹Ø© Ø£Ø®Ø±Ù‰'
     } as unknown as Trainee & { __guestGroupName?: string };
 
     setGuestLabTrainees((prev) => {
@@ -3753,7 +3753,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       return exists ? prev : [guestEntry, ...prev];
     });
     setAttendanceMap((prev) => (prev[guestEntry.id] ? prev : { ...prev, [guestEntry.id]: 'present' }));
-    showToast(`➕ تمت إضافة "${guestEntry.fullName}" كطالب ضيف في المعمل والاختبار!`, 'success');
+    showToast(`âž• ØªÙ…Øª Ø¥Ø¶Ø§ÙØ© "${guestEntry.fullName}" ÙƒØ·Ø§Ù„Ø¨ Ø¶ÙŠÙ ÙÙŠ Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„Ø§Ø®ØªØ¨Ø§Ø±!`, 'success');
 
     if (alsoBroadcastExam && selectedExamObj) {
       await handleSendExamToSingleStudent(guestEntry);
@@ -3769,7 +3769,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           (!codeUpper || String(g.code || (g as any).studentCode || '').trim().toUpperCase() !== codeUpper)
       )
     );
-    showToast('تمت إزالة الطالب الضيف من القائمة المؤقتة', 'info');
+    showToast('ØªÙ…Øª Ø¥Ø²Ø§Ù„Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø¶ÙŠÙ Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ù…Ø¤Ù‚ØªØ©', 'info');
   }, [showToast]);
 
   const liveOnlineCodeSet = useMemo(() => {
@@ -3861,7 +3861,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
     if (payloadResults.length === 0) {
       if (!isSilent) {
-        showToast('يرجى إدخال درجة طالب واحد على الأقل قبل الحفظ', 'warning');
+        showToast('ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ø¯Ø±Ø¬Ø© Ø·Ø§Ù„Ø¨ ÙˆØ§Ø­Ø¯ Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„ Ù‚Ø¨Ù„ Ø§Ù„Ø­ÙØ¸', 'warning');
       }
       return;
     }
@@ -3888,13 +3888,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         setInlineAutosaveState('saved');
         setInlineAutosaveTime(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         audioService.playStarSuccess();
-        showToast(`تم حفظ ومزامنة درجات ${payloadResults.length} متدرب في "${selectedExamObj.title}" بنجاح! وتم إرسال الدرجات المحدثة للطلاب فوراً ✅`, 'success');
+        showToast(`ØªÙ… Ø­ÙØ¸ ÙˆÙ…Ø²Ø§Ù…Ù†Ø© Ø¯Ø±Ø¬Ø§Øª ${payloadResults.length} Ù…ØªØ¯Ø±Ø¨ ÙÙŠ "${selectedExamObj.title}" Ø¨Ù†Ø¬Ø§Ø­! ÙˆØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø¯Ø±Ø¬Ø§Øª Ø§Ù„Ù…Ø­Ø¯Ø«Ø© Ù„Ù„Ø·Ù„Ø§Ø¨ ÙÙˆØ±Ø§Ù‹ âœ…`, 'success');
       }
     } catch (err: any) {
       if (isSilent) {
         setInlineAutosaveState('error');
       } else {
-        showToast(err?.message || 'حدث خطأ أثناء حفظ الدرجات', 'error');
+        showToast(err?.message || 'Ø­Ø¯Ø« Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ø­ÙØ¸ Ø§Ù„Ø¯Ø±Ø¬Ø§Øª', 'error');
       }
     } finally {
       if (!isSilent) setIsSavingInlineGrades(false);
@@ -3934,7 +3934,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     });
 
     if (eligible.length === 0) {
-      showToast('لا توجد درجات مرصودة لطلاب ناجحين أو أوائل للطباعة حالياً', 'warning');
+      showToast('Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¯Ø±Ø¬Ø§Øª Ù…Ø±ØµÙˆØ¯Ø© Ù„Ø·Ù„Ø§Ø¨ Ù†Ø§Ø¬Ø­ÙŠÙ† Ø£Ùˆ Ø£ÙˆØ§Ø¦Ù„ Ù„Ù„Ø·Ø¨Ø§Ø¹Ø© Ø­Ø§Ù„ÙŠØ§Ù‹', 'warning');
       return;
     }
 
@@ -3947,7 +3947,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       const gObj = groups.find((g) => g.id === (trainee.groupId || selectedExamObj.groupId || effectiveGroup?.id));
       const cObj = courses.find((c) => c.id === (trainee.courseId || selectedExamObj.courseId || gObj?.courseId));
       const trObj = trainers.find((tr) => tr.id === (cObj?.trainerId || gObj?.trainerId || selectedExamObj.trainerId));
-      const cName = cObj?.name || selectedExamObj.courseName || 'الدورة التدريبية';
+      const cName = cObj?.name || selectedExamObj.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©';
 
       const wording = buildExamCertificateText({
         examTitle: selectedExamObj.title,
@@ -3977,9 +3977,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         lectureTitle: `${selectedExamObj.title} (${sc}/${totalMarks})`,
         pointsEarned: wording.points,
         starsCount: wording.stars,
-        trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
-        managerName: settings?.managerName || 'د. محمد رمضان بخيت',
-        certificateTitle: rank === 1 ? 'وسام تميز وتفوق' : 'شهادة شكر وتقدير',
+        trainerName: trObj?.name || trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
+        managerName: settings?.managerName || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª',
+        certificateTitle: rank === 1 ? 'ÙˆØ³Ø§Ù… ØªÙ…ÙŠØ² ÙˆØªÙÙˆÙ‚' : 'Ø´Ù‡Ø§Ø¯Ø© Ø´ÙƒØ± ÙˆØªÙ‚Ø¯ÙŠØ±',
         type: rank === 1 ? 'excellence' : 'appreciation',
         templateTheme: batchCertTheme,
         qrPayload: serialNumber
@@ -3987,7 +3987,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
       return buildA4CertificateStandaloneHtml({
         id: `inline-batch-${trainee.id}`,
-        certificateTitle: rank === 1 ? 'وسام تميز وتفوق' : 'شهادة شكر وتقدير',
+        certificateTitle: rank === 1 ? 'ÙˆØ³Ø§Ù… ØªÙ…ÙŠØ² ÙˆØªÙÙˆÙ‚' : 'Ø´Ù‡Ø§Ø¯Ø© Ø´ÙƒØ± ÙˆØªÙ‚Ø¯ÙŠØ±',
         type: rank === 1 ? 'excellence' : 'appreciation',
         traineeName: trainee.fullName || trainee.name,
         traineeCode: trainee.code,
@@ -4000,8 +4000,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         lectureTitle: `${selectedExamObj.title} (${sc}/${totalMarks})`,
         issueDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
         serialNumber,
-        trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
-        managerName: settings?.managerName || 'د. محمد رمضان بخيت',
+        trainerName: trObj?.name || trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
+        managerName: settings?.managerName || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª',
         logoUrl,
         signatureImageUrl: settings?.signatureImageUrl,
         trainerSignatureUrl: settings?.trainerSignatureUrl,
@@ -4011,9 +4011,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
     });
 
-    const modeLabel = mode === 'top_only' ? 'الأوائل' : mode === 'top_three' ? 'الثلاثة_الأوائل' : 'الناجحين';
-    if (printBatchCertificatesAsA4Pdf(certsHtml, `شهادات_${modeLabel}_${selectedExamObj.title}`)) {
-      showToast(`تم تجهيز ملف PDF موحد لطباعة ${eligible.length} شهادة دفعة واحدة (A4)! 🖨️🥇`, 'success');
+    const modeLabel = mode === 'top_only' ? 'Ø§Ù„Ø£ÙˆØ§Ø¦Ù„' : mode === 'top_three' ? 'Ø§Ù„Ø«Ù„Ø§Ø«Ø©_Ø§Ù„Ø£ÙˆØ§Ø¦Ù„' : 'Ø§Ù„Ù†Ø§Ø¬Ø­ÙŠÙ†';
+    if (printBatchCertificatesAsA4Pdf(certsHtml, `Ø´Ù‡Ø§Ø¯Ø§Øª_${modeLabel}_${selectedExamObj.title}`)) {
+      showToast(`ØªÙ… ØªØ¬Ù‡ÙŠØ² Ù…Ù„Ù PDF Ù…ÙˆØ­Ø¯ Ù„Ø·Ø¨Ø§Ø¹Ø© ${eligible.length} Ø´Ù‡Ø§Ø¯Ø© Ø¯ÙØ¹Ø© ÙˆØ§Ø­Ø¯Ø© (A4)! ðŸ–¨ï¸ðŸ¥‡`, 'success');
       audioService.playClapping(2);
     }
   };
@@ -4031,9 +4031,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       });
       await loadExamsList();
       setIsEditingExamMeta(false);
-      showToast('تم تحديث بيانات الاختبار بنجاح ✅', 'success');
+      showToast('ØªÙ… ØªØ­Ø¯ÙŠØ« Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø¨Ù†Ø¬Ø§Ø­ âœ…', 'success');
     } catch (err: any) {
-      showToast(err?.message || 'تعذر تعديل بيانات الاختبار', 'error');
+      showToast(err?.message || 'ØªØ¹Ø°Ø± ØªØ¹Ø¯ÙŠÙ„ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', 'error');
     } finally {
       setIsSavingExamMeta(false);
     }
@@ -4046,9 +4046,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       setConfirmDeleteExamId(null);
       if (selectedExamId === examId) setSelectedExamId('');
       await loadExamsList();
-      showToast('تم حذف الاختبار بنجاح', 'info');
+      showToast('ØªÙ… Ø­Ø°Ù Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø¨Ù†Ø¬Ø§Ø­', 'info');
     } catch (err: any) {
-      showToast(err?.message || 'تعذر حذف الاختبار', 'error');
+      showToast(err?.message || 'ØªØ¹Ø°Ø± Ø­Ø°Ù Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', 'error');
     }
   };
 
@@ -4064,14 +4064,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           ? Math.round((scoreNum / Math.max(totalMarks, 1)) * 100)
           : 0;
 
-      let rating = 'لم يُرصد';
-      if (draft.attendanceStatus === 'absent') rating = 'غائب';
+      let rating = 'Ù„Ù… ÙŠÙØ±ØµØ¯';
+      if (draft.attendanceStatus === 'absent') rating = 'ØºØ§Ø¦Ø¨';
       else if (isGraded) {
-        if (pct >= 90) rating = 'ممتاز';
-        else if (pct >= 80) rating = 'جيد جداً';
-        else if (pct >= 65) rating = 'جيد';
-        else if (pct >= 50) rating = 'مقبول';
-        else rating = 'راسب';
+        if (pct >= 90) rating = 'Ù…Ù…ØªØ§Ø²';
+        else if (pct >= 80) rating = 'Ø¬ÙŠØ¯ Ø¬Ø¯Ø§Ù‹';
+        else if (pct >= 65) rating = 'Ø¬ÙŠØ¯';
+        else if (pct >= 50) rating = 'Ù…Ù‚Ø¨ÙˆÙ„';
+        else rating = 'Ø±Ø§Ø³Ø¨';
       }
 
       return {
@@ -4104,15 +4104,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
     setPrintData({
       type: 'exam_results',
-      title: `كشف درجات ونتائج: ${selectedExamObj.title}`,
+      title: `ÙƒØ´Ù Ø¯Ø±Ø¬Ø§Øª ÙˆÙ†ØªØ§Ø¦Ø¬: ${selectedExamObj.title}`,
       data: {
         examTitle: selectedExamObj.title,
         examDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
         totalMarks,
         passingMarks,
-        courseName: courseObj?.name || selectedExamObj.courseName || 'الدورة التدريبية',
-        groupName: groupObj?.name || selectedExamObj.groupName || 'المجموعة',
-        trainerName: trainerObj?.name || selectedExamObj.trainerName || 'المحاضر المشرف',
+        courseName: courseObj?.name || selectedExamObj.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
+        groupName: groupObj?.name || selectedExamObj.groupName || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©',
+        trainerName: trainerObj?.name || selectedExamObj.trainerName || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
         stats: {
           total: examStatsAndRanks.total,
           graded: examStatsAndRanks.graded,
@@ -4142,9 +4142,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       examDate: selectedExamObj.examDate || new Date().toISOString().split('T')[0],
       totalMarks,
       passingMarks,
-      courseName: courseObj?.name || selectedExamObj.courseName || 'الدورة التدريبية',
-      groupName: groupObj?.name || selectedExamObj.groupName || 'المجموعة',
-      trainerName: trainerObj?.name || selectedExamObj.trainerName || 'المحاضر المشرف',
+      courseName: courseObj?.name || selectedExamObj.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
+      groupName: groupObj?.name || selectedExamObj.groupName || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©',
+      trainerName: trainerObj?.name || selectedExamObj.trainerName || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
       centerName: settings?.centerName,
       logoUrl: getEffectiveCenterLogo(settings?.logoUrl),
       signatureImageUrl: settings?.signatureImageUrl,
@@ -4162,7 +4162,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       },
       rows: buildExecutiveRows()
     });
-    showToast('تم تجهيز التقرير الرسمي الشامل (A4 PDF) للطباعة والحفظ!', 'success');
+    showToast('ØªÙ… ØªØ¬Ù‡ÙŠØ² Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ø´Ø§Ù…Ù„ (A4 PDF) Ù„Ù„Ø·Ø¨Ø§Ø¹Ø© ÙˆØ§Ù„Ø­ÙØ¸!', 'success');
   };
 
   // Answer tallies calculation for projector bar charts
@@ -4185,8 +4185,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   }, [activeQuickQuestion, answersList]);
 
   const branchName = useMemo(() => {
-    if (!activeBranchId || activeBranchId === 'all') return 'جميع الفروع';
-    return branches.find(b => b.id === activeBranchId)?.name || 'الفرع المحدد';
+    if (!activeBranchId || activeBranchId === 'all') return 'Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙØ±ÙˆØ¹';
+    return branches.find(b => b.id === activeBranchId)?.name || 'Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ù…Ø­Ø¯Ø¯';
   }, [branches, activeBranchId]);
 
   return (
@@ -4216,26 +4216,26 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   void terminateAllLabBroadcasts({
                     closeNagahHoot: true,
                     clearExamBroadcast: true,
-                    toastMessage: 'تم حفظ تقدم الطلاب تلقائياً وإغلاق البثوث السابقة مع تبديل المجموعة'
+                    toastMessage: 'ØªÙ… Ø­ÙØ¸ ØªÙ‚Ø¯Ù… Ø§Ù„Ø·Ù„Ø§Ø¨ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ ÙˆØ¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø¨Ø«ÙˆØ« Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© Ù…Ø¹ ØªØ¨Ø¯ÙŠÙ„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©'
                   });
                 }
 
-                // Keep connected lab students logged in when switching groups — only explicit "تفريغ المعمل / إنهاء" disconnects them.
+                // Keep connected lab students logged in when switching groups â€” only explicit "ØªÙØ±ÙŠØº Ø§Ù„Ù…Ø¹Ù…Ù„ / Ø¥Ù†Ù‡Ø§Ø¡" disconnects them.
               }}
               className="w-[118px] xl:w-[136px] h-7 bg-white dark:bg-slate-950 border border-indigo-200/90 dark:border-slate-700 text-slate-900 dark:text-white text-[10.5px] font-bold rounded-lg px-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 truncate cursor-pointer min-w-0 shrink-0"
               title={
                 scheduleMatch.group
-                  ? `المجموعة النشطة: ${scheduleMatch.group.name}${scheduleMatch.matchedTimeRange ? ` (${scheduleMatch.matchedTimeRange})` : ''}`
-                  : 'اختر المجموعة النشطة'
+                  ? `Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù†Ø´Ø·Ø©: ${scheduleMatch.group.name}${scheduleMatch.matchedTimeRange ? ` (${scheduleMatch.matchedTimeRange})` : ''}`
+                  : 'Ø§Ø®ØªØ± Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù†Ø´Ø·Ø©'
               }
             >
               <option value="auto">
-                🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}
+                ðŸ•’ ØªÙ„Ù‚Ø§Ø¦ÙŠ{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}
               </option>
               {isTrainerScoped ? (
-                <option value="all_branch">كل طلابك ({trainees.length})</option>
+                <option value="all_branch">ÙƒÙ„ Ø·Ù„Ø§Ø¨Ùƒ ({trainees.length})</option>
               ) : (
-                <option value="all_branch">كل طلاب الفرع ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
+                <option value="all_branch">ÙƒÙ„ Ø·Ù„Ø§Ø¨ Ø§Ù„ÙØ±Ø¹ ({trainees.filter(t => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId).length})</option>
               )}
               {buildStructuredGroupOptgroups(branchGroups, courses).map((sec) => (
                 <optgroup key={sec.key} label={sec.label}>
@@ -4245,7 +4245,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     const isNow = scheduleMatch.reason === 'live_now' && scheduleMatch.group?.id === g.id;
                     return (
                       <option key={g.id} value={g.id}>
-                        {isNow ? '● الآن: ' : ''}{g.name}{crsName ? ` (${crsName})` : ''} [{count}]
+                        {isNow ? 'â— Ø§Ù„Ø¢Ù†: ' : ''}{g.name}{crsName ? ` (${crsName})` : ''} [{count}]
                       </option>
                     );
                   })}
@@ -4256,7 +4256,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             <button
               type="button"
               onClick={() => setActiveTab('roster')}
-              title={`سجل الحضور (${presentCount} حاضر)`}
+              title={`Ø³Ø¬Ù„ Ø§Ù„Ø­Ø¶ÙˆØ± (${presentCount} Ø­Ø§Ø¶Ø±)`}
               className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'roster'
                   ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
@@ -4264,14 +4264,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>الحضور</span>
+              <span>Ø§Ù„Ø­Ø¶ÙˆØ±</span>
               <span className={`text-[9.5px] font-mono tabular-nums px-1 rounded ${activeTab === 'roster' ? 'bg-indigo-700 text-white' : 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-950 dark:text-indigo-200'}`}>{presentCount}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('studio')}
-              title="البث والشاشة المباشرة"
+              title="Ø§Ù„Ø¨Ø« ÙˆØ§Ù„Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©"
               className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'studio'
                   ? 'bg-orange-600 text-white border-orange-700 shadow-xs'
@@ -4279,13 +4279,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }`}
             >
               <MonitorUp className="w-3.5 h-3.5 shrink-0" />
-              <span>البث</span>
+              <span>Ø§Ù„Ø¨Ø«</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('activities')}
-              title="الأنشطة والتطبيقات"
+              title="Ø§Ù„Ø£Ù†Ø´Ø·Ø© ÙˆØ§Ù„ØªØ·Ø¨ÙŠÙ‚Ø§Øª"
               className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'activities'
                   ? 'bg-sky-600 text-white border-sky-700 shadow-xs'
@@ -4293,23 +4293,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }`}
             >
               <Tv className="w-3.5 h-3.5 shrink-0" />
-              <span>الأنشطة</span>
+              <span>Ø§Ù„Ø£Ù†Ø´Ø·Ø©</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleOpenNagahHoot(null)}
-              title="تحدي نجاح هوت التفاعلي المباشر"
+              title="ØªØ­Ø¯ÙŠ Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±"
               className="h-7 px-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white border border-violet-700 active:scale-95 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap shrink-0 shadow-xs"
             >
               <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
-              <span>نجاح هوت</span>
+              <span>Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('recap')}
-              title="ملخصات الحصص"
+              title="Ù…Ù„Ø®ØµØ§Øª Ø§Ù„Ø­ØµØµ"
               className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'recap'
                   ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
@@ -4317,13 +4317,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }`}
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>الملخصات</span>
+              <span>Ø§Ù„Ù…Ù„Ø®ØµØ§Øª</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('exams')}
-              title="الاختبارات والتقييمات"
+              title="Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª ÙˆØ§Ù„ØªÙ‚ÙŠÙŠÙ…Ø§Øª"
               className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'exams'
                   ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
@@ -4331,13 +4331,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }`}
             >
               <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-              <span>الاختبارات</span>
+              <span>Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('final_revision')}
-              title="وضع المراجعة النهائية (شرائح + مؤقت المحاضرة + عجلة الإنقاذ التفاعلية)"
+              title="ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© (Ø´Ø±Ø§Ø¦Ø­ + Ù…Ø¤Ù‚Øª Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© + Ø¹Ø¬Ù„Ø© Ø§Ù„Ø¥Ù†Ù‚Ø§Ø° Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©)"
               className={`h-7 px-2.5 rounded-lg font-black text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'final_revision'
                   ? 'bg-gradient-to-l from-indigo-600 to-amber-500 text-white border-indigo-700 shadow-xs'
@@ -4345,19 +4345,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>المراجعة النهائية</span>
+              <span>Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ©</span>
             </button>
           </div>
 
           {/* ZONE 2 (CENTER): Lab Toggle + Quick Interactive Micro-Tools Capsule */}
           <div className="flex flex-nowrap items-center justify-center gap-1 bg-slate-100/90 dark:bg-slate-800/80 px-1.5 py-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 shrink-0 mx-auto">
-            {/* Centered Hero Anchor: المعمل مفتوح / افتح المعمل */}
+            {/* Centered Hero Anchor: Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…ÙØªÙˆØ­ / Ø§ÙØªØ­ Ø§Ù„Ù…Ø¹Ù…Ù„ */}
             <button
               type="button"
               onClick={() =>
                 toggleTrainerLabSession(
                   trainerScope?.trainer.branchId || activeBranchId,
-                  trainerScope?.trainer.name || 'المحاضر المشرف',
+                  trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
                   !isTrainerLabActive
                 )
               }
@@ -4366,23 +4366,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-500'
                   : 'bg-rose-600 text-white border-rose-700 hover:bg-rose-500'
               }`}
-              title={isTrainerLabActive ? 'المعمل مفتوح — اضغط للإغلاق' : 'المعمل مغلق — اضغط للفتح'}
+              title={isTrainerLabActive ? 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…ÙØªÙˆØ­ â€” Ø§Ø¶ØºØ· Ù„Ù„Ø¥ØºÙ„Ø§Ù‚' : 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…ØºÙ„Ù‚ â€” Ø§Ø¶ØºØ· Ù„Ù„ÙØªØ­'}
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isTrainerLabActive ? 'bg-white animate-pulse' : 'bg-rose-200'}`} />
-              <span>{isTrainerLabActive ? 'المعمل مفتوح' : 'افتح المعمل'}</span>
+              <span>{isTrainerLabActive ? 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…ÙØªÙˆØ­' : 'Ø§ÙØªØ­ Ø§Ù„Ù…Ø¹Ù…Ù„'}</span>
             </button>
 
-            {/* Quick Tool: عجلة الحظ */}
+            {/* Quick Tool: Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ */}
             <button
               type="button"
               onClick={() => setIsFortuneWheelOpen(true)}
-              title="عجلة الحظ التفاعلية"
+              title="Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©"
               className="w-6.5 h-6.5 rounded-lg bg-white dark:bg-slate-700/90 text-orange-600 dark:text-orange-300 border border-slate-200 dark:border-slate-600 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-orange-50 dark:hover:bg-slate-600 transition-all shrink-0"
             >
               <RotateCw className="w-3.5 h-3.5" />
             </button>
 
-            {/* Quick Tool: الأيدي المرفوعة ورسائل الطلاب */}
+            {/* Quick Tool: Ø§Ù„Ø£ÙŠØ¯ÙŠ Ø§Ù„Ù…Ø±ÙÙˆØ¹Ø© ÙˆØ±Ø³Ø§Ø¦Ù„ Ø§Ù„Ø·Ù„Ø§Ø¨ */}
             {(() => {
               const studentMsgCount = labStudentMessages.filter((m) => m.fromRole === 'student' && !m.acked).length;
               const totalAlerts = labRaisedHands.length + studentMsgCount + labStudentScreens.length;
@@ -4393,7 +4393,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     setLabInboxInitialTab(undefined);
                     setIsLabInboxOpen(true);
                   }}
-                  title="الأيدي المرفوعة ورسائل وشاشات الطلاب"
+                  title="Ø§Ù„Ø£ÙŠØ¯ÙŠ Ø§Ù„Ù…Ø±ÙÙˆØ¹Ø© ÙˆØ±Ø³Ø§Ø¦Ù„ ÙˆØ´Ø§Ø´Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨"
                   className={`relative min-w-[26px] h-6.5 px-1 rounded-lg font-bold text-[10px] flex items-center justify-center gap-0.5 transition-all cursor-pointer border whitespace-nowrap active:scale-95 shrink-0 ${
                     totalAlerts > 0
                       ? 'bg-amber-400 text-slate-950 border-amber-500 animate-pulse font-black'
@@ -4410,41 +4410,41 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               );
             })()}
 
-            {/* Quick Tool: السبورة الذكية */}
+            {/* Quick Tool: Ø§Ù„Ø³Ø¨ÙˆØ±Ø© Ø§Ù„Ø°ÙƒÙŠØ© */}
             <button
               type="button"
               onClick={() => setIsWhiteboardOpen(true)}
-              title="السبورة الذكية المباشرة"
+              title="Ø§Ù„Ø³Ø¨ÙˆØ±Ø© Ø§Ù„Ø°ÙƒÙŠØ© Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©"
               className="w-6.5 h-6.5 rounded-lg bg-white dark:bg-slate-700/90 text-sky-600 dark:text-sky-300 border border-slate-200 dark:border-slate-600 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-sky-50 dark:hover:bg-slate-600 transition-all shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5" />
             </button>
 
-            {/* Quick Tool: +5 نجوم للحاضرين */}
+            {/* Quick Tool: +5 Ù†Ø¬ÙˆÙ… Ù„Ù„Ø­Ø§Ø¶Ø±ÙŠÙ† */}
             <button
               type="button"
               onClick={() => handleMassAwardPresent(5)}
-              title="+5 نجوم لجميع الطلاب الحاضرين"
+              title="+5 Ù†Ø¬ÙˆÙ… Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ø­Ø§Ø¶Ø±ÙŠÙ†"
               className="w-6.5 h-6.5 rounded-lg bg-white dark:bg-slate-700/90 text-emerald-600 dark:text-emerald-300 border border-slate-200 dark:border-slate-600 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-emerald-50 dark:hover:bg-slate-600 transition-all shrink-0"
             >
               <Star className="w-3.5 h-3.5 fill-current" />
             </button>
 
-            {/* Quick Tool: حفل التتويج */}
+            {/* Quick Tool: Ø­ÙÙ„ Ø§Ù„ØªØªÙˆÙŠØ¬ */}
             <button
               type="button"
               onClick={handleEndSessionAndCeremony}
-              title="حفل التتويج"
+              title="Ø­ÙÙ„ Ø§Ù„ØªØªÙˆÙŠØ¬"
               className="w-6.5 h-6.5 rounded-lg bg-white dark:bg-slate-700/90 text-yellow-600 dark:text-yellow-300 border border-slate-200 dark:border-slate-600 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-yellow-50 dark:hover:bg-slate-600 transition-all shrink-0"
             >
               <Trophy className="w-3.5 h-3.5" />
             </button>
 
-            {/* Quick Tool: تفريغ المعمل */}
+            {/* Quick Tool: ØªÙØ±ÙŠØº Ø§Ù„Ù…Ø¹Ù…Ù„ */}
             <button
               type="button"
               onClick={handleResetLab}
-              title="تفريغ المعمل لجروب جديد"
+              title="ØªÙØ±ÙŠØº Ø§Ù„Ù…Ø¹Ù…Ù„ Ù„Ø¬Ø±ÙˆØ¨ Ø¬Ø¯ÙŠØ¯"
               className="w-6.5 h-6.5 rounded-lg bg-white dark:bg-slate-700/90 text-rose-600 dark:text-rose-300 border border-slate-200 dark:border-slate-600 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-rose-50 dark:hover:bg-slate-600 transition-all shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -4454,7 +4454,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <button
                 type="button"
                 onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
-                title="إضافة طالب جديد"
+                title="Ø¥Ø¶Ø§ÙØ© Ø·Ø§Ù„Ø¨ Ø¬Ø¯ÙŠØ¯"
                 className="w-6.5 h-6.5 rounded-lg bg-white dark:bg-slate-700/90 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-600 transition-all shrink-0"
               >
                 <UserPlus className="w-3.5 h-3.5" />
@@ -4467,11 +4467,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             <button
               type="button"
               onClick={handleEndSessionAndCeremony}
-              title="إنهاء الحصة ومزامنة السجل دفعة واحدة"
+              title="Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ø­ØµØ© ÙˆÙ…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø¬Ù„ Ø¯ÙØ¹Ø© ÙˆØ§Ø­Ø¯Ø©"
               className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] border border-emerald-700 active:scale-95 cursor-pointer transition-all whitespace-nowrap shrink-0 flex items-center gap-1 shadow-xs"
             >
               <CheckCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>إنهاء ومزامنة</span>
+              <span>Ø¥Ù†Ù‡Ø§Ø¡ ÙˆÙ…Ø²Ø§Ù…Ù†Ø©</span>
             </button>
           </div>
         </div>
@@ -4495,15 +4495,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 void terminateAllLabBroadcasts({
                   closeNagahHoot: true,
                   clearExamBroadcast: true,
-                  toastMessage: 'تم حفظ تقدم الطلاب تلقائياً وإغلاق البثوث السابقة مع تبديل المجموعة'
+                  toastMessage: 'ØªÙ… Ø­ÙØ¸ ØªÙ‚Ø¯Ù… Ø§Ù„Ø·Ù„Ø§Ø¨ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ ÙˆØ¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø¨Ø«ÙˆØ« Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© Ù…Ø¹ ØªØ¨Ø¯ÙŠÙ„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©'
                 });
               }
-              // Keep connected lab students logged in when switching groups — only explicit "تفريغ المعمل / إنهاء" disconnects them.
+              // Keep connected lab students logged in when switching groups â€” only explicit "ØªÙØ±ÙŠØº Ø§Ù„Ù…Ø¹Ù…Ù„ / Ø¥Ù†Ù‡Ø§Ø¡" disconnects them.
             }}
             className="bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-black rounded-xl px-2.5 py-1.5 flex-1 min-w-0 truncate"
           >
-            <option value="auto">🕒 تلقائي{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}</option>
-            <option value="all_branch">كل الطلاب</option>
+            <option value="auto">ðŸ•’ ØªÙ„Ù‚Ø§Ø¦ÙŠ{scheduleMatch.group ? `: ${scheduleMatch.group.name}` : ''}</option>
+            <option value="all_branch">ÙƒÙ„ Ø§Ù„Ø·Ù„Ø§Ø¨</option>
             {buildStructuredGroupOptgroups(branchGroups, courses).map((sec) => (
               <optgroup key={sec.key} label={sec.label}>
                 {sec.groups.map((g) => (
@@ -4517,7 +4517,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             onClick={() =>
               toggleTrainerLabSession(
                 trainerScope?.trainer.branchId || activeBranchId,
-                trainerScope?.trainer.name || 'المحاضر المشرف',
+                trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
                 !isTrainerLabActive
               )
             }
@@ -4527,21 +4527,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 : 'bg-rose-600 text-white border-rose-700'
             }`}
           >
-            {isTrainerLabActive ? 'المعمل مفتوح' : 'افتح المعمل'}
+            {isTrainerLabActive ? 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…ÙØªÙˆØ­' : 'Ø§ÙØªØ­ Ø§Ù„Ù…Ø¹Ù…Ù„'}
           </button>
         </div>
 
-        {/* MOBILE TOP TABS BAR (Cleanly positioned at TOP — zero collision with global app bottom nav) */}
+        {/* MOBILE TOP TABS BAR (Cleanly positioned at TOP â€” zero collision with global app bottom nav) */}
         <nav
-          aria-label="تبويبات الجلسة التفاعلية"
+          aria-label="ØªØ¨ÙˆÙŠØ¨Ø§Øª Ø§Ù„Ø¬Ù„Ø³Ø© Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©"
           className="md:hidden grid grid-cols-5 gap-1 pt-2 border-t border-slate-100 dark:border-slate-800"
         >
           {[
-            { id: 'roster' as const, label: 'الحضور', icon: Users, activeCls: 'bg-indigo-600 text-white shadow-xs' },
-            { id: 'studio' as const, label: 'البث', icon: MonitorUp, activeCls: 'bg-orange-600 text-white shadow-xs' },
-            { id: 'activities' as const, label: 'الأنشطة', icon: Tv, activeCls: 'bg-sky-600 text-white shadow-xs' },
-            { id: 'recap' as const, label: 'الملخصات', icon: BookOpen, activeCls: 'bg-amber-500 text-slate-950 shadow-xs' },
-            { id: 'exams' as const, label: 'الاختبارات', icon: FileCheck2, activeCls: 'bg-rose-600 text-white shadow-xs' }
+            { id: 'roster' as const, label: 'Ø§Ù„Ø­Ø¶ÙˆØ±', icon: Users, activeCls: 'bg-indigo-600 text-white shadow-xs' },
+            { id: 'studio' as const, label: 'Ø§Ù„Ø¨Ø«', icon: MonitorUp, activeCls: 'bg-orange-600 text-white shadow-xs' },
+            { id: 'activities' as const, label: 'Ø§Ù„Ø£Ù†Ø´Ø·Ø©', icon: Tv, activeCls: 'bg-sky-600 text-white shadow-xs' },
+            { id: 'recap' as const, label: 'Ø§Ù„Ù…Ù„Ø®ØµØ§Øª', icon: BookOpen, activeCls: 'bg-amber-500 text-slate-950 shadow-xs' },
+            { id: 'exams' as const, label: 'Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª', icon: FileCheck2, activeCls: 'bg-rose-600 text-white shadow-xs' }
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -4562,7 +4562,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             );
           })}
         </nav>
-        {/* LIVE STUDENT ALERTS BAR (Hands Raised, Help Messages, Live Student Screens — impossible to miss!) */}
+        {/* LIVE STUDENT ALERTS BAR (Hands Raised, Help Messages, Live Student Screens â€” impossible to miss!) */}
         {(() => {
           const recentStudentMsgs = labStudentMessages.filter((m) => m.fromRole === 'student');
           if (labRaisedHands.length === 0 && labStudentScreens.length === 0 && recentStudentMsgs.length === 0) {
@@ -4577,7 +4577,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-600/60 text-amber-950 dark:text-amber-100 text-xs font-black shadow-xs"
                 >
                   <Hand className="w-4 h-4 text-amber-600 dark:text-amber-400 animate-bounce shrink-0" />
-                  <span>✋ {h.studentName} رافع يده</span>
+                  <span>âœ‹ {h.studentName} Ø±Ø§ÙØ¹ ÙŠØ¯Ù‡</span>
                   <button
                     type="button"
                     onClick={async () => {
@@ -4586,15 +4586,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         await fetch('/api/lab/trainer-inbox/action', {
                           method: 'POST',
                           headers: getStaffAuthHeaders(true),
-                          body: JSON.stringify({ action: 'ack_hand', studentCode: h.studentCode, studentName: h.studentName, reply: 'ماشي تمام — شفت طلبك 👍' })
+                          body: JSON.stringify({ action: 'ack_hand', studentCode: h.studentCode, studentName: h.studentName, reply: 'Ù…Ø§Ø´ÙŠ ØªÙ…Ø§Ù… â€” Ø´ÙØª Ø·Ù„Ø¨Ùƒ ðŸ‘' })
                         });
                       } catch {
-                        trainerWsRef.current?.send('trainer:ack_hand', { studentCode: h.studentCode, studentName: h.studentName, reply: 'ماشي تمام — شفت طلبك 👍' });
+                        trainerWsRef.current?.send('trainer:ack_hand', { studentCode: h.studentCode, studentName: h.studentName, reply: 'Ù…Ø§Ø´ÙŠ ØªÙ…Ø§Ù… â€” Ø´ÙØª Ø·Ù„Ø¨Ùƒ ðŸ‘' });
                       }
                     }}
                     className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer"
                   >
-                    ماشي 👍
+                    Ù…Ø§Ø´ÙŠ ðŸ‘
                   </button>
                   <button
                     type="button"
@@ -4604,7 +4604,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     }}
                     className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-900 dark:text-amber-200 text-[11px] font-black cursor-pointer"
                   >
-                    التفاصيل
+                    Ø§Ù„ØªÙØ§ØµÙŠÙ„
                   </button>
                 </div>
               ))}
@@ -4620,7 +4620,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 border border-emerald-300 dark:border-emerald-600/60 text-emerald-950 dark:text-emerald-100 text-xs font-black shadow-xs cursor-pointer"
                 >
                   <MonitorUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400 animate-pulse shrink-0" />
-                  <span>🖥️ شاشة {sc.studentName} متاحة للمشاهدة الآن</span>
+                  <span>ðŸ–¥ï¸ Ø´Ø§Ø´Ø© {sc.studentName} Ù…ØªØ§Ø­Ø© Ù„Ù„Ù…Ø´Ø§Ù‡Ø¯Ø© Ø§Ù„Ø¢Ù†</span>
                 </button>
               ))}
 
@@ -4635,10 +4635,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 >
                   <MessageSquare className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                   <span className="truncate max-w-[260px] sm:max-w-md">
-                    💬 {latestMsg.studentName}: {latestMsg.text}
+                    ðŸ’¬ {latestMsg.studentName}: {latestMsg.text}
                   </span>
                   <span className="px-1.5 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-black shrink-0">
-                    رد ({recentStudentMsgs.length})
+                    Ø±Ø¯ ({recentStudentMsgs.length})
                   </span>
                 </button>
               )}
@@ -4647,7 +4647,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         })()}
       </div>
 
-      {/* Flashing red broadcast banner intentionally removed per trainer preference — live controls stay cleanly inside the Exams tab */}
+      {/* Flashing red broadcast banner intentionally removed per trainer preference â€” live controls stay cleanly inside the Exams tab */}
 
       {/* ZERO-FIRESTORE LAN TRAINER INBOX MODAL (Raised Hands, Help Messages, Student Screens) */}
       <TrainerLabInboxDrawer
@@ -4689,7 +4689,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           } catch {
             trainerWsRef.current?.send('trainer:reply_student', { studentCode, studentName, text });
           }
-          showToast(`تم إرسال ردك إلى ${studentName}`, 'success');
+          showToast(`ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø±Ø¯Ùƒ Ø¥Ù„Ù‰ ${studentName}`, 'success');
         }}
         onRequestStudentScreen={async (studentCode) => {
           trainerWsRef.current?.send('trainer:request_student_screen', {
@@ -4703,7 +4703,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               body: JSON.stringify({ action: 'request_screen', studentCode, trainerName: activeConductor.name })
             });
           } catch {}
-          showToast('تم إرسال طلب مشاهدة الشاشة لجهاز الطالب', 'info');
+          showToast('ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨ Ù…Ø´Ø§Ù‡Ø¯Ø© Ø§Ù„Ø´Ø§Ø´Ø© Ù„Ø¬Ù‡Ø§Ø² Ø§Ù„Ø·Ø§Ù„Ø¨', 'info');
         }}
         onClearInbox={async () => {
           setLabRaisedHands([]);
@@ -4725,7 +4725,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {showRevisionPlanBar && (
         <SessionRevisionPlanBar
           groupId={effectiveGroup?.id || selectedGroupId || 'default'}
-          groupName={effectiveGroup?.name || (selectedGroupId === 'all_branch' ? 'كل طلاب الفرع' : 'الجلسة الحالية')}
+          groupName={effectiveGroup?.name || (selectedGroupId === 'all_branch' ? 'ÙƒÙ„ Ø·Ù„Ø§Ø¨ Ø§Ù„ÙØ±Ø¹' : 'Ø§Ù„Ø¬Ù„Ø³Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ©')}
           startTime={(effectiveGroup as any)?.startTime}
           endTime={(effectiveGroup as any)?.endTime}
           matchedTimeRange={selectedGroupId === 'auto' ? scheduleMatch.matchedTimeRange : undefined}
@@ -4769,10 +4769,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                  عجلة الحظ التفاعلية بالمعمل
+                  Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  تجمع الحاضرين والأجهزة المتصلة تلقائياً · نطق الاسم صوتياً · منح النقاط فوراً
+                  ØªØ¬Ù…Ø¹ Ø§Ù„Ø­Ø§Ø¶Ø±ÙŠÙ† ÙˆØ§Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…ØªØµÙ„Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Â· Ù†Ø·Ù‚ Ø§Ù„Ø§Ø³Ù… ØµÙˆØªÙŠØ§Ù‹ Â· Ù…Ù†Ø­ Ø§Ù„Ù†Ù‚Ø§Ø· ÙÙˆØ±Ø§Ù‹
                 </p>
               </div>
             </div>
@@ -4783,7 +4783,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               >
                 <Zap className="w-3.5 h-3.5 text-amber-300" />
-                <span>مسابقة نجاح هوت المباشرة</span>
+                <span>Ù…Ø³Ø§Ø¨Ù‚Ø© Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©</span>
               </button>
               <button
                 type="button"
@@ -4791,7 +4791,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               >
                 <RotateCw className="w-3.5 h-3.5" />
-                <span>تشغيل عجلة الحظ</span>
+                <span>ØªØ´ØºÙŠÙ„ Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸</span>
               </button>
             </div>
           </div>
@@ -4805,10 +4805,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                    بث كلاس بوينت / كاهوت / كويزيز
+                    Ø¨Ø« ÙƒÙ„Ø§Ø³ Ø¨ÙˆÙŠÙ†Øª / ÙƒØ§Ù‡ÙˆØª / ÙƒÙˆÙŠØ²ÙŠØ²
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    أدخل الكود واضغط بث ليفتح عند الطلاب فوراً
+                    Ø£Ø¯Ø®Ù„ Ø§Ù„ÙƒÙˆØ¯ ÙˆØ§Ø¶ØºØ· Ø¨Ø« Ù„ÙŠÙØªØ­ Ø¹Ù†Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨ ÙÙˆØ±Ø§Ù‹
                   </p>
                 </div>
               </div>
@@ -4816,13 +4816,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               {activeBroadcast?.gamePin && (
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 rounded-lg text-[11px] font-black">
-                    نشط ({activeBroadcast.platform}: {activeBroadcast.gamePin})
+                    Ù†Ø´Ø· ({activeBroadcast.platform}: {activeBroadcast.gamePin})
                   </span>
                   <button
                     onClick={handleClearExternalBroadcast}
                     className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 rounded-lg text-[11px] font-bold cursor-pointer"
                   >
-                    إنهاء البث
+                    Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ø¨Ø«
                   </button>
                 </div>
               )}
@@ -4834,7 +4834,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               {/* Select Platform */}
               <div className="sm:col-span-5">
                 <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
-                  المنصة:
+                  Ø§Ù„Ù…Ù†ØµØ©:
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
@@ -4849,7 +4849,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-200 dark:!border-slate-700'
                     }`}
                   >
-                    <span>كلاس بوينت</span>
+                    <span>ÙƒÙ„Ø§Ø³ Ø¨ÙˆÙŠÙ†Øª</span>
                   </button>
 
                   <button
@@ -4864,7 +4864,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-200 dark:!border-slate-700'
                     }`}
                   >
-                    <span>كاهوت</span>
+                    <span>ÙƒØ§Ù‡ÙˆØª</span>
                   </button>
 
                   <button
@@ -4879,7 +4879,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         : '!bg-slate-100 hover:!bg-slate-200 dark:!bg-slate-800 dark:hover:!bg-slate-700 !text-slate-800 dark:!text-slate-100 !border-slate-200 dark:!border-slate-700'
                     }`}
                   >
-                    <span>كويزيز</span>
+                    <span>ÙƒÙˆÙŠØ²ÙŠØ²</span>
                   </button>
                 </div>
               </div>
@@ -4887,11 +4887,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               {/* Game / Class PIN */}
               <div className="sm:col-span-4">
                 <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
-                  كود المسابقة (PIN):
+                  ÙƒÙˆØ¯ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø© (PIN):
                 </label>
                 <input
                   type="text"
-                  placeholder="أدخل الكود..."
+                  placeholder="Ø£Ø¯Ø®Ù„ Ø§Ù„ÙƒÙˆØ¯..."
                   value={externalPin}
                   onChange={(e) => setExternalPin(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-purple-200 dark:border-purple-500/40 focus:border-purple-600 text-purple-700 dark:text-purple-300 font-mono text-sm font-black text-center rounded-xl px-3 py-1.5 focus:outline-none tracking-widest"
@@ -4908,10 +4908,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <Play className="w-3.5 h-3.5 fill-white" />
                   <span>
                     {isBroadcastingExternal
-                      ? 'جاري البث...'
+                      ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø¨Ø«...'
                       : externalMode === 'assignment'
-                      ? `نشر تكليف ${externalPlatform}`
-                      : `بث ${externalPlatform}`}
+                      ? `Ù†Ø´Ø± ØªÙƒÙ„ÙŠÙ ${externalPlatform}`
+                      : `Ø¨Ø« ${externalPlatform}`}
                   </span>
                 </button>
               </div>
@@ -4929,7 +4929,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
                   }`}
                 >
-                  مسابقة لحظية
+                  Ù…Ø³Ø§Ø¨Ù‚Ø© Ù„Ø­Ø¸ÙŠØ©
                 </button>
                 <button
                   type="button"
@@ -4940,11 +4940,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
                   }`}
                 >
-                  تكليف 3 أيام
+                  ØªÙƒÙ„ÙŠÙ 3 Ø£ÙŠØ§Ù…
                 </button>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                يُنشر تلقائياً على النجاح بوك — وعند ضغط الطالب «انضمام» أو تسجيل نتيجته تظهر أسماؤهم هنا مباشرة.
+                ÙŠÙÙ†Ø´Ø± ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¹Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ â€” ÙˆØ¹Ù†Ø¯ Ø¶ØºØ· Ø§Ù„Ø·Ø§Ù„Ø¨ Â«Ø§Ù†Ø¶Ù…Ø§Ù…Â» Ø£Ùˆ ØªØ³Ø¬ÙŠÙ„ Ù†ØªÙŠØ¬ØªÙ‡ ØªØ¸Ù‡Ø± Ø£Ø³Ù…Ø§Ø¤Ù‡Ù… Ù‡Ù†Ø§ Ù…Ø¨Ø§Ø´Ø±Ø©.
               </p>
             </div>
 
@@ -4979,17 +4979,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-slate-100 flex-wrap">
                     <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                     <span>
-                      المشاركون المسجَّلون: {visibleParticipants.length}
-                      {isGroupScopedBroadcast && visibleParticipants.length !== allParticipants.length ? ` من ${allParticipants.length}` : ''}
+                      Ø§Ù„Ù…Ø´Ø§Ø±ÙƒÙˆÙ† Ø§Ù„Ù…Ø³Ø¬ÙŽÙ‘Ù„ÙˆÙ†: {visibleParticipants.length}
+                      {isGroupScopedBroadcast && visibleParticipants.length !== allParticipants.length ? ` Ù…Ù† ${allParticipants.length}` : ''}
                     </span>
                     {activeBroadcast.mode === 'assignment' && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
-                        تكليف مفتوح 3 أيام
+                        ØªÙƒÙ„ÙŠÙ Ù…ÙØªÙˆØ­ 3 Ø£ÙŠØ§Ù…
                       </span>
                     )}
                     {belongsToOtherGroup && (
                       <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/25 text-[10px] font-bold">
-                        مبثوث لمجموعة أخرى: {activeBroadcast.groupName || 'مجموعة أخرى'}
+                        Ù…Ø¨Ø«ÙˆØ« Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø£Ø®Ø±Ù‰: {activeBroadcast.groupName || 'Ù…Ø¬Ù…ÙˆØ¹Ø© Ø£Ø®Ø±Ù‰'}
                       </span>
                     )}
                   </div>
@@ -5000,11 +5000,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         onClick={() => setBroadcastShowAllParticipants((v) => !v)}
                         className="text-[10px] font-black px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer"
                       >
-                        {broadcastShowAllParticipants ? 'طلاب هذه المجموعة فقط' : `عرض كل المشاركين (${allParticipants.length})`}
+                        {broadcastShowAllParticipants ? 'Ø·Ù„Ø§Ø¨ Ù‡Ø°Ù‡ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ÙÙ‚Ø·' : `Ø¹Ø±Ø¶ ÙƒÙ„ Ø§Ù„Ù…Ø´Ø§Ø±ÙƒÙŠÙ† (${allParticipants.length})`}
                       </button>
                     )}
                     <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                      متزامن لحظياً مع النجاح بوك
+                      Ù…ØªØ²Ø§Ù…Ù† Ù„Ø­Ø¸ÙŠØ§Ù‹ Ù…Ø¹ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ
                     </span>
                   </div>
                 </div>
@@ -5035,11 +5035,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             )}
                             {p.score !== undefined && p.score !== null ? (
                               <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                {p.score} ن
+                                {p.score} Ù†
                               </span>
                             ) : (
                               <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
-                                انضم
+                                Ø§Ù†Ø¶Ù…
                               </span>
                             )}
                           </div>
@@ -5048,7 +5048,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   </div>
                 ) : (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    بانتظار ضغط الطلاب على «انضمام الآن» أو تسجيل نقاطهم ومركزهم بعد المسابقة.
+                    Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ø¶ØºØ· Ø§Ù„Ø·Ù„Ø§Ø¨ Ø¹Ù„Ù‰ Â«Ø§Ù†Ø¶Ù…Ø§Ù… Ø§Ù„Ø¢Ù†Â» Ø£Ùˆ ØªØ³Ø¬ÙŠÙ„ Ù†Ù‚Ø§Ø·Ù‡Ù… ÙˆÙ…Ø±ÙƒØ²Ù‡Ù… Ø¨Ø¹Ø¯ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø©.
                   </p>
                 )}
               </div>
@@ -5068,11 +5068,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                      تحدي الحصة وسؤال التصويت اللحظي
+                      ØªØ­Ø¯ÙŠ Ø§Ù„Ø­ØµØ© ÙˆØ³Ø¤Ø§Ù„ Ø§Ù„ØªØµÙˆÙŠØª Ø§Ù„Ù„Ø­Ø¸ÙŠ
                     </h2>
                     {activeQuickQuestion && (
                       <span className="px-2 py-0.5 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-[10px] font-black rounded-md border border-emerald-200 dark:border-emerald-500/30">
-                        {activeQuickQuestion.closed ? 'مغلق' : 'مفتوح'}
+                        {activeQuickQuestion.closed ? 'Ù…ØºÙ„Ù‚' : 'Ù…ÙØªÙˆØ­'}
                       </span>
                     )}
                   </div>
@@ -5082,15 +5082,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               {/* Question Rewards & Quick Launchers */}
               <div className="flex items-center gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-800">
-                  <span className="text-[11px] text-slate-600 dark:text-slate-400 font-bold">الجائزة:</span>
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 font-bold">Ø§Ù„Ø¬Ø§Ø¦Ø²Ø©:</span>
                   <select
                     value={pointsReward}
                     onChange={(e) => setPointsReward(Number(e.target.value))}
                     className="bg-transparent text-blue-600 dark:text-blue-400 text-xs font-black focus:outline-none cursor-pointer"
                   >
-                    <option value={3}>+3 نجوم</option>
-                    <option value={5}>+5 نجوم</option>
-                    <option value={10}>+10 نجوم</option>
+                    <option value={3}>+3 Ù†Ø¬ÙˆÙ…</option>
+                    <option value={5}>+5 Ù†Ø¬ÙˆÙ…</option>
+                    <option value={10}>+10 Ù†Ø¬ÙˆÙ…</option>
                   </select>
                 </div>
 
@@ -5100,10 +5100,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       type="button"
                       onClick={handleClearQuestion}
                       className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 rounded-xl text-xs font-black flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
-                      title="إنهاء البث وإخفاء السؤال فوراً من شاشات جميع الطلاب"
+                      title="Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ø¨Ø« ÙˆØ¥Ø®ÙØ§Ø¡ Ø§Ù„Ø³Ø¤Ø§Ù„ ÙÙˆØ±Ø§Ù‹ Ù…Ù† Ø´Ø§Ø´Ø§Øª Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨"
                     >
                       <XCircle className="w-3.5 h-3.5" />
-                      <span>إغلاق السؤال عند الطلاب</span>
+                      <span>Ø¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø³Ø¤Ø§Ù„ Ø¹Ù†Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨</span>
                     </button>
                     <button
                       type="button"
@@ -5111,7 +5111,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       className="px-3 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      <span>سؤال جديد</span>
+                      <span>Ø³Ø¤Ø§Ù„ Ø¬Ø¯ÙŠØ¯</span>
                     </button>
                   </div>
                 )}
@@ -5123,7 +5123,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <div className="space-y-3">
                 <input
                   type="text"
-                  placeholder="نص السؤال الاختياري (أو اتركه فارغاً للسؤال الشفهي)..."
+                  placeholder="Ù†Øµ Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ø§Ø®ØªÙŠØ§Ø±ÙŠ (Ø£Ùˆ Ø§ØªØ±ÙƒÙ‡ ÙØ§Ø±ØºØ§Ù‹ Ù„Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ø´ÙÙ‡ÙŠ)..."
                   value={customQuestionInput}
                   onChange={(e) => setCustomQuestionInput(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:border-blue-500 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold focus:outline-none placeholder:text-slate-400"
@@ -5135,14 +5135,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     onClick={handleLaunchMCQ}
                     className="px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer text-xs sm:text-sm font-black"
                   >
-                    <span>🎯 إطلاق 4 خيارات (A–D)</span>
+                    <span>ðŸŽ¯ Ø¥Ø·Ù„Ø§Ù‚ 4 Ø®ÙŠØ§Ø±Ø§Øª (Aâ€“D)</span>
                   </button>
 
                   <button
                     onClick={handleLaunchTrueFalse}
                     className="px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer text-xs sm:text-sm font-black"
                   >
-                    <span>⚖️ إطلاق صح أو خطأ</span>
+                    <span>âš–ï¸ Ø¥Ø·Ù„Ø§Ù‚ ØµØ­ Ø£Ùˆ Ø®Ø·Ø£</span>
                   </button>
 
                   <button
@@ -5155,7 +5155,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     }}
                     className="px-4 py-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer text-xs sm:text-sm font-black"
                   >
-                    <span>📚 اختيار من بنك أسئلة الصف</span>
+                    <span>ðŸ“š Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ø¨Ù†Ùƒ Ø£Ø³Ø¦Ù„Ø© Ø§Ù„ØµÙ</span>
                   </button>
                 </div>
 
@@ -5185,7 +5185,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         label: `Lesson ${q.lesson}`
                       }))
                     : getCurriculumExamQuestions(
-                        gMeta.gradeLabel || effectiveGroup?.name || 'سادس',
+                        gMeta.gradeLabel || effectiveGroup?.name || 'Ø³Ø§Ø¯Ø³',
                         activitiesBankLang,
                         `activities-${effectiveGroup?.id || 'default'}`,
                         { questionCount: 50 }
@@ -5197,7 +5197,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           textEn: String(q.questionText || ''),
                           textAr: String(q.questionTextAr || q.questionTranslationAr || q.questionText || ''),
                           optionsEn: Array.isArray(q.options) ? q.options : ['True', 'False'],
-                          optionsAr: Array.isArray(q.optionsAr) ? q.optionsAr : Array.isArray(q.options) ? q.options : ['صح', 'خطأ'],
+                          optionsAr: Array.isArray(q.optionsAr) ? q.optionsAr : Array.isArray(q.options) ? q.options : ['ØµØ­', 'Ø®Ø·Ø£'],
                           correctAnswer: String(q.correctAnswer || ''),
                           label: String(q.lessonTitle || '')
                         }));
@@ -5225,8 +5225,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     const opts =
                       it.type === 'true_false'
                         ? [
-                            { key: 'true', label: isAr ? 'صح ✅' : 'True ✅', color: 'bg-emerald-600 hover:bg-emerald-500' },
-                            { key: 'false', label: isAr ? 'خطأ ❌' : 'False ❌', color: 'bg-rose-600 hover:bg-rose-500' }
+                            { key: 'true', label: isAr ? 'ØµØ­ âœ…' : 'True âœ…', color: 'bg-emerald-600 hover:bg-emerald-500' },
+                            { key: 'false', label: isAr ? 'Ø®Ø·Ø£ âŒ' : 'False âŒ', color: 'bg-rose-600 hover:bg-rose-500' }
                           ]
                         : (isAr ? it.optionsAr : it.optionsEn).slice(0, 4).map((optLabel, oi) => ({
                             key: keys[oi],
@@ -5236,7 +5236,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                     let resolvedCorrect = '';
                     if (it.type === 'true_false') {
-                      resolvedCorrect = /^true|صح/i.test(it.correctAnswer) ? 'true' : 'false';
+                      resolvedCorrect = /^true|ØµØ­/i.test(it.correctAnswer) ? 'true' : 'false';
                     } else {
                       const cIdx = it.optionsEn.findIndex((o) => o === it.correctAnswer);
                       if (cIdx >= 0 && keys[cIdx]) resolvedCorrect = keys[cIdx];
@@ -5263,12 +5263,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         setActiveQuickQuestion(data.question);
                         setShowActivitiesBankPicker(false);
                         audioService.playChime();
-                        showToast('🚀 تم بث السؤال المختار من البنك لجميع طلاب المجموعة!', 'success');
+                        showToast('ðŸš€ ØªÙ… Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ù…Ø®ØªØ§Ø± Ù…Ù† Ø§Ù„Ø¨Ù†Ùƒ Ù„Ø¬Ù…ÙŠØ¹ Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©!', 'success');
                       } else {
-                        showToast(data.error || 'تعذر بث السؤال', 'error');
+                        showToast(data.error || 'ØªØ¹Ø°Ø± Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„', 'error');
                       }
                     } catch {
-                      showToast('تعذر الاتصال بالخادم لبث السؤال', 'error');
+                      showToast('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù„Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„', 'error');
                     }
                   };
 
@@ -5276,7 +5276,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-indigo-200 dark:border-slate-700 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-black text-indigo-800 dark:text-indigo-200">
-                          بنك أسئلة {matchedPack ? matchedPack.gradeLabel : gMeta.gradeLabel || 'الصف الحالي'} ({filtered.length} سؤال)
+                          Ø¨Ù†Ùƒ Ø£Ø³Ø¦Ù„Ø© {matchedPack ? matchedPack.gradeLabel : gMeta.gradeLabel || 'Ø§Ù„ØµÙ Ø§Ù„Ø­Ø§Ù„ÙŠ'} ({filtered.length} Ø³Ø¤Ø§Ù„)
                         </div>
                         <div className="flex items-center gap-1.5">
                           <div className="inline-flex bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-0.5">
@@ -5296,7 +5296,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 activitiesBankLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600'
                               }`}
                             >
-                              عربي
+                              Ø¹Ø±Ø¨ÙŠ
                             </button>
                           </div>
                           <button
@@ -5304,7 +5304,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             onClick={() => setShowActivitiesBankPicker(false)}
                             className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-black cursor-pointer"
                           >
-                            إغلاق
+                            Ø¥ØºÙ„Ø§Ù‚
                           </button>
                         </div>
                       </div>
@@ -5313,7 +5313,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         type="text"
                         value={activitiesBankSearch}
                         onChange={(e) => setActivitiesBankSearch(e.target.value)}
-                        placeholder="ابحث داخل أسئلة الصف أو رقم الدرس..."
+                        placeholder="Ø§Ø¨Ø­Ø« Ø¯Ø§Ø®Ù„ Ø£Ø³Ø¦Ù„Ø© Ø§Ù„ØµÙ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ø¯Ø±Ø³..."
                         className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
                       />
 
@@ -5325,7 +5325,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           >
                             <div className="min-w-0 flex-1 space-y-0.5">
                               <div className="text-[10px] font-bold text-slate-500">
-                                {it.type === 'true_false' ? 'صح / خطأ' : 'اختيار من متعدد'}{it.label ? ` · ${it.label}` : ''}
+                                {it.type === 'true_false' ? 'ØµØ­ / Ø®Ø·Ø£' : 'Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ù…ØªØ¹Ø¯Ø¯'}{it.label ? ` Â· ${it.label}` : ''}
                               </div>
                               <div
                                 dir={activitiesBankLang === 'ar' ? 'rtl' : 'ltr'}
@@ -5341,7 +5341,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               onClick={() => launchPickedQuestion(it)}
                               className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black shrink-0 cursor-pointer"
                             >
-                              بث الآن
+                              Ø¨Ø« Ø§Ù„Ø¢Ù†
                             </button>
                           </div>
                         ))}
@@ -5357,10 +5357,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 {/* Question Banner on Projector */}
                 <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 text-center space-y-2 shadow-inner">
                   <span className="text-xs font-bold text-blue-600 dark:text-blue-400 tracking-wider">
-                    {activeQuickQuestion.type === 'choices' ? 'سؤال اختيار من متعدد' : 'سؤال صح أو خطأ'}
+                    {activeQuickQuestion.type === 'choices' ? 'Ø³Ø¤Ø§Ù„ Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ù…ØªØ¹Ø¯Ø¯' : 'Ø³Ø¤Ø§Ù„ ØµØ­ Ø£Ùˆ Ø®Ø·Ø£'}
                   </span>
                   <h3 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white leading-relaxed">
-                    {activeQuickQuestion.questionText || '🎧 استمع لسؤال المعلم شفوياً في القاعة واختر إجابتك الآن!'}
+                    {activeQuickQuestion.questionText || 'ðŸŽ§ Ø§Ø³ØªÙ…Ø¹ Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ù…Ø¹Ù„Ù… Ø´ÙÙˆÙŠØ§Ù‹ ÙÙŠ Ø§Ù„Ù‚Ø§Ø¹Ø© ÙˆØ§Ø®ØªØ± Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø§Ù„Ø¢Ù†!'}
                   </h3>
                 </div>
 
@@ -5396,7 +5396,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl">
                             <Users className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                             <span className="text-xs font-black text-blue-600 dark:text-blue-400 font-mono">
-                              {count} {count === 1 ? 'صوت' : 'أصوات'}
+                              {count} {count === 1 ? 'ØµÙˆØª' : 'Ø£ØµÙˆØ§Øª'}
                             </span>
                           </div>
                         </div>
@@ -5407,15 +5407,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             type="button"
                             onClick={() => handleRevealAnswer(opt.key)}
                             className="w-full py-2.5 px-3 !bg-slate-100 hover:!bg-emerald-600 hover:!text-white !text-slate-900 dark:!bg-slate-800 dark:hover:!bg-emerald-600 dark:!text-slate-100 !border !border-slate-300 dark:!border-slate-700 hover:!border-emerald-500 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 shadow-sm group"
-                            title={`انقر هنا لتعيين (${opt.key}) كإجابة صحيحة وتوزيع النجوم فوراً`}
+                            title={`Ø§Ù†Ù‚Ø± Ù‡Ù†Ø§ Ù„ØªØ¹ÙŠÙŠÙ† (${opt.key}) ÙƒØ¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙˆØªÙˆØ²ÙŠØ¹ Ø§Ù„Ù†Ø¬ÙˆÙ… ÙÙˆØ±Ø§Ù‹`}
                           >
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 group-hover:text-white" />
-                            <span>تعيين هذا الخيار ({opt.key}) كإجابة صحيحة وكشف النتيجة ✨</span>
+                            <span>ØªØ¹ÙŠÙŠÙ† Ù‡Ø°Ø§ Ø§Ù„Ø®ÙŠØ§Ø± ({opt.key}) ÙƒØ¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙˆÙƒØ´Ù Ø§Ù„Ù†ØªÙŠØ¬Ø© âœ¨</span>
                           </button>
                         ) : isCorrect ? (
                           <div className="py-2 bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400 dark:border-emerald-500/40 rounded-xl text-center text-xs font-black text-emerald-800 dark:text-emerald-300 flex items-center justify-center gap-1.5 animate-bounce">
                             <Trophy className="w-4 h-4 text-amber-500" />
-                            <span>الإجابة النموذجية الصحيحة ✅</span>
+                            <span>Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ© Ø§Ù„ØµØ­ÙŠØ­Ø© âœ…</span>
                           </div>
                         ) : null}
                       </div>
@@ -5429,19 +5429,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   {/* Status Indicator */}
                   <div className="flex items-center gap-3 flex-wrap">
                     <span className="text-xs font-bold text-slate-600 dark:text-slate-400">
-                      إجمالي المشاركين: <strong className="text-slate-900 dark:text-white font-mono text-sm">{answersList.length}</strong> طالب
+                      Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„Ù…Ø´Ø§Ø±ÙƒÙŠÙ†: <strong className="text-slate-900 dark:text-white font-mono text-sm">{answersList.length}</strong> Ø·Ø§Ù„Ø¨
                     </span>
                     {activeQuickQuestion.revealed ? (
                       <span className="px-3 py-1 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-black rounded-full border border-emerald-300 dark:border-emerald-500/30">
-                        تم كشف الإجابة ({activeQuickQuestion.correctAnswer}) وتوزيع النجوم 🌟
+                        ØªÙ… ÙƒØ´Ù Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© ({activeQuickQuestion.correctAnswer}) ÙˆØªÙˆØ²ÙŠØ¹ Ø§Ù„Ù†Ø¬ÙˆÙ… ðŸŒŸ
                       </span>
                     ) : activeQuickQuestion.closed ? (
                       <span className="px-3 py-1 bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 text-xs font-black rounded-full border border-blue-200 dark:border-blue-500/30">
-                        🔒 التصويت مغلق - جاهز لكشف الإجابة
+                        ðŸ”’ Ø§Ù„ØªØµÙˆÙŠØª Ù…ØºÙ„Ù‚ - Ø¬Ø§Ù‡Ø² Ù„ÙƒØ´Ù Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©
                       </span>
                     ) : (
                       <span className="px-3 py-1 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-black rounded-full border border-emerald-200 dark:border-emerald-500/30">
-                        🟢 التصويت جاري الآن
+                        ðŸŸ¢ Ø§Ù„ØªØµÙˆÙŠØª Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø¢Ù†
                       </span>
                     )}
                   </div>
@@ -5455,7 +5455,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/40 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer"
                       >
                         <Lock className="w-3.5 h-3.5" />
-                        <span>قفل التصويت</span>
+                        <span>Ù‚ÙÙ„ Ø§Ù„ØªØµÙˆÙŠØª</span>
                       </button>
                     )}
 
@@ -5465,7 +5465,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
                     >
                       <XCircle className="w-3.5 h-3.5" />
-                      <span>إنهاء البث وإغلاق السؤال عند الطلاب</span>
+                      <span>Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ø¨Ø« ÙˆØ¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø³Ø¤Ø§Ù„ Ø¹Ù†Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨</span>
                     </button>
 
                     <button
@@ -5474,7 +5474,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>سؤال جديد 🔄</span>
+                      <span>Ø³Ø¤Ø§Ù„ Ø¬Ø¯ÙŠØ¯ ðŸ”„</span>
                     </button>
                   </div>
                 </div>
@@ -5485,10 +5485,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     <div className="flex items-center justify-between">
                       <h4 className="text-sm font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
                         <Trophy className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        <span>قائمة الفائزين أصحاب الإجابة الصحيحة ({answersList.filter(a => a.isCorrect).length} طالب):</span>
+                        <span>Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„ÙØ§Ø¦Ø²ÙŠÙ† Ø£ØµØ­Ø§Ø¨ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø© ({answersList.filter(a => a.isCorrect).length} Ø·Ø§Ù„Ø¨):</span>
                       </h4>
                       <span className="text-xs text-emerald-700 dark:text-emerald-300 font-bold">
-                        حصل كل منهم على +{pointsReward} نجوم تميز ⭐
+                        Ø­ØµÙ„ ÙƒÙ„ Ù…Ù†Ù‡Ù… Ø¹Ù„Ù‰ +{pointsReward} Ù†Ø¬ÙˆÙ… ØªÙ…ÙŠØ² â­
                       </span>
                     </div>
 
@@ -5499,12 +5499,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           className="p-2.5 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 rounded-xl text-xs font-bold text-slate-900 dark:text-white flex items-center justify-between shadow-sm"
                         >
                           <span className="truncate">{winner.studentName}</span>
-                          <span className="text-emerald-600 dark:text-emerald-400 font-black">✓ +{pointsReward}</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-black">âœ“ +{pointsReward}</span>
                         </div>
                       ))}
                       {answersList.filter(a => a.isCorrect).length === 0 && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 col-span-full text-center py-2">
-                          لم يقم أحد باختيار الإجابة الصحيحة في هذه الجولة
+                          Ù„Ù… ÙŠÙ‚Ù… Ø£Ø­Ø¯ Ø¨Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø© ÙÙŠ Ù‡Ø°Ù‡ Ø§Ù„Ø¬ÙˆÙ„Ø©
                         </p>
                       )}
                     </div>
@@ -5520,7 +5520,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {activeTab === 'roster' && (
         <div className="bg-white dark:bg-slate-900 border border-indigo-100/90 dark:border-slate-800 rounded-3xl p-3 sm:p-4 shadow-sm space-y-3.5 animate-fadeIn">
           
-          {/* Symmetric Attendance Header: [تسجيل يدوي | باركود] [كشف الحضور | سجل الطالب]  <-- [📅 النتيجة في المنتصف] -->  [الكل حاضر + من:10] [حفظ الحضور | طباعة] [بطاقات/جدول] */}
+          {/* Symmetric Attendance Header: [ØªØ³Ø¬ÙŠÙ„ ÙŠØ¯ÙˆÙŠ | Ø¨Ø§Ø±ÙƒÙˆØ¯] [ÙƒØ´Ù Ø§Ù„Ø­Ø¶ÙˆØ± | Ø³Ø¬Ù„ Ø§Ù„Ø·Ø§Ù„Ø¨]  <-- [ðŸ“… Ø§Ù„Ù†ØªÙŠØ¬Ø© ÙÙŠ Ø§Ù„Ù…Ù†ØªØµÙ] -->  [Ø§Ù„ÙƒÙ„ Ø­Ø§Ø¶Ø± + Ù…Ù†:10] [Ø­ÙØ¸ Ø§Ù„Ø­Ø¶ÙˆØ± | Ø·Ø¨Ø§Ø¹Ø©] [Ø¨Ø·Ø§Ù‚Ø§Øª/Ø¬Ø¯ÙˆÙ„] */}
           <div className="bg-gradient-to-l from-indigo-50/60 via-white to-emerald-50/45 dark:from-slate-950/90 dark:via-slate-950/70 dark:to-indigo-950/30 border border-indigo-100 dark:border-slate-800 rounded-2xl p-2 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 shadow-2xs w-full min-w-0 relative z-20">
             {/* RIGHT WING: 2 Labeled Quick-Add Buttons + Sub-Tabs Switcher */}
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
@@ -5534,20 +5534,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   setIsManualCheckinModalOpen(true);
                 }}
                 className="h-8 px-2.5 bg-gradient-to-b from-amber-50/95 to-amber-100/85 dark:from-amber-950/60 dark:to-amber-900/45 hover:from-amber-100 hover:to-amber-200/75 text-amber-900 dark:text-amber-200 font-black text-[11px] rounded-xl border border-amber-200/90 dark:border-amber-700/60 border-b-2 flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                title="تسجيل حضور يدوي لطالب"
+                title="ØªØ³Ø¬ÙŠÙ„ Ø­Ø¶ÙˆØ± ÙŠØ¯ÙˆÙŠ Ù„Ø·Ø§Ù„Ø¨"
               >
                 <UserPlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
-                <span>تسجيل يدوي</span>
+                <span>ØªØ³Ø¬ÙŠÙ„ ÙŠØ¯ÙˆÙŠ</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsBarcodeScannerOpen(true)}
                 className="h-8 px-2.5 bg-gradient-to-b from-sky-50/95 to-sky-100/85 dark:from-sky-950/60 dark:to-sky-900/45 hover:from-sky-100 hover:to-sky-200/75 text-sky-900 dark:text-sky-200 font-black text-[11px] rounded-xl border border-sky-200/90 dark:border-sky-700/60 border-b-2 flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                title="مسح باركود الكارنيه بالكاميرا أو جهاز الباركود"
+                title="Ù…Ø³Ø­ Ø¨Ø§Ø±ÙƒÙˆØ¯ Ø§Ù„ÙƒØ§Ø±Ù†ÙŠÙ‡ Ø¨Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ø£Ùˆ Ø¬Ù‡Ø§Ø² Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯"
               >
                 <QrCode className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300 shrink-0" />
-                <span>الباركود</span>
+                <span>Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯</span>
               </button>
 
               <div className="h-8 inline-flex items-center gap-0.5 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
@@ -5561,7 +5561,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   }`}
                 >
                   <CalendarDays className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" />
-                  <span>كشف الحضور</span>
+                  <span>ÙƒØ´Ù Ø§Ù„Ø­Ø¶ÙˆØ±</span>
                 </button>
 
                 <button
@@ -5574,7 +5574,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   }`}
                 >
                   <History className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" />
-                  <span>سجل الطالب</span>
+                  <span>Ø³Ø¬Ù„ Ø§Ù„Ø·Ø§Ù„Ø¨</span>
                 </button>
               </div>
             </div>
@@ -5590,7 +5590,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               </div>
             )}
 
-            {/* LEFT WING: [الكل حاضر + من:10] [حفظ الحضور | طباعة] [بطاقات/جدول FAR LEFT] */}
+            {/* LEFT WING: [Ø§Ù„ÙƒÙ„ Ø­Ø§Ø¶Ø± + Ù…Ù†:10] [Ø­ÙØ¸ Ø§Ù„Ø­Ø¶ÙˆØ± | Ø·Ø¨Ø§Ø¹Ø©] [Ø¨Ø·Ø§Ù‚Ø§Øª/Ø¬Ø¯ÙˆÙ„ FAR LEFT] */}
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 mr-auto xl:mr-0 shrink-0">
               {rosterSubTab === 'group_session' && (
                 <>
@@ -5599,17 +5599,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       type="button"
                       onClick={handleMarkAllPresent}
                       className="h-full px-2 bg-emerald-50/95 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/65 text-emerald-800 dark:text-emerald-200 border border-emerald-200/90 dark:border-emerald-700/60 rounded-lg text-[11px] font-black flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                      title="تحديد جميع متدربي المجموعة كحاضرين"
+                      title="ØªØ­Ø¯ÙŠØ¯ Ø¬Ù…ÙŠØ¹ Ù…ØªØ¯Ø±Ø¨ÙŠ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ÙƒØ­Ø§Ø¶Ø±ÙŠÙ†"
                     >
                       <CheckCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>الكل حاضر</span>
+                      <span>Ø§Ù„ÙƒÙ„ Ø­Ø§Ø¶Ø±</span>
                     </button>
 
                     <label
                       className="h-full inline-flex items-center justify-center gap-1 bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-700 rounded-lg px-2 text-[11px] whitespace-nowrap"
-                      title="الدرجة النهائية للتقييم داخل الجلسة"
+                      title="Ø§Ù„Ø¯Ø±Ø¬Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© Ù„Ù„ØªÙ‚ÙŠÙŠÙ… Ø¯Ø§Ø®Ù„ Ø§Ù„Ø¬Ù„Ø³Ø©"
                     >
-                      <span className="font-bold text-slate-500 dark:text-slate-400">من:</span>
+                      <span className="font-bold text-slate-500 dark:text-slate-400">Ù…Ù†:</span>
                       <select
                         value={sessionMaxScore}
                         onChange={(e) => setSessionMaxScore(Number(e.target.value) || 10)}
@@ -5637,12 +5637,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       }`}
                     >
                       {sessionSyncStatus === 'saving'
-                        ? 'جاري...'
+                        ? 'Ø¬Ø§Ø±ÙŠ...'
                         : sessionSyncStatus === 'saved'
-                        ? 'محفوظ'
+                        ? 'Ù…Ø­ÙÙˆØ¸'
                         : sessionSyncStatus === 'error'
-                        ? 'إعادة'
-                        : 'حفظ...'}
+                        ? 'Ø¥Ø¹Ø§Ø¯Ø©'
+                        : 'Ø­ÙØ¸...'}
                     </span>
                   )}
 
@@ -5651,24 +5651,24 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     onClick={handleSaveAttendance}
                     disabled={isSavingAttendance}
                     className="h-8 px-2.5 bg-gradient-to-b from-emerald-100 to-emerald-200/90 hover:from-emerald-200 hover:to-emerald-300/80 dark:from-emerald-900/75 dark:to-emerald-950/90 text-emerald-950 dark:text-emerald-100 border border-emerald-400/90 dark:border-emerald-600/80 border-b-2 border-b-emerald-500 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                    title="حفظ كشف الحضور والدرجات"
+                    title="Ø­ÙØ¸ ÙƒØ´Ù Ø§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„Ø¯Ø±Ø¬Ø§Øª"
                   >
                     {isSavingAttendance ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-700 dark:text-emerald-300" />
                     ) : (
                       <Save className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
                     )}
-                    <span>{isSavingAttendance ? 'جاري...' : 'حفظ الحضور'}</span>
+                    <span>{isSavingAttendance ? 'Ø¬Ø§Ø±ÙŠ...' : 'Ø­ÙØ¸ Ø§Ù„Ø­Ø¶ÙˆØ±'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handlePrintAttendanceSheet}
                     className="h-8 px-2.5 bg-slate-50 dark:bg-slate-900 hover:bg-indigo-50/80 dark:hover:bg-slate-800 text-indigo-800 dark:text-indigo-200 border border-slate-200/90 dark:border-slate-700 border-b-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="طباعة كشف الحضور الرسمي"
+                    title="Ø·Ø¨Ø§Ø¹Ø© ÙƒØ´Ù Ø§Ù„Ø­Ø¶ÙˆØ± Ø§Ù„Ø±Ø³Ù…ÙŠ"
                   >
                     <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                    <span>طباعة</span>
+                    <span>Ø·Ø¨Ø§Ø¹Ø©</span>
                   </button>
 
                   {isTrainerScoped && trainerScope?.onOpenAddStudent && (
@@ -5676,10 +5676,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       type="button"
                       onClick={() => trainerScope.onOpenAddStudent?.(effectiveGroup?.id)}
                       className="h-8 px-2.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700/60 border-b-2 font-black text-[11px] rounded-xl flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                      title="إضافة طالب جديد"
+                      title="Ø¥Ø¶Ø§ÙØ© Ø·Ø§Ù„Ø¨ Ø¬Ø¯ÙŠØ¯"
                     >
                       <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>طالب</span>
+                      <span>Ø·Ø§Ù„Ø¨</span>
                     </button>
                   )}
 
@@ -5693,7 +5693,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-900 dark:text-white shadow-2xs'
                           : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
-                      title="عرض البطاقات"
+                      title="Ø¹Ø±Ø¶ Ø§Ù„Ø¨Ø·Ø§Ù‚Ø§Øª"
                     >
                       <LayoutGrid className="w-3.5 h-3.5" />
                     </button>
@@ -5705,7 +5705,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-900 dark:text-white shadow-2xs'
                           : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
-                      title="عرض الجدول"
+                      title="Ø¹Ø±Ø¶ Ø§Ù„Ø¬Ø¯ÙˆÙ„"
                     >
                       <ListFilter className="w-3.5 h-3.5" />
                     </button>
@@ -5719,7 +5719,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           {rosterSubTab === 'group_session' && (
             <div className="space-y-4 animate-fadeIn">
 
-              {/* Live Online Lab Devices Strip (Modular Component — Zero Firestore Quota) */}
+              {/* Live Online Lab Devices Strip (Modular Component â€” Zero Firestore Quota) */}
               <LabOnlineDevicesPanel
                 onlineLabDevices={onlineLabDevices}
                 trainees={trainees}
@@ -5737,23 +5737,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-gradient-to-l from-slate-50/90 via-white to-slate-50/90 dark:from-slate-950 dark:via-slate-950/90 dark:to-slate-950 p-2.5 sm:p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
                 <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 flex-wrap text-xs">
                   <span className="px-2.5 py-1.5 bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/50 rounded-xl font-bold text-indigo-800 dark:text-indigo-200 flex items-center justify-between gap-1.5">
-                    <span>الإجمالي</span>
+                    <span>Ø§Ù„Ø¥Ø¬Ù…Ø§Ù„ÙŠ</span>
                     <strong className="text-indigo-950 dark:text-white font-black tabular-nums">{attendanceStats.total}</strong>
                   </span>
                   <span className="px-2.5 py-1.5 bg-emerald-50/85 dark:bg-emerald-950/40 border border-emerald-200/90 dark:border-emerald-700/60 rounded-xl font-bold text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-1.5">
-                    <span>حاضر</span>
+                    <span>Ø­Ø§Ø¶Ø±</span>
                     <strong className="font-black tabular-nums">{attendanceStats.present}</strong>
                   </span>
                   <span className="px-2.5 py-1.5 bg-amber-50/85 dark:bg-amber-950/40 border border-amber-200/90 dark:border-amber-700/60 rounded-xl font-bold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-1.5">
-                    <span>متأخر</span>
+                    <span>Ù…ØªØ£Ø®Ø±</span>
                     <strong className="font-black tabular-nums">{attendanceStats.late}</strong>
                   </span>
                   <span className="px-2.5 py-1.5 bg-rose-50/85 dark:bg-rose-950/40 border border-rose-200/90 dark:border-rose-700/60 rounded-xl font-bold text-rose-800 dark:text-rose-200 flex items-center justify-between gap-1.5">
-                    <span>غائب</span>
+                    <span>ØºØ§Ø¦Ø¨</span>
                     <strong className="font-black tabular-nums">{attendanceStats.absent}</strong>
                   </span>
                   <span className="col-span-2 sm:col-span-1 px-2.5 py-1.5 bg-sky-50/85 dark:bg-sky-950/40 border border-sky-200/90 dark:border-sky-700/60 rounded-xl font-bold text-sky-800 dark:text-sky-200 flex items-center justify-between gap-1.5">
-                    <span>مستأذن</span>
+                    <span>Ù…Ø³ØªØ£Ø°Ù†</span>
                     <strong className="font-black tabular-nums">{attendanceStats.excused}</strong>
                   </span>
                 </div>
@@ -5769,7 +5769,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           : 'bg-indigo-50/75 hover:bg-indigo-100/90 text-indigo-700 dark:bg-indigo-950/35 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/50'
                       }`}
                     >
-                      الكل ({attendanceStats.total})
+                      Ø§Ù„ÙƒÙ„ ({attendanceStats.total})
                     </button>
                     <button
                       type="button"
@@ -5780,7 +5780,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           : 'bg-emerald-50/75 hover:bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/35 dark:hover:bg-emerald-900/50 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/50'
                       }`}
                     >
-                      الحاضرون فقط ({presentCount})
+                      Ø§Ù„Ø­Ø§Ø¶Ø±ÙˆÙ† ÙÙ‚Ø· ({presentCount})
                     </button>
                   </div>
 
@@ -5788,7 +5788,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
                     <input
                       type="text"
-                      placeholder="بحث بالطالب أو الكود..."
+                      placeholder="Ø¨Ø­Ø« Ø¨Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø§Ù„ÙƒÙˆØ¯..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl pr-8 pl-3 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm placeholder:text-slate-400"
@@ -5803,7 +5803,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500 text-white text-xs font-black shadow-xs">
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>منح نقاط جماعي</span>
+                      <span>Ù…Ù†Ø­ Ù†Ù‚Ø§Ø· Ø¬Ù…Ø§Ø¹ÙŠ</span>
                     </span>
                     <div className="flex items-center gap-1">
                       {[5, 10, 15, 20].map(preset => (
@@ -5827,14 +5827,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         value={bulkAwardPointsInput}
                         onChange={(e) => setBulkAwardPointsInput(Math.max(1, Number(e.target.value) || 1))}
                         className="w-16 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-600/50 rounded-lg px-2 py-1 text-xs font-black text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                        title="قيمة النقاط الجماعية"
+                        title="Ù‚ÙŠÙ…Ø© Ø§Ù„Ù†Ù‚Ø§Ø· Ø§Ù„Ø¬Ù…Ø§Ø¹ÙŠØ©"
                       />
                     </div>
                     <input
                       type="text"
                       value={bulkAwardReason}
                       onChange={(e) => setBulkAwardReason(e.target.value)}
-                      placeholder="سبب المنح الجماعي..."
+                      placeholder="Ø³Ø¨Ø¨ Ø§Ù„Ù…Ù†Ø­ Ø§Ù„Ø¬Ù…Ø§Ø¹ÙŠ..."
                       className="w-44 sm:w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-400"
                     />
                     <button
@@ -5843,7 +5843,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"
                     >
                       <Trophy className="w-3.5 h-3.5" />
-                      <span>منح +{bulkAwardPointsInput} لكل الحاضرين ({presentCount})</span>
+                      <span>Ù…Ù†Ø­ +{bulkAwardPointsInput} Ù„ÙƒÙ„ Ø§Ù„Ø­Ø§Ø¶Ø±ÙŠÙ† ({presentCount})</span>
                     </button>
                   </div>
 
@@ -5857,7 +5857,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     }`}
                   >
                     <Laptop className="w-3.5 h-3.5" />
-                    <span>🧪 مهام المعمل العملي ({activeLabLesson?.steps.length || 0} خطوات)</span>
+                    <span>ðŸ§ª Ù…Ù‡Ø§Ù… Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø¹Ù…Ù„ÙŠ ({activeLabLesson?.steps.length || 0} Ø®Ø·ÙˆØ§Øª)</span>
                     {showPracticalLabPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   </button>
                 </div>
@@ -5877,12 +5877,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           }}
                           className="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700/50 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100"
                         >
-                          <option value="grade4">الصف الرابع الابتدائي</option>
-                          <option value="grade5">الصف الخامس الابتدائي</option>
-                          <option value="grade6">الصف السادس الابتدائي</option>
-                          <option value="prep1">الصف الأول الإعدادي</option>
-                          <option value="prep3">الصف الثالث الإعدادي (Python & AI)</option>
-                          <option value="sec2">الصف الثاني الثانوي (٢ بكالوريا)</option>
+                          <option value="grade4">Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ</option>
+                          <option value="grade5">Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ</option>
+                          <option value="grade6">Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ</option>
+                          <option value="prep1">Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ</option>
+                          <option value="prep3">Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Python & AI)</option>
+                          <option value="sec2">Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ (Ù¢ Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§)</option>
                         </select>
 
                         <select
@@ -5900,10 +5900,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                       <div className="flex items-center gap-1.5 text-[11px] font-bold flex-wrap">
                         <span className="px-2 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200">
-                          🛠️ الأداة: {activeLabLesson.toolName}
+                          ðŸ› ï¸ Ø§Ù„Ø£Ø¯Ø§Ø©: {activeLabLesson.toolName}
                         </span>
                         <span className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300">
-                          ⏱️ {activeLabLesson.durationMinutes} دقيقة • {activeLabLesson.ageLevelLabel}
+                          â±ï¸ {activeLabLesson.durationMinutes} Ø¯Ù‚ÙŠÙ‚Ø© â€¢ {activeLabLesson.ageLevelLabel}
                         </span>
                       </div>
                     </div>
@@ -5917,10 +5917,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <div>
                             <div className="flex items-center justify-between gap-2 mb-1">
                               <span className="px-2 py-0.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black">
-                                خطوة {step.stepNum}
+                                Ø®Ø·ÙˆØ© {step.stepNum}
                               </span>
                               <span className="text-[11px] font-black text-amber-600 dark:text-amber-400">
-                                +{step.points} ⭐
+                                +{step.points} â­
                               </span>
                             </div>
                             <h5 className="text-xs font-black text-slate-900 dark:text-white leading-snug">
@@ -5933,16 +5933,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                           <button
                             type="button"
-                            onClick={() => handleMassAwardPresent(step.points, `تطبيق عملي خطوة ${step.stepNum}: ${step.title}`)}
+                            onClick={() => handleMassAwardPresent(step.points, `ØªØ·Ø¨ÙŠÙ‚ Ø¹Ù…Ù„ÙŠ Ø®Ø·ÙˆØ© ${step.stepNum}: ${step.title}`)}
                             className="w-full py-1.5 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/40 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700/50 text-[11px] font-black transition-all cursor-pointer"
                           >
-                            ⭐ منح +{step.points} لكل الحاضرين ({presentCount})
+                            â­ Ù…Ù†Ø­ +{step.points} Ù„ÙƒÙ„ Ø§Ù„Ø­Ø§Ø¶Ø±ÙŠÙ† ({presentCount})
                           </button>
                         </div>
                       ))}
                     </div>
                     <p className="text-[10px] text-indigo-700 dark:text-indigo-300 font-bold">
-                      💡 تلميح سريع: أزرار الخطوات (خ1 / خ2 / خ3) ظاهرة الآن مباشرة على كارت كل طالب لتقييم التنفيذ الفردي بنقرة واحدة!
+                      ðŸ’¡ ØªÙ„Ù…ÙŠØ­ Ø³Ø±ÙŠØ¹: Ø£Ø²Ø±Ø§Ø± Ø§Ù„Ø®Ø·ÙˆØ§Øª (Ø®1 / Ø®2 / Ø®3) Ø¸Ø§Ù‡Ø±Ø© Ø§Ù„Ø¢Ù† Ù…Ø¨Ø§Ø´Ø±Ø© Ø¹Ù„Ù‰ ÙƒØ§Ø±Øª ÙƒÙ„ Ø·Ø§Ù„Ø¨ Ù„ØªÙ‚ÙŠÙŠÙ… Ø§Ù„ØªÙ†ÙÙŠØ° Ø§Ù„ÙØ±Ø¯ÙŠ Ø¨Ù†Ù‚Ø±Ø© ÙˆØ§Ø­Ø¯Ø©!
                     </p>
                   </div>
                 )}
@@ -5955,20 +5955,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     <thead>
                       <tr className="bg-slate-100/80 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-black">
                         <th className="p-3">#</th>
-                        <th className="p-3">المتدرب / المعمل</th>
-                        <th className="p-3">الكود والهاتف</th>
-                        <th className="p-3">حالة الحضور</th>
-                        <th className="p-3">الدرجة (/{sessionMaxScore})</th>
-                        <th className="p-3">ملاحظات / المعمل</th>
-                        <th className="p-3">التميز والنجوم</th>
-                        <th className="p-3 text-center">إجراءات</th>
+                        <th className="p-3">Ø§Ù„Ù…ØªØ¯Ø±Ø¨ / Ø§Ù„Ù…Ø¹Ù…Ù„</th>
+                        <th className="p-3">Ø§Ù„ÙƒÙˆØ¯ ÙˆØ§Ù„Ù‡Ø§ØªÙ</th>
+                        <th className="p-3">Ø­Ø§Ù„Ø© Ø§Ù„Ø­Ø¶ÙˆØ±</th>
+                        <th className="p-3">Ø§Ù„Ø¯Ø±Ø¬Ø© (/{sessionMaxScore})</th>
+                        <th className="p-3">Ù…Ù„Ø§Ø­Ø¸Ø§Øª / Ø§Ù„Ù…Ø¹Ù…Ù„</th>
+                        <th className="p-3">Ø§Ù„ØªÙ…ÙŠØ² ÙˆØ§Ù„Ù†Ø¬ÙˆÙ…</th>
+                        <th className="p-3 text-center">Ø¥Ø¬Ø±Ø§Ø¡Ø§Øª</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {displayedTrainees.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="text-center py-12 text-slate-500 text-xs">
-                            لا يوجد طلاب مطابقين للبحث
+                            Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ù„Ø§Ø¨ Ù…Ø·Ø§Ø¨Ù‚ÙŠÙ† Ù„Ù„Ø¨Ø­Ø«
                           </td>
                         </tr>
                       ) : (
@@ -5986,7 +5986,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <td className="p-3">
                                 <div className="flex items-center gap-2.5">
                                   <div className="relative w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs overflow-hidden border border-indigo-200 dark:border-indigo-800 shrink-0">
-                                    <span>{(trainee.fullName || 'ط').charAt(0)}</span>
+                                    <span>{(trainee.fullName || 'Ø·').charAt(0)}</span>
                                     {resolvedPhoto && (
                                       <img
                                         src={resolvedPhoto}
@@ -6002,16 +6002,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     </span>
                                     {onlineDev && (
                                       <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                                        متصل الآن · {onlineDev.name || onlineDev.deviceId}
+                                        Ù…ØªØµÙ„ Ø§Ù„Ø¢Ù† Â· {onlineDev.name || onlineDev.deviceId}
                                       </span>
                                     )}
                                   </div>
                                 </div>
                               </td>
                               <td className="p-3">
-                                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 font-bold">{trainee.code || trainee.studentCode || '—'}</div>
+                                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 font-bold">{trainee.code || trainee.studentCode || 'â€”'}</div>
                                 {trainee.parentPhone && (
-                                  <div className="text-[10px] text-slate-400 dir-ltr font-mono">📞 {trainee.parentPhone}</div>
+                                  <div className="text-[10px] text-slate-400 dir-ltr font-mono">ðŸ“ž {trainee.parentPhone}</div>
                                 )}
                               </td>
                               <td className="p-3">
@@ -6025,7 +6025,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         : 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/90 dark:border-emerald-700/50'
                                     }`}
                                   >
-                                    ✓ حاضر
+                                    âœ“ Ø­Ø§Ø¶Ø±
                                   </button>
                                   <button
                                     type="button"
@@ -6036,7 +6036,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         : 'bg-amber-50/90 hover:bg-amber-100 dark:bg-amber-950/35 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-700/50'
                                     }`}
                                   >
-                                    ⏱ متأخر
+                                    â± Ù…ØªØ£Ø®Ø±
                                   </button>
                                   <button
                                     type="button"
@@ -6047,7 +6047,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         : 'bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-950/35 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border-rose-200/90 dark:border-rose-700/50'
                                     }`}
                                   >
-                                    ✗ غائب
+                                    âœ— ØºØ§Ø¦Ø¨
                                   </button>
                                   <button
                                     type="button"
@@ -6058,7 +6058,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         : 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-950/35 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-700/50'
                                     }`}
                                   >
-                                    مستأذن
+                                    Ù…Ø³ØªØ£Ø°Ù†
                                   </button>
                                 </div>
                               </td>
@@ -6077,7 +6077,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <td className="p-3">
                                 <input
                                   type="text"
-                                  placeholder="ملاحظات..."
+                                  placeholder="Ù…Ù„Ø§Ø­Ø¸Ø§Øª..."
                                   value={currentNotes}
                                   onChange={(e) => handleNotesChange(trainee.id, e.target.value)}
                                   className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-lg px-2 py-1 text-xs focus:outline-none"
@@ -6086,20 +6086,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <td className="p-3">
                                 <div className="flex items-center gap-1 flex-wrap">
                                   <span className="px-2 py-0.5 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 rounded-lg text-xs font-black tabular-nums">
-                                    ⭐ {currentPts}
+                                    â­ {currentPts}
                                   </span>
                                   <button
                                     type="button"
-                                    onClick={() => handleAwardPoints(trainee, 5, 'تفاعل وتميز بالحصة')}
+                                    onClick={() => handleAwardPoints(trainee, 5, 'ØªÙØ§Ø¹Ù„ ÙˆØªÙ…ÙŠØ² Ø¨Ø§Ù„Ø­ØµØ©')}
                                     className="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg font-black text-xs border border-indigo-200 cursor-pointer"
-                                    title="منح +5 نجوم"
+                                    title="Ù…Ù†Ø­ +5 Ù†Ø¬ÙˆÙ…"
                                   >
                                     +5
                                   </button>
                                   <div className="flex items-center gap-0.5 bg-slate-50 dark:bg-slate-900 border border-amber-200 dark:border-amber-600/40 rounded-lg px-1 py-0.5">
                                     <input
                                       type="number"
-                                      placeholder="رقم"
+                                      placeholder="Ø±Ù‚Ù…"
                                       value={inlinePointsByTrainee[trainee.id] || ''}
                                       onChange={(e) => setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: e.target.value }))}
                                       onKeyDown={(e) => {
@@ -6109,23 +6109,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         }
                                       }}
                                       className="w-11 bg-transparent text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
-                                      title="أدخل عدد نقاط واضغط Enter أو منح"
+                                      title="Ø£Ø¯Ø®Ù„ Ø¹Ø¯Ø¯ Ù†Ù‚Ø§Ø· ÙˆØ§Ø¶ØºØ· Enter Ø£Ùˆ Ù…Ù†Ø­"
                                     />
                                     <button
                                       type="button"
                                       onClick={() => handleInlineQuickAward(trainee)}
                                       className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[10px] font-black cursor-pointer"
                                     >
-                                      منح
+                                      Ù…Ù†Ø­
                                     </button>
                                   </div>
                                   <button
                                     type="button"
                                     onClick={() => openCustomPointsModal(trainee)}
                                     className="px-1.5 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg font-black text-[11px] border border-amber-200 cursor-pointer"
-                                    title="منح نقاط مخصصة مع جملة/سبب"
+                                    title="Ù…Ù†Ø­ Ù†Ù‚Ø§Ø· Ù…Ø®ØµØµØ© Ù…Ø¹ Ø¬Ù…Ù„Ø©/Ø³Ø¨Ø¨"
                                   >
-                                    مخصص ✏️
+                                    Ù…Ø®ØµØµ âœï¸
                                   </button>
                                 </div>
                               </td>
@@ -6135,10 +6135,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     type="button"
                                     onClick={() => handleOpenStudentLectureCert(trainee)}
                                     className="px-2.5 py-1 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 text-slate-950 rounded-lg text-xs font-black shadow-xs flex items-center gap-1 cursor-pointer transition-all active:scale-95"
-                                    title="منح وإصدار شهادة تفوق لهذا الطالب في المحاضرة"
+                                    title="Ù…Ù†Ø­ ÙˆØ¥ØµØ¯Ø§Ø± Ø´Ù‡Ø§Ø¯Ø© ØªÙÙˆÙ‚ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙÙŠ Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø©"
                                   >
                                     <Award className="w-3.5 h-3.5" />
-                                    <span>شهادة تفوق</span>
+                                    <span>Ø´Ù‡Ø§Ø¯Ø© ØªÙÙˆÙ‚</span>
                                   </button>
                                   <button
                                     type="button"
@@ -6147,10 +6147,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                       setRosterSubTab('student_history');
                                     }}
                                     className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 flex items-center gap-1 cursor-pointer"
-                                    title="عرض جميع أيام وتواريخ حضور الطالب"
+                                    title="Ø¹Ø±Ø¶ Ø¬Ù…ÙŠØ¹ Ø£ÙŠØ§Ù… ÙˆØªÙˆØ§Ø±ÙŠØ® Ø­Ø¶ÙˆØ± Ø§Ù„Ø·Ø§Ù„Ø¨"
                                   >
                                     <History className="w-3.5 h-3.5 text-indigo-600" />
-                                    <span>سجل الأيام</span>
+                                    <span>Ø³Ø¬Ù„ Ø§Ù„Ø£ÙŠØ§Ù…</span>
                                   </button>
                                 </div>
                               </td>
@@ -6167,8 +6167,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   {displayedTrainees.length === 0 ? (
                     <div className="text-center py-16 text-slate-500 text-xs col-span-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl">
                       {currentGroupTrainees.length === 0
-                        ? 'لا يوجد طلاب مسجلين بهذه المجموعة حالياً'
-                        : 'لا يوجد طلاب مطابقين لفلتر البحث المحدد'}
+                        ? 'Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ù„Ø§Ø¨ Ù…Ø³Ø¬Ù„ÙŠÙ† Ø¨Ù‡Ø°Ù‡ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø­Ø§Ù„ÙŠØ§Ù‹'
+                        : 'Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ù„Ø§Ø¨ Ù…Ø·Ø§Ø¨Ù‚ÙŠÙ† Ù„ÙÙ„ØªØ± Ø§Ù„Ø¨Ø­Ø« Ø§Ù„Ù…Ø­Ø¯Ø¯'}
                     </div>
                   ) : (
                     displayedTrainees.map((trainee) => {
@@ -6188,7 +6188,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <div className="flex items-start justify-between gap-2.5">
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div className="relative w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm overflow-hidden border border-indigo-200 dark:border-indigo-800">
-                                <span>{(trainee.fullName || trainee.name || 'ط').charAt(0)}</span>
+                                <span>{(trainee.fullName || trainee.name || 'Ø·').charAt(0)}</span>
                                 {resolvedPhoto && (
                                   <img
                                     src={resolvedPhoto}
@@ -6204,17 +6204,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 </h4>
                                 <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                   <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 font-bold">
-                                    {trainee.code || trainee.studentCode || 'بدون كود'}
+                                    {trainee.code || trainee.studentCode || 'Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯'}
                                   </span>
                                   {onlineDev && (
                                     <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-0.5">
                                       <Laptop className="w-3 h-3" />
-                                      <span>متصل · {onlineDev.name || onlineDev.deviceId}</span>
+                                      <span>Ù…ØªØµÙ„ Â· {onlineDev.name || onlineDev.deviceId}</span>
                                     </span>
                                   )}
                                   {!onlineDev && trainee.parentPhone && (
                                     <span className="text-[10px] text-slate-400 dark:text-slate-500 dir-ltr font-mono">
-                                      📞 {trainee.parentPhone}
+                                      ðŸ“ž {trainee.parentPhone}
                                     </span>
                                   )}
                                 </div>
@@ -6234,7 +6234,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   setRosterSubTab('student_history');
                                 }}
                                 className="p-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-[10px] font-bold border border-slate-300 dark:border-slate-700"
-                                title="عرض سجل أيام حضور الطالب"
+                                title="Ø¹Ø±Ø¶ Ø³Ø¬Ù„ Ø£ÙŠØ§Ù… Ø­Ø¶ÙˆØ± Ø§Ù„Ø·Ø§Ù„Ø¨"
                               >
                                 <History className="w-3.5 h-3.5 text-indigo-600" />
                               </button>
@@ -6244,7 +6244,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           {/* Attendance Status Selector */}
                           <div>
                             <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                              حالة الحضور:
+                              Ø­Ø§Ù„Ø© Ø§Ù„Ø­Ø¶ÙˆØ±:
                             </div>
                             <div className="grid grid-cols-4 gap-1.5">
                               <button
@@ -6256,7 +6256,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     : 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/90 dark:border-emerald-700/50 shadow-2xs'
                                 }`}
                               >
-                                ✓ حاضر
+                                âœ“ Ø­Ø§Ø¶Ø±
                               </button>
                               <button
                                 type="button"
@@ -6267,7 +6267,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     : 'bg-amber-50/90 hover:bg-amber-100 dark:bg-amber-950/35 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-700/50 shadow-2xs'
                                 }`}
                               >
-                                ⏱ متأخر
+                                â± Ù…ØªØ£Ø®Ø±
                               </button>
                               <button
                                 type="button"
@@ -6278,7 +6278,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     : 'bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-950/35 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border-rose-200/90 dark:border-rose-700/50 shadow-2xs'
                                 }`}
                               >
-                                ✗ غائب
+                                âœ— ØºØ§Ø¦Ø¨
                               </button>
                               <button
                                 type="button"
@@ -6289,7 +6289,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     : 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-950/35 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-700/50 shadow-2xs'
                                 }`}
                               >
-                                مستأذن
+                                Ù…Ø³ØªØ£Ø°Ù†
                               </button>
                             </div>
                           </div>
@@ -6297,13 +6297,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           {/* Inline Session Grade + Notes (Local Only) */}
                           <div className="flex items-center gap-2">
                             <div className="flex items-center gap-1 shrink-0 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2 py-1">
-                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">درجة:</span>
+                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">Ø¯Ø±Ø¬Ø©:</span>
                               <input
                                 type="number"
                                 min={0}
                                 max={sessionMaxScore}
                                 step={0.5}
-                                placeholder="—"
+                                placeholder="â€”"
                                 value={currentGrade}
                                 onChange={(e) => handleSessionGradeChange(trainee.id, e.target.value)}
                                 className="w-12 bg-transparent text-slate-900 dark:text-white text-xs font-black text-center tabular-nums focus:outline-none"
@@ -6312,7 +6312,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             </div>
                             <input
                               type="text"
-                              placeholder="ملاحظات الحصة / رقم الجهاز..."
+                              placeholder="Ù…Ù„Ø§Ø­Ø¸Ø§Øª Ø§Ù„Ø­ØµØ© / Ø±Ù‚Ù… Ø§Ù„Ø¬Ù‡Ø§Ø²..."
                               value={currentNotes}
                               onChange={(e) => handleNotesChange(trainee.id, e.target.value)}
                               className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl px-2.5 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500 placeholder:text-slate-400"
@@ -6324,7 +6324,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             <div className="flex items-center justify-between gap-1">
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                                  رصد التميز:
+                                  Ø±ØµØ¯ Ø§Ù„ØªÙ…ÙŠØ²:
                                 </span>
                                 {recentPointFlash[trainee.id] && (
                                   <span
@@ -6335,7 +6335,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     }`}
                                   >
                                     {recentPointFlash[trainee.id].delta > 0
-                                      ? `+${recentPointFlash[trainee.id].delta} ⭐`
+                                      ? `+${recentPointFlash[trainee.id].delta} â­`
                                       : recentPointFlash[trainee.id].delta}
                                   </span>
                                 )}
@@ -6343,33 +6343,33 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <div className="flex items-center gap-1 flex-wrap justify-end">
                                 <button
                                   type="button"
-                                  onClick={() => handleAwardPoints(trainee, 1, 'إجابة متميزة')}
+                                  onClick={() => handleAwardPoints(trainee, 1, 'Ø¥Ø¬Ø§Ø¨Ø© Ù…ØªÙ…ÙŠØ²Ø©')}
                                   className="px-2 py-1 bg-sky-50 hover:bg-sky-500 hover:text-white active:bg-sky-600 active:text-white dark:bg-sky-950/40 dark:hover:bg-sky-600 text-sky-700 dark:text-sky-300 border border-sky-200/90 dark:border-sky-700/50 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
-                                  title="منح +1 نقطة"
+                                  title="Ù…Ù†Ø­ +1 Ù†Ù‚Ø·Ø©"
                                 >
-                                  +1 ⭐
+                                  +1 â­
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleAwardPoints(trainee, 5, 'مشاركة وتفاعل متميز بالحصة')}
+                                  onClick={() => handleAwardPoints(trainee, 5, 'Ù…Ø´Ø§Ø±ÙƒØ© ÙˆØªÙØ§Ø¹Ù„ Ù…ØªÙ…ÙŠØ² Ø¨Ø§Ù„Ø­ØµØ©')}
                                   className="px-2 py-1 bg-indigo-50 hover:bg-indigo-600 hover:text-white active:bg-indigo-700 active:text-white dark:bg-indigo-950/40 dark:hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 border border-indigo-200/90 dark:border-indigo-700/50 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
-                                  title="منح +5 نقاط"
+                                  title="Ù…Ù†Ø­ +5 Ù†Ù‚Ø§Ø·"
                                 >
-                                  +5 🌟
+                                  +5 ðŸŒŸ
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleAwardPoints(trainee, 10, 'إبداع وتفوق استثنائي')}
+                                  onClick={() => handleAwardPoints(trainee, 10, 'Ø¥Ø¨Ø¯Ø§Ø¹ ÙˆØªÙÙˆÙ‚ Ø§Ø³ØªØ«Ù†Ø§Ø¦ÙŠ')}
                                   className="px-2 py-1 bg-violet-50 hover:bg-violet-600 hover:text-white active:bg-violet-700 active:text-white dark:bg-violet-950/40 dark:hover:bg-violet-600 text-violet-700 dark:text-violet-300 border border-violet-200/90 dark:border-violet-700/50 rounded-xl text-xs font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
-                                  title="منح +10 نقاط"
+                                  title="Ù…Ù†Ø­ +10 Ù†Ù‚Ø§Ø·"
                                 >
-                                  +10 🏆
+                                  +10 ðŸ†
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleAwardPoints(trainee, -2, 'تنبيه انضباط')}
+                                  onClick={() => handleAwardPoints(trainee, -2, 'ØªÙ†Ø¨ÙŠÙ‡ Ø§Ù†Ø¶Ø¨Ø§Ø·')}
                                   className="px-2 py-1 bg-rose-50 hover:bg-rose-600 hover:text-white active:bg-rose-700 active:text-white dark:bg-rose-950/40 dark:hover:bg-rose-600 text-rose-700 dark:text-rose-300 border border-rose-200/90 dark:border-rose-700/50 rounded-xl text-[10px] font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
-                                  title="خصم 2 نقطة"
+                                  title="Ø®ØµÙ… 2 Ù†Ù‚Ø·Ø©"
                                 >
                                   -2
                                 </button>
@@ -6381,7 +6381,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               <div className="flex items-center gap-1 bg-emerald-50/60 dark:bg-slate-900 border border-emerald-200/90 dark:border-emerald-700/40 rounded-xl p-0.5">
                                 <input
                                   type="number"
-                                  placeholder="نقاط..."
+                                  placeholder="Ù†Ù‚Ø§Ø·..."
                                   value={inlinePointsByTrainee[trainee.id] || ''}
                                   onChange={(e) => setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: e.target.value }))}
                                   onKeyDown={(e) => {
@@ -6391,14 +6391,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     }
                                   }}
                                   className="w-14 bg-white dark:bg-slate-950 rounded-lg px-1.5 py-0.5 text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
-                                  title="أدخل رقم النقاط واضغط منح فوراً"
+                                  title="Ø£Ø¯Ø®Ù„ Ø±Ù‚Ù… Ø§Ù„Ù†Ù‚Ø§Ø· ÙˆØ§Ø¶ØºØ· Ù…Ù†Ø­ ÙÙˆØ±Ø§Ù‹"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => handleInlineQuickAward(trainee)}
                                   className="px-2 py-0.5 bg-emerald-100 hover:bg-emerald-600 hover:text-white active:bg-emerald-700 active:text-white dark:bg-emerald-900/50 dark:hover:bg-emerald-600 text-emerald-800 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-600/50 rounded-lg text-[11px] font-black cursor-pointer transition-all active:scale-95"
                                 >
-                                  +منح ✓
+                                  +Ù…Ù†Ø­ âœ“
                                 </button>
                               </div>
 
@@ -6407,18 +6407,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   type="button"
                                   onClick={() => openCustomPointsModal(trainee)}
                                   className="px-2.5 py-1 bg-amber-50 hover:bg-amber-500 hover:text-white active:bg-amber-600 active:text-white dark:bg-amber-950/35 dark:hover:bg-amber-600 text-amber-800 dark:text-amber-300 border border-amber-200/90 dark:border-amber-600/40 rounded-xl text-[11px] font-black transition-all active:scale-95 cursor-pointer shadow-2xs"
-                                  title="منح نقاط مخصصة مع جملة تشجيعية أو سبب"
+                                  title="Ù…Ù†Ø­ Ù†Ù‚Ø§Ø· Ù…Ø®ØµØµØ© Ù…Ø¹ Ø¬Ù…Ù„Ø© ØªØ´Ø¬ÙŠØ¹ÙŠØ© Ø£Ùˆ Ø³Ø¨Ø¨"
                                 >
-                                  مخصص ✏️
+                                  Ù…Ø®ØµØµ âœï¸
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleOpenStudentLectureCert(trainee)}
                                   className="px-2.5 py-1 bg-gradient-to-l from-amber-100 via-yellow-50 to-amber-100 hover:from-amber-500 hover:via-amber-500 hover:to-yellow-500 hover:text-white active:from-amber-600 active:to-amber-600 active:text-white dark:from-amber-950/50 dark:via-yellow-950/30 dark:to-amber-950/50 dark:text-amber-200 dark:hover:text-white text-amber-900 rounded-xl text-[11px] font-black shadow-2xs transition-all active:scale-95 cursor-pointer flex items-center gap-1 border border-amber-300/90 dark:border-amber-600/50"
-                                  title="منح وإصدار شهادة تفوق لهذا الطالب في المحاضرة"
+                                  title="Ù…Ù†Ø­ ÙˆØ¥ØµØ¯Ø§Ø± Ø´Ù‡Ø§Ø¯Ø© ØªÙÙˆÙ‚ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙÙŠ Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø©"
                                 >
                                   <Award className="w-3 h-3" />
-                                  <span>شهادة تفوق</span>
+                                  <span>Ø´Ù‡Ø§Ø¯Ø© ØªÙÙˆÙ‚</span>
                                 </button>
                               </div>
                             </div>
@@ -6426,7 +6426,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             {/* Live Practical Lab Step Pills (Visible when Practical Lab Panel is open) */}
                             {showPracticalLabPanel && activeLabLesson && (
                               <div className="flex items-center gap-1 flex-wrap pt-1 border-t border-indigo-100 dark:border-indigo-900/40">
-                                <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300">خطوات المعمل:</span>
+                                <span className="text-[10px] font-black text-indigo-700 dark:text-indigo-300">Ø®Ø·ÙˆØ§Øª Ø§Ù„Ù…Ø¹Ù…Ù„:</span>
                                 {activeLabLesson.steps.map(step => {
                                   const isDone = Boolean(awardedLabSteps[trainee.id]?.[step.id]);
                                   return (
@@ -6441,7 +6441,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                       }`}
                                       title={step.title}
                                     >
-                                      {isDone ? '✓ ' : ''}خ{step.stepNum} (+{step.points})
+                                      {isDone ? 'âœ“ ' : ''}Ø®{step.stepNum} (+{step.points})
                                     </button>
                                   );
                                 })}
@@ -6465,7 +6465,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <div className="bg-slate-50 dark:bg-slate-950/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-2.5 flex-wrap w-full md:w-auto">
                   <label className="text-xs font-black text-slate-800 dark:text-slate-200 shrink-0">
-                    اختر الطالب لفحص سجل أيامه:
+                    Ø§Ø®ØªØ± Ø§Ù„Ø·Ø§Ù„Ø¨ Ù„ÙØ­Øµ Ø³Ø¬Ù„ Ø£ÙŠØ§Ù…Ù‡:
                   </label>
                   <select
                     value={selectedHistoryStudentId}
@@ -6474,12 +6474,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   >
                     <option value="">
                       {effectiveGroup && !historyShowAllStudents
-                        ? `-- اختر من ${effectiveGroup.name} (${currentGroupTrainees.length}) --`
-                        : `-- اختر طالباً من القائمة (${trainees.length}) --`}
+                        ? `-- Ø§Ø®ØªØ± Ù…Ù† ${effectiveGroup.name} (${currentGroupTrainees.length}) --`
+                        : `-- Ø§Ø®ØªØ± Ø·Ø§Ù„Ø¨Ø§Ù‹ Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© (${trainees.length}) --`}
                     </option>
                     {((effectiveGroup && !historyShowAllStudents) ? currentGroupTrainees : trainees).map(t => (
                       <option key={t.id} value={t.id}>
-                        {t.fullName || t.name} ({t.code || 'بدون كود'})
+                        {t.fullName || t.name} ({t.code || 'Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯'})
                       </option>
                     ))}
                   </select>
@@ -6489,7 +6489,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       onClick={() => setHistoryShowAllStudents((v) => !v)}
                       className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
                     >
-                      {historyShowAllStudents ? 'طلاب المجموعة فقط' : 'عرض كل طلاب المركز'}
+                      {historyShowAllStudents ? 'Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ÙÙ‚Ø·' : 'Ø¹Ø±Ø¶ ÙƒÙ„ Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…Ø±ÙƒØ²'}
                     </button>
                   )}
                 </div>
@@ -6505,7 +6505,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     className="px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHistory ? 'animate-spin text-indigo-600' : ''}`} />
-                    <span>تحديث السجل</span>
+                    <span>ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø³Ø¬Ù„</span>
                   </button>
 
                   <button
@@ -6513,7 +6513,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     onClick={() => setRosterSubTab('group_session')}
                     className="px-3.5 py-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold"
                   >
-                    العودة لكشف المجموعة ↩
+                    Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„ÙƒØ´Ù Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© â†©
                   </button>
                 </div>
               </div>
@@ -6535,7 +6535,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       <div className="bg-white dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
                         <div className="flex items-center gap-3">
                           <div className="relative w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center font-black text-lg overflow-hidden border border-indigo-200">
-                            <span>{(student?.fullName || 'ط').charAt(0)}</span>
+                            <span>{(student?.fullName || 'Ø·').charAt(0)}</span>
                             {getResolvedTraineePhoto(student) && (
                               <img
                                 src={getResolvedTraineePhoto(student)}
@@ -6550,8 +6550,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               {student?.fullName || student?.name}
                             </h3>
                             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                              <span>الكود: <strong className="text-slate-800 dark:text-slate-200">{student?.code || '—'}</strong></span>
-                              {student?.parentPhone && <span>| هاتف ولي الأمر: {student.parentPhone}</span>}
+                              <span>Ø§Ù„ÙƒÙˆØ¯: <strong className="text-slate-800 dark:text-slate-200">{student?.code || 'â€”'}</strong></span>
+                              {student?.parentPhone && <span>| Ù‡Ø§ØªÙ ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø±: {student.parentPhone}</span>}
                             </div>
                           </div>
                         </div>
@@ -6559,20 +6559,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         {/* Quick Stats */}
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                           <div className="bg-slate-50 dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-800">
-                            <span className="text-[10px] text-slate-500 block font-bold">نسبة الحضور</span>
+                            <span className="text-[10px] text-slate-500 block font-bold">Ù†Ø³Ø¨Ø© Ø§Ù„Ø­Ø¶ÙˆØ±</span>
                             <span className="text-sm font-black text-emerald-600">{attendanceRate}%</span>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-800">
-                            <span className="text-[10px] text-slate-500 block font-bold">جلسات الحضور</span>
+                            <span className="text-[10px] text-slate-500 block font-bold">Ø¬Ù„Ø³Ø§Øª Ø§Ù„Ø­Ø¶ÙˆØ±</span>
                             <span className="text-sm font-black text-indigo-600">{presentSessions + lateSessions}</span>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-800">
-                            <span className="text-[10px] text-slate-500 block font-bold">مرات الغياب</span>
+                            <span className="text-[10px] text-slate-500 block font-bold">Ù…Ø±Ø§Øª Ø§Ù„ØºÙŠØ§Ø¨</span>
                             <span className="text-sm font-black text-rose-600">{absentSessions}</span>
                           </div>
                           <div className="bg-slate-50 dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-800">
-                            <span className="text-[10px] text-slate-500 block font-bold">نجوم التميز</span>
-                            <span className="text-sm font-black text-amber-500">⭐ {student?.totalPoints || student?.points || 0}</span>
+                            <span className="text-[10px] text-slate-500 block font-bold">Ù†Ø¬ÙˆÙ… Ø§Ù„ØªÙ…ÙŠØ²</span>
+                            <span className="text-sm font-black text-amber-500">â­ {student?.totalPoints || student?.points || 0}</span>
                           </div>
                         </div>
                       </div>
@@ -6583,23 +6583,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <thead>
                             <tr className="bg-slate-100/80 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-black">
                               <th className="p-3">#</th>
-                              <th className="p-3">تاريخ اليوم / الجلسة</th>
-                              <th className="p-3">وقت الدخول الفعلي</th>
-                              <th className="p-3">حالة الحضور</th>
-                              <th className="p-3">جهاز المعمل والملاحظات</th>
+                              <th className="p-3">ØªØ§Ø±ÙŠØ® Ø§Ù„ÙŠÙˆÙ… / Ø§Ù„Ø¬Ù„Ø³Ø©</th>
+                              <th className="p-3">ÙˆÙ‚Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„ÙØ¹Ù„ÙŠ</th>
+                              <th className="p-3">Ø­Ø§Ù„Ø© Ø§Ù„Ø­Ø¶ÙˆØ±</th>
+                              <th className="p-3">Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„Ù…Ù„Ø§Ø­Ø¸Ø§Øª</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {isLoadingHistory ? (
                               <tr>
                                 <td colSpan={5} className="text-center py-12 text-slate-500">
-                                  جاري تحميل سجل حضور الطالب...
+                                  Ø¬Ø§Ø±ÙŠ ØªØ­Ù…ÙŠÙ„ Ø³Ø¬Ù„ Ø­Ø¶ÙˆØ± Ø§Ù„Ø·Ø§Ù„Ø¨...
                                 </td>
                               </tr>
                             ) : studentHistoryRecords.length === 0 ? (
                               <tr>
                                 <td colSpan={5} className="text-center py-12 text-slate-500">
-                                  لا توجد سجلات حضور مسجلة لهذا الطالب حتى الآن
+                                  Ù„Ø§ ØªÙˆØ¬Ø¯ Ø³Ø¬Ù„Ø§Øª Ø­Ø¶ÙˆØ± Ù…Ø³Ø¬Ù„Ø© Ù„Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø­ØªÙ‰ Ø§Ù„Ø¢Ù†
                                 </td>
                               </tr>
                             ) : (
@@ -6623,29 +6623,29 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         </span>
                                       ) : rec.createdAt ? (
                                         new Date(rec.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
-                                      ) : '—'}
+                                      ) : 'â€”'}
                                     </td>
                                     <td className="p-3">
                                       {st === 'present' ? (
                                         <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-black">
-                                          ✓ حاضر بالمعمل
+                                          âœ“ Ø­Ø§Ø¶Ø± Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„
                                         </span>
                                       ) : st === 'late' ? (
                                         <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-xs font-black">
-                                          ⏱ متأخر
+                                          â± Ù…ØªØ£Ø®Ø±
                                         </span>
                                       ) : st === 'absent' ? (
                                         <span className="px-2.5 py-1 bg-rose-50 text-rose-800 border border-rose-200 rounded-lg text-xs font-black">
-                                          ✗ غائب
+                                          âœ— ØºØ§Ø¦Ø¨
                                         </span>
                                       ) : (
                                         <span className="px-2.5 py-1 bg-blue-50 text-blue-800 border border-blue-200 rounded-lg text-xs font-black">
-                                          مستأذن
+                                          Ù…Ø³ØªØ£Ø°Ù†
                                         </span>
                                       )}
                                     </td>
                                     <td className="p-3 text-slate-600 dark:text-slate-400">
-                                      {rec.notes || '—'}
+                                      {rec.notes || 'â€”'}
                                     </td>
                                   </tr>
                                 );
@@ -6659,7 +6659,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 })()
               ) : (
                 <div className="text-center py-16 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-500 text-xs">
-                  يرجى اختيار طالب من القائمة أعلاه لعرض وفحص سجل أيام دخوله المعمل وتفاصيل حضوره
+                  ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± Ø·Ø§Ù„Ø¨ Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© Ø£Ø¹Ù„Ø§Ù‡ Ù„Ø¹Ø±Ø¶ ÙˆÙØ­Øµ Ø³Ø¬Ù„ Ø£ÙŠØ§Ù… Ø¯Ø®ÙˆÙ„Ù‡ Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØªÙØ§ØµÙŠÙ„ Ø­Ø¶ÙˆØ±Ù‡
                 </div>
               )}
             </div>
@@ -6677,19 +6677,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         <div className="animate-fadeIn">
           <LabPresentationStudio
             courseId={activeCourseForLab?.id || effectiveGroup?.courseId || effectiveGroup?.id || 'general'}
-            courseName={activeCourseForLab?.name || activeCourseForLab?.title || effectiveGroup?.name || 'الدورة الحالية'}
+            courseName={activeCourseForLab?.name || activeCourseForLab?.title || effectiveGroup?.name || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ©'}
             groupId={effectiveGroup?.id || ''}
             groupName={effectiveGroup?.name || ''}
             gradeKey={gradeMeta.gradeKey !== 'general' ? gradeMeta.gradeKey : undefined}
             gradeLabel={gradeMeta.gradeKey !== 'general' ? gradeMeta.gradeLabel : undefined}
-            trainerName={scopedTrainer?.name || user?.fullName || 'المحاضر'}
+            trainerName={scopedTrainer?.name || user?.fullName || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø±'}
             branchId={activeBranchId || 'global'}
             presentCount={presentCount}
             onlineDevicesCount={onlineLabDevices.length}
             students={currentGroupTrainees.map((t) => ({
               id: t.id,
               code: t.code,
-              fullName: t.fullName || t.name || 'طالب',
+              fullName: t.fullName || t.name || 'Ø·Ø§Ù„Ø¨',
               totalPoints: Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0)),
               isPresent: attendanceMap[t.id] === 'present' || attendanceMap[t.id] === 'late',
               isOnlineInLab: Boolean(getOnlineDeviceForTrainee(t)),
@@ -6707,7 +6707,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         );
       })()}
 
-      {/* 5. TAB 3: LECTURE RECAP & HOMEWORK HUB (ملخص المحاضرة والواجبات) */}
+      {/* 5. TAB 3: LECTURE RECAP & HOMEWORK HUB (Ù…Ù„Ø®Øµ Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª) */}
       {activeTab === 'recap' && (
         <div className="animate-fadeIn">
           <LectureRecapManager
@@ -6729,7 +6729,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       )}
 
-      {/* 6. TAB 4: ACADEMIC CALENDAR & UPCOMING EXAMS (التقويم الدراسي ومواعيد الاختبارات) */}
+      {/* 6. TAB 4: ACADEMIC CALENDAR & UPCOMING EXAMS (Ø§Ù„ØªÙ‚ÙˆÙŠÙ… Ø§Ù„Ø¯Ø±Ø§Ø³ÙŠ ÙˆÙ…ÙˆØ§Ø¹ÙŠØ¯ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª) */}
       {activeTab === 'calendar' && (
         <div className="animate-fadeIn">
           <AcademicCalendarAndExamsWidget
@@ -6779,7 +6779,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               students={currentGroupTrainees.map((t) => ({
                 id: t.id,
                 code: t.code || t.id,
-                fullName: t.fullName || t.name || 'طالب',
+                fullName: t.fullName || t.name || 'Ø·Ø§Ù„Ø¨',
                 totalPoints: Number(t.totalPoints !== undefined ? t.totalPoints : (t.points || 0)),
                 isPresent: attendanceMap[t.id] === 'present' || attendanceMap[t.id] === 'late',
                 isOnlineInLab: Boolean(getOnlineDeviceForTrainee(t)),
@@ -6796,7 +6796,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   branchId: activeBranchId,
                   totalPoints: Number(guest.totalPoints || 0),
                   status: 'active',
-                  __guestGroupName: 'طالب حاضر من مجموعة أخرى'
+                  __guestGroupName: 'Ø·Ø§Ù„Ø¨ Ø­Ø§Ø¶Ø± Ù…Ù† Ù…Ø¬Ù…ÙˆØ¹Ø© Ø£Ø®Ø±Ù‰'
                 } as unknown as Trainee & { __guestGroupName?: string };
                 setGuestLabTrainees((prev) => {
                   const exists = prev.some(
@@ -6812,7 +6812,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               groupName={effectiveGroup?.name || ''}
               courseId={activeCourseForLab?.id || effectiveGroup?.courseId || ''}
               courseName={activeCourseForLab?.name || activeCourseForLab?.title || ''}
-              trainerName={scopedTrainer?.name || user?.fullName || 'المحاضر'}
+              trainerName={scopedTrainer?.name || user?.fullName || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø±'}
               branchId={activeBranchId || 'global'}
               onShowToast={showToast}
               onAwardPointsToStudent={(student, pts, reason) => handleAwardPoints(student, pts, reason)}
@@ -6844,7 +6844,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             const handlePublishPackModelsForGroup = async () => {
               const targetCourseId = activeCourseForLab?.id || effectiveGroup?.courseId || courses[0]?.id;
               if (!targetCourseId) {
-                showToast(`اختر مجموعة ${matchedPack.gradeLabel} أولاً`, 'warning');
+                showToast(`Ø§Ø®ØªØ± Ù…Ø¬Ù…ÙˆØ¹Ø© ${matchedPack.gradeLabel} Ø£ÙˆÙ„Ø§Ù‹`, 'warning');
                 return;
               }
               setSeedingGrade6Models(true);
@@ -6899,8 +6899,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 }
                 showToast(
                   added > 0
-                    ? `تم حفظ ومزامنة ${added} نموذج من نماذج المراجعة (${matchedPack.gradeLabel}) محلياً وعلى المعمل!`
-                    : `جميع النماذج الـ ${matchedPack.models.length} (${matchedPack.gradeLabel}) مرتبطة وجاهزة للبث الفوري`,
+                    ? `ØªÙ… Ø­ÙØ¸ ÙˆÙ…Ø²Ø§Ù…Ù†Ø© ${added} Ù†Ù…ÙˆØ°Ø¬ Ù…Ù† Ù†Ù…Ø§Ø°Ø¬ Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© (${matchedPack.gradeLabel}) Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØ¹Ù„Ù‰ Ø§Ù„Ù…Ø¹Ù…Ù„!`
+                    : `Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù†Ù…Ø§Ø°Ø¬ Ø§Ù„Ù€ ${matchedPack.models.length} (${matchedPack.gradeLabel}) Ù…Ø±ØªØ¨Ø·Ø© ÙˆØ¬Ø§Ù‡Ø²Ø© Ù„Ù„Ø¨Ø« Ø§Ù„ÙÙˆØ±ÙŠ`,
                   'success'
                 );
               } finally {
@@ -6919,7 +6919,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 <div className="flex items-center gap-1.5 text-[11px] font-black text-indigo-950 dark:text-indigo-200 whitespace-nowrap shrink-0">
                   <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                   <span>
-                    نماذج {matchedPack.gradeLabel} الرسمية (Model 1..{matchedPack.models.length}): <span className="text-emerald-700 dark:text-emerald-300">{readyCount}/{matchedPack.models.length} جاهز</span>
+                    Ù†Ù…Ø§Ø°Ø¬ {matchedPack.gradeLabel} Ø§Ù„Ø±Ø³Ù…ÙŠØ© (Model 1..{matchedPack.models.length}): <span className="text-emerald-700 dark:text-emerald-300">{readyCount}/{matchedPack.models.length} Ø¬Ø§Ù‡Ø²</span>
                   </span>
                 </div>
                 <button
@@ -6929,16 +6929,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-[11px] font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0"
                 >
                   {seedingGrade6Models
-                    ? 'جاري الحفظ...'
+                    ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸...'
                     : readyCount < matchedPack.models.length
-                    ? `ربط الـ ${matchedPack.models.length} نماذج الآن`
-                    : `مزامنة الـ ${matchedPack.models.length} نماذج`}
+                    ? `Ø±Ø¨Ø· Ø§Ù„Ù€ ${matchedPack.models.length} Ù†Ù…Ø§Ø°Ø¬ Ø§Ù„Ø¢Ù†`
+                    : `Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ù€ ${matchedPack.models.length} Ù†Ù…Ø§Ø°Ø¬`}
                 </button>
               </div>
             );
           })()}
 
-          {/* Compact Single-Row Action Strip (ALL primary tools + تحديث side-by-side on ONE line) */}
+          {/* Compact Single-Row Action Strip (ALL primary tools + ØªØ­Ø¯ÙŠØ« side-by-side on ONE line) */}
           <div className="bg-gradient-to-b from-white via-rose-50/20 to-indigo-50/35 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 border border-rose-200/70 dark:border-slate-700/80 border-b-[3px] border-b-rose-200/90 dark:border-b-rose-900/70 rounded-2xl px-2.5 sm:px-3 py-2 shadow-xs flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar w-full max-w-full min-w-0">
             <div className="flex items-center gap-1.5 shrink-0 pl-1 border-l border-slate-200/80 dark:border-slate-700/80">
               <div className="w-7 h-7 rounded-lg bg-gradient-to-b from-rose-50 to-rose-100 dark:from-rose-950/70 dark:to-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/60 flex items-center justify-center shrink-0">
@@ -6946,10 +6946,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               </div>
               <div className="leading-tight">
                 <h2 className="text-xs font-black text-slate-900 dark:text-white whitespace-nowrap">
-                  اختبارات المعمل
+                  Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ù…Ø¹Ù…Ù„
                 </h2>
                 <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 max-w-[115px] truncate">
-                  {effectiveGroup ? effectiveGroup.name : 'كل المجموعات'}
+                  {effectiveGroup ? effectiveGroup.name : 'ÙƒÙ„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª'}
                 </p>
               </div>
             </div>
@@ -6966,11 +6966,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   }
                 }}
                 className="w-[175px] sm:w-[225px] shrink-0 bg-gradient-to-b from-white to-indigo-50/70 dark:from-slate-800 dark:to-slate-900 border border-indigo-200 dark:border-indigo-700/70 border-b-2 border-b-indigo-300 dark:border-b-indigo-600 text-slate-900 dark:text-white rounded-xl px-2 py-1.5 text-[11px] font-black focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer truncate shadow-xs"
-                aria-label="اختيار الاختبار"
-                title="التبديل السريع بين اختبارات المجموعة أو الصف"
+                aria-label="Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±"
+                title="Ø§Ù„ØªØ¨Ø¯ÙŠÙ„ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø¨ÙŠÙ† Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø£Ùˆ Ø§Ù„ØµÙ"
               >
                 {prioritizedExams.length === 0 ? (
-                  <option value="">لا توجد اختبارات مطابقة</option>
+                  <option value="">Ù„Ø§ ØªÙˆØ¬Ø¯ Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ù…Ø·Ø§Ø¨Ù‚Ø©</option>
                 ) : (
                   <>
                     {(() => {
@@ -6987,27 +6987,27 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       const renderOpt = (ex: Exam) => {
                         const matchScore = getExamMatchScore(ex);
                         const isLive = activeBroadcast?.examId === ex.id;
-                        const prefix = isLive ? '🔴 ' : matchScore === 3 ? '★ ' : matchScore === 2 ? '◆ ' : '';
+                        const prefix = isLive ? 'ðŸ”´ ' : matchScore === 3 ? 'â˜… ' : matchScore === 2 ? 'â—† ' : '';
                         return (
                           <option key={ex.id} value={ex.id}>
-                            {prefix}{ex.title} ({ex.totalMarks} د)
+                            {prefix}{ex.title} ({ex.totalMarks} Ø¯)
                           </option>
                         );
                       };
                       return (
                         <>
                           {matchedOrLive.length > 0 && (
-                            <optgroup label="اختبارات المجموعة الحالية">
+                            <optgroup label="Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ©">
                               {matchedOrLive.map(renderOpt)}
                             </optgroup>
                           )}
                           {revisionModels.length > 0 && (
-                            <optgroup label="نماذج المراجعة النهائية (1–10)">
+                            <optgroup label="Ù†Ù…Ø§Ø°Ø¬ Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© (1â€“10)">
                               {revisionModels.map(renderOpt)}
                             </optgroup>
                           )}
                           {others.length > 0 && (
-                            <optgroup label="اختبارات أخرى">
+                            <optgroup label="Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø£Ø®Ø±Ù‰">
                               {others.map(renderOpt)}
                             </optgroup>
                           )}
@@ -7028,9 +7028,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     ? 'bg-emerald-50 dark:bg-emerald-950/65 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-700/60 border-b-emerald-300'
                     : 'bg-indigo-50 dark:bg-indigo-950/65 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700/60 border-b-indigo-300'
                 }`}
-                title="التبديل بين اختبارات المجموعة والصف أو كل الاختبارات"
+                title="Ø§Ù„ØªØ¨Ø¯ÙŠÙ„ Ø¨ÙŠÙ† Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ÙˆØ§Ù„ØµÙ Ø£Ùˆ ÙƒÙ„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª"
               >
-                {examListScopeFilter === 'matching' ? `المجموعة (${matchingExamsCount})` : `الكل (${examsList.length})`}
+                {examListScopeFilter === 'matching' ? `Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© (${matchingExamsCount})` : `Ø§Ù„ÙƒÙ„ (${examsList.length})`}
               </button>
             )}
 
@@ -7044,7 +7044,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>{activeBroadcast?.examId && !isSavedExamsDrawerOpen ? 'تبديل' : `القائمة (${prioritizedExams.length})`}</span>
+              <span>{activeBroadcast?.examId && !isSavedExamsDrawerOpen ? 'ØªØ¨Ø¯ÙŠÙ„' : `Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© (${prioritizedExams.length})`}</span>
             </button>
 
             <button
@@ -7054,7 +7054,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 const defaultGroupId = effectiveGroup?.id || '';
                 const cObj = courses.find((c) => c.id === defaultCourseId);
                 const hint = `${effectiveGroup?.name || ''} ${cObj?.name || ''}`;
-                const isEnCourse = /لغات|language|english|baccalaur|بكلوريا|بكالوريا/i.test(hint);
+                const isEnCourse = /Ù„ØºØ§Øª|language|english|baccalaur|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§/i.test(hint);
                 setQuickCreateTitle('');
                 setQuickCreateCourseId(defaultCourseId);
                 setQuickCreateGroupId(defaultGroupId);
@@ -7064,10 +7064,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 setIsQuickCreateExamOpen(true);
               }}
               className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white border border-rose-700 border-b-2 border-b-rose-800 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-xs transition-all"
-              title="إضافة اختبار جديد في تبويب الاختبارات مع إمكانية إضافة الأسئلة يدوياً أو من المنهج"
+              title="Ø¥Ø¶Ø§ÙØ© Ø§Ø®ØªØ¨Ø§Ø± Ø¬Ø¯ÙŠØ¯ ÙÙŠ ØªØ¨ÙˆÙŠØ¨ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ù…Ø¹ Ø¥Ù…ÙƒØ§Ù†ÙŠØ© Ø¥Ø¶Ø§ÙØ© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹ Ø£Ùˆ Ù…Ù† Ø§Ù„Ù…Ù†Ù‡Ø¬"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>جديد</span>
+              <span>Ø¬Ø¯ÙŠØ¯</span>
             </button>
 
             <button
@@ -7077,27 +7077,27 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 setIsManualGradeModalOpen(true);
               }}
               className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-700 border-b-2 border-b-emerald-800 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-xs transition-all"
-              title="رصد اختبار ورقي جديد"
+              title="Ø±ØµØ¯ Ø§Ø®ØªØ¨Ø§Ø± ÙˆØ±Ù‚ÙŠ Ø¬Ø¯ÙŠØ¯"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>ورقي</span>
+              <span>ÙˆØ±Ù‚ÙŠ</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsQuestionBankExamModalOpen(true)}
               className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white border border-purple-700 border-b-2 border-b-purple-800 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-xs transition-all"
-              title="بناء اختبار مباشر من بنك الأسئلة أو بنك المناهج"
+              title="Ø¨Ù†Ø§Ø¡ Ø§Ø®ØªØ¨Ø§Ø± Ù…Ø¨Ø§Ø´Ø± Ù…Ù† Ø¨Ù†Ùƒ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ø£Ùˆ Ø¨Ù†Ùƒ Ø§Ù„Ù…Ù†Ø§Ù‡Ø¬"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>بنك الأسئلة</span>
+              <span>Ø¨Ù†Ùƒ Ø§Ù„Ø£Ø³Ø¦Ù„Ø©</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsAIExamUploadModalOpen(true)}
               className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-700 border-b-2 border-b-indigo-800 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-xs transition-all"
-              title="رفع كتاب PDF أو اختيار صفحات محددة وتوليد الاختبار فوراً"
+              title="Ø±ÙØ¹ ÙƒØªØ§Ø¨ PDF Ø£Ùˆ Ø§Ø®ØªÙŠØ§Ø± ØµÙØ­Ø§Øª Ù…Ø­Ø¯Ø¯Ø© ÙˆØªÙˆÙ„ÙŠØ¯ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙÙˆØ±Ø§Ù‹"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>PDF</span>
@@ -7111,10 +7111,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               }}
               disabled={isRefreshingLiveMonitor || isLoadingExams}
               className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/65 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/60 border-b-2 border-b-sky-300 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 shadow-xs transition-all mr-auto"
-              title="تحديث فوري على الشبكة المحلية"
+              title="ØªØ­Ø¯ÙŠØ« ÙÙˆØ±ÙŠ Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ù…Ø­Ù„ÙŠØ©"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLiveMonitor || isLoadingExams ? 'animate-spin' : ''}`} />
-              <span>تحديث</span>
+              <span>ØªØ­Ø¯ÙŠØ«</span>
               {liveMonitorLastSync && (
                 <span className="text-[10px] font-mono opacity-80 hidden xl:inline">{liveMonitorLastSync}</span>
               )}
@@ -7123,12 +7123,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
           {/* Full-Width Monitoring Cockpit (Saved Exams panel collapses when an exam is open so monitoring fills 100% width!) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* Saved Exams Panel — only shown when no exam is selected OR user explicitly toggles it open */}
+            {/* Saved Exams Panel â€” only shown when no exam is selected OR user explicitly toggles it open */}
             <div className={`${!selectedExamObj || isSavedExamsDrawerOpen ? 'block' : 'hidden'} ${selectedExamObj ? 'lg:col-span-4' : 'lg:col-span-12'} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3`}>
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
                   <FileText className="w-4 h-4 text-rose-500" />
-                  <span>الاختبارات المحفوظة ({prioritizedExams.length})</span>
+                  <span>Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø© ({prioritizedExams.length})</span>
                 </h3>
                 {selectedExamObj && (
                   <button
@@ -7137,7 +7137,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     className="text-xs font-bold text-slate-500 hover:text-slate-900 dark:hover:text-white px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span>إخفاء</span>
+                    <span>Ø¥Ø®ÙØ§Ø¡</span>
                   </button>
                 )}
               </div>
@@ -7148,7 +7148,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   type="text"
                   value={examSearchQuery}
                   onChange={(e) => setExamSearchQuery(e.target.value)}
-                  placeholder="ابحث باسم الاختبار أو الصف أو المجموعة..."
+                  placeholder="Ø§Ø¨Ø­Ø« Ø¨Ø§Ø³Ù… Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø£Ùˆ Ø§Ù„ØµÙ Ø£Ùˆ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©..."
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl pr-9 pl-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -7163,7 +7163,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                   }`}
                 >
-                  المجموعة ({matchingExamsCount})
+                  Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ({matchingExamsCount})
                 </button>
                 <button
                   type="button"
@@ -7174,19 +7174,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                   }`}
                 >
-                  الكل ({examsList.length})
+                  Ø§Ù„ÙƒÙ„ ({examsList.length})
                 </button>
               </div>
 
               <div className="space-y-2 max-h-[540px] overflow-y-auto pr-0.5">
                 {isLoadingExams && prioritizedExams.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-slate-500 font-bold">جاري تحميل الاختبارات...</div>
+                  <div className="py-10 text-center text-xs text-slate-500 font-bold">Ø¬Ø§Ø±ÙŠ ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª...</div>
                 ) : prioritizedExams.length === 0 ? (
                   <div className="py-10 text-center text-xs text-slate-500 font-bold bg-slate-50 dark:bg-slate-950 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
                     <p>
                       {examListScopeFilter === 'matching' && effectiveGroup
-                        ? `لا توجد اختبارات مرتبطة بمجموعة "${effectiveGroup.name}" حتى الآن.`
-                        : 'لا توجد اختبارات مسجلة حتى الآن. أضف اختباراً ورقياً جديداً أو ارفع ملف PDF للبدء!'}
+                        ? `Ù„Ø§ ØªÙˆØ¬Ø¯ Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ù…Ø±ØªØ¨Ø·Ø© Ø¨Ù…Ø¬Ù…ÙˆØ¹Ø© "${effectiveGroup.name}" Ø­ØªÙ‰ Ø§Ù„Ø¢Ù†.`
+                        : 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ù…Ø³Ø¬Ù„Ø© Ø­ØªÙ‰ Ø§Ù„Ø¢Ù†. Ø£Ø¶Ù Ø§Ø®ØªØ¨Ø§Ø±Ø§Ù‹ ÙˆØ±Ù‚ÙŠØ§Ù‹ Ø¬Ø¯ÙŠØ¯Ø§Ù‹ Ø£Ùˆ Ø§Ø±ÙØ¹ Ù…Ù„Ù PDF Ù„Ù„Ø¨Ø¯Ø¡!'}
                     </p>
                     {examListScopeFilter === 'matching' && examsList.length > 0 && (
                       <button
@@ -7194,7 +7194,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         onClick={() => setExamListScopeFilter('all')}
                         className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer"
                       >
-                        عرض كل الاختبارات ({examsList.length})
+                        Ø¹Ø±Ø¶ ÙƒÙ„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª ({examsList.length})
                       </button>
                     )}
                   </div>
@@ -7226,24 +7226,24 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             {ex.title}
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-black text-slate-700 dark:text-slate-300 tabular-nums shrink-0">
-                            {ex.totalMarks} د
+                            {ex.totalMarks} Ø¯
                           </span>
                         </div>
 
                         <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
                           {isGroupMatch && (
                             <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
-                              ★ للمجموعة الحالية
+                              â˜… Ù„Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ©
                             </span>
                           )}
                           {isGradeMatch && (
                             <span className="px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300">
-                              ★ نفس الصف الدراسي
+                              â˜… Ù†ÙØ³ Ø§Ù„ØµÙ Ø§Ù„Ø¯Ø±Ø§Ø³ÙŠ
                             </span>
                           )}
                           {isBroadcastLive && (
                             <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white animate-pulse">
-                              🔴 مبثوث بالمعمل
+                              ðŸ”´ Ù…Ø¨Ø«ÙˆØ« Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„
                             </span>
                           )}
                           {gObj?.name && (
@@ -7272,10 +7272,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   </div>
                   <div className="space-y-1 max-w-md mx-auto">
                     <h3 className="text-base font-black text-slate-900 dark:text-white">
-                      اختر اختباراً من القائمة أو ابدأ اختباراً جديداً
+                      Ø§Ø®ØªØ± Ø§Ø®ØªØ¨Ø§Ø±Ø§Ù‹ Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© Ø£Ùˆ Ø§Ø¨Ø¯Ø£ Ø§Ø®ØªØ¨Ø§Ø±Ø§Ù‹ Ø¬Ø¯ÙŠØ¯Ø§Ù‹
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                      يمكنك رصد درجات اختبار ورقي على مراحل، تعديل الاسم أو الدرجة العظمى، طباعة كشف الدرجات والشهادات، أو رفع PDF لبثه على شاشات المعمل بترتيب عشوائي.
+                      ÙŠÙ…ÙƒÙ†Ùƒ Ø±ØµØ¯ Ø¯Ø±Ø¬Ø§Øª Ø§Ø®ØªØ¨Ø§Ø± ÙˆØ±Ù‚ÙŠ Ø¹Ù„Ù‰ Ù…Ø±Ø§Ø­Ù„ØŒ ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø§Ø³Ù… Ø£Ùˆ Ø§Ù„Ø¯Ø±Ø¬Ø© Ø§Ù„Ø¹Ø¸Ù…Ù‰ØŒ Ø·Ø¨Ø§Ø¹Ø© ÙƒØ´Ù Ø§Ù„Ø¯Ø±Ø¬Ø§Øª ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§ØªØŒ Ø£Ùˆ Ø±ÙØ¹ PDF Ù„Ø¨Ø«Ù‡ Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§Øª Ø§Ù„Ù…Ø¹Ù…Ù„ Ø¨ØªØ±ØªÙŠØ¨ Ø¹Ø´ÙˆØ§Ø¦ÙŠ.
                     </p>
                   </div>
                   <div className="flex items-center justify-center gap-3 flex-wrap pt-2">
@@ -7287,21 +7287,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       }}
                       className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-2xl cursor-pointer shadow-md"
                     >
-                      + رصد اختبار ورقي جديد
+                      + Ø±ØµØ¯ Ø§Ø®ØªØ¨Ø§Ø± ÙˆØ±Ù‚ÙŠ Ø¬Ø¯ÙŠØ¯
                     </button>
                     <button
                       type="button"
                       onClick={() => setIsQuestionBankExamModalOpen(true)}
                       className="px-5 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-black text-xs rounded-2xl cursor-pointer shadow-md"
                     >
-                      📚 اختيار من بنك الأسئلة والمناهج
+                      ðŸ“š Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ø¨Ù†Ùƒ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆØ§Ù„Ù…Ù†Ø§Ù‡Ø¬
                     </button>
                     <button
                       type="button"
                       onClick={() => setIsAIExamUploadModalOpen(true)}
                       className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-2xl cursor-pointer shadow-md"
                     >
-                      📄 اختيار من كتاب مرفوع / رفع PDF
+                      ðŸ“„ Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† ÙƒØªØ§Ø¨ Ù…Ø±ÙÙˆØ¹ / Ø±ÙØ¹ PDF
                     </button>
                   </div>
                 </div>
@@ -7313,18 +7313,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     <div className="flex items-center justify-between gap-2 flex-nowrap overflow-x-auto no-scrollbar">
                       <div className="flex items-center gap-2 min-w-0 shrink">
                         <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10.5px] font-black whitespace-nowrap shrink-0">
-                          {selectedExamObj.questionsCount && selectedExamObj.questionsCount > 0 ? 'تفاعلي' : 'ورقي'}
+                          {selectedExamObj.questionsCount && selectedExamObj.questionsCount > 0 ? 'ØªÙØ§Ø¹Ù„ÙŠ' : 'ÙˆØ±Ù‚ÙŠ'}
                         </span>
                         {(selectedExamObj as any).language === 'en' && (
                           <span className="px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[10.5px] font-black whitespace-nowrap shrink-0">
-                            لغات
+                            Ù„ØºØ§Øª
                           </span>
                         )}
                         <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
                           {selectedExamObj.title}
                         </h3>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold tabular-nums whitespace-nowrap shrink-0 hidden md:inline">
-                          &bull; {selectedExamObj.totalMarks} د (نجاح {selectedExamObj.passingMarks || Math.ceil((selectedExamObj.totalMarks || 100) * 0.5)}) &bull; {selectedExamObj.examDate || '—'}
+                          &bull; {selectedExamObj.totalMarks} Ø¯ (Ù†Ø¬Ø§Ø­ {selectedExamObj.passingMarks || Math.ceil((selectedExamObj.totalMarks || 100) * 0.5)}) &bull; {selectedExamObj.examDate || 'â€”'}
                         </span>
                       </div>
 
@@ -7340,10 +7340,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               ? 'bg-amber-500 text-slate-950 border border-amber-600'
                               : 'bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-700'
                           }`}
-                          title="فتح أسئلة الاختبار لمتابعتها مع الطلاب وشرحها وترجمتها"
+                          title="ÙØªØ­ Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù„Ù…ØªØ§Ø¨Ø¹ØªÙ‡Ø§ Ù…Ø¹ Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ´Ø±Ø­Ù‡Ø§ ÙˆØªØ±Ø¬Ù…ØªÙ‡Ø§"
                         >
                           <HelpCircle className="w-3.5 h-3.5" />
-                          <span>متابعة الأسئلة ({selectedExamQuestions.length || selectedExamObj.questionsCount || 0})</span>
+                          <span>Ù…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ({selectedExamQuestions.length || selectedExamObj.questionsCount || 0})</span>
                         </button>
 
                         <button
@@ -7358,7 +7358,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
-                          <span>تعديل</span>
+                          <span>ØªØ¹Ø¯ÙŠÙ„</span>
                         </button>
 
                         {confirmDeleteExamId === selectedExamObj.id ? (
@@ -7368,14 +7368,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               onClick={() => handleDeleteExamConfirmed(selectedExamObj.id)}
                               className="px-2 py-0.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[10.5px] font-black cursor-pointer whitespace-nowrap"
                             >
-                              تأكيد
+                              ØªØ£ÙƒÙŠØ¯
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteExamId(null)}
                               className="px-2 py-0.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-[10.5px] font-bold cursor-pointer whitespace-nowrap"
                             >
-                              إلغاء
+                              Ø¥Ù„ØºØ§Ø¡
                             </button>
                           </div>
                         ) : (
@@ -7383,7 +7383,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             type="button"
                             onClick={() => setConfirmDeleteExamId(selectedExamObj.id)}
                             className="p-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl border border-rose-200 dark:border-rose-500/30 cursor-pointer"
-                            title="حذف الاختبار"
+                            title="Ø­Ø°Ù Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -7395,7 +7395,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     {isEditingExamMeta && (
                       <form onSubmit={handleSaveInlineExamMeta} className="grid grid-cols-1 sm:grid-cols-12 gap-3 p-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl">
                         <div className="sm:col-span-5">
-                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">اسم الاختبار</label>
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Ø§Ø³Ù… Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</label>
                           <input
                             type="text"
                             required
@@ -7405,7 +7405,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           />
                         </div>
                         <div className="sm:col-span-3">
-                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">التاريخ</label>
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Ø§Ù„ØªØ§Ø±ÙŠØ®</label>
                           <input
                             type="date"
                             value={editExamDate}
@@ -7414,7 +7414,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           />
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">النهائية</label>
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ©</label>
                           <input
                             type="number"
                             min={1}
@@ -7424,7 +7424,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           />
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">النجاح</label>
+                          <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Ø§Ù„Ù†Ø¬Ø§Ø­</label>
                           <input
                             type="number"
                             min={1}
@@ -7439,14 +7439,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             onClick={() => setIsEditingExamMeta(false)}
                             className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
                           >
-                            إلغاء
+                            Ø¥Ù„ØºØ§Ø¡
                           </button>
                           <button
                             type="submit"
                             disabled={isSavingExamMeta}
                             className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer disabled:opacity-50"
                           >
-                            {isSavingExamMeta ? 'جاري الحفظ...' : 'حفظ التعديلات ✅'}
+                            {isSavingExamMeta ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸...' : 'Ø­ÙØ¸ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª âœ…'}
                           </button>
                         </div>
                       </form>
@@ -7463,16 +7463,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] rounded-xl flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap"
                             >
                               <Radio className="w-3.5 h-3.5 animate-pulse" />
-                              <span>إيقاف البث</span>
+                              <span>Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ø¨Ø«</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => handleBroadcastExamToLab(selectedExamObj, { makeupPendingOnly: true })}
                               className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                              title="بث الاختبار للطلاب الغائبين أو الذين لم يسلموا بعد فقط"
+                              title="Ø¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù„Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„ØºØ§Ø¦Ø¨ÙŠÙ† Ø£Ùˆ Ø§Ù„Ø°ÙŠÙ† Ù„Ù… ÙŠØ³Ù„Ù…ÙˆØ§ Ø¨Ø¹Ø¯ ÙÙ‚Ø·"
                             >
                               <Radio className="w-3 h-3" />
-                              <span>للمتبقين ({Math.max(0, examRosterRows.length - examStatsAndRanks.graded)})</span>
+                              <span>Ù„Ù„Ù…ØªØ¨Ù‚ÙŠÙ† ({Math.max(0, examRosterRows.length - examStatsAndRanks.graded)})</span>
                             </button>
                           </>
                         ) : (
@@ -7482,7 +7482,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] rounded-xl flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap"
                           >
                             <Play className="w-3 h-3 fill-current" />
-                            <span>بث للمعمل</span>
+                            <span>Ø¨Ø« Ù„Ù„Ù…Ø¹Ù…Ù„</span>
                           </button>
                         )}
 
@@ -7492,17 +7492,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/15 text-purple-800 dark:text-purple-200 border border-purple-200 dark:border-purple-500/30 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
                           <Users className="w-3.5 h-3.5" />
-                          <span>طالب ضيف</span>
+                          <span>Ø·Ø§Ù„Ø¨ Ø¶ÙŠÙ</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={handlePrintExecutiveA4Report}
                           className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                          title="طباعة التقرير الرسمي المنسق بحجم A4"
+                          title="Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ù†Ø³Ù‚ Ø¨Ø­Ø¬Ù… A4"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          <span>تقرير A4</span>
+                          <span>ØªÙ‚Ø±ÙŠØ± A4</span>
                         </button>
 
                         <button
@@ -7510,7 +7510,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           onClick={() => setShowMoreExamActions((v) => !v)}
                           className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 font-black text-[11px] rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
-                          <span>المزيد</span>
+                          <span>Ø§Ù„Ù…Ø²ÙŠØ¯</span>
                           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showMoreExamActions ? 'rotate-180' : ''}`} />
                         </button>
                       </div>
@@ -7518,7 +7518,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       {/* Inline Compact LAN Timer Controls (Zero Firestore Quota!) */}
                       <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2 py-1 shrink-0">
                         <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                        <span className="text-[10.5px] font-black text-slate-700 dark:text-slate-200 whitespace-nowrap ml-0.5">الوقت:</span>
+                        <span className="text-[10.5px] font-black text-slate-700 dark:text-slate-200 whitespace-nowrap ml-0.5">Ø§Ù„ÙˆÙ‚Øª:</span>
                         {[-5, -2, -1].map((d) => (
                           <button
                             key={d}
@@ -7549,13 +7549,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 : 'bg-rose-600 text-white'
                             }`}
                           >
-                            {Number(activeBroadcast.timeAdjustmentMinutes) > 0 ? `+${activeBroadcast.timeAdjustmentMinutes}` : activeBroadcast.timeAdjustmentMinutes}د
+                            {Number(activeBroadcast.timeAdjustmentMinutes) > 0 ? `+${activeBroadcast.timeAdjustmentMinutes}` : activeBroadcast.timeAdjustmentMinutes}Ø¯
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* "المزيد" Dropdown (rendered outside overflow-x-auto so it never clips!) */}
+                    {/* "Ø§Ù„Ù…Ø²ÙŠØ¯" Dropdown (rendered outside overflow-x-auto so it never clips!) */}
                     {showMoreExamActions && (
                       <div className="relative">
                         <div className="absolute right-0 top-0 w-72 max-h-[65vh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl z-50 p-2 space-y-1 text-sm font-bold">
@@ -7568,7 +7568,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                           >
                             <RefreshCw className="w-3.5 h-3.5 text-indigo-500" />
-                            <span>إعادة بث لجميع الشاشات</span>
+                            <span>Ø¥Ø¹Ø§Ø¯Ø© Ø¨Ø« Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø´Ø§Ø´Ø§Øª</span>
                           </button>
                           <button
                             type="button"
@@ -7579,7 +7579,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                           >
                             <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
-                            <span>{practiceModeBroadcast ? 'إيقاف وضع التدريب الفوري' : 'تفعيل وضع التدريب (شرح فوري)'}</span>
+                            <span>{practiceModeBroadcast ? 'Ø¥ÙŠÙ‚Ø§Ù ÙˆØ¶Ø¹ Ø§Ù„ØªØ¯Ø±ÙŠØ¨ Ø§Ù„ÙÙˆØ±ÙŠ' : 'ØªÙØ¹ÙŠÙ„ ÙˆØ¶Ø¹ Ø§Ù„ØªØ¯Ø±ÙŠØ¨ (Ø´Ø±Ø­ ÙÙˆØ±ÙŠ)'}</span>
                           </button>
                           <button
                             type="button"
@@ -7591,7 +7591,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                           >
                             <Award className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>نافذة الرصد المتقدمة</span>
+                            <span>Ù†Ø§ÙØ°Ø© Ø§Ù„Ø±ØµØ¯ Ø§Ù„Ù…ØªÙ‚Ø¯Ù…Ø©</span>
                           </button>
                           <button
                             type="button"
@@ -7602,7 +7602,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                           >
                             <HelpCircle className="w-3.5 h-3.5 text-amber-500" />
-                            <span>إدارة وتعديل الأسئلة</span>
+                            <span>Ø¥Ø¯Ø§Ø±Ø© ÙˆØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø£Ø³Ø¦Ù„Ø©</span>
                           </button>
                           <button
                             type="button"
@@ -7613,7 +7613,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5 text-sky-500" />
-                            <span>معاينة كطالب</span>
+                            <span>Ù…Ø¹Ø§ÙŠÙ†Ø© ÙƒØ·Ø§Ù„Ø¨</span>
                           </button>
                           <button
                             type="button"
@@ -7624,7 +7624,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                           >
                             <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-                            <span>معاينة كشف الدرجات</span>
+                            <span>Ù…Ø¹Ø§ÙŠÙ†Ø© ÙƒØ´Ù Ø§Ù„Ø¯Ø±Ø¬Ø§Øª</span>
                           </button>
                         </div>
                       </div>
@@ -7642,7 +7642,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/50 rounded-xl px-3 py-1.5 text-[11px] font-bold text-sky-900 dark:text-sky-200">
                             <span className="flex items-center gap-1.5">
                               <span className="w-2 h-2 rounded-full bg-sky-500" />
-                              <span>حالة الإرسال: منشور ← وصل إلى {ackedCount} من {onlineLabDevices.length} جهاز ← يحل الآن ({liveSummaryCounts.inProgress}) ← مكتمل ({liveSummaryCounts.submitted})</span>
+                              <span>Ø­Ø§Ù„Ø© Ø§Ù„Ø¥Ø±Ø³Ø§Ù„: Ù…Ù†Ø´ÙˆØ± â† ÙˆØµÙ„ Ø¥Ù„Ù‰ {ackedCount} Ù…Ù† {onlineLabDevices.length} Ø¬Ù‡Ø§Ø² â† ÙŠØ­Ù„ Ø§Ù„Ø¢Ù† ({liveSummaryCounts.inProgress}) â† Ù…ÙƒØªÙ…Ù„ ({liveSummaryCounts.submitted})</span>
                             </span>
                             {Number(activeBroadcast.version || 0) > 0 && (
                               <span className="text-[10px] font-mono text-sky-700 dark:text-sky-300">v{activeBroadcast.version}</span>
@@ -7653,19 +7653,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                       <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-[11px] font-black">
                         <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 py-2 px-2">
-                          <div className="text-emerald-700 dark:text-emerald-300">🟢 متصل بالمعمل</div>
+                          <div className="text-emerald-700 dark:text-emerald-300">ðŸŸ¢ Ù…ØªØµÙ„ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„</div>
                           <div className="text-base font-black text-emerald-800 dark:text-emerald-200 tabular-nums">{liveSummaryCounts.online}</div>
                         </div>
                         <div className="rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 py-2 px-2">
-                          <div className="text-sky-700 dark:text-sky-300">📡 مبثوث له</div>
+                          <div className="text-sky-700 dark:text-sky-300">ðŸ“¡ Ù…Ø¨Ø«ÙˆØ« Ù„Ù‡</div>
                           <div className="text-base font-black text-sky-800 dark:text-sky-200 tabular-nums">{liveSummaryCounts.targeted}</div>
                         </div>
                         <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 py-2 px-2">
-                          <div className="text-amber-700 dark:text-amber-300">✍️ يحل الآن</div>
+                          <div className="text-amber-700 dark:text-amber-300">âœï¸ ÙŠØ­Ù„ Ø§Ù„Ø¢Ù†</div>
                           <div className="text-base font-black text-amber-800 dark:text-amber-200 tabular-nums">{liveSummaryCounts.inProgress}</div>
                         </div>
                         <div className="rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/10 py-2 px-2">
-                          <div className="text-indigo-700 dark:text-indigo-300">✅ سلّم الاختبار</div>
+                          <div className="text-indigo-700 dark:text-indigo-300">âœ… Ø³Ù„Ù‘Ù… Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</div>
                           <div className="text-base font-black text-indigo-800 dark:text-indigo-200 tabular-nums">{liveSummaryCounts.submitted}</div>
                         </div>
                         <div className={`rounded-xl border py-2 px-2 ${
@@ -7673,11 +7673,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             ? 'border-rose-400 bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 animate-pulse'
                             : 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                         }`}>
-                          <div>{liveSummaryCounts.cheatWarnings > 0 ? '⚠️ تنبيهات غش' : '🛡️ مكافح الغش'}</div>
+                          <div>{liveSummaryCounts.cheatWarnings > 0 ? 'âš ï¸ ØªÙ†Ø¨ÙŠÙ‡Ø§Øª ØºØ´' : 'ðŸ›¡ï¸ Ù…ÙƒØ§ÙØ­ Ø§Ù„ØºØ´'}</div>
                           <div className="text-base font-black tabular-nums">{liveSummaryCounts.cheatWarnings}</div>
                         </div>
                         <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 py-2 px-2">
-                          <div className="text-slate-600 dark:text-slate-300">⚪ غير متصل</div>
+                          <div className="text-slate-600 dark:text-slate-300">âšª ØºÙŠØ± Ù…ØªØµÙ„</div>
                           <div className="text-base font-black text-slate-800 dark:text-slate-100 tabular-nums">{liveSummaryCounts.offline}</div>
                         </div>
                       </div>
@@ -7686,9 +7686,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 rounded-2xl px-3.5 py-2.5">
                         <div className="flex items-center gap-2 text-xs font-black text-indigo-900 dark:text-indigo-200">
                           <Radio className="w-4 h-4 text-emerald-500 animate-pulse" />
-                          <span>مراقبة الأسئلة الحية من المعمل للمنصة (شبكة محلية — 0 كوتة)</span>
+                          <span>Ù…Ø±Ø§Ù‚Ø¨Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø­ÙŠØ© Ù…Ù† Ø§Ù„Ù…Ø¹Ù…Ù„ Ù„Ù„Ù…Ù†ØµØ© (Ø´Ø¨ÙƒØ© Ù…Ø­Ù„ÙŠØ© â€” 0 ÙƒÙˆØªØ©)</span>
                           {liveMonitorLastSync && (
-                            <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">• آخر نبضة: {liveMonitorLastSync}</span>
+                            <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">â€¢ Ø¢Ø®Ø± Ù†Ø¨Ø¶Ø©: {liveMonitorLastSync}</span>
                           )}
                         </div>
                         <button
@@ -7701,7 +7701,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           }`}
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          <span>{showLiveAnswersMatrix ? '👁️ إظهار الصح والغلط الحية: مُفعّل' : '👁️ إظهار الإجابات الصحيحة والخاطئة الحية'}</span>
+                          <span>{showLiveAnswersMatrix ? 'ðŸ‘ï¸ Ø¥Ø¸Ù‡Ø§Ø± Ø§Ù„ØµØ­ ÙˆØ§Ù„ØºÙ„Ø· Ø§Ù„Ø­ÙŠØ©: Ù…ÙÙØ¹Ù‘Ù„' : 'ðŸ‘ï¸ Ø¥Ø¸Ù‡Ø§Ø± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª Ø§Ù„ØµØ­ÙŠØ­Ø© ÙˆØ§Ù„Ø®Ø§Ø·Ø¦Ø© Ø§Ù„Ø­ÙŠØ©'}</span>
                         </button>
                       </div>
                     </div>
@@ -7712,7 +7712,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div className="text-xs font-black text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
                             <Users className="w-4 h-4" />
-                            <span>إضافة طالب حاضر معك من خارج المجموعة (بحث محلي في كل المجموعات — صفر كوتة)</span>
+                            <span>Ø¥Ø¶Ø§ÙØ© Ø·Ø§Ù„Ø¨ Ø­Ø§Ø¶Ø± Ù…Ø¹Ùƒ Ù…Ù† Ø®Ø§Ø±Ø¬ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© (Ø¨Ø­Ø« Ù…Ø­Ù„ÙŠ ÙÙŠ ÙƒÙ„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª â€” ØµÙØ± ÙƒÙˆØªØ©)</span>
                           </div>
                           <button
                             type="button"
@@ -7730,7 +7730,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               type="text"
                               value={guestSearchQuery}
                               onChange={(e) => setGuestSearchQuery(e.target.value)}
-                              placeholder="اكتب اسم الطالب (مثل: روان) أو كود الطالب أو رقم الهاتف..."
+                              placeholder="Ø§ÙƒØªØ¨ Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨ (Ù…Ø«Ù„: Ø±ÙˆØ§Ù†) Ø£Ùˆ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ..."
                               className="w-full bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-500/40 rounded-xl pr-9 pl-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                               autoFocus
                             />
@@ -7739,10 +7739,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                         <div className="max-h-56 overflow-y-auto space-y-1.5">
                           {isSearchingGuests ? (
-                            <p className="text-[11px] font-bold text-purple-700 dark:text-purple-300 py-3 text-center">جاري البحث في قاعدة المعمل المحلية...</p>
+                            <p className="text-[11px] font-bold text-purple-700 dark:text-purple-300 py-3 text-center">Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø¨Ø­Ø« ÙÙŠ Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø­Ù„ÙŠØ©...</p>
                           ) : guestSearchResults.length === 0 ? (
                             <p className="text-[11px] font-bold text-slate-500 py-3 text-center">
-                              لا يوجد طالب مطابق بهذا الاسم/الكود. جرب كتابة جزء آخر من الاسم.
+                              Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ø§Ù„Ø¨ Ù…Ø·Ø§Ø¨Ù‚ Ø¨Ù‡Ø°Ø§ Ø§Ù„Ø§Ø³Ù…/Ø§Ù„ÙƒÙˆØ¯. Ø¬Ø±Ø¨ ÙƒØªØ§Ø¨Ø© Ø¬Ø²Ø¡ Ø¢Ø®Ø± Ù…Ù† Ø§Ù„Ø§Ø³Ù….
                             </p>
                           ) : (
                             guestSearchResults.map((cand) => (
@@ -7753,8 +7753,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 <div className="min-w-0">
                                   <div className="font-black text-slate-900 dark:text-white truncate">{cand.fullName}</div>
                                   <div className="text-[10px] font-bold text-slate-500 flex items-center gap-2 flex-wrap">
-                                    <span className="font-mono text-purple-600 dark:text-purple-300">{cand.code || 'بدون كود'}</span>
-                                    {cand.groupName && <span>• {cand.groupName}</span>}
+                                    <span className="font-mono text-purple-600 dark:text-purple-300">{cand.code || 'Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯'}</span>
+                                    {cand.groupName && <span>â€¢ {cand.groupName}</span>}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -7763,7 +7763,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     onClick={() => handleAddGuestStudent(cand, false)}
                                     className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-[10px] font-black cursor-pointer"
                                   >
-                                    ➕ إضافة
+                                    âž• Ø¥Ø¶Ø§ÙØ©
                                   </button>
                                   <button
                                     type="button"
@@ -7771,7 +7771,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black cursor-pointer flex items-center gap-1 shadow-xs"
                                   >
                                     <Send className="w-3 h-3" />
-                                    <span>إضافة + بث فوراً</span>
+                                    <span>Ø¥Ø¶Ø§ÙØ© + Ø¨Ø« ÙÙˆØ±Ø§Ù‹</span>
                                   </button>
                                 </div>
                               </div>
@@ -7782,21 +7782,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         {/* Quick Manual Add for brand-new / walk-in students not yet in the database */}
                         <div className="pt-2.5 border-t border-purple-200/80 dark:border-purple-800/50 space-y-1.5">
                           <div className="text-[11px] font-black text-purple-900 dark:text-purple-200">
-                            أو إضافة سريعة لطالب جديد لسه داخل المعمل (حتى لو مش مسجل بعد):
+                            Ø£Ùˆ Ø¥Ø¶Ø§ÙØ© Ø³Ø±ÙŠØ¹Ø© Ù„Ø·Ø§Ù„Ø¨ Ø¬Ø¯ÙŠØ¯ Ù„Ø³Ù‡ Ø¯Ø§Ø®Ù„ Ø§Ù„Ù…Ø¹Ù…Ù„ (Ø­ØªÙ‰ Ù„Ùˆ Ù…Ø´ Ù…Ø³Ø¬Ù„ Ø¨Ø¹Ø¯):
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <input
                               type="text"
                               value={manualGuestName}
                               onChange={(e) => setManualGuestName(e.target.value)}
-                              placeholder="اسم الطالب الجديد..."
+                              placeholder="Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø¬Ø¯ÙŠØ¯..."
                               className="flex-1 min-w-[160px] bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-500/40 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                             />
                             <input
                               type="text"
                               value={manualGuestCode}
                               onChange={(e) => setManualGuestCode(e.target.value)}
-                              placeholder="كود الطالب (اختياري)"
+                              placeholder="ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ)"
                               className="w-36 bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-500/40 rounded-xl px-3 py-1.5 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                             />
                             <button
@@ -7805,7 +7805,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 const nameClean = manualGuestName.trim();
                                 const codeClean = manualGuestCode.trim().toUpperCase() || `GUEST-${Date.now().toString().slice(-4)}`;
                                 if (!nameClean) {
-                                  showToast('اكتب اسم الطالب أولاً', 'warning');
+                                  showToast('Ø§ÙƒØªØ¨ Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£ÙˆÙ„Ø§Ù‹', 'warning');
                                   return;
                                 }
                                 await handleAddGuestStudent(
@@ -7813,7 +7813,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     id: `guest-${codeClean}`,
                                     code: codeClean,
                                     fullName: nameClean,
-                                    groupName: 'ضيف جديد'
+                                    groupName: 'Ø¶ÙŠÙ Ø¬Ø¯ÙŠØ¯'
                                   },
                                   true
                                 );
@@ -7823,7 +7823,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                               className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer flex items-center gap-1 shadow-xs whitespace-nowrap"
                             >
                               <Send className="w-3 h-3" />
-                              <span>إضافة + بث له فوراً</span>
+                              <span>Ø¥Ø¶Ø§ÙØ© + Ø¨Ø« Ù„Ù‡ ÙÙˆØ±Ø§Ù‹</span>
                             </button>
                           </div>
                         </div>
@@ -7838,7 +7838,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         <div className="pt-2 border-t border-emerald-200 dark:border-emerald-500/30">
                           <div className="bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 space-y-2">
                             <div className="text-[11px] font-black text-emerald-800 dark:text-emerald-200">
-                              🟢 طلاب متصلون/مضافون من خارج المجموعة الحالية ({outsideGuests.length}) — اضغط «بث له» للإرسال الفوري:
+                              ðŸŸ¢ Ø·Ù„Ø§Ø¨ Ù…ØªØµÙ„ÙˆÙ†/Ù…Ø¶Ø§ÙÙˆÙ† Ù…Ù† Ø®Ø§Ø±Ø¬ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ© ({outsideGuests.length}) â€” Ø§Ø¶ØºØ· Â«Ø¨Ø« Ù„Ù‡Â» Ù„Ù„Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ÙÙˆØ±ÙŠ:
                             </div>
                             <div className="flex flex-wrap gap-2">
                               {outsideGuests.map(({ trainee, savedResult }) => {
@@ -7851,21 +7851,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   >
                                     <span className="font-black text-slate-900 dark:text-white">{trainee.fullName || trainee.name}</span>
                                     {trainee.code && <span className="font-mono text-[10px] text-slate-500">{trainee.code}</span>}
-                                    {st.isOnline && <span className="text-[10px] font-black text-emerald-600">متصل</span>}
+                                    {st.isOnline && <span className="text-[10px] font-black text-emerald-600">Ù…ØªØµÙ„</span>}
                                     <button
                                       type="button"
                                       disabled={sendingToStudentId === trainee.id}
                                       onClick={() => handleSendExamToSingleStudent(trainee)}
                                       className="px-2 py-0.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black cursor-pointer"
                                     >
-                                      📤 بث له
+                                      ðŸ“¤ Ø¨Ø« Ù„Ù‡
                                     </button>
                                     {isManualGuest && (
                                       <button
                                         type="button"
                                         onClick={() => handleRemoveGuestStudent(trainee.id, trainee.code)}
                                         className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                                        title="إزالة من القائمة المؤقتة"
+                                        title="Ø¥Ø²Ø§Ù„Ø© Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ù…Ø¤Ù‚ØªØ©"
                                       >
                                         <X className="w-3.5 h-3.5" />
                                       </button>
@@ -7883,25 +7883,25 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   {/* Stats Strip */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
-                      <div className="text-[11px] font-bold text-slate-500">مرصود / الإجمالي</div>
+                      <div className="text-[11px] font-bold text-slate-500">Ù…Ø±ØµÙˆØ¯ / Ø§Ù„Ø¥Ø¬Ù…Ø§Ù„ÙŠ</div>
                       <div className="text-lg font-black text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
                         {examStatsAndRanks.graded} / {examStatsAndRanks.total}
                       </div>
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
-                      <div className="text-[11px] font-bold text-slate-500">الناجحون</div>
+                      <div className="text-[11px] font-bold text-slate-500">Ø§Ù„Ù†Ø§Ø¬Ø­ÙˆÙ†</div>
                       <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
-                        {examStatsAndRanks.passed} طالب
+                        {examStatsAndRanks.passed} Ø·Ø§Ù„Ø¨
                       </div>
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
-                      <div className="text-[11px] font-bold text-slate-500">متوسط الدرجات</div>
+                      <div className="text-[11px] font-bold text-slate-500">Ù…ØªÙˆØ³Ø· Ø§Ù„Ø¯Ø±Ø¬Ø§Øª</div>
                       <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
                         {examStatsAndRanks.avg} / {selectedExamObj.totalMarks}
                       </div>
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 text-center shadow-xs">
-                      <div className="text-[11px] font-bold text-slate-500">أعلى درجة</div>
+                      <div className="text-[11px] font-bold text-slate-500">Ø£Ø¹Ù„Ù‰ Ø¯Ø±Ø¬Ø©</div>
                       <div className="text-lg font-black text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
                         {examStatsAndRanks.highest}
                       </div>
@@ -7921,7 +7921,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         }`}
                       >
                         <HelpCircle className="w-4 h-4 text-amber-400" />
-                        <span>❓ بنك أسئلة الاختبار ومتابعة كل سؤال ({selectedExamQuestions.length})</span>
+                        <span>â“ Ø¨Ù†Ùƒ Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙˆÙ…ØªØ§Ø¨Ø¹Ø© ÙƒÙ„ Ø³Ø¤Ø§Ù„ ({selectedExamQuestions.length})</span>
                         {activeBroadcast?.examId === selectedExamObj.id && (
                           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
                         )}
@@ -7937,7 +7937,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         }`}
                       >
                         <FileText className="w-4 h-4" />
-                        <span>📋 كشف درجات الطلاب والرصد ({examRosterRows.length})</span>
+                        <span>ðŸ“‹ ÙƒØ´Ù Ø¯Ø±Ø¬Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ§Ù„Ø±ØµØ¯ ({examRosterRows.length})</span>
                       </button>
                     </div>
                   </div>
@@ -7951,7 +7951,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                               <HelpCircle className="w-4 h-4 text-amber-500" />
-                              <span>التنقل السريع بين الأسئلة:</span>
+                              <span>Ø§Ù„ØªÙ†Ù‚Ù„ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø¨ÙŠÙ† Ø§Ù„Ø£Ø³Ø¦Ù„Ø©:</span>
                             </span>
                             {focusedQuestionNum && (
                               <button
@@ -7959,7 +7959,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 onClick={() => setFocusedQuestionNum(null)}
                                 className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold cursor-pointer"
                               >
-                                عرض كل الأسئلة
+                                Ø¹Ø±Ø¶ ÙƒÙ„ Ø§Ù„Ø£Ø³Ø¦Ù„Ø©
                               </button>
                             )}
                           </div>
@@ -7977,12 +7977,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 }`}
                               >
                                 {qf === 'all'
-                                  ? `الكل (${selectedExamQuestions.length})`
+                                  ? `Ø§Ù„ÙƒÙ„ (${selectedExamQuestions.length})`
                                   : qf === 'has_standing'
-                                  ? '🎯 يقف عليها طلاب الآن'
+                                  ? 'ðŸŽ¯ ÙŠÙ‚Ù Ø¹Ù„ÙŠÙ‡Ø§ Ø·Ù„Ø§Ø¨ Ø§Ù„Ø¢Ù†'
                                   : qf === 'has_wrong'
-                                  ? '⚠️ بها إجابات خاطئة'
-                                  : '⏳ بها طلاب لم يُجيبوا'}
+                                  ? 'âš ï¸ Ø¨Ù‡Ø§ Ø¥Ø¬Ø§Ø¨Ø§Øª Ø®Ø§Ø·Ø¦Ø©'
+                                  : 'â³ Ø¨Ù‡Ø§ Ø·Ù„Ø§Ø¨ Ù„Ù… ÙŠÙØ¬ÙŠØ¨ÙˆØ§'}
                               </button>
                             ))}
                           </div>
@@ -8015,7 +8015,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-indigo-400'
                                 }`}
                               >
-                                <span>س{qNum}</span>
+                                <span>Ø³{qNum}</span>
                                 {standingCount > 0 && (
                                   <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                                 )}
@@ -8031,17 +8031,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       {/* Question Cards List */}
                       {isLoadingExamQuestions ? (
                         <div className="p-12 text-center text-xs font-bold text-slate-500 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">
-                          جاري تحميل وتجهيز بنك أسئلة الاختبار...
+                          Ø¬Ø§Ø±ÙŠ ØªØ­Ù…ÙŠÙ„ ÙˆØªØ¬Ù‡ÙŠØ² Ø¨Ù†Ùƒ Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±...
                         </div>
                       ) : selectedExamQuestions.length === 0 ? (
                         <div className="p-12 text-center text-xs font-bold text-slate-500 bg-white dark:bg-slate-900 rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
-                          <p>لا توجد أسئلة مسجلة لهذا الاختبار حتى الآن.</p>
+                          <p>Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£Ø³Ø¦Ù„Ø© Ù…Ø³Ø¬Ù„Ø© Ù„Ù‡Ø°Ø§ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø­ØªÙ‰ Ø§Ù„Ø¢Ù†.</p>
                           <button
                             type="button"
                             onClick={() => setQuestionsEditorExam(selectedExamObj)}
                             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-xl cursor-pointer"
                           >
-                            + إضافة وتعديل الأسئلة الآن
+                            + Ø¥Ø¶Ø§ÙØ© ÙˆØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø¢Ù†
                           </button>
                         </div>
                       ) : (
@@ -8098,14 +8098,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                               const qTypeLabel =
                                 q.questionType === 'mcq'
-                                  ? 'اختيار من متعدد'
+                                  ? 'Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ù…ØªØ¹Ø¯Ø¯'
                                   : q.questionType === 'true_false'
-                                  ? 'صح أو خطأ'
+                                  ? 'ØµØ­ Ø£Ùˆ Ø®Ø·Ø£'
                                   : q.questionType === 'short_answer'
-                                  ? 'إجابة قصيرة / مقالي'
+                                  ? 'Ø¥Ø¬Ø§Ø¨Ø© Ù‚ØµÙŠØ±Ø© / Ù…Ù‚Ø§Ù„ÙŠ'
                                   : q.questionType === 'matching'
-                                  ? 'توصيل'
-                                  : 'إكمال الفراغ';
+                                  ? 'ØªÙˆØµÙŠÙ„'
+                                  : 'Ø¥ÙƒÙ…Ø§Ù„ Ø§Ù„ÙØ±Ø§Øº';
 
                               const isBroadcastingThis = broadcastingHintQId === q.id;
                               const { cleanQuestionText, sourceLabel } = extractQuestionSourceMeta(q);
@@ -8121,13 +8121,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <span
-                                        title={sourceLabel ? `المصدر: ${sourceLabel}` : `السؤال رقم ${qNum}`}
+                                        title={sourceLabel ? `Ø§Ù„Ù…ØµØ¯Ø±: ${sourceLabel}` : `Ø§Ù„Ø³Ø¤Ø§Ù„ Ø±Ù‚Ù… ${qNum}`}
                                         className="group/qsrc relative w-8 h-8 rounded-xl bg-indigo-600 text-white font-black text-sm flex items-center justify-center shadow-xs cursor-help"
                                       >
                                         {qNum}
                                         {sourceLabel && (
                                           <span className="pointer-events-none opacity-0 group-hover/qsrc:opacity-100 transition-opacity absolute bottom-full right-0 mb-1.5 z-50 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-amber-200 text-[11px] font-bold shadow-lg border border-amber-400/40">
-                                            📚 المصدر: {sourceLabel}
+                                            ðŸ“š Ø§Ù„Ù…ØµØ¯Ø±: {sourceLabel}
                                           </span>
                                         )}
                                       </span>
@@ -8135,11 +8135,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         {qTypeLabel}
                                       </span>
                                       <span className="text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                                        {q.marks || 10} درجات
+                                        {q.marks || 10} Ø¯Ø±Ø¬Ø§Øª
                                       </span>
                                       {standingList.length > 0 && (
                                         <span className="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px] animate-pulse flex items-center gap-1">
-                                          <span>🎯 {standingList.length} واقفين عليه الآن</span>
+                                          <span>ðŸŽ¯ {standingList.length} ÙˆØ§Ù‚ÙÙŠÙ† Ø¹Ù„ÙŠÙ‡ Ø§Ù„Ø¢Ù†</span>
                                         </span>
                                       )}
                                     </div>
@@ -8150,10 +8150,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         disabled={isBroadcastingThis}
                                         onClick={() => handleBroadcastQuestionHint(q, qNum)}
                                         className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50 transition-all active:scale-95"
-                                        title="إرسال شرح وتبسيط وترجمة هذا السؤال فوراً لكل أجهزة الطلاب"
+                                        title="Ø¥Ø±Ø³Ø§Ù„ Ø´Ø±Ø­ ÙˆØªØ¨Ø³ÙŠØ· ÙˆØªØ±Ø¬Ù…Ø© Ù‡Ø°Ø§ Ø§Ù„Ø³Ø¤Ø§Ù„ ÙÙˆØ±Ø§Ù‹ Ù„ÙƒÙ„ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨"
                                       >
                                         <Send className="w-3.5 h-3.5" />
-                                        <span>{isBroadcastingThis ? 'جاري البث...' : '📢 إرسال توضيح السؤال للطلاب بالمعمل'}</span>
+                                        <span>{isBroadcastingThis ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø¨Ø«...' : 'ðŸ“¢ Ø¥Ø±Ø³Ø§Ù„ ØªÙˆØ¶ÙŠØ­ Ø§Ù„Ø³Ø¤Ø§Ù„ Ù„Ù„Ø·Ù„Ø§Ø¨ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„'}</span>
                                       </button>
                                     </div>
                                   </div>
@@ -8184,7 +8184,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             {isCorrect && (
                                               <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black shrink-0 flex items-center gap-1">
                                                 <CheckCircle2 className="w-3 h-3" />
-                                                <span>الإجابة الصحيحة</span>
+                                                <span>Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø©</span>
                                               </span>
                                             )}
                                           </div>
@@ -8196,7 +8196,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   {/* Short Answer / Essay Model Answer */}
                                   {q.questionType !== 'mcq' && q.questionType !== 'true_false' && q.correctAnswer && (
                                     <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-950 dark:text-emerald-200 space-y-1">
-                                      <strong className="font-black text-emerald-700 dark:text-emerald-300">الإجابة النموذجية:</strong>
+                                      <strong className="font-black text-emerald-700 dark:text-emerald-300">Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ©:</strong>
                                       <p className="font-bold">{renderHighlightedQuestionText(q.correctAnswer, q.keywords)}</p>
                                     </div>
                                   )}
@@ -8214,16 +8214,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                                         <Radio className="w-4 h-4 text-emerald-500 animate-pulse" />
-                                        <span>رادار أداء الطلاب على هذا السؤال لحظياً:</span>
+                                        <span>Ø±Ø§Ø¯Ø§Ø± Ø£Ø¯Ø§Ø¡ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø³Ø¤Ø§Ù„ Ù„Ø­Ø¸ÙŠØ§Ù‹:</span>
                                       </div>
                                       <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
-                                        <span className="text-amber-700 dark:text-amber-300">🎯 واقفين: {standingList.length}</span>
-                                        <span>•</span>
-                                        <span className="text-emerald-700 dark:text-emerald-300">✓ حلوا صح: {correctList.length}</span>
-                                        <span>•</span>
-                                        <span className="text-rose-700 dark:text-rose-300">✗ حلوا خطأ: {wrongList.length}</span>
-                                        <span>•</span>
-                                        <span className="text-slate-500">⏳ متبقي: {pendingList.length}</span>
+                                        <span className="text-amber-700 dark:text-amber-300">ðŸŽ¯ ÙˆØ§Ù‚ÙÙŠÙ†: {standingList.length}</span>
+                                        <span>â€¢</span>
+                                        <span className="text-emerald-700 dark:text-emerald-300">âœ“ Ø­Ù„ÙˆØ§ ØµØ­: {correctList.length}</span>
+                                        <span>â€¢</span>
+                                        <span className="text-rose-700 dark:text-rose-300">âœ— Ø­Ù„ÙˆØ§ Ø®Ø·Ø£: {wrongList.length}</span>
+                                        <span>â€¢</span>
+                                        <span className="text-slate-500">â³ Ù…ØªØ¨Ù‚ÙŠ: {pendingList.length}</span>
                                       </div>
                                     </div>
 
@@ -8232,7 +8232,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                       <div className="space-y-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-xl p-2.5">
                                         <div className="text-[11px] font-black text-amber-900 dark:text-amber-200 flex items-center gap-1">
                                           <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                                          <span>🎯 واقفون على هذا السؤال الآن ({standingList.length} طالب):</span>
+                                          <span>ðŸŽ¯ ÙˆØ§Ù‚ÙÙˆÙ† Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ø¢Ù† ({standingList.length} Ø·Ø§Ù„Ø¨):</span>
                                         </div>
                                         <div className="flex flex-wrap gap-1.5">
                                           {standingList.map((st) => (
@@ -8244,7 +8244,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                               <span className="text-[10px] font-mono text-slate-500">({st.studentCode})</span>
                                               {st.timeLeftSeconds !== undefined && (
                                                 <span className="text-[10px] text-amber-600 font-bold tabular-nums">
-                                                  ⏱️ {Math.floor(st.timeLeftSeconds / 60)}:{String(st.timeLeftSeconds % 60).padStart(2, '0')}
+                                                  â±ï¸ {Math.floor(st.timeLeftSeconds / 60)}:{String(st.timeLeftSeconds % 60).padStart(2, '0')}
                                                 </span>
                                               )}
                                             </span>
@@ -8257,7 +8257,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     {answeredList.length > 0 && (
                                       <div className="space-y-1.5">
                                         <div className="text-[11px] font-black text-slate-700 dark:text-slate-300">
-                                          ✅ الطلاب الذين حلوا هذا السؤال ({answeredList.length}):
+                                          âœ… Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ø°ÙŠÙ† Ø­Ù„ÙˆØ§ Ù‡Ø°Ø§ Ø§Ù„Ø³Ø¤Ø§Ù„ ({answeredList.length}):
                                         </div>
                                         <div className="flex flex-wrap gap-1.5">
                                           {answeredList.map((st) => {
@@ -8274,7 +8274,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                     : 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-700'
                                                 }`}
                                               >
-                                                <span>{isCorr === true ? '✓' : isCorr === false ? '✗' : '•'}</span>
+                                                <span>{isCorr === true ? 'âœ“' : isCorr === false ? 'âœ—' : 'â€¢'}</span>
                                                 <span>{st.studentName}</span>
                                               </span>
                                             );
@@ -8287,7 +8287,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     {pendingList.length > 0 && (
                                       <div className="space-y-1">
                                         <div className="text-[10px] font-bold text-slate-500">
-                                          ⏳ لم يصلوا لهذا السؤال أو تخطوه ({pendingList.length} طالب):
+                                          â³ Ù„Ù… ÙŠØµÙ„ÙˆØ§ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø³Ø¤Ø§Ù„ Ø£Ùˆ ØªØ®Ø·ÙˆÙ‡ ({pendingList.length} Ø·Ø§Ù„Ø¨):
                                         </div>
                                         <div className="flex flex-wrap gap-1">
                                           {pendingList.slice(0, 15).map((st) => (
@@ -8300,7 +8300,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                           ))}
                                           {pendingList.length > 15 && (
                                             <span className="text-[10px] text-slate-400 font-bold self-center">
-                                              +{pendingList.length - 15} آخرين
+                                              +{pendingList.length - 15} Ø¢Ø®Ø±ÙŠÙ†
                                             </span>
                                           )}
                                         </div>
@@ -8321,21 +8321,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       {cloudQuotaStatus?.readBlocked && (
                         <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-500/15 border-b border-amber-200 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-100">
                           <div className="font-bold">
-                            تم الوصول للحد اليومي المجاني للسحابة (Firestore) — المتابعة والبث والتصحيح مستمران من ذاكرة السيرفر المحلي والشبكة المحلية بدون انقطاع
-                            {cloudQuotaStatus.resetAtIso ? ` (يعود التحديث السحابي: ${new Date(cloudQuotaStatus.resetAtIso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})` : ''}.
+                            ØªÙ… Ø§Ù„ÙˆØµÙˆÙ„ Ù„Ù„Ø­Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠ Ù„Ù„Ø³Ø­Ø§Ø¨Ø© (Firestore) â€” Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø© ÙˆØ§Ù„Ø¨Ø« ÙˆØ§Ù„ØªØµØ­ÙŠØ­ Ù…Ø³ØªÙ…Ø±Ø§Ù† Ù…Ù† Ø°Ø§ÙƒØ±Ø© Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø­Ù„ÙŠ ÙˆØ§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ù…Ø­Ù„ÙŠØ© Ø¨Ø¯ÙˆÙ† Ø§Ù†Ù‚Ø·Ø§Ø¹
+                            {cloudQuotaStatus.resetAtIso ? ` (ÙŠØ¹ÙˆØ¯ Ø§Ù„ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ: ${new Date(cloudQuotaStatus.resetAtIso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})` : ''}.
                           </div>
                         </div>
                       )}
                       <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                            كشف درجات المتدربين (رصد واستكمال تراكمي)
+                            ÙƒØ´Ù Ø¯Ø±Ø¬Ø§Øª Ø§Ù„Ù…ØªØ¯Ø±Ø¨ÙŠÙ† (Ø±ØµØ¯ ÙˆØ§Ø³ØªÙƒÙ…Ø§Ù„ ØªØ±Ø§ÙƒÙ…ÙŠ)
                           </h4>
                         <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
                           {([
-                            { id: 'current_group', label: 'المجموعة الحالية' },
-                            { id: 'exam_group', label: 'مجموعات الاختبار' },
-                            { id: 'same_grade', label: 'كل مجموعات الصف' }
+                            { id: 'current_group', label: 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ©' },
+                            { id: 'exam_group', label: 'Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±' },
+                            { id: 'same_grade', label: 'ÙƒÙ„ Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø§Ù„ØµÙ' }
                           ] as const).map((sc) => (
                             <button
                               key={sc.id}
@@ -8352,7 +8352,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           ))}
                         </div>
                         {isLoadingExamResults && (
-                          <span className="text-[11px] text-indigo-500 font-bold">جاري التحديث...</span>
+                          <span className="text-[11px] text-indigo-500 font-bold">Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ­Ø¯ÙŠØ«...</span>
                         )}
                       </div>
 
@@ -8371,18 +8371,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             }`}
                           >
                             {f === 'all'
-                              ? `الكل (${examRosterRows.length})`
+                              ? `Ø§Ù„ÙƒÙ„ (${examRosterRows.length})`
                               : f === 'pending'
-                              ? `المتبقين (${examRosterRows.length - examStatsAndRanks.graded})`
+                              ? `Ø§Ù„Ù…ØªØ¨Ù‚ÙŠÙ† (${examRosterRows.length - examStatsAndRanks.graded})`
                               : f === 'in_progress'
-                              ? `يحل الآن (${liveSummaryCounts.inProgress})`
+                              ? `ÙŠØ­Ù„ Ø§Ù„Ø¢Ù† (${liveSummaryCounts.inProgress})`
                               : f === 'graded'
-                              ? `سلّم/مرصود (${examStatsAndRanks.graded})`
+                              ? `Ø³Ù„Ù‘Ù…/Ù…Ø±ØµÙˆØ¯ (${examStatsAndRanks.graded})`
                               : f === 'cheat'
-                              ? `⚠️ تنبيهات غش (${liveSummaryCounts.cheatWarnings})`
+                              ? `âš ï¸ ØªÙ†Ø¨ÙŠÙ‡Ø§Øª ØºØ´ (${liveSummaryCounts.cheatWarnings})`
                               : f === 'online'
-                              ? `متصل (${liveSummaryCounts.online})`
-                              : `غير متصل (${liveSummaryCounts.offline})`}
+                              ? `Ù…ØªØµÙ„ (${liveSummaryCounts.online})`
+                              : `ØºÙŠØ± Ù…ØªØµÙ„ (${liveSummaryCounts.offline})`}
                           </button>
                         ))}
                       </div>
@@ -8392,13 +8392,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       <table className="w-full text-xs text-right">
                         <thead className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-black">
                           <tr>
-                            <th className="p-3 w-14 text-center"># / الترتيب</th>
-                            <th className="p-3">المتدرب / المتابعة الحية</th>
-                            <th className="p-3 w-28 text-center">الحالة</th>
-                            <th className="p-3 w-28 text-center">الدرجة (من {selectedExamObj.totalMarks})</th>
-                            <th className="p-3 w-24 text-center">التقدير</th>
-                            <th className="p-3">ملاحظات</th>
-                            <th className="p-3 w-48 text-center">إجراءات</th>
+                            <th className="p-3 w-14 text-center"># / Ø§Ù„ØªØ±ØªÙŠØ¨</th>
+                            <th className="p-3">Ø§Ù„Ù…ØªØ¯Ø±Ø¨ / Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ø­ÙŠØ©</th>
+                            <th className="p-3 w-28 text-center">Ø§Ù„Ø­Ø§Ù„Ø©</th>
+                            <th className="p-3 w-28 text-center">Ø§Ù„Ø¯Ø±Ø¬Ø© (Ù…Ù† {selectedExamObj.totalMarks})</th>
+                            <th className="p-3 w-24 text-center">Ø§Ù„ØªÙ‚Ø¯ÙŠØ±</th>
+                            <th className="p-3">Ù…Ù„Ø§Ø­Ø¸Ø§Øª</th>
+                            <th className="p-3 w-48 text-center">Ø¥Ø¬Ø±Ø§Ø¡Ø§Øª</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -8448,7 +8448,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     <td className="p-3">
                                       <div className="flex items-center gap-2">
                                         <div className="relative w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
-                                          <span>{(trainee.fullName || trainee.name || 'ط').charAt(0)}</span>
+                                          <span>{(trainee.fullName || trainee.name || 'Ø·').charAt(0)}</span>
                                           {getResolvedTraineePhoto(trainee) && (
                                             <img
                                               src={getResolvedTraineePhoto(trainee)}
@@ -8463,7 +8463,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             <span>{trainee.fullName || trainee.name}</span>
                                             {isGuestOutside && (
                                               <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-500/25 text-purple-800 dark:text-purple-200 text-[9px] font-black">
-                                                ضيف{(trainee as any).__guestGroupName ? ` • ${(trainee as any).__guestGroupName}` : ''}
+                                                Ø¶ÙŠÙ{(trainee as any).__guestGroupName ? ` â€¢ ${(trainee as any).__guestGroupName}` : ''}
                                               </span>
                                             )}
                                             {isManualGuest && (
@@ -8471,7 +8471,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                 type="button"
                                                 onClick={() => handleRemoveGuestStudent(trainee.id, trainee.code)}
                                                 className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                                                title="إزالة الطالب الضيف"
+                                                title="Ø¥Ø²Ø§Ù„Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø¶ÙŠÙ"
                                               >
                                                 <X className="w-3 h-3" />
                                               </button>
@@ -8479,21 +8479,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                           </div>
                                           <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                                             <span className="text-[10px] font-mono font-bold text-slate-500">
-                                              {trainee.code || (trainee as any).studentCode || 'بدون كود'}
+                                              {trainee.code || (trainee as any).studentCode || 'Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯'}
                                             </span>
                                             {liveSt.isSubmitted ? (
                                               <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 text-[9px] font-black">
-                                                ✅ سلّم
+                                                âœ… Ø³Ù„Ù‘Ù…
                                               </span>
                                             ) : liveSt.progress?.status === 'in_progress' ? (
                                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[9px] font-black">
                                                 <span>
-                                                  ✍️ يحل ({liveSt.progress.answeredCount}/{liveSt.progress.totalQuestions || '?'})
+                                                  âœï¸ ÙŠØ­Ù„ ({liveSt.progress.answeredCount}/{liveSt.progress.totalQuestions || '?'})
                                                   {liveSt.progress.score !== undefined && liveSt.progress.answeredCount > 0
-                                                    ? ` • درجته: ${liveSt.progress.score}/${liveSt.progress.totalMarks || totalMarks}`
+                                                    ? ` â€¢ Ø¯Ø±Ø¬ØªÙ‡: ${liveSt.progress.score}/${liveSt.progress.totalMarks || totalMarks}`
                                                     : ''}
                                                   {liveSt.progress.timeLeftSeconds !== undefined
-                                                    ? ` • ${Math.floor(liveSt.progress.timeLeftSeconds / 60)}:${String(liveSt.progress.timeLeftSeconds % 60).padStart(2, '0')}`
+                                                    ? ` â€¢ ${Math.floor(liveSt.progress.timeLeftSeconds / 60)}:${String(liveSt.progress.timeLeftSeconds % 60).padStart(2, '0')}`
                                                     : ''}
                                                 </span>
                                                 {liveSt.progress.currentQuestion && (
@@ -8505,36 +8505,36 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                       setFocusedQuestionNum(Number(liveSt.progress?.currentQuestion));
                                                     }}
                                                     className="underline decoration-amber-600 hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer"
-                                                    title="الانتقال للسؤال الذي يقف عليه الطالب الآن"
+                                                    title="Ø§Ù„Ø§Ù†ØªÙ‚Ø§Ù„ Ù„Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ø°ÙŠ ÙŠÙ‚Ù Ø¹Ù„ÙŠÙ‡ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø¢Ù†"
                                                   >
-                                                    • س{liveSt.progress.currentQuestion}
+                                                    â€¢ Ø³{liveSt.progress.currentQuestion}
                                                   </button>
                                                 )}
                                               </span>
                                             ) : liveSt.progress?.status === 'opened' ? (
                                               <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 text-[9px] font-black">
-                                                📖 فتح الاختبار
+                                                ðŸ“– ÙØªØ­ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±
                                               </span>
                                             ) : liveSt.isOnline ? (
                                               <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[9px] font-black">
-                                                🟢 متصل الآن
+                                                ðŸŸ¢ Ù…ØªØµÙ„ Ø§Ù„Ø¢Ù†
                                               </span>
                                             ) : (
                                               <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 text-[9px] font-bold">
-                                                ⚪ غير متصل
+                                                âšª ØºÙŠØ± Ù…ØªØµÙ„
                                               </span>
                                             )}
                                             {!liveSt.isSubmitted && liveSt.isAutoSavedOnly && (
                                               <span
-                                                title="تم حفظ وتصحيح الأسئلة التي أجاب عليها الطالب تلقائياً حتى لو لم يضغط تسليم"
+                                                title="ØªÙ… Ø­ÙØ¸ ÙˆØªØµØ­ÙŠØ­ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ø§Ù„ØªÙŠ Ø£Ø¬Ø§Ø¨ Ø¹Ù„ÙŠÙ‡Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø­ØªÙ‰ Ù„Ùˆ Ù„Ù… ÙŠØ¶ØºØ· ØªØ³Ù„ÙŠÙ…"
                                                 className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[9px] font-black"
                                               >
-                                                💾 محفوظ تلقائياً حتى س{(savedResult as any)?.stoppedAtQuestion || liveSt.progress?.currentQuestion || 1}
+                                                ðŸ’¾ Ù…Ø­ÙÙˆØ¸ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø­ØªÙ‰ Ø³{(savedResult as any)?.stoppedAtQuestion || liveSt.progress?.currentQuestion || 1}
                                               </span>
                                             )}
                                             {liveSt.isTargeted && !liveSt.isSubmitted && (
                                               <span className="px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-200 text-[9px] font-black">
-                                                📡 مبثوث له
+                                                ðŸ“¡ Ù…Ø¨Ø«ÙˆØ« Ù„Ù‡
                                               </span>
                                             )}
                                             {(() => {
@@ -8545,10 +8545,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                               if (wCount <= 0) return null;
                                               return (
                                                 <span
-                                                  title="عدد مرات مغادرة الطالب نافذة الاختبار أو فتح تبويب آخر"
+                                                  title="Ø¹Ø¯Ø¯ Ù…Ø±Ø§Øª Ù…ØºØ§Ø¯Ø±Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ù†Ø§ÙØ°Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø£Ùˆ ÙØªØ­ ØªØ¨ÙˆÙŠØ¨ Ø¢Ø®Ø±"
                                                   className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black animate-pulse"
                                                 >
-                                                  ⚠️ {wCount} تنبيه خروج/غش
+                                                  âš ï¸ {wCount} ØªÙ†Ø¨ÙŠÙ‡ Ø®Ø±ÙˆØ¬/ØºØ´
                                                 </span>
                                               );
                                             })()}
@@ -8564,7 +8564,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                 />
                                               </div>
                                               <span className="text-[10px] font-bold text-slate-500 tabular-nums">
-                                                متبقي {Math.max(0, liveSt.progress.totalQuestions - liveSt.progress.answeredCount)}
+                                                Ù…ØªØ¨Ù‚ÙŠ {Math.max(0, liveSt.progress.totalQuestions - liveSt.progress.answeredCount)}
                                               </span>
                                             </div>
                                           )}
@@ -8574,7 +8574,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                 {liveSt.progress.questionStatuses.map((qs) => (
                                                   <span
                                                     key={`${trainee.id}-${qs.qNum}-${qs.qId}`}
-                                                    title={`سؤال ${qs.qNum}: ${!qs.answered ? 'لم يُجب بعد' : qs.isCorrect === true ? 'صحيحة ✓' : qs.isCorrect === false ? 'خاطئة ✗' : 'تم الحل'}`}
+                                                    title={`Ø³Ø¤Ø§Ù„ ${qs.qNum}: ${!qs.answered ? 'Ù„Ù… ÙŠÙØ¬Ø¨ Ø¨Ø¹Ø¯' : qs.isCorrect === true ? 'ØµØ­ÙŠØ­Ø© âœ“' : qs.isCorrect === false ? 'Ø®Ø§Ø·Ø¦Ø© âœ—' : 'ØªÙ… Ø§Ù„Ø­Ù„'}`}
                                                     className={`w-5 h-5 rounded-md text-[9px] font-mono font-black inline-flex items-center justify-center border ${
                                                       !qs.answered
                                                         ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
@@ -8591,11 +8591,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                               </div>
                                               {(liveSt.progress.correctCount !== undefined || liveSt.progress.wrongCount !== undefined) && (
                                                 <div className="flex items-center gap-2 text-[10px] font-black">
-                                                  <span className="text-emerald-600 dark:text-emerald-400">✓ {liveSt.progress.correctCount || 0} صح</span>
-                                                  <span className="text-rose-600 dark:text-rose-400">✗ {liveSt.progress.wrongCount || 0} غلط</span>
+                                                  <span className="text-emerald-600 dark:text-emerald-400">âœ“ {liveSt.progress.correctCount || 0} ØµØ­</span>
+                                                  <span className="text-rose-600 dark:text-rose-400">âœ— {liveSt.progress.wrongCount || 0} ØºÙ„Ø·</span>
                                                   {liveSt.progress.liveAccuracyPct !== undefined && (
                                                     <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 font-mono">
-                                                      دقة {liveSt.progress.liveAccuracyPct}%
+                                                      Ø¯Ù‚Ø© {liveSt.progress.liveAccuracyPct}%
                                                     </span>
                                                   )}
                                                 </div>
@@ -8622,9 +8622,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                           }}
                                           className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1 text-[11px] font-bold text-slate-800 dark:text-slate-200"
                                         >
-                                          <option value="present">حاضر</option>
-                                          <option value="absent">غائب</option>
-                                          <option value="excused">مستأذن</option>
+                                          <option value="present">Ø­Ø§Ø¶Ø±</option>
+                                          <option value="absent">ØºØ§Ø¦Ø¨</option>
+                                          <option value="excused">Ù…Ø³ØªØ£Ø°Ù†</option>
                                         </select>
                                       </td>
                                       <td className="p-3 text-center">
@@ -8633,7 +8633,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                           min={0}
                                           step="0.5"
                                           disabled={draft.attendanceStatus === 'absent'}
-                                          placeholder="—"
+                                          placeholder="â€”"
                                           value={draft.attendanceStatus === 'absent' ? '0' : draft.score}
                                           onChange={(e) => {
                                             const val = e.target.value;
@@ -8651,7 +8651,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                       </td>
                                       <td className="p-3 text-center font-black tabular-nums">
                                         {draft.attendanceStatus === 'absent' ? (
-                                          <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px]">غائب</span>
+                                          <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px]">ØºØ§Ø¦Ø¨</span>
                                         ) : isGraded ? (
                                           <span
                                             className={`px-2 py-0.5 rounded-lg text-[10px] ${
@@ -8667,13 +8667,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             {pct}%
                                           </span>
                                         ) : (
-                                          <span className="text-slate-400 text-[10px]">لم يُرصد</span>
+                                          <span className="text-slate-400 text-[10px]">Ù„Ù… ÙŠÙØ±ØµØ¯</span>
                                         )}
                                       </td>
                                       <td className="p-3">
                                         <input
                                           type="text"
-                                          placeholder="ملاحظة..."
+                                          placeholder="Ù…Ù„Ø§Ø­Ø¸Ø©..."
                                           value={draft.notes}
                                           onChange={(e) => {
                                             const val = e.target.value;
@@ -8696,10 +8696,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             disabled={sendingToStudentId === trainee.id}
                                             onClick={() => handleSendExamToSingleStudent(trainee)}
                                             className="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer shadow-xs disabled:opacity-50"
-                                            title="إرسال / إعادة بث الاختبار لهذا الطالب فقط فوراً"
+                                            title="Ø¥Ø±Ø³Ø§Ù„ / Ø¥Ø¹Ø§Ø¯Ø© Ø¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù„Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙÙ‚Ø· ÙÙˆØ±Ø§Ù‹"
                                           >
                                             <Send className="w-3 h-3" />
-                                            <span>{sendingToStudentId === trainee.id ? '...' : 'بث له'}</span>
+                                            <span>{sendingToStudentId === trainee.id ? '...' : 'Ø¨Ø« Ù„Ù‡'}</span>
                                           </button>
                                           <button
                                             type="button"
@@ -8729,7 +8729,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                         questionNumber: qIdx + 1,
                                                         questionText: q.questionText,
                                                         questionType: q.questionType,
-                                                        studentAnswer: ansVal || 'لم تتم الإجابة بعد',
+                                                        studentAnswer: ansVal || 'Ù„Ù… ØªØªÙ… Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø¨Ø¹Ø¯',
                                                         correctAnswer: String((q as any).correctAnswer ?? ''),
                                                         explanation: String((q as any).explanation || ''),
                                                         isCorrect: isRight,
@@ -8761,14 +8761,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                     percentage: Math.round((fallbackScore / Math.max(totalMarks, 1)) * 100),
                                                     rating:
                                                       draft.attendanceStatus === 'absent'
-                                                        ? 'غائب'
+                                                        ? 'ØºØ§Ø¦Ø¨'
                                                         : liveSt.progress?.status === 'in_progress'
-                                                        ? 'جاري الحل'
-                                                        : 'لم يُرصد',
+                                                        ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­Ù„'
+                                                        : 'Ù„Ù… ÙŠÙØ±ØµØ¯',
                                                     notes:
                                                       draft.notes ||
                                                       (liveSt.progress?.currentQuestion
-                                                        ? `وصل للسؤال ${liveSt.progress.currentQuestion} من ${liveSt.progress.totalQuestions || selectedExamQuestions.length}`
+                                                        ? `ÙˆØµÙ„ Ù„Ù„Ø³Ø¤Ø§Ù„ ${liveSt.progress.currentQuestion} Ù…Ù† ${liveSt.progress.totalQuestions || selectedExamQuestions.length}`
                                                         : ''),
                                                     attendanceStatus: draft.attendanceStatus,
                                                     answerReview: synthesizedReview
@@ -8776,10 +8776,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                               setModalReviewTarget({ result: targetResult, trainee });
                                             }}
                                             className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer shadow-xs"
-                                            title="عرض ورقة الأسئلة الحية بإجابات الطالب الحالية، وتصحيحها أو تعديل الدرجة"
+                                            title="Ø¹Ø±Ø¶ ÙˆØ±Ù‚Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø­ÙŠØ© Ø¨Ø¥Ø¬Ø§Ø¨Ø§Øª Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø­Ø§Ù„ÙŠØ©ØŒ ÙˆØªØµØ­ÙŠØ­Ù‡Ø§ Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø¯Ø±Ø¬Ø©"
                                           >
                                             <FileText className="w-3 h-3" />
-                                            <span>{hasReview || liveSt.progress?.answeredCount ? 'ورقة الأسئلة' : 'تصحيح الورقة'}</span>
+                                            <span>{hasReview || liveSt.progress?.answeredCount ? 'ÙˆØ±Ù‚Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø©' : 'ØªØµØ­ÙŠØ­ Ø§Ù„ÙˆØ±Ù‚Ø©'}</span>
                                           </button>
                                           {hasReview && (
                                             <button
@@ -8788,9 +8788,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                 setExpandedReviewResultId(isExpanded ? null : (savedResult?.id || trainee.id))
                                               }
                                               className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer"
-                                              title="عرض سريع لإجابات الطالب داخل الجدول"
+                                              title="Ø¹Ø±Ø¶ Ø³Ø±ÙŠØ¹ Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª Ø§Ù„Ø·Ø§Ù„Ø¨ Ø¯Ø§Ø®Ù„ Ø§Ù„Ø¬Ø¯ÙˆÙ„"
                                             >
-                                              <span>تعديل سريع</span>
+                                              <span>ØªØ¹Ø¯ÙŠÙ„ Ø³Ø±ÙŠØ¹</span>
                                               {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                                             </button>
                                           )}
@@ -8801,7 +8801,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             const cObj = courses.find((c) => c.id === (trainee.courseId || selectedExamObj.courseId || gObj?.courseId));
                                             const trObj = trainers.find((tr) => tr.id === (gObj?.trainerId || selectedExamObj.trainerId));
                                             const currentScore = Number(draft.score) || savedResult?.score || totalMarks;
-                                            const cName = cObj?.name || selectedExamObj.courseName || 'الدورة التدريبية';
+                                            const cName = cObj?.name || selectedExamObj.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©';
                                             const effectiveRank =
                                               currentScore >= totalMarks || (examStatsAndRanks.highest > 0 && currentScore === examStatsAndRanks.highest)
                                                 ? 1
@@ -8828,16 +8828,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                               points: wording.points,
                                               awardTitle: wording.awardTitle,
                                               customPraise: wording.customPraise,
-                                              trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
-                                              hallName: gObj?.hallName || 'معمل سنتر النجاح'
+                                              trainerName: trObj?.name || trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
+                                              hallName: gObj?.hallName || 'Ù…Ø¹Ù…Ù„ Ø³Ù†ØªØ± Ø§Ù„Ù†Ø¬Ø§Ø­'
                                             });
                                             setIsExamCertModalOpen(true);
                                           }}
                                           className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 rounded-xl text-[10px] font-black flex items-center gap-1 cursor-pointer"
-                                          title="إصدار وطباعة شهادة تقدير للطالب"
+                                          title="Ø¥ØµØ¯Ø§Ø± ÙˆØ·Ø¨Ø§Ø¹Ø© Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± Ù„Ù„Ø·Ø§Ù„Ø¨"
                                         >
                                           <Award className="w-3 h-3" />
-                                          <span>شهادة</span>
+                                          <span>Ø´Ù‡Ø§Ø¯Ø©</span>
                                         </button>
                                       </div>
                                     </td>
@@ -8871,15 +8871,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
                                               <div>
                                                 <div className="text-xs sm:text-sm font-black text-indigo-700 dark:text-indigo-300">
-                                                  📝 مراجعة وتعديل إجابات: {trainee.fullName || trainee.name}
+                                                  ðŸ“ Ù…Ø±Ø§Ø¬Ø¹Ø© ÙˆØªØ¹Ø¯ÙŠÙ„ Ø¥Ø¬Ø§Ø¨Ø§Øª: {trainee.fullName || trainee.name}
                                                 </div>
                                                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                                  عدّل درجة أي سؤال أو أضف درجة بونص، وستتحدث ورقة الإجابة عند الطالب تلقائياً وفوراً
+                                                  Ø¹Ø¯Ù‘Ù„ Ø¯Ø±Ø¬Ø© Ø£ÙŠ Ø³Ø¤Ø§Ù„ Ø£Ùˆ Ø£Ø¶Ù Ø¯Ø±Ø¬Ø© Ø¨ÙˆÙ†ØµØŒ ÙˆØ³ØªØªØ­Ø¯Ø« ÙˆØ±Ù‚Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø¹Ù†Ø¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ ÙˆÙÙˆØ±Ø§Ù‹
                                                 </div>
                                               </div>
                                               <div className="flex items-center gap-2">
                                                 <span className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700 text-xs font-black text-indigo-800 dark:text-indigo-200 tabular-nums">
-                                                  المجموع الجديد: {previewTotalScore} / {previewTotalMax} ({previewPct}%)
+                                                  Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹ Ø§Ù„Ø¬Ø¯ÙŠØ¯: {previewTotalScore} / {previewTotalMax} ({previewPct}%)
                                                 </span>
                                               </div>
                                             </div>
@@ -8903,20 +8903,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                     }`}
                                                   >
                                                     <div className="flex items-start justify-between gap-2 font-black">
-                                                      <span>س{rIdx + 1}: {rev.questionText}</span>
+                                                      <span>Ø³{rIdx + 1}: {rev.questionText}</span>
                                                       <span className="tabular-nums shrink-0 bg-white/80 dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
                                                         {mEarned} / {mTotal}
                                                       </span>
                                                     </div>
                                                     <div className="text-slate-800 dark:text-slate-200 bg-white/70 dark:bg-slate-900/70 p-2 rounded-lg border border-slate-200/70 dark:border-slate-800">
-                                                      <strong>إجابة الطالب:</strong> {rev.studentAnswer || rev.userAnswer || '—'}
+                                                      <strong>Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨:</strong> {rev.studentAnswer || rev.userAnswer || 'â€”'}
                                                     </div>
                                                     <div className="text-slate-600 dark:text-slate-400">
-                                                      <strong>النموذجية:</strong> {rev.correctAnswer || '—'}
+                                                      <strong>Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ©:</strong> {rev.correctAnswer || 'â€”'}
                                                     </div>
                                                     {rev.explanation && (
                                                       <div className="text-indigo-700 dark:text-indigo-300 text-[10px]">
-                                                        <strong>توضيح التصحيح:</strong> {rev.explanation}
+                                                        <strong>ØªÙˆØ¶ÙŠØ­ Ø§Ù„ØªØµØ­ÙŠØ­:</strong> {rev.explanation}
                                                       </div>
                                                     )}
 
@@ -8941,9 +8941,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                         type="button"
                                                         onClick={() => updateQuestionEdit(rIdx, { marksEarned: mTotal, isCorrect: true })}
                                                         className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black cursor-pointer"
-                                                        title="احتساب الدرجة كاملة"
+                                                        title="Ø§Ø­ØªØ³Ø§Ø¨ Ø§Ù„Ø¯Ø±Ø¬Ø© ÙƒØ§Ù…Ù„Ø©"
                                                       >
-                                                        صح ✓ ({mTotal})
+                                                        ØµØ­ âœ“ ({mTotal})
                                                       </button>
                                                       <button
                                                         type="button"
@@ -8952,21 +8952,21 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                           updateQuestionEdit(rIdx, { marksEarned: half, isCorrect: false });
                                                         }}
                                                         className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black cursor-pointer"
-                                                        title="احتساب نصف الدرجة"
+                                                        title="Ø§Ø­ØªØ³Ø§Ø¨ Ù†ØµÙ Ø§Ù„Ø¯Ø±Ø¬Ø©"
                                                       >
-                                                        نصف ½
+                                                        Ù†ØµÙ Â½
                                                       </button>
                                                       <button
                                                         type="button"
                                                         onClick={() => updateQuestionEdit(rIdx, { marksEarned: 0, isCorrect: false })}
                                                         className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer"
-                                                        title="صفر"
+                                                        title="ØµÙØ±"
                                                       >
-                                                        ✗ 0
+                                                        âœ— 0
                                                       </button>
                                                       <input
                                                         type="text"
-                                                        placeholder="ملاحظة للطالب (اختياري)..."
+                                                        placeholder="Ù…Ù„Ø§Ø­Ø¸Ø© Ù„Ù„Ø·Ø§Ù„Ø¨ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ)..."
                                                         value={rev.trainerNote || ''}
                                                         onChange={(e) => updateQuestionEdit(rIdx, { trainerNote: e.target.value })}
                                                         className="flex-1 min-w-[130px] px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-[10px]"
@@ -8981,7 +8981,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
                                               <div className="flex flex-wrap items-center gap-1.5">
                                                 <span className="text-[11px] font-black text-amber-700 dark:text-amber-300">
-                                                  🎁 إضافة درجات بونص / تقديرية:
+                                                  ðŸŽ Ø¥Ø¶Ø§ÙØ© Ø¯Ø±Ø¬Ø§Øª Ø¨ÙˆÙ†Øµ / ØªÙ‚Ø¯ÙŠØ±ÙŠØ©:
                                                 </span>
                                                 <input
                                                   type="number"
@@ -9007,7 +9007,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                 ))}
                                                 <input
                                                   type="text"
-                                                  placeholder="سبب الإضافة (يظهر للطالب)..."
+                                                  placeholder="Ø³Ø¨Ø¨ Ø§Ù„Ø¥Ø¶Ø§ÙØ© (ÙŠØ¸Ù‡Ø± Ù„Ù„Ø·Ø§Ù„Ø¨)..."
                                                   value={currentBonusNote}
                                                   onChange={(e) => setReviewBonusNoteMap(prev => ({ ...prev, [rid]: e.target.value }))}
                                                   className="min-w-[180px] px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-[11px]"
@@ -9022,8 +9022,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                                 <CheckCircle2 className="w-4 h-4" />
                                                 <span>
                                                   {isSavingReviewResultId === rid
-                                                    ? 'جاري الحفظ والتحديث...'
-                                                    : 'حفظ وتحديث ورقة الطالب فوراً'}
+                                                    ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸ ÙˆØ§Ù„ØªØ­Ø¯ÙŠØ«...'
+                                                    : 'Ø­ÙØ¸ ÙˆØªØ­Ø¯ÙŠØ« ÙˆØ±Ù‚Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ ÙÙˆØ±Ø§Ù‹'}
                                                 </span>
                                               </button>
                                             </div>
@@ -9042,14 +9042,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     {/* Sticky Save Bar + Batch PDF Print Controls */}
                     <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                       <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                        💡 بعد حفظ الدرجات، يمكنك طباعة شهادات الأوائل أو كل الناجحين في ملف PDF واحد مباشرة.
+                        ðŸ’¡ Ø¨Ø¹Ø¯ Ø­ÙØ¸ Ø§Ù„Ø¯Ø±Ø¬Ø§ØªØŒ ÙŠÙ…ÙƒÙ†Ùƒ Ø·Ø¨Ø§Ø¹Ø© Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„Ø£ÙˆØ§Ø¦Ù„ Ø£Ùˆ ÙƒÙ„ Ø§Ù„Ù†Ø§Ø¬Ø­ÙŠÙ† ÙÙŠ Ù…Ù„Ù PDF ÙˆØ§Ø­Ø¯ Ù…Ø¨Ø§Ø´Ø±Ø©.
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
                         <select
                           value={batchCertTheme}
                           onChange={(e) => setBatchCertTheme(e.target.value as CertificateThemeId)}
                           className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
-                          title="اختر تصميم الشهادة للطباعة الجماعية"
+                          title="Ø§Ø®ØªØ± ØªØµÙ…ÙŠÙ… Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© Ù„Ù„Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„Ø¬Ù…Ø§Ø¹ÙŠØ©"
                         >
                           {(Object.values(CERTIFICATE_LIGHT_THEMES)).map(th => (
                             <option key={th.id} value={th.id}>{th.shortLabel}</option>
@@ -9059,42 +9059,42 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           type="button"
                           onClick={() => setTopPrintModalPreset('top_only')}
                           className="px-3.5 py-2.5 bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-105 text-slate-950 font-black text-xs rounded-2xl shadow flex items-center gap-1.5 cursor-pointer"
-                          title="اختيار أسماء الأوائل لطباعة شهاداتهم أو لوحة الشرف"
+                          title="Ø§Ø®ØªÙŠØ§Ø± Ø£Ø³Ù…Ø§Ø¡ Ø§Ù„Ø£ÙˆØ§Ø¦Ù„ Ù„Ø·Ø¨Ø§Ø¹Ø© Ø´Ù‡Ø§Ø¯Ø§ØªÙ‡Ù… Ø£Ùˆ Ù„ÙˆØ­Ø© Ø§Ù„Ø´Ø±Ù"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          <span>طباعة الأوائل (PDF) 🥇</span>
+                          <span>Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„Ø£ÙˆØ§Ø¦Ù„ (PDF) ðŸ¥‡</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setTopPrintModalPreset('top_three')}
                           className="px-3 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-2xl shadow flex items-center gap-1.5 cursor-pointer"
-                          title="اختيار الثلاثة الأوائل للطباعة"
+                          title="Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø«Ù„Ø§Ø«Ø© Ø§Ù„Ø£ÙˆØ§Ø¦Ù„ Ù„Ù„Ø·Ø¨Ø§Ø¹Ø©"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          <span>الثلاثة الأوائل 🏆</span>
+                          <span>Ø§Ù„Ø«Ù„Ø§Ø«Ø© Ø§Ù„Ø£ÙˆØ§Ø¦Ù„ ðŸ†</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setIsPassingRosterModalOpen(true)}
                           className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-black text-xs rounded-2xl shadow flex items-center gap-1.5 cursor-pointer"
-                          title="فتح كشف الناجحين مع التقييم الشخصي وإرساله للطلاب"
+                          title="ÙØªØ­ ÙƒØ´Ù Ø§Ù„Ù†Ø§Ø¬Ø­ÙŠÙ† Ù…Ø¹ Ø§Ù„ØªÙ‚ÙŠÙŠÙ… Ø§Ù„Ø´Ø®ØµÙŠ ÙˆØ¥Ø±Ø³Ø§Ù„Ù‡ Ù„Ù„Ø·Ù„Ø§Ø¨"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>كشف الناجحين والتقييمات 📋</span>
+                          <span>ÙƒØ´Ù Ø§Ù„Ù†Ø§Ø¬Ø­ÙŠÙ† ÙˆØ§Ù„ØªÙ‚ÙŠÙŠÙ…Ø§Øª ðŸ“‹</span>
                         </button>
                         {inlineAutosaveState === 'saving' && (
                           <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
-                            جاري الحفظ التلقائي...
+                            Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ...
                           </span>
                         )}
                         {inlineAutosaveState === 'saved' && (
                           <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                            تم الحفظ تلقائياً ✓{inlineAutosaveTime ? ` (${inlineAutosaveTime})` : ''}
+                            ØªÙ… Ø§Ù„Ø­ÙØ¸ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ âœ“{inlineAutosaveTime ? ` (${inlineAutosaveTime})` : ''}
                           </span>
                         )}
                         {inlineAutosaveState === 'error' && (
                           <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
-                            تعذر الحفظ التلقائي — اضغط حفظ
+                            ØªØ¹Ø°Ø± Ø§Ù„Ø­ÙØ¸ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ â€” Ø§Ø¶ØºØ· Ø­ÙØ¸
                           </span>
                         )}
                         <button
@@ -9104,7 +9104,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                           className="px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                         >
                           <Save className="w-4 h-4" />
-                          <span>{isSavingInlineGrades ? 'جاري حفظ ومزامنة الدرجات...' : '💾 حفظ التعديلات والدرجات الجديدة'}</span>
+                          <span>{isSavingInlineGrades ? 'Ø¬Ø§Ø±ÙŠ Ø­ÙØ¸ ÙˆÙ…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø¯Ø±Ø¬Ø§Øª...' : 'ðŸ’¾ Ø­ÙØ¸ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª ÙˆØ§Ù„Ø¯Ø±Ø¬Ø§Øª Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©'}</span>
                         </button>
                       </div>
                     </div>
@@ -9139,7 +9139,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           groups={groups}
           trainers={trainers}
           onPlanGenerated={(plan) => {
-            showToast('تم توليد حزمة الدرس بنجاح! 🪄', 'success');
+            showToast('ØªÙ… ØªÙˆÙ„ÙŠØ¯ Ø­Ø²Ù…Ø© Ø§Ù„Ø¯Ø±Ø³ Ø¨Ù†Ø¬Ø§Ø­! ðŸª„', 'success');
           }}
         />
       )}
@@ -9166,10 +9166,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900 dark:text-white">
-                    تسجيل حضور يدوي / استثنائي
+                    ØªØ³Ø¬ÙŠÙ„ Ø­Ø¶ÙˆØ± ÙŠØ¯ÙˆÙŠ / Ø§Ø³ØªØ«Ù†Ø§Ø¦ÙŠ
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    رصد حضور أي طالب تعذر مسحه آلياً أو حضر في موعد بديل
+                    Ø±ØµØ¯ Ø­Ø¶ÙˆØ± Ø£ÙŠ Ø·Ø§Ù„Ø¨ ØªØ¹Ø°Ø± Ù…Ø³Ø­Ù‡ Ø¢Ù„ÙŠØ§Ù‹ Ø£Ùˆ Ø­Ø¶Ø± ÙÙŠ Ù…ÙˆØ¹Ø¯ Ø¨Ø¯ÙŠÙ„
                   </p>
                 </div>
               </div>
@@ -9186,7 +9186,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    اختر المتدرب:
+                    Ø§Ø®ØªØ± Ø§Ù„Ù…ØªØ¯Ø±Ø¨:
                   </label>
                   {effectiveGroup && (
                     <button
@@ -9194,7 +9194,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       onClick={() => setManualShowAllStudents((v) => !v)}
                       className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                     >
-                      {manualShowAllStudents ? `طلاب ${effectiveGroup.name} فقط` : 'إظهار طلاب من مجموعات أخرى'}
+                      {manualShowAllStudents ? `Ø·Ù„Ø§Ø¨ ${effectiveGroup.name} ÙÙ‚Ø·` : 'Ø¥Ø¸Ù‡Ø§Ø± Ø·Ù„Ø§Ø¨ Ù…Ù† Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø£Ø®Ø±Ù‰'}
                     </button>
                   )}
                 </div>
@@ -9206,12 +9206,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 >
                   <option value="">
                     {effectiveGroup && !manualShowAllStudents
-                      ? `-- اختر من ${effectiveGroup.name} (${currentGroupTrainees.length}) --`
-                      : `-- اختر المتدرب (${trainees.length}) --`}
+                      ? `-- Ø§Ø®ØªØ± Ù…Ù† ${effectiveGroup.name} (${currentGroupTrainees.length}) --`
+                      : `-- Ø§Ø®ØªØ± Ø§Ù„Ù…ØªØ¯Ø±Ø¨ (${trainees.length}) --`}
                   </option>
                   {((effectiveGroup && !manualShowAllStudents) ? currentGroupTrainees : trainees).map(t => (
                     <option key={t.id} value={t.id}>
-                      {t.fullName || t.name} ({t.code || 'بدون كود'})
+                      {t.fullName || t.name} ({t.code || 'Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯'})
                     </option>
                   ))}
                 </select>
@@ -9220,7 +9220,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    تاريخ الجلسة:
+                    ØªØ§Ø±ÙŠØ® Ø§Ù„Ø¬Ù„Ø³Ø©:
                   </label>
                   <input
                     type="date"
@@ -9233,11 +9233,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    رقم جهاز المعمل (اختياري):
+                    Ø±Ù‚Ù… Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø¹Ù…Ù„ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ):
                   </label>
                   <input
                     type="text"
-                    placeholder="مثال: 07"
+                    placeholder="Ù…Ø«Ø§Ù„: 07"
                     value={manualPc}
                     onChange={(e) => setManualPc(e.target.value)}
                     className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl p-2 text-xs font-mono font-bold focus:outline-none"
@@ -9247,7 +9247,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
               <div>
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
-                  حالة الحضور:
+                  Ø­Ø§Ù„Ø© Ø§Ù„Ø­Ø¶ÙˆØ±:
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   <button
@@ -9259,7 +9259,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         : 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300 border-emerald-200/90 dark:border-emerald-700/50'
                     }`}
                   >
-                    ✓ حاضر
+                    âœ“ Ø­Ø§Ø¶Ø±
                   </button>
                   <button
                     type="button"
@@ -9270,7 +9270,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         : 'bg-amber-50/90 hover:bg-amber-100 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-700/50'
                     }`}
                   >
-                    ⏱ متأخر
+                    â± Ù…ØªØ£Ø®Ø±
                   </button>
                   <button
                     type="button"
@@ -9281,18 +9281,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         : 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-950/35 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-700/50'
                     }`}
                   >
-                    مستأذن
+                    Ù…Ø³ØªØ£Ø°Ù†
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  ملاحظات أو سبب التسجيل اليدوي:
+                  Ù…Ù„Ø§Ø­Ø¸Ø§Øª Ø£Ùˆ Ø³Ø¨Ø¨ Ø§Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„ÙŠØ¯ÙˆÙŠ:
                 </label>
                 <input
                   type="text"
-                  placeholder="مثال: نسي الكارنيه الذكي / حضر تعويض حصة سابقة..."
+                  placeholder="Ù…Ø«Ø§Ù„: Ù†Ø³ÙŠ Ø§Ù„ÙƒØ§Ø±Ù†ÙŠÙ‡ Ø§Ù„Ø°ÙƒÙŠ / Ø­Ø¶Ø± ØªØ¹ÙˆÙŠØ¶ Ø­ØµØ© Ø³Ø§Ø¨Ù‚Ø©..."
                   value={manualNotes}
                   onChange={(e) => setManualNotes(e.target.value)}
                   className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl p-2.5 text-xs focus:outline-none"
@@ -9305,14 +9305,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   onClick={() => setIsManualCheckinModalOpen(false)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
                 >
-                  إلغاء
+                  Ø¥Ù„ØºØ§Ø¡
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingManual}
                   className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                 >
-                  {isSavingManual ? 'جاري الحفظ...' : 'تأكيد وحفظ الحضور ✅'}
+                  {isSavingManual ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸...' : 'ØªØ£ÙƒÙŠØ¯ ÙˆØ­ÙØ¸ Ø§Ù„Ø­Ø¶ÙˆØ± âœ…'}
                 </button>
               </div>
             </form>
@@ -9377,7 +9377,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>⭐ منح نقاط مخصصة</span>
+                  <span>â­ Ù…Ù†Ø­ Ù†Ù‚Ø§Ø· Ù…Ø®ØµØµØ©</span>
                 </h3>
                 <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
                   {customPointsTarget.fullName} {customPointsTarget.code ? `(${customPointsTarget.code})` : ''}
@@ -9397,7 +9397,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 e.preventDefault();
                 const num = Number(customPointsValue);
                 if (!num || isNaN(num)) return;
-                const finalReason = customPointsReason.trim() || (num > 0 ? 'تميز وتفوق مخصص بالحصة' : 'ملاحظة سلوكية / انضباط');
+                const finalReason = customPointsReason.trim() || (num > 0 ? 'ØªÙ…ÙŠØ² ÙˆØªÙÙˆÙ‚ Ù…Ø®ØµØµ Ø¨Ø§Ù„Ø­ØµØ©' : 'Ù…Ù„Ø§Ø­Ø¸Ø© Ø³Ù„ÙˆÙƒÙŠØ© / Ø§Ù†Ø¶Ø¨Ø§Ø·');
                 handleAwardPoints(customPointsTarget, num, finalReason);
                 setCustomPointsTarget(null);
               }}
@@ -9405,7 +9405,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             >
               <div>
                 <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-2">
-                  عدد النقاط (موجب للمنح أو سالب للخصم)
+                  Ø¹Ø¯Ø¯ Ø§Ù„Ù†Ù‚Ø§Ø· (Ù…ÙˆØ¬Ø¨ Ù„Ù„Ù…Ù†Ø­ Ø£Ùˆ Ø³Ø§Ù„Ø¨ Ù„Ù„Ø®ØµÙ…)
                 </label>
                 <div className="flex flex-wrap gap-1.5 mb-2.5">
                   {[2, 3, 5, 10, 15, 20, 30, 50, -5].map((preset) => (
@@ -9430,22 +9430,22 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   required
                   value={customPointsValue}
                   onChange={(e) => setCustomPointsValue(e.target.value)}
-                  placeholder="أدخل عدد النقاط..."
+                  placeholder="Ø£Ø¯Ø®Ù„ Ø¹Ø¯Ø¯ Ø§Ù„Ù†Ù‚Ø§Ø·..."
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-center text-lg font-black text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-2">
-                  جملة تشجيعية أو سبب المنح (تظهر للطالب وولي الأمر)
+                  Ø¬Ù…Ù„Ø© ØªØ´Ø¬ÙŠØ¹ÙŠØ© Ø£Ùˆ Ø³Ø¨Ø¨ Ø§Ù„Ù…Ù†Ø­ (ØªØ¸Ù‡Ø± Ù„Ù„Ø·Ø§Ù„Ø¨ ÙˆÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø±)
                 </label>
                 <div className="flex flex-wrap gap-1.5 mb-2">
                   {[
-                    'إجابة عبقرية وسريعة 💡',
-                    'أسرع بطل في التطبيق العملي ⚡',
-                    'مساعدة زملائه وروح الفريق 🤝',
-                    'انضباط وتركيز مثالي 🎯',
-                    'واجب مكتمل ومنظم 📘'
+                    'Ø¥Ø¬Ø§Ø¨Ø© Ø¹Ø¨Ù‚Ø±ÙŠØ© ÙˆØ³Ø±ÙŠØ¹Ø© ðŸ’¡',
+                    'Ø£Ø³Ø±Ø¹ Ø¨Ø·Ù„ ÙÙŠ Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ø¹Ù…Ù„ÙŠ âš¡',
+                    'Ù…Ø³Ø§Ø¹Ø¯Ø© Ø²Ù…Ù„Ø§Ø¦Ù‡ ÙˆØ±ÙˆØ­ Ø§Ù„ÙØ±ÙŠÙ‚ ðŸ¤',
+                    'Ø§Ù†Ø¶Ø¨Ø§Ø· ÙˆØªØ±ÙƒÙŠØ² Ù…Ø«Ø§Ù„ÙŠ ðŸŽ¯',
+                    'ÙˆØ§Ø¬Ø¨ Ù…ÙƒØªÙ…Ù„ ÙˆÙ…Ù†Ø¸Ù… ðŸ“˜'
                   ].map((phrase) => (
                     <button
                       key={phrase}
@@ -9462,7 +9462,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   autoFocus
                   value={customPointsReason}
                   onChange={(e) => setCustomPointsReason(e.target.value)}
-                  placeholder="اكتب أي جملة أو سبب مخصص للطالب..."
+                  placeholder="Ø§ÙƒØªØ¨ Ø£ÙŠ Ø¬Ù…Ù„Ø© Ø£Ùˆ Ø³Ø¨Ø¨ Ù…Ø®ØµØµ Ù„Ù„Ø·Ø§Ù„Ø¨..."
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
@@ -9473,13 +9473,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   onClick={() => setCustomPointsTarget(null)}
                   className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
                 >
-                  إلغاء
+                  Ø¥Ù„ØºØ§Ø¡
                 </button>
                 <button
                   type="submit"
                   className="flex-[2] py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-500/20 cursor-pointer"
                 >
-                  تأكيد ومنح النقاط ⭐
+                  ØªØ£ÙƒÙŠØ¯ ÙˆÙ…Ù†Ø­ Ø§Ù„Ù†Ù‚Ø§Ø· â­
                 </button>
               </div>
             </form>
@@ -9532,8 +9532,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             points: wording.points,
             awardTitle: wording.awardTitle,
             customPraise: wording.customPraise,
-            trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
-            hallName: gObj?.hallName || 'معمل سنتر النجاح'
+            trainerName: trObj?.name || trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
+            hallName: gObj?.hallName || 'Ù…Ø¹Ù…Ù„ Ø³Ù†ØªØ± Ø§Ù„Ù†Ø¬Ø§Ø­'
           });
           setIsExamCertModalOpen(true);
         }}
@@ -9542,7 +9542,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       {isNagahHootModalOpen && (() => {
         const ctxText = `${effectiveGroup?.name || ''} ${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${activeCourseForLab?.code || ''}`;
         const detectedGrade = detectCurriculumGradeKey(ctxText);
-        const isArabicTrack = /-a\b|عربي|منهج\s*عربي|arabic/i.test(ctxText);
+        const isArabicTrack = /-a\b|Ø¹Ø±Ø¨ÙŠ|Ù…Ù†Ù‡Ø¬\s*Ø¹Ø±Ø¨ÙŠ|arabic/i.test(ctxText);
         return (
           <div
             data-no-autofit="true"
@@ -9561,13 +9561,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               onClick={(e) => e.stopPropagation()}
             >
               <KahootStudio
-                trainerName={scopedTrainer?.name || user?.name || 'المحاضر المشرف'}
+                trainerName={scopedTrainer?.name || user?.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù'}
                 groups={groups}
                 courses={courses}
                 trainees={currentGroupTrainees}
                 connectedLabStudents={onlineLabDevices.map((d: any) => ({
                   studentCode: String(d.currentTraineeCode || d.currentTraineeId || '').trim().toUpperCase(),
-                  studentName: String(d.currentTraineeName || d.currentTraineeCode || 'طالب').trim(),
+                  studentName: String(d.currentTraineeName || d.currentTraineeCode || 'Ø·Ø§Ù„Ø¨').trim(),
                   latencyMs: typeof d.latencyMs === 'number' ? d.latencyMs : undefined,
                   wsOnline: Boolean(d.wsOnline)
                 })).filter((s: any) => Boolean(s.studentCode))}
@@ -9663,7 +9663,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             <div className="px-5 py-4 bg-gradient-to-l from-rose-600 to-indigo-600 text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <FileCheck2 className="w-5 h-5" />
-                <h3 className="text-sm sm:text-base font-black">إضافة اختبار جديد في تبويب الاختبارات</h3>
+                <h3 className="text-sm sm:text-base font-black">Ø¥Ø¶Ø§ÙØ© Ø§Ø®ØªØ¨Ø§Ø± Ø¬Ø¯ÙŠØ¯ ÙÙŠ ØªØ¨ÙˆÙŠØ¨ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª</h3>
               </div>
               <button
                 type="button"
@@ -9675,18 +9675,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             </div>
             <div className="p-5 space-y-3.5 text-xs">
               <div>
-                <label className="block font-black text-slate-700 dark:text-slate-200 mb-1">اسم الاختبار *</label>
+                <label className="block font-black text-slate-700 dark:text-slate-200 mb-1">Ø§Ø³Ù… Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± *</label>
                 <input
                   type="text"
                   value={quickCreateTitle}
                   onChange={(e) => setQuickCreateTitle(e.target.value)}
-                  placeholder={`مثال: اختبار تقييم ${effectiveGroup?.name || 'المعمل'}`}
+                  placeholder={`Ù…Ø«Ø§Ù„: Ø§Ø®ØªØ¨Ø§Ø± ØªÙ‚ÙŠÙŠÙ… ${effectiveGroup?.name || 'Ø§Ù„Ù…Ø¹Ù…Ù„'}`}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">المجموعة</label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©</label>
                   <select
                     value={quickCreateGroupId}
                     onChange={(e) => {
@@ -9697,9 +9697,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-bold"
                   >
-                    <option value="">كل المجموعات</option>
+                    <option value="">ÙƒÙ„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª</option>
                     {buildStructuredGroupOptgroups(groups, courses).map((sec) => (
-                      <optgroup key={sec.key} label={`── ${sec.label} ──`}>
+                      <optgroup key={sec.key} label={`â”€â”€ ${sec.label} â”€â”€`}>
                         {sec.groups.map((g) => (
                           <option key={g.id} value={g.id}>{g.name}</option>
                         ))}
@@ -9708,7 +9708,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">المادة / الدورة</label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Ø§Ù„Ù…Ø§Ø¯Ø© / Ø§Ù„Ø¯ÙˆØ±Ø©</label>
                   <select
                     value={quickCreateCourseId}
                     onChange={(e) => setQuickCreateCourseId(e.target.value)}
@@ -9722,7 +9722,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               </div>
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">المدة (دقيقة)</label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Ø§Ù„Ù…Ø¯Ø© (Ø¯Ù‚ÙŠÙ‚Ø©)</label>
                   <input
                     type="number"
                     min={5}
@@ -9733,7 +9733,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">درجة النجاح %</label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Ø¯Ø±Ø¬Ø© Ø§Ù„Ù†Ø¬Ø§Ø­ %</label>
                   <input
                     type="number"
                     min={1}
@@ -9744,14 +9744,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">لغة الاختبار</label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Ù„ØºØ© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</label>
                   <select
                     value={quickCreateLanguage}
                     onChange={(e) => setQuickCreateLanguage(e.target.value === 'en' ? 'en' : 'ar')}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-bold"
                   >
-                    <option value="ar">عربي</option>
-                    <option value="en">لغات (إنجليزي)</option>
+                    <option value="ar">Ø¹Ø±Ø¨ÙŠ</option>
+                    <option value="en">Ù„ØºØ§Øª (Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ)</option>
                   </select>
                 </div>
               </div>
@@ -9765,13 +9765,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black cursor-pointer flex items-center gap-1.5"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>أو استخراج من كتاب PDF (صفحات محددة)</span>
+                  <span>Ø£Ùˆ Ø§Ø³ØªØ®Ø±Ø§Ø¬ Ù…Ù† ÙƒØªØ§Ø¨ PDF (ØµÙØ­Ø§Øª Ù…Ø­Ø¯Ø¯Ø©)</span>
                 </button>
                 <button
                   type="button"
                   disabled={isQuickCreatingExam}
                   onClick={async () => {
-                    const resolvedTitle = quickCreateTitle.trim() || `اختبار ${effectiveGroup?.name || 'جديد'} — ${new Date().toLocaleDateString('ar-EG')}`;
+                    const resolvedTitle = quickCreateTitle.trim() || `Ø§Ø®ØªØ¨Ø§Ø± ${effectiveGroup?.name || 'Ø¬Ø¯ÙŠØ¯'} â€” ${new Date().toLocaleDateString('ar-EG')}`;
                     setIsQuickCreatingExam(true);
                     try {
                       const res = await api.createFullExam({
@@ -9799,13 +9799,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         setIsSavedExamsDrawerOpen(false);
                         setIsQuickCreateExamOpen(false);
                         setQuestionsEditorExam(createdExam);
-                        showToast(`تم إنشاء الاختبار "${createdExam.title}" وإضافته للقائمة — أضف الأسئلة الآن ✅`, 'success');
+                        showToast(`ØªÙ… Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± "${createdExam.title}" ÙˆØ¥Ø¶Ø§ÙØªÙ‡ Ù„Ù„Ù‚Ø§Ø¦Ù…Ø© â€” Ø£Ø¶Ù Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø¢Ù† âœ…`, 'success');
                         await loadExamsList();
                       } else {
-                        showToast('تعذر إنشاء الاختبار', 'error');
+                        showToast('ØªØ¹Ø°Ø± Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', 'error');
                       }
                     } catch (err: any) {
-                      showToast(err?.message || 'حدث خطأ أثناء إنشاء الاختبار', 'error');
+                      showToast(err?.message || 'Ø­Ø¯Ø« Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', 'error');
                     } finally {
                       setIsQuickCreatingExam(false);
                     }
@@ -9813,7 +9813,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black cursor-pointer disabled:opacity-60 flex items-center gap-1.5 shadow-sm"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{isQuickCreatingExam ? 'جاري الإنشاء...' : 'إنشاء وإضافة الأسئلة'}</span>
+                  <span>{isQuickCreatingExam ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø¥Ù†Ø´Ø§Ø¡...' : 'Ø¥Ù†Ø´Ø§Ø¡ ÙˆØ¥Ø¶Ø§ÙØ© Ø§Ù„Ø£Ø³Ø¦Ù„Ø©'}</span>
                 </button>
               </div>
             </div>
@@ -9843,7 +9843,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           onClose={() => setIsExamCertModalOpen(false)}
           initialData={examCertInitialData}
           onCertificateIssued={() => {
-            showToast('تم إصدار وحفظ الشهادة بنجاح 🎓✨', 'success');
+            showToast('ØªÙ… Ø¥ØµØ¯Ø§Ø± ÙˆØ­ÙØ¸ Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© Ø¨Ù†Ø¬Ø§Ø­ ðŸŽ“âœ¨', 'success');
           }}
         />
       )}
@@ -9919,12 +9919,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               totalMarks: totalM,
               percentage: pct,
               rank: examStatsAndRanks.rankMap[trainee.id] || 999,
-              rating: sc >= passM ? (pct >= 90 ? 'ممتاز' : pct >= 80 ? 'جيد جداً' : pct >= 65 ? 'جيد' : 'مقبول') : 'راسب',
+              rating: sc >= passM ? (pct >= 90 ? 'Ù…Ù…ØªØ§Ø²' : pct >= 80 ? 'Ø¬ÙŠØ¯ Ø¬Ø¯Ø§Ù‹' : pct >= 65 ? 'Ø¬ÙŠØ¯' : 'Ù…Ù‚Ø¨ÙˆÙ„') : 'Ø±Ø§Ø³Ø¨',
               groupId: gTr?.id,
               groupName: gTr?.name || '',
               courseId: cTr?.id || selectedExamObj.courseId,
-              courseName: cTr?.name || selectedExamObj.courseName || 'الدورة التدريبية',
-              trainerName: trObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف',
+              courseName: cTr?.name || selectedExamObj.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©',
+              trainerName: trObj?.name || trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù',
               branchId: trainee.branchId || activeBranchId || 'branch-1'
             } as SelectableTopCandidate;
           })
@@ -9938,10 +9938,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             examDate={selectedExamObj.examDate || new Date().toISOString().split('T')[0]}
             totalMarks={totalM}
             passingMarks={passM}
-            courseName={courseObj?.name || selectedExamObj.courseName || 'الدورة التدريبية'}
+            courseName={courseObj?.name || selectedExamObj.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'}
             groupName={groupObj?.name || selectedExamObj.groupName || ''}
-            trainerName={trainerObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف'}
-            managerName={settings?.managerName || 'د. محمد رمضان بخيت'}
+            trainerName={trainerObj?.name || trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù'}
+            managerName={settings?.managerName || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'}
             logoUrl={settings?.logoUrl}
             signatureImageUrl={settings?.signatureImageUrl}
             trainerSignatureUrl={settings?.trainerSignatureUrl}
@@ -9982,7 +9982,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               totalMarks: totalM,
               percentage: pct,
               rank: examStatsAndRanks.rankMap[trainee.id] || 999,
-              rating: sc >= passM ? (pct >= 90 ? 'ممتاز' : pct >= 80 ? 'جيد جداً' : pct >= 65 ? 'جيد' : 'مقبول') : 'راسب',
+              rating: sc >= passM ? (pct >= 90 ? 'Ù…Ù…ØªØ§Ø²' : pct >= 80 ? 'Ø¬ÙŠØ¯ Ø¬Ø¯Ø§Ù‹' : pct >= 65 ? 'Ø¬ÙŠØ¯' : 'Ù…Ù‚Ø¨ÙˆÙ„') : 'Ø±Ø§Ø³Ø¨',
               bonusMarks: Number((savedResult as any)?.bonusMarks || 0) || 0,
               notes: draft?.notes || savedResult?.notes || '',
               trainerEvaluation: String((savedResult as any)?.trainerEvaluation || ''),
@@ -10000,9 +10000,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             examDate={selectedExamObj.examDate || new Date().toISOString().split('T')[0]}
             totalMarks={totalM}
             passingMarks={passM}
-            courseName={courseObj?.name || selectedExamObj.courseName || 'الدورة التدريبية'}
+            courseName={courseObj?.name || selectedExamObj.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'}
             groupName={groupObj?.name || selectedExamObj.groupName || ''}
-            trainerName={trainerObj?.name || trainerScope?.trainer.name || 'المحاضر المشرف'}
+            trainerName={trainerObj?.name || trainerScope?.trainer.name || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø± Ø§Ù„Ù…Ø´Ø±Ù'}
             centerName={settings?.centerName}
             logoUrl={settings?.logoUrl}
             students={passingRows}
@@ -10020,15 +10020,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         >
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl space-y-4 text-center">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center text-3xl">
-              📁
+              ðŸ“
             </div>
             <div className="space-y-1.5">
               <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                تحديد مكان حفظ ملفات المعمل (مرة واحدة فقط)
+                ØªØ­Ø¯ÙŠØ¯ Ù…ÙƒØ§Ù† Ø­ÙØ¸ Ù…Ù„ÙØ§Øª Ø§Ù„Ù…Ø¹Ù…Ù„ (Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© ÙÙ‚Ø·)
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                اختر أي قرص أو مجلد تفضّله على جهازك (مثل قرص D أو المستندات)، وسينشئ البرنامج بداخله تلقائياً مجلداً باسم{' '}
-                <strong className="font-mono text-amber-600 dark:text-amber-400">NAGAH</strong> ليحفظ فيه كل بيانات وملفات المعمل تلقائياً بدون ما يسألك مرة تانية.
+                Ø§Ø®ØªØ± Ø£ÙŠ Ù‚Ø±Øµ Ø£Ùˆ Ù…Ø¬Ù„Ø¯ ØªÙØ¶Ù‘Ù„Ù‡ Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø²Ùƒ (Ù…Ø«Ù„ Ù‚Ø±Øµ D Ø£Ùˆ Ø§Ù„Ù…Ø³ØªÙ†Ø¯Ø§Øª)ØŒ ÙˆØ³ÙŠÙ†Ø´Ø¦ Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø¨Ø¯Ø§Ø®Ù„Ù‡ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ù…Ø¬Ù„Ø¯Ø§Ù‹ Ø¨Ø§Ø³Ù…{' '}
+                <strong className="font-mono text-amber-600 dark:text-amber-400">NAGAH</strong> Ù„ÙŠØ­ÙØ¸ ÙÙŠÙ‡ ÙƒÙ„ Ø¨ÙŠØ§Ù†Ø§Øª ÙˆÙ…Ù„ÙØ§Øª Ø§Ù„Ù…Ø¹Ù…Ù„ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¨Ø¯ÙˆÙ† Ù…Ø§ ÙŠØ³Ø£Ù„Ùƒ Ù…Ø±Ø© ØªØ§Ù†ÙŠØ©.
               </p>
             </div>
             <div className="flex flex-col gap-2 pt-1">
@@ -10040,14 +10040,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   if (res.success) {
                     setShowNagahFolderSetupModal(false);
                     await refreshLaptopStatus();
-                    showToast(`تم تجهيز وحفظ مجلد "${res.folderName}" بنجاح — سيُحفظ كل شيء فيه تلقائياً!`, 'success');
+                    showToast(`ØªÙ… ØªØ¬Ù‡ÙŠØ² ÙˆØ­ÙØ¸ Ù…Ø¬Ù„Ø¯ "${res.folderName}" Ø¨Ù†Ø¬Ø§Ø­ â€” Ø³ÙŠÙØ­ÙØ¸ ÙƒÙ„ Ø´ÙŠØ¡ ÙÙŠÙ‡ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹!`, 'success');
                   } else {
-                    showToast(res.error || 'تعذر اختيار المجلد', 'error');
+                    showToast(res.error || 'ØªØ¹Ø°Ø± Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ù…Ø¬Ù„Ø¯', 'error');
                   }
                 }}
                 className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow-lg cursor-pointer"
               >
-                اختيار المكان وإنشاء مجلد NAGAH
+                Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ù…ÙƒØ§Ù† ÙˆØ¥Ù†Ø´Ø§Ø¡ Ù…Ø¬Ù„Ø¯ NAGAH
               </button>
               <button
                 type="button"
@@ -10059,7 +10059,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                 }}
                 className="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
               >
-                لاحقاً (يمكنك تغييره من زر المجلد في المعمل)
+                Ù„Ø§Ø­Ù‚Ø§Ù‹ (ÙŠÙ…ÙƒÙ†Ùƒ ØªØºÙŠÙŠØ±Ù‡ Ù…Ù† Ø²Ø± Ø§Ù„Ù…Ø¬Ù„Ø¯ ÙÙŠ Ø§Ù„Ù…Ø¹Ù…Ù„)
               </button>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import express from "express";
+﻿import express from "express";
 import cors from "cors";
 import fs from "fs";
 import path from "path";
@@ -36,7 +36,7 @@ app.use((req, res, next) => {
 });
 
 // Verify secure database connection & integrity on startup (guarded for serverless)
-const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+const isServerless = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 if (!isServerless) {
   try {
     secureDb.verifyIntegrity();
@@ -120,7 +120,7 @@ registerOgPreviewRoutes(app);
 // Verify cryptographic session tokens before protected handlers
 app.use(authMiddleware);
 
-// Dedicated Quota & Cloud Health Endpoints for Vercel (Protected: Staff / Super Admin)
+// Dedicated Quota & Cloud Health Endpoints for Cloud (Protected: Staff / Super Admin)
 app.get(['/system/quota-status', '/api/system/quota-status'], requireRole(STAFF_ROLES), async (req, res) => {
   try {
     const forceRefresh = req.query.forceRefresh === 'true' || req.query.fresh === 'true';
@@ -154,14 +154,14 @@ app.post(['/system/quota-config', '/api/system/quota-config'], requireRole(['sup
     const updatedStatus = await getSystemQuotaStatus(true);
     res.json({
       success: true,
-      message: updatedStatus.vercel.connected
-        ? 'تم ربط حساب Vercel بنجاح وقراءة الاستهلاك اللحظي!'
-        : 'تم حفظ الإعدادات بنجاح.',
-      vercel: updatedStatus.vercel,
+      message: updatedStatus.Cloud.connected
+        ? 'ØªÙ… Ø±Ø¨Ø· Ø­Ø³Ø§Ø¨ Cloud Ø¨Ù†Ø¬Ø§Ø­ ÙˆÙ‚Ø±Ø§Ø¡Ø© Ø§Ù„Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„Ù„Ø­Ø¸ÙŠ!'
+        : 'ØªÙ… Ø­ÙØ¸ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø¨Ù†Ø¬Ø§Ø­.',
+      Cloud: updatedStatus.Cloud,
       status: updatedStatus
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات Vercel: ' + err.message });
+    res.status(500).json({ success: false, error: 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Cloud: ' + err.message });
   }
 });
 

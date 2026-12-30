@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
@@ -21,7 +21,7 @@ try {
   console.warn('[FirestoreStorage] Config load error:', e);
 }
 
-// Built-in fallback config for Vercel Serverless / external environments where local JSON is unbundled
+// Built-in fallback config for Cloud Serverless / external environments where local JSON is unbundled
 if (!firebaseConfig) {
   firebaseConfig = {
     projectId: "booming-list-379600",
@@ -127,7 +127,7 @@ export async function getFirestoreAdminAccessToken(customScope?: string): Promis
   if (!creds) {
     if (!loggedMissingServiceAccountWarning) {
       loggedMissingServiceAccountWarning = true;
-      console.warn('[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment — falling back to Web API key. Configure Service Account env vars on Vercel when nagah_store rules are locked.');
+      console.warn('[FirestoreStorage] FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY not found in environment â€” falling back to Web API key. Configure Service Account env vars on Cloud when nagah_store rules are locked.');
     }
     return null;
   }
@@ -289,20 +289,20 @@ export const QUOTA_THRESHOLDS_PCT = {
 
 export const DOMAIN_QUOTA_CONFIG: Record<QuotaDomain, QuotaDomainConfig> = {
   // Tier 1 (30% = 6,000 units): Student registration, profiles, counts & issued certificates
-  trainees:        { labelAr: 'تسجيل وبيانات الطلاب',       dailyWriteLimit: 4500, protected: true,  priority: 1 },
-  certificates:    { labelAr: 'الشهادات الصادرة',           dailyWriteLimit: 1500, protected: true,  priority: 1 },
+  trainees:        { labelAr: 'ØªØ³Ø¬ÙŠÙ„ ÙˆØ¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨',       dailyWriteLimit: 4500, protected: true,  priority: 1 },
+  certificates:    { labelAr: 'Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„ØµØ§Ø¯Ø±Ø©',           dailyWriteLimit: 1500, protected: true,  priority: 1 },
   // Tier 2 (25% = 5,000 units): Center finances & receipts (compact JSON only, zero images/PDFs)
-  payments:        { labelAr: 'الماليات وسندات المركز',     dailyWriteLimit: 5000, protected: true,  priority: 2 },
+  payments:        { labelAr: 'Ø§Ù„Ù…Ø§Ù„ÙŠØ§Øª ÙˆØ³Ù†Ø¯Ø§Øª Ø§Ù„Ù…Ø±ÙƒØ²',     dailyWriteLimit: 5000, protected: true,  priority: 2 },
   // Tier 3 (30% = 6,000 units): Exam/Session Grades (PROTECTED!), Student points (1-unit tpts) & homework completion status
-  grades:          { labelAr: 'نتائج الاختبارات والدرجات',  dailyWriteLimit: 2500, protected: true,  priority: 3 },
-  points:          { labelAr: 'نقاط الطلاب (tpts)',         dailyWriteLimit: 2500, protected: true,  priority: 3 },
-  homework_status: { labelAr: 'حالة تسليم الواجبات فقط',    dailyWriteLimit: 1000, protected: true,  priority: 3 },
-  // Tier 4 (15% = 3,000 units): Capped secondary domains — auto-deferred to End-of-Day / Friday queue at 70%/85% pressure
-  wall:            { labelAr: 'النجاح بوك والمنشورات',     dailyWriteLimit: 900,  protected: false, priority: 4 },
-  lab_live:        { labelAr: 'بث المعمل والاختبارات عن بُعد', dailyWriteLimit: 700, protected: false, priority: 4 },
-  system:          { labelAr: 'المزامنة والإعدادات',       dailyWriteLimit: 600,  protected: false, priority: 4 },
-  media:           { labelAr: 'الصور المصغرة (<512KB)',     dailyWriteLimit: 500,  protected: false, priority: 4 },
-  attendance:      { labelAr: 'الحضور الإداري (المعمل LAN)', dailyWriteLimit: 300,  protected: false, priority: 4 }
+  grades:          { labelAr: 'Ù†ØªØ§Ø¦Ø¬ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª ÙˆØ§Ù„Ø¯Ø±Ø¬Ø§Øª',  dailyWriteLimit: 2500, protected: true,  priority: 3 },
+  points:          { labelAr: 'Ù†Ù‚Ø§Ø· Ø§Ù„Ø·Ù„Ø§Ø¨ (tpts)',         dailyWriteLimit: 2500, protected: true,  priority: 3 },
+  homework_status: { labelAr: 'Ø­Ø§Ù„Ø© ØªØ³Ù„ÙŠÙ… Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª ÙÙ‚Ø·',    dailyWriteLimit: 1000, protected: true,  priority: 3 },
+  // Tier 4 (15% = 3,000 units): Capped secondary domains â€” auto-deferred to End-of-Day / Friday queue at 70%/85% pressure
+  wall:            { labelAr: 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ ÙˆØ§Ù„Ù…Ù†Ø´ÙˆØ±Ø§Øª',     dailyWriteLimit: 900,  protected: false, priority: 4 },
+  lab_live:        { labelAr: 'Ø¨Ø« Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø¹Ù† Ø¨ÙØ¹Ø¯', dailyWriteLimit: 700, protected: false, priority: 4 },
+  system:          { labelAr: 'Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© ÙˆØ§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª',       dailyWriteLimit: 600,  protected: false, priority: 4 },
+  media:           { labelAr: 'Ø§Ù„ØµÙˆØ± Ø§Ù„Ù…ØµØºØ±Ø© (<512KB)',     dailyWriteLimit: 500,  protected: false, priority: 4 },
+  attendance:      { labelAr: 'Ø§Ù„Ø­Ø¶ÙˆØ± Ø§Ù„Ø¥Ø¯Ø§Ø±ÙŠ (Ø§Ù„Ù…Ø¹Ù…Ù„ LAN)', dailyWriteLimit: 300,  protected: false, priority: 4 }
 };
 
 export const STUDENT_DAILY_LIMITS = {
@@ -324,11 +324,11 @@ export const ROLE_QUOTA_SHARES: Record<QuotaRolePool, {
   dailyWriteLimit: number;
   canBorrow: boolean;
 }> = {
-  admin:     { labelAr: 'الإدارة والمنصة',             sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
-  trainers:  { labelAr: 'المدربون (حسب عدد الطلاب)',    sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
-  students:  { labelAr: 'الطلاب وأولياء الأمور',        sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
-  lab:       { labelAr: 'المعمل والجلسات (محلي LAN فقط)', sharePct: 0,  dailyWriteLimit: 0,                                    canBorrow: false },
-  emergency: { labelAr: 'احتياطي الطوارئ',              sharePct: 5,  dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
+  admin:     { labelAr: 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙˆØ§Ù„Ù…Ù†ØµØ©',             sharePct: 45, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.45), canBorrow: true },
+  trainers:  { labelAr: 'Ø§Ù„Ù…Ø¯Ø±Ø¨ÙˆÙ† (Ø­Ø³Ø¨ Ø¹Ø¯Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨)',    sharePct: 35, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.35), canBorrow: false },
+  students:  { labelAr: 'Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ±',        sharePct: 15, dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.15), canBorrow: false },
+  lab:       { labelAr: 'Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„Ø¬Ù„Ø³Ø§Øª (Ù…Ø­Ù„ÙŠ LAN ÙÙ‚Ø·)', sharePct: 0,  dailyWriteLimit: 0,                                    canBorrow: false },
+  emergency: { labelAr: 'Ø§Ø­ØªÙŠØ§Ø·ÙŠ Ø§Ù„Ø·ÙˆØ§Ø±Ø¦',              sharePct: 5,  dailyWriteLimit: Math.floor(DAILY_FREE_WRITES * 0.05), canBorrow: true }
 };
 
 let rolePoolWritesToday: Record<QuotaRolePool, number> = {
@@ -403,7 +403,7 @@ export function computeDynamicTrainerQuotas(
     const usedWrites = trainerWritesToday[id] || 0;
     return {
       trainerId: id,
-      trainerName: String(tr.name || tr.fullName || 'مدرب'),
+      trainerName: String(tr.name || tr.fullName || 'Ù…Ø¯Ø±Ø¨'),
       activeStudents,
       sharePct: Number(((weight / totalWeighted) * 100).toFixed(1)),
       allocatedWrites,
@@ -437,7 +437,7 @@ export function computeDynamicGroupQuotas(
     const usedWrites = groupWritesToday[id] || 0;
     return {
       groupId: id,
-      groupName: String(g.name || 'مجموعة'),
+      groupName: String(g.name || 'Ù…Ø¬Ù…ÙˆØ¹Ø©'),
       activeStudents,
       sharePct: Number(((weight / totalWeighted) * 100).toFixed(1)),
       allocatedWrites,
@@ -516,7 +516,7 @@ export function getNextCairoResetTimeLabel(): string {
       hour12: true
     });
   } catch {
-    return '10:00 ص';
+    return '10:00 Øµ';
   }
 }
 
@@ -537,7 +537,7 @@ export function getNextPacificMidnightUtc(now = new Date()): Date {
 const MAX_CLOUD_MEDIA_BYTES = 512 * 1024; // 512 KB max for Firestore inline media; larger files stage in E:\NagahLab media-inbox & archive to Google Drive
 
 const isServerlessRuntime = Boolean(
-  process.env.VERCEL ||
+  process.env.Cloud ||
   process.env.AWS_LAMBDA_FUNCTION_NAME ||
   process.env.VERCEL_ENV ||
   process.cwd().startsWith('/var/task') ||
@@ -828,7 +828,7 @@ export function checkAndConsumeStudentActionQuota(
       remaining: Math.max(0, limit - used),
       resetAtCairo,
       nextWindowCairo,
-      message: `الرفع السحابي مزدحم حالياً للحفاظ على كوتا الحصص والامتحانات. الموعد القادم للرفع: الساعة ${nextWindowCairo} بتوقيت القاهرة.`
+      message: `Ø§Ù„Ø±ÙØ¹ Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ Ù…Ø²Ø¯Ø­Ù… Ø­Ø§Ù„ÙŠØ§Ù‹ Ù„Ù„Ø­ÙØ§Ø¸ Ø¹Ù„Ù‰ ÙƒÙˆØªØ§ Ø§Ù„Ø­ØµØµ ÙˆØ§Ù„Ø§Ù…ØªØ­Ø§Ù†Ø§Øª. Ø§Ù„Ù…ÙˆØ¹Ø¯ Ø§Ù„Ù‚Ø§Ø¯Ù… Ù„Ù„Ø±ÙØ¹: Ø§Ù„Ø³Ø§Ø¹Ø© ${nextWindowCairo} Ø¨ØªÙˆÙ‚ÙŠØª Ø§Ù„Ù‚Ø§Ù‡Ø±Ø©.`
     };
   }
 
@@ -841,19 +841,19 @@ export function checkAndConsumeStudentActionQuota(
       limit,
       remaining: Math.max(0, limit - used),
       resetAtCairo,
-      message: `انتظر ${waitMin} دقيقة قبل نشر منشور جديد للحفاظ على سرعة السحابة.`
+      message: `Ø§Ù†ØªØ¸Ø± ${waitMin} Ø¯Ù‚ÙŠÙ‚Ø© Ù‚Ø¨Ù„ Ù†Ø´Ø± Ù…Ù†Ø´ÙˆØ± Ø¬Ø¯ÙŠØ¯ Ù„Ù„Ø­ÙØ§Ø¸ Ø¹Ù„Ù‰ Ø³Ø±Ø¹Ø© Ø§Ù„Ø³Ø­Ø§Ø¨Ø©.`
     };
   }
 
   if (used >= limit) {
-    const kindLabel = kind === 'wall_post' ? 'المنشورات' : kind === 'homework_upload' ? 'رفع الواجبات' : 'رفع الصور والملفات';
+    const kindLabel = kind === 'wall_post' ? 'Ø§Ù„Ù…Ù†Ø´ÙˆØ±Ø§Øª' : kind === 'homework_upload' ? 'Ø±ÙØ¹ Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª' : 'Ø±ÙØ¹ Ø§Ù„ØµÙˆØ± ÙˆØ§Ù„Ù…Ù„ÙØ§Øª';
     return {
       allowed: false,
       used,
       limit,
       remaining: 0,
       resetAtCairo,
-      message: `وصلت للحد اليومي المسموح في ${kindLabel} (${limit} يومياً لكل طالب). تتجدد مساحتك الساعة ${resetAtCairo} بتوقيت القاهرة.`
+      message: `ÙˆØµÙ„Øª Ù„Ù„Ø­Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ Ø§Ù„Ù…Ø³Ù…ÙˆØ­ ÙÙŠ ${kindLabel} (${limit} ÙŠÙˆÙ…ÙŠØ§Ù‹ Ù„ÙƒÙ„ Ø·Ø§Ù„Ø¨). ØªØªØ¬Ø¯Ø¯ Ù…Ø³Ø§Ø­ØªÙƒ Ø§Ù„Ø³Ø§Ø¹Ø© ${resetAtCairo} Ø¨ØªÙˆÙ‚ÙŠØª Ø§Ù„Ù‚Ø§Ù‡Ø±Ø©.`
     };
   }
 
@@ -999,7 +999,7 @@ export function getCloudQuotaStatus(): {
     readBlocked,
     writeBlocked,
     resetAtIso: resetMs > 0 ? new Date(resetMs).toISOString() : null,
-    reason: readBlocked || writeBlocked ? (lastQuotaErrorMessage || 'تم الوصول للحد اليومي المجاني لقراءة/كتابة قاعدة البيانات السحابية') : null
+    reason: readBlocked || writeBlocked ? (lastQuotaErrorMessage || 'ØªÙ… Ø§Ù„ÙˆØµÙˆÙ„ Ù„Ù„Ø­Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠ Ù„Ù‚Ø±Ø§Ø¡Ø©/ÙƒØªØ§Ø¨Ø© Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©') : null
   };
 }
 
@@ -1171,7 +1171,7 @@ const AUTO_CLOUD_SYNC_COLLECTIONS = new Set([
   'pointTransactions'
 ]);
 
-// Live Compact Delta Document IDs in `nagah_store` (each typically 1–20 KB vs 170–493 KB full blobs)
+// Live Compact Delta Document IDs in `nagah_store` (each typically 1â€“20 KB vs 170â€“493 KB full blobs)
 const DELTA_DOC_TRAINEE_POINTS = 'trainee_points_delta';
 const DELTA_DOC_POINTS_BATCH = 'points_batch_delta';
 const DELTA_DOC_POINTS_TX = 'pt_live_delta';
@@ -1244,7 +1244,7 @@ let lastProfilesDeltaReadAt = 0;
 let cachedNotifsDelta: NotificationsDeltaPayload | null = null;
 let lastNotifsDeltaReadAt = 0;
 
-const IS_SERVERLESS_STORAGE = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+const IS_SERVERLESS_STORAGE = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 const IS_CLOUD_RUN = Boolean(process.env.K_SERVICE || process.env.CLOUD_RUN_JOB);
 const SOCIAL_DELTA_CACHE_TTL_MS = (IS_SERVERLESS_STORAGE || IS_CLOUD_RUN) ? 15000 : 60000;
 const DELTA_PREWRITE_SKIP_MS = (IS_SERVERLESS_STORAGE || IS_CLOUD_RUN) ? 0 : 15000;
@@ -2103,7 +2103,7 @@ export async function syncPointsDeltaToFirestore(
     const isCloudContainer = Boolean(
       process.env.NODE_ENV === 'production' ||
       process.env.K_SERVICE ||
-      process.env.VERCEL ||
+      process.env.Cloud ||
       process.env.AWS_LAMBDA_FUNCTION_NAME
     );
 
@@ -2165,7 +2165,7 @@ export async function syncPointsDeltaToFirestore(
 }
 
 /**
- * Ultra-lightweight Cloud sync for newly created or financially updated Trainee (~1–4 KB vs 170 KB!)
+ * Ultra-lightweight Cloud sync for newly created or financially updated Trainee (~1â€“4 KB vs 170 KB!)
  * Always performs a fast read-merge-write against Firestore so Dev & Shared instances never overwrite each other.
  */
 export async function syncTraineeDeltaToFirestore(trainee: any): Promise<boolean> {
@@ -2242,7 +2242,7 @@ export async function removeTraineeDeltaFromFirestore(traineeId: string): Promis
 }
 
 /**
- * Ultra-lightweight Cloud sync for Payments (create/update/delete, ~0.5–3 KB!)
+ * Ultra-lightweight Cloud sync for Payments (create/update/delete, ~0.5â€“3 KB!)
  */
 export async function syncPaymentDeltaToFirestore(payment?: any, deletedPaymentId?: string): Promise<boolean> {
   if (isFirestoreWriteBlocked()) return false;
@@ -2395,7 +2395,7 @@ export async function syncTraineesBatchDeltaToFirestore(trainees: any[] = []): P
 
 /**
  * Tier 3 Ultra-lightweight Homework Completion Status sync (~200-400 bytes per entry).
- * Syncs ONLY submitted=true/status/grade — heavy images/audio stay strictly local or on Google Drive.
+ * Syncs ONLY submitted=true/status/grade â€” heavy images/audio stay strictly local or on Google Drive.
  */
 export async function syncHomeworkStatusDeltaToFirestore(entry: {
   id: string;
@@ -2453,7 +2453,7 @@ export async function syncHomeworkStatusDeltaToFirestore(entry: {
 
 /**
  * Compact full trainees base snapshot on student create/delete so ALL platforms
- * (Vercel, Cloud Run, Mobile, AI Studio) always see the exact same unified trainee list.
+ * (Cloud, Cloud Run, Mobile, AI Studio) always see the exact same unified trainee list.
  */
 export async function syncTraineesBaseSnapshotToFirestore(allTrainees: any[]): Promise<boolean> {
   if (isFirestoreWriteBlocked() || !Array.isArray(allTrainees) || allTrainees.length === 0) return false;
@@ -2766,7 +2766,7 @@ export async function loadLiveDeltasFromFirestore(changedDocs?: Set<string>): Pr
             id: dp.tx.id,
             traineeId: dp.id,
             points: Number(dp.tx.p || 0),
-            reason: dp.tx.r || 'نشاط تدريبي',
+            reason: dp.tx.r || 'Ù†Ø´Ø§Ø· ØªØ¯Ø±ÙŠØ¨ÙŠ',
             date: dp.tx.d || dp.u || new Date().toISOString(),
             createdAt: dp.tx.d || dp.u || new Date().toISOString()
           });
@@ -2836,7 +2836,7 @@ function hashPayload(data: any): string {
   return crypto.createHash('md5').update(str).digest('hex');
 }
 
-const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
+const isServerless = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
 
 const PURGED_DEMO_TRAINER_IDS = new Set(['tr-1']);
 const PURGED_DEMO_GROUP_IDS = new Set(['grp-1']);
@@ -3085,7 +3085,7 @@ export async function saveCollectionToFirestore(
       recordFirestoreWrite(estUnits + 1, domain);
     }
 
-    // Update global sync heartbeat in Firestore so all instances (Cloud Run / Vercel) pick up changes
+    // Update global sync heartbeat in Firestore so all instances (Cloud Run / Cloud) pick up changes
     if (updateSyncMeta && !isFirestoreWriteBlocked()) {
       await updateSyncMetaHeartbeat([collectionName], collectionName);
     }
@@ -3639,10 +3639,10 @@ export function getFirestoreQuotaMetrics() {
   });
 
   const tierDefs: Array<{ tier: 1 | 2 | 3 | 4; labelAr: string; policyAr: string }> = [
-    { tier: 1, labelAr: 'الأولوية 1: تسجيل وبيانات الطلاب والشهادات', policyAr: '30% محمية بالكامل (6,000 وحدة) — تتمدد أولاً عند الحاجة' },
-    { tier: 2, labelAr: 'الأولوية 2: ماليات المركز وسنداته (JSON فقط)', policyAr: '25% محمية بالكامل (5,000 وحدة) — الإيصال من القالب بدون صور' },
-    { tier: 3, labelAr: 'الأولوية 3: الدرجات ونقاط الطلاب وحالة الواجبات', policyAr: '30% محمية بالكامل (6,000 وحدة) — الدرجات محمية ضد تأجيل الوسائط' },
-    { tier: 4, labelAr: 'الأولوية 4: النجاح بوك والوسائط والحضور الإداري', policyAr: '15% مرنة (3,000 وحدة) — تُؤجَّل لطابور نهاية اليوم/الجمعة عند 70%/85%' }
+    { tier: 1, labelAr: 'Ø§Ù„Ø£ÙˆÙ„ÙˆÙŠØ© 1: ØªØ³Ø¬ÙŠÙ„ ÙˆØ¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª', policyAr: '30% Ù…Ø­Ù…ÙŠØ© Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ (6,000 ÙˆØ­Ø¯Ø©) â€” ØªØªÙ…Ø¯Ø¯ Ø£ÙˆÙ„Ø§Ù‹ Ø¹Ù†Ø¯ Ø§Ù„Ø­Ø§Ø¬Ø©' },
+    { tier: 2, labelAr: 'Ø§Ù„Ø£ÙˆÙ„ÙˆÙŠØ© 2: Ù…Ø§Ù„ÙŠØ§Øª Ø§Ù„Ù…Ø±ÙƒØ² ÙˆØ³Ù†Ø¯Ø§ØªÙ‡ (JSON ÙÙ‚Ø·)', policyAr: '25% Ù…Ø­Ù…ÙŠØ© Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ (5,000 ÙˆØ­Ø¯Ø©) â€” Ø§Ù„Ø¥ÙŠØµØ§Ù„ Ù…Ù† Ø§Ù„Ù‚Ø§Ù„Ø¨ Ø¨Ø¯ÙˆÙ† ØµÙˆØ±' },
+    { tier: 3, labelAr: 'Ø§Ù„Ø£ÙˆÙ„ÙˆÙŠØ© 3: Ø§Ù„Ø¯Ø±Ø¬Ø§Øª ÙˆÙ†Ù‚Ø§Ø· Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ­Ø§Ù„Ø© Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª', policyAr: '30% Ù…Ø­Ù…ÙŠØ© Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ (6,000 ÙˆØ­Ø¯Ø©) â€” Ø§Ù„Ø¯Ø±Ø¬Ø§Øª Ù…Ø­Ù…ÙŠØ© Ø¶Ø¯ ØªØ£Ø¬ÙŠÙ„ Ø§Ù„ÙˆØ³Ø§Ø¦Ø·' },
+    { tier: 4, labelAr: 'Ø§Ù„Ø£ÙˆÙ„ÙˆÙŠØ© 4: Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ ÙˆØ§Ù„ÙˆØ³Ø§Ø¦Ø· ÙˆØ§Ù„Ø­Ø¶ÙˆØ± Ø§Ù„Ø¥Ø¯Ø§Ø±ÙŠ', policyAr: '15% Ù…Ø±Ù†Ø© (3,000 ÙˆØ­Ø¯Ø©) â€” ØªÙØ¤Ø¬ÙŽÙ‘Ù„ Ù„Ø·Ø§Ø¨ÙˆØ± Ù†Ù‡Ø§ÙŠØ© Ø§Ù„ÙŠÙˆÙ…/Ø§Ù„Ø¬Ù…Ø¹Ø© Ø¹Ù†Ø¯ 70%/85%' }
   ];
 
   const priorityTiers = tierDefs.map((td) => {
@@ -3842,7 +3842,7 @@ export async function saveMediaPartToFirestore(
   chunkBase64: string
 ): Promise<boolean> {
   if (isFirestoreWriteBlocked()) return false;
-  // Large multi-part binaries (PDF/PPTX/video) are no longer stored in Firestore — use Google Drive / local LAN cache.
+  // Large multi-part binaries (PDF/PPTX/video) are no longer stored in Firestore â€” use Google Drive / local LAN cache.
   if (process.env.NAGAH_ALLOW_FIRESTORE_MEDIA_PARTS !== '1') return false;
   const docId = toMediaFirestoreDocId(filename);
   if (!docId || partNumber < 1 || partNumber > MAX_CLOUD_MEDIA_PARTS || totalParts < 1 || totalParts > MAX_CLOUD_MEDIA_PARTS) {
@@ -3980,7 +3980,7 @@ export async function loadMediaFromFirestore(filename: string): Promise<{ buffer
 // ============================================================================
 // Compact Serverless Lab Cloud Sync (uses already-allowlisted nagah_store/devices)
 // Zero Firestore impact on stateful Node/Cloud Run servers; keeps 12-PC Lab,
-// Student Kiosk, Quick Questions, Active Exams & Live Monitor working on Vercel.
+// Student Kiosk, Quick Questions, Active Exams & Live Monitor working on Cloud.
 // ============================================================================
 export interface LabCloudState {
   __nagahLabCloud: 1;
@@ -4127,7 +4127,7 @@ const lastLabCloudWriteByKey: Record<string, number> = {};
 
 export function shouldSyncLabToCloud(): boolean {
   // Quota protection (Firestore Enterprise bills per KiB): lab live state syncs to the cloud ONLY on
-  // serverless (Vercel), Cloud Run, or when hybrid sync is explicitly enabled (NAGAH_HYBRID_SYNC=1).
+  // serverless (Cloud), Cloud Run, or when hybrid sync is explicitly enabled (NAGAH_HYBRID_SYNC=1).
   // Pure LAN / desktop servers run 100% in RAM + WebSockets (zero Firestore reads/writes).
   if (process.env.NAGAH_HYBRID_SYNC === '0' || process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') {
     return false;
@@ -4189,7 +4189,7 @@ function compactDeviceForLabCloud(d: any): any {
     status: d.status || (d.isOnline ? 'online' : 'idle'),
     sessionLocked: Boolean(d.sessionLocked || d.status === 'locked'),
     focusLocked: Boolean(d.focusLocked),
-    assignedUser: d.assignedUser || 'جهاز معمل (متاح)',
+    assignedUser: d.assignedUser || 'Ø¬Ù‡Ø§Ø² Ù…Ø¹Ù…Ù„ (Ù…ØªØ§Ø­)',
     lastHeartbeat: d.lastHeartbeat || new Date(0).toISOString(),
     loggedInAt: d.loggedInAt || null,
     leftAt: typeof d.leftAt === 'number' ? d.leftAt : undefined,
@@ -4296,7 +4296,7 @@ function sanitizeLabDevicesList(
       dev.currentTraineeId = null;
       dev.currentTraineeCode = null;
       dev.currentTraineeName = null;
-      dev.assignedUser = 'جهاز معمل (متاح)';
+      dev.assignedUser = 'Ø¬Ù‡Ø§Ø² Ù…Ø¹Ù…Ù„ (Ù…ØªØ§Ø­)';
       dev.ackedActivityId = undefined;
       dev.ackedActivityVersion = undefined;
     }
@@ -4341,7 +4341,7 @@ function sanitizeLabDevicesList(
       dev.currentTraineeId = null;
       dev.currentTraineeCode = null;
       dev.currentTraineeName = null;
-      dev.assignedUser = 'جهاز معمل (متاح)';
+      dev.assignedUser = 'Ø¬Ù‡Ø§Ø² Ù…Ø¹Ù…Ù„ (Ù…ØªØ§Ø­)';
     }
   }
 
@@ -4506,7 +4506,7 @@ export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ
 }
 
 export function shouldSyncLabPresenceToCloud(): boolean {
-  // Mirror active lab presence cleanly across Cloud Run, AI Studio, Vercel, and LAN servers
+  // Mirror active lab presence cleanly across Cloud Run, AI Studio, Cloud, and LAN servers
   return shouldSyncLabToCloud();
 }
 
@@ -4559,13 +4559,13 @@ export async function patchLabCloudState(
   }
 
   // SAFETY: Never overwrite nagah_store/devices with an empty doc when read quota is exhausted
-  // on a cold Lambda that has no cached state — doing so would wipe active students, exams, and NagahHoot!
+  // on a cold Lambda that has no cached state â€” doing so would wipe active students, exams, and NagahHoot!
   if (isFirestoreReadBlocked() && !cachedLabCloudState) {
     return false;
   }
 
   // On forceWrite (logins, launches, answers, ACKs), refresh latest doc from Firestore
-  // so concurrent Vercel Lambda invocations never overwrite each other's changes.
+  // so concurrent Cloud Lambda invocations never overwrite each other's changes.
   const mustPullFresh =
     !isFirestoreReadBlocked() &&
     (Boolean(opts?.forceWrite) ||
@@ -4639,7 +4639,7 @@ export async function patchLabCloudState(
 
   mutator(draft);
 
-  // Sanitize & prune payload to keep nagah_store/devices ultra-compact (~3–18 KB)
+  // Sanitize & prune payload to keep nagah_store/devices ultra-compact (~3â€“18 KB)
   const pruneNow = Date.now();
   const cleanLeft: Record<string, number> = {};
   for (const [k, v] of Object.entries(draft.leftStudents || {})) {
@@ -4712,7 +4712,7 @@ export async function patchLabCloudState(
       timestamp: Number(draft.pushedFile.timestamp || pruneNow)
     };
     // NEVER inline binary (Base64) file payloads inside nagah_store/devices (Firestore Enterprise bills 1 write unit per KiB).
-    // Files are served via fileUrl (local LAN cache / Google Drive / media link) — only metadata is synced.
+    // Files are served via fileUrl (local LAN cache / Google Drive / media link) â€” only metadata is synced.
     draft.pushedFile = pf.fileName && pruneNow - pf.timestamp <= LAB_INBOX_TTL_MS ? pf : null;
   } else {
     draft.pushedFile = null;
@@ -4778,7 +4778,7 @@ export async function patchLabCloudState(
   }
 
   // Prune & aggressively size-cap studentScreens so nagah_store/devices stays lightweight (saves 4KiB Firestore read units)
-  // Live screen frames (Base64 JPEG) must NEVER be persisted to Firestore — they travel over LAN WebSockets only.
+  // Live screen frames (Base64 JPEG) must NEVER be persisted to Firestore â€” they travel over LAN WebSockets only.
   draft.studentScreens = {};
 
   const cleanPendingScreenReqs: Record<string, { trainerName: string; requestedAt: number }> = {};
@@ -4788,7 +4788,7 @@ export async function patchLabCloudState(
       const reqTs = Number((v as any).requestedAt || 0);
       if (reqTs > 0 && pruneNow - reqTs <= 3 * 60 * 1000) {
         cleanPendingScreenReqs[String(k).trim().toUpperCase()] = {
-          trainerName: String((v as any).trainerName || 'المدرب').slice(0, 60),
+          trainerName: String((v as any).trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨').slice(0, 60),
           requestedAt: reqTs
         };
       }
@@ -4844,7 +4844,7 @@ export async function patchLabCloudState(
 // =========================================================================
 // PERMANENT REGISTERED WINDOWS LAB PCs & SIGNED COMMANDS CLOUD SYNC (nagah_store/devices_p9)
 // Persists devices, pending/recent signed commands, and connection policy across
-// Vercel Serverless Lambdas & Desktop server restarts while keeping pure LAN 0-quota.
+// Cloud Serverless Lambdas & Desktop server restarts while keeping pure LAN 0-quota.
 // =========================================================================
 export interface LabAgentsHubCloudSnapshot {
   hubSigningSecret?: string;
@@ -4879,7 +4879,7 @@ function compactLabAgentCommandsForCloud(commands: any[]): any[] {
       idempotencyKey: c.idempotencyKey ? String(c.idempotencyKey) : undefined,
       deviceId: String(c.deviceId),
       branchId: String(c.branchId || 'branch-1'),
-      labName: String(c.labName || 'المعمل الرئيسي'),
+      labName: String(c.labName || 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ'),
       type: String(c.type),
       payload: c.payload && typeof c.payload === 'object' ? c.payload : {},
       nonce: String(c.nonce),
@@ -4981,7 +4981,7 @@ export async function saveLabAgentsHubCloud(
       labSeatLabel: d.labSeatLabel || d.machineName || id,
       branchId: d.branchId || 'branch-1',
       branchName: d.branchName || '',
-      labName: d.labName || 'المعمل الرئيسي',
+      labName: d.labName || 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
       macAddress: d.macAddress || '',
       ipAddress: d.ipAddress || '',
       osVersion: d.osVersion || '',

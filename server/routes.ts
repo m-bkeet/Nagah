@@ -539,7 +539,7 @@ apiRouter.get('/media/:filename', async (req: Request, res: Response) => {
   return res.status(404).json({ error: 'الملف غير موجود' });
 });
 
-// Track every API invocation for Vercel/Cloud quota telemetry
+// Track every API invocation for Cloud/Cloud quota telemetry
 apiRouter.use((req, res, next) => {
   recordSystemInvocation();
   next();
@@ -616,7 +616,7 @@ apiRouter.get('/health', (req: Request, res: Response) => {
   });
 });
 
-// System Quota & Cloud Telemetry API (Vercel, Firestore & Gemini AI Usage Health)
+// System Quota & Cloud Telemetry API (Cloud, Firestore & Gemini AI Usage Health)
 apiRouter.get(['/system/quota-status', '/system/quota'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const forceRefresh = req.query.forceRefresh === 'true' || req.query.fresh === 'true';
@@ -650,14 +650,14 @@ apiRouter.post('/system/quota-config', requireRole(['super_admin', 'admin']), as
     const updatedStatus = await getSystemQuotaStatus(true);
     res.json({
       success: true,
-      message: updatedStatus.vercel.connected 
-        ? 'تم ربط حساب Vercel بنجاح وقراءة الاستهلاك اللحظي!' 
+      message: updatedStatus.Cloud.connected 
+        ? 'تم ربط حساب Cloud بنجاح وقراءة الاستهلاك اللحظي!' 
         : 'تم حفظ الإعدادات بنجاح.',
-      vercel: updatedStatus.vercel,
+      Cloud: updatedStatus.Cloud,
       status: updatedStatus
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات Vercel: ' + err.message });
+    res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات Cloud: ' + err.message });
   }
 });
 
@@ -2329,7 +2329,7 @@ const handleLoginRequest = async (req: Request, res: Response) => {
 
     const allowInsecureDefaults =
       process.env.ALLOW_DEFAULT_PASSWORDS === 'true' ||
-      (process.env.NODE_ENV !== 'production' && !process.env.VERCEL);
+      (process.env.NODE_ENV !== 'production' && !process.env.Cloud);
     const expectedDefault = allowInsecureDefaults ? defaultPasswords[user.username.toLowerCase()] : undefined;
     const isValid = storedHash
       ? constantTimeEqual(storedHash, hashedInput)
@@ -4829,7 +4829,7 @@ apiRouter.post('/trainers/attestations', requireRole(STAFF_ROLES), async (req: R
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : '';
     const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
     const isEphemeralAiStudioHost = !safeHost || safeHost.includes('ais-dev-') || safeHost.includes('ais-pre-');
-    const baseVerifyUrl = isEphemeralAiStudioHost ? 'https://ngah.vercel.app' : `${proto}://${safeHost}`;
+    const baseVerifyUrl = isEphemeralAiStudioHost ? 'https://ngah.Cloud.app' : `${proto}://${safeHost}`;
 
     const newAttestation: any = {
       id: 'trcert-' + Date.now(),
@@ -9125,7 +9125,7 @@ apiRouter.post('/points/add', requireRole(LAB_OPERATIONAL_ROLES), pointsWriteIde
       timestamp: awardTs
     });
 
-    // Compact Cloud Delta sync (~1–3 KB) + push live star award to lab_cloud_state so Vercel/Cloud kiosks celebrate immediately
+    // Compact Cloud Delta sync (~1–3 KB) + push live star award to lab_cloud_state so Cloud/Cloud kiosks celebrate immediately
     try {
       await syncPointsDeltaToFirestore(affectedTrainees, createdList);
     } catch (fsErr) {
@@ -11113,7 +11113,7 @@ async function fetchAuthoritativeExamQuestionsServer(examId: string, altId?: str
     }
   }
   if (questions.length === 0 || !hasAnyKey(questions)) {
-    // Warm Vercel Lambdas can hold stale hydrated RAM; pull fresh 'questions' doc directly from Firestore!
+    // Warm Cloud Lambdas can hold stale hydrated RAM; pull fresh 'questions' doc directly from Firestore!
     try {
       const freshQuestions = await Promise.race([
         loadCollectionFromFirestore('questions', true),
@@ -11225,7 +11225,7 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
     }
 
     const effectiveExamId = String(exam.id || rawId);
-    // Get authoritative questions (refreshes from Firestore on stale/cold Vercel Lambdas)
+    // Get authoritative questions (refreshes from Firestore on stale/cold Cloud Lambdas)
     let questions: any[] = await fetchAuthoritativeExamQuestionsServer(effectiveExamId, rawId);
     if (questions.length === 0 && Array.isArray(activeSnap?.questions) && activeSnap.questions.length > 0) {
       questions = activeSnap.questions;
@@ -12179,7 +12179,7 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     );
     db.getData().examResults.unshift(newResult);
 
-    // Save locally immediately and await Firestore persistence (bounded to 4.5s) so Vercel never kills the write
+    // Save locally immediately and await Firestore persistence (bounded to 4.5s) so Cloud never kills the write
     await Promise.race([
       ExamResultRepo.create(newResult.id, newResult).catch((e) => {
         console.warn('ExamResultRepo.create fallback to local:', e);
@@ -14953,7 +14953,7 @@ apiRouter.post('/wall/upload-media', async (req: AuthenticatedRequest, res: Resp
   }
 });
 
-// Stateless chunked media upload for large videos & PowerPoints (<= 18MB, Vercel 4.5MB-safe)
+// Stateless chunked media upload for large videos & PowerPoints (<= 18MB, Cloud 4.5MB-safe)
 apiRouter.post('/wall/upload-media-part', async (req: AuthenticatedRequest, res: Response) => {
   if (!isStaffUser(req)) {
     const check = checkPortalPermission('wall', 'allowMediaUpload');
@@ -16641,9 +16641,9 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
   });
 
   // Desktop cross-discovery fallback: when Firestore read quota is blocked or Desktop is running locally,
-  // softly pull online devices from the configured cloud URL (e.g. https://ngah.vercel.app) so trainer sees every open PC.
+  // softly pull online devices from the configured cloud URL (e.g. https://ngah.Cloud.app) so trainer sees every open PC.
   const desktopCloudUrl =
-    !process.env.VERCEL &&
+    !process.env.Cloud &&
     !process.env.AWS_LAMBDA_FUNCTION_NAME &&
     !process.env.K_SERVICE &&
     process.env.NAGAH_CLOUD_URL &&
@@ -17275,7 +17275,7 @@ apiRouter.post('/agent/broadcast/frame', requireRole(LAB_OPERATIONAL_ROLES), asy
   const { frame, audioChunk, activeUrl } = req.body;
   if (frame) {
     const stoppedAt = getLastScreenStoppedAt();
-    // Only drop frames immediately after an explicit stop; on stateless Vercel multi-Lambda, adopt active frame on cold Lambda B!
+    // Only drop frames immediately after an explicit stop; on stateless Cloud multi-Lambda, adopt active frame on cold Lambda B!
     if (stoppedAt > 0 && Date.now() - stoppedAt < 2500) {
       return res.json({ success: true, dropped: true });
     }
@@ -17386,7 +17386,7 @@ function storePushedFileBlob(id: string, fileName: string, dataUrlOrB64: string,
   }
 }
 
-// Serve pushed lab PDF/Image natively over HTTP so browsers render inline reliably (with cloud fallback on Vercel)
+// Serve pushed lab PDF/Image natively over HTTP so browsers render inline reliably (with cloud fallback on Cloud)
 apiRouter.get('/lab/pushed-file/:id', async (req: Request, res: Response) => {
   const id = String(req.params.id || '').trim();
   const entry = pushedFileBlobs.get(id);
@@ -20534,7 +20534,7 @@ function mergeNagahHootForCloudWrite(cloudNh: any, payloadSnap: any, preserveRem
 }
 
 // Automatically sync EVERY NagahHoot stage/phase transition (host_open, get_ready, read_question, question, reveal, leaderboard, podium, close)
-// to Firestore so cross-origin students (Vercel / AI Studio / Desktop) never remain stuck in 'lobby'!
+// to Firestore so cross-origin students (Cloud / AI Studio / Desktop) never remain stuck in 'lobby'!
 let nagahHootCloudSyncChain: Promise<any> = Promise.resolve();
 let lastNagahHootCloudSyncKey = '';
 registerNagahHootStateChangeHook((snapshot) => {
@@ -20576,7 +20576,7 @@ registerNagahHootStateChangeHook((snapshot) => {
 // Background Cloud->LAN live bridge for always-on servers (Desktop / Cloud Run):
 // Whenever real WS clients are connected locally, mirror remote Firestore broadcasts/NagahHoot transitions into local WS within ~1.5s.
 const IS_SERVERLESS_BRIDGE_DISABLED = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
+  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
 );
 if (!IS_SERVERLESS_BRIDGE_DISABLED) {
   let cloudBridgeBusy = false;
@@ -20749,7 +20749,7 @@ function isLabCurrentlyOpen(): boolean {
     return pc.portals.lab !== false;
   }
   if (statusObj?.isOpen === false) return false;
-  // On Vercel serverless, cloud-hydrated activeLabStatus is authoritative over stale bundled disk portalControlStore
+  // On Cloud serverless, cloud-hydrated activeLabStatus is authoritative over stale bundled disk portalControlStore
   if (shouldSyncLabToCloud() && statusObj?.isOpen === true && statusTs > 0) {
     return true;
   }
@@ -21445,7 +21445,7 @@ let activeLabStatus: Record<string, LabStatusState> = {
   }
 };
 
-// Unified Zero-Quota Kiosk Pulse Endpoint (In-Memory locally; 2.5s-cached compact Firestore sync on Vercel)
+// Unified Zero-Quota Kiosk Pulse Endpoint (In-Memory locally; 2.5s-cached compact Firestore sync on Cloud)
 apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const isTeacherPre = isStaffUser(req) || req.user?.role === 'trainer';
@@ -22065,7 +22065,7 @@ apiRouter.get('/lab/quick-question', async (req: AuthenticatedRequest, res: Resp
   });
 });
 
-// HTTP REST Student Raise-Hand Endpoint (works on BOTH LAN WebSocket and Vercel Serverless!)
+// HTTP REST Student Raise-Hand Endpoint (works on BOTH LAN WebSocket and Cloud Serverless!)
 apiRouter.post('/lab/raise-hand', async (req: Request, res: Response) => {
   try {
     await hydrateLocalLabFromCloud(true);
@@ -22104,7 +22104,7 @@ apiRouter.post('/lab/raise-hand', async (req: Request, res: Response) => {
   }
 });
 
-// HTTP REST Student Help Message Endpoint (works on BOTH LAN WebSocket and Vercel Serverless!)
+// HTTP REST Student Help Message Endpoint (works on BOTH LAN WebSocket and Cloud Serverless!)
 apiRouter.post('/lab/help-message', async (req: Request, res: Response) => {
   try {
     await hydrateLocalLabFromCloud(true);
@@ -22145,7 +22145,7 @@ apiRouter.post('/lab/help-message', async (req: Request, res: Response) => {
   }
 });
 
-// HTTP REST Trainer Inbox Actions (Ack Hand / Reply / Clear — works on BOTH LAN and Vercel!)
+// HTTP REST Trainer Inbox Actions (Ack Hand / Reply / Clear — works on BOTH LAN and Cloud!)
 apiRouter.post('/lab/trainer-inbox/action', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     await hydrateLocalLabFromCloud(true);
@@ -22293,7 +22293,7 @@ apiRouter.post('/lab/ack-hand', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
   }
 });
 
-// HTTP REST Student Screen Share Frame & Stop (works on BOTH LAN and Cloud/Vercel!)
+// HTTP REST Student Screen Share Frame & Stop (works on BOTH LAN and Cloud/Cloud!)
 apiRouter.post('/lab/screen-frame', async (req: Request, res: Response) => {
   try {
     await hydrateLocalLabFromCloud();
@@ -22343,7 +22343,7 @@ apiRouter.post('/lab/screen-request/dismiss', async (req: Request, res: Response
 });
 
 // HTTP + Cloud Relay for Trainer Live Screen / PowerPoint / PDF Slide + Annotations Broadcast
-// Guarantees students see live slides, screen share & drawings on BOTH LAN WebSocket AND Vercel/HTTP!
+// Guarantees students see live slides, screen share & drawings on BOTH LAN WebSocket AND Cloud/HTTP!
 apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
@@ -22398,7 +22398,7 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
 
     const frame = typeof body.frame === 'string' && body.frame.startsWith('data:image/') ? body.frame : '';
     const stoppedAt = getLastScreenStoppedAt();
-    // Only reject frames right after an explicit stop; on stateless Vercel multi-Lambda, adopt an authenticated trainer's live frame even on a cold Lambda!
+    // Only reject frames right after an explicit stop; on stateless Cloud multi-Lambda, adopt an authenticated trainer's live frame even on a cold Lambda!
     if (action !== 'start' && stoppedAt > 0 && Date.now() - stoppedAt < 2500) {
       return res.json({ success: true, dropped: true, screenState: getLabScreenState() });
     }
@@ -22991,7 +22991,7 @@ apiRouter.post('/lab/wheel/broadcast', requireRole(LAB_OPERATIONAL_ROLES), async
   res.json({ success: true, activeWheel: activeLabWheel });
 });
 
-// Student submits answer to quick challenge (In-Memory locally + compact cloud sync on Vercel)
+// Student submits answer to quick challenge (In-Memory locally + compact cloud sync on Cloud)
 apiRouter.post('/lab/quick-question/answer', async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
   const { studentCode, studentId, studentName, answer } = req.body || {};
@@ -23413,7 +23413,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   res.json({ success: true, activity: activeLabExternalActivity, cloudSynced });
 });
 
-// Instant push / re-send exam to a SINGLE student (synced to cloud on Vercel)
+// Instant push / re-send exam to a SINGLE student (synced to cloud on Cloud)
 apiRouter.post('/lab/active-activity/send-to-student', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
   const { examId, title, groupId, groupName, courseId, courseName, gradeKey, gradeLabel, studentId, studentCode, studentName, shuffleQuestions, shuffleOptions, practiceMode } = req.body || {};
@@ -23603,13 +23603,13 @@ apiRouter.post('/lab/active-activity/broadcast-hint', requireRole(LAB_OPERATIONA
   res.json({ success: true, examId: cleanExamId, questionId, hintText });
 });
 
-// Zero-quota LAN student exam progress heartbeat (throttled cloud sync on Vercel)
+// Zero-quota LAN student exam progress heartbeat (throttled cloud sync on Cloud)
 apiRouter.post('/lab/exam-progress', async (req: Request, res: Response) => {
   const entry = recordLiveExamProgress(req.body || {});
   if (shouldSyncLabToCloud() && entry?.examId && entry?.studentCode) {
     const eId = String(entry.examId);
     const sCode = String(entry.studentCode).trim().toUpperCase();
-    // Keep a compact answersSnapshot in cloud so BOTH student draft recovery AND trainer live question paper work across Vercel Lambdas
+    // Keep a compact answersSnapshot in cloud so BOTH student draft recovery AND trainer live question paper work across Cloud Lambdas
     let compactAnswers: Record<string, string> | undefined = undefined;
     if (entry.answersSnapshot && typeof entry.answersSnapshot === 'object') {
       compactAnswers = {};
@@ -23694,7 +23694,7 @@ apiRouter.get('/lab/exam-progress/restore', async (req: Request, res: Response) 
   });
 });
 
-// Zero-quota LAN live monitor snapshot for trainer refresh button (cloud-synced on Vercel; trainer-only includes answersSnapshot for live paper review)
+// Zero-quota LAN live monitor snapshot for trainer refresh button (cloud-synced on Cloud; trainer-only includes answersSnapshot for live paper review)
 apiRouter.get('/lab/active-activity/live-monitor', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
   await hydrateLocalLabFromCloud();
   const examId = String(req.query.examId || activeLabExternalActivity?.examId || '').trim();
@@ -26705,7 +26705,7 @@ apiRouter.get('/nagahhoot/state', async (req: AuthenticatedRequest, res: Respons
   res.json({ success: true, state });
 });
 
-// Zero-Quota LAN HTTP Host Command Endpoint (guarantees delivery & cloud-synced across Vercel Lambdas)
+// Zero-Quota LAN HTTP Host Command Endpoint (guarantees delivery & cloud-synced across Cloud Lambdas)
 apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const rawEvent = String(req.body?.event || '').trim();
@@ -26786,7 +26786,7 @@ apiRouter.post('/lab/nagahhoot/host', requireRole(LAB_OPERATIONAL_ROLES), async 
   }
 });
 
-// Zero-Quota LAN HTTP Student Join / Avatar Update Endpoint (cloud-synced on Vercel)
+// Zero-Quota LAN HTTP Student Join / Avatar Update Endpoint (cloud-synced on Cloud)
 apiRouter.post('/lab/nagahhoot/join', async (req: Request, res: Response) => {
   try {
     if (!isNagahHootTimerRunningLocally()) {
@@ -26832,7 +26832,7 @@ apiRouter.post('/lab/nagahhoot/join', async (req: Request, res: Response) => {
   }
 });
 
-// Zero-Quota LAN HTTP Student Answer Endpoint (cloud-synced on Vercel)
+// Zero-Quota LAN HTTP Student Answer Endpoint (cloud-synced on Cloud)
 apiRouter.post('/lab/nagahhoot/answer', async (req: Request, res: Response) => {
   try {
     if (!isNagahHootTimerRunningLocally()) {
@@ -29106,7 +29106,7 @@ function isPrivateLanAddress(ip: string): boolean {
 }
 
 apiRouter.get('/system/network-context', (req: Request, res: Response) => {
-  const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const isVercel = Boolean(process.env.Cloud || process.env.VERCEL_ENV);
   const host = String(req.headers.host || '').split(':')[0].toLowerCase();
   const clientIp = extractClientIp(req);
   const serverLanIps = getLocalLanIpv4Addresses();
@@ -29724,7 +29724,7 @@ Rules:
   }
 });
 
-// Parity routes for Vercel serverless (api/index.js) & standalone Express (server.ts)
+// Parity routes for Cloud serverless (api/index.js) & standalone Express (server.ts)
 const sharedLogErrorLimiter = createRateLimiter(20, 60 * 1000);
 apiRouter.post('/log-error', sharedLogErrorLimiter, (req: Request, res: Response) => {
   try {

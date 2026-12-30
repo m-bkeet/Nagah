@@ -1,4 +1,4 @@
-import { api } from './api';
+﻿import { api } from './api';
 
 const DB_NAME = 'NagahCourseVaultDB';
 const DB_VERSION = 1;
@@ -178,7 +178,7 @@ export async function detectNetworkContext(force = false): Promise<NetworkContex
     };
   } catch {
     const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
-    const isVercel = /(^|\.)vercel\.app$/i.test(host);
+    const isVercel = /(^|\.)Cloud\.app$/i.test(host);
     const isLocal = host === 'localhost' || host === '127.0.0.1' || /^192\.168\.|^10\./.test(host);
     cachedNetworkCtx = {
       isCenterLan: !isVercel && isLocal,
