@@ -1,4 +1,4 @@
-name = "t-nagah"
+name = "t"
 main = "cloudflare/worker.js"
 compatibility_date = "2025-09-15"
 compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
