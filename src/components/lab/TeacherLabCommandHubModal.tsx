@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Monitor,
@@ -89,8 +89,8 @@ const APPROVED_APPS = [
   { id: 'msedge', label: 'Microsoft Edge', executable: 'msedge.exe' },
   { id: 'winword', label: 'Microsoft Word', executable: 'winword.exe' },
   { id: 'excel', label: 'Microsoft Excel', executable: 'excel.exe' },
-  { id: 'calc', label: 'Ø§Ù„Ø­Ø§Ø³Ø¨Ø©', executable: 'calc.exe' },
-  { id: 'notepad', label: 'Ø§Ù„Ù…ÙÙƒØ±Ø©', executable: 'notepad.exe' }
+  { id: 'calc', label: 'الحاسبة', executable: 'calc.exe' },
+  { id: 'notepad', label: 'المفكرة', executable: 'notepad.exe' }
 ];
 
 const KEY_SHORTCUTS: Array<{ label: string; keys: string }> = [
@@ -145,7 +145,7 @@ function readFileAsBase64(file: File): Promise<string> {
       const idx = s.indexOf(',');
       resolve(idx >= 0 ? s.slice(idx + 1) : s);
     };
-    reader.onerror = () => reject(reader.error || new Error('ÙØ´Ù„ Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„Ù…Ù„Ù'));
+    reader.onerror = () => reject(reader.error || new Error('فشل قراءة الملف'));
     reader.readAsDataURL(file);
   });
 }
@@ -311,13 +311,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
         setCloudRemoteEnabled(Boolean(res.enabled));
         onToastRef.current?.(
           res.enabled
-            ? 'ØªÙ… ØªÙØ¹ÙŠÙ„ Ø§Ù„ØªØ­ÙƒÙ… ÙˆØ§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ© ÙŠØ¯ÙˆÙŠØ§Ù‹'
-            : 'ØªÙ… Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„ØªØ­ÙƒÙ… Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ (Ø­Ù…Ø§ÙŠØ© ÙƒØ§Ù…Ù„Ø© Ù„Ù„ÙƒÙˆØªØ© â€” Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø­Ù„ÙŠ ÙŠØ¹Ù…Ù„ Ù…Ø¨Ø§Ø´Ø±Ø©)',
+            ? 'تم تفعيل التحكم والمزامنة السحابية يدوياً'
+            : 'تم إيقاف التحكم السحابي (حماية كاملة للكوتة — المعمل المحلي يعمل مباشرة)',
           res.enabled ? 'info' : 'success'
         );
       }
     } catch {
-      onToastRef.current?.('ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ« ÙˆØ¶Ø¹ Ø§Ù„ØªØ­ÙƒÙ… Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ', 'error');
+      onToastRef.current?.('تعذر تحديث وضع التحكم السحابي', 'error');
     } finally {
       setCloudToggleBusy(false);
     }
@@ -441,7 +441,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           if (data.type === 'collect_file' && data.status === 'executed' && data.diagnostics?.base64Content) {
             const fname = String(data.diagnostics.fileName || 'student-file');
             triggerBase64Download(fname, String(data.diagnostics.base64Content));
-            onToastRef.current?.(`ØªÙ… Ø³Ø­Ø¨ ÙˆØªÙ†Ø²ÙŠÙ„ Ø§Ù„Ù…Ù„Ù "${fname}" Ø¨Ù†Ø¬Ø§Ø­`, 'success');
+            onToastRef.current?.(`تم سحب وتنزيل الملف "${fname}" بنجاح`, 'success');
           } else if (
             data.type !== 'remote_mouse_move' &&
             data.type !== 'remote_mouse_click' &&
@@ -510,7 +510,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           }
         } else if (event === 'whisper:target_ready' && data) {
           if (!data.online || !data.targetPeerId) {
-            onToastRef.current?.('Ø§Ù„Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…ØªØµÙ„ Ø­Ø§Ù„ÙŠØ§Ù‹ Ø¨Ø§Ù„Ø¨ÙˆØ§Ø¨Ø© Ù„Ù„Ù‡Ù…Ø³ Ø§Ù„ØµÙˆØªÙŠ', 'warning');
+            onToastRef.current?.('الطالب غير متصل حالياً بالبوابة للهمس الصوتي', 'warning');
             if (whisperStreamRef.current) {
               whisperStreamRef.current.getTracks().forEach((t) => t.stop());
               whisperStreamRef.current = null;
@@ -666,12 +666,12 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
     async (studentCode: string, studentName: string) => {
       const codeU = String(studentCode || '').trim().toUpperCase();
       if (!codeU) {
-        onToast?.('Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ø§Ù„Ø¨ Ù…Ø³Ø¬Ù‘Ù„ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø² Ù„Ù„Ù‡Ù…Ø³ Ø§Ù„ØµÙˆØªÙŠ', 'warning');
+        onToast?.('لا يوجد طالب مسجّل على هذا الجهاز للهمس الصوتي', 'warning');
         return;
       }
       if (whisperTarget && whisperTarget.studentCode === codeU) {
         stopPrivateWhisper();
-        onToast?.(`ØªÙ… Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ù‡Ù…Ø³ Ø§Ù„ØµÙˆØªÙŠ Ù…Ø¹ ${studentName}`, 'info');
+        onToast?.(`تم إنهاء الهمس الصوتي مع ${studentName}`, 'info');
         return;
       }
       stopPrivateWhisper();
@@ -679,10 +679,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
         const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         whisperStreamRef.current = audioStream;
         setWhisperTarget({ studentCode: codeU, studentName });
-        wsConnRef.current?.send('whisper:start', { studentCode: codeU, trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨' });
-        onToast?.(`Ø§Ù„Ù‡Ù…Ø³ Ø§Ù„ØµÙˆØªÙŠ Ø§Ù„ÙØ±Ø¯ÙŠ Ù†Ø´Ø· Ø§Ù„Ø¢Ù† Ù…Ø¹ ${studentName} ÙÙ‚Ø· ðŸŽ§`, 'success');
+        wsConnRef.current?.send('whisper:start', { studentCode: codeU, trainerName: 'المدرب' });
+        onToast?.(`الهمس الصوتي الفردي نشط الآن مع ${studentName} فقط 🎧`, 'success');
       } catch {
-        onToast?.('ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø³Ù…Ø§Ø­ Ø¨ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„Ù…ÙŠÙƒØ±ÙˆÙÙˆÙ† Ù„Ø¨Ø¯Ø¡ Ø§Ù„Ù‡Ù…Ø³ Ø§Ù„ØµÙˆØªÙŠ Ø§Ù„ÙØ±Ø¯ÙŠ', 'error');
+        onToast?.('يرجى السماح بصلاحية الميكروفون لبدء الهمس الصوتي الفردي', 'error');
       }
     },
     [whisperTarget, stopPrivateWhisper, onToast]
@@ -722,9 +722,9 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       if (!rows.some((r) => String(r.studentCode || '').toUpperCase() === codeUpper)) {
         rows.push({
           deviceId: `WEB-${codeUpper}`,
-          machineName: `Ù…ØªØµÙØ­ Ø§Ù„Ø·Ø§Ù„Ø¨ (${codeUpper})`,
+          machineName: `متصفح الطالب (${codeUpper})`,
           branchId: st.branchId || activeBranchId,
-          labName: 'Ø¬Ù„Ø³Ø© ÙˆÙŠØ¨',
+          labName: 'جلسة ويب',
           status: st.wsOnline ? 'online' : 'offline',
           agentVersion: 'Web Kiosk',
           latencyMs: st.latencyMs,
@@ -770,13 +770,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               ? {
                   action: 'reply_student',
                   studentCode,
-                  text: String(payload?.message || 'ØªÙ†Ø¨ÙŠÙ‡ Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨'),
+                  text: String(payload?.message || 'تنبيه من المدرب'),
                   branchId: activeBranchId || 'global'
                 }
               : {
                   action: 'request_screen',
                   studentCode,
-                  trainerName: String(payload?.trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨'),
+                  trainerName: String(payload?.trainerName || 'المدرب'),
                   branchId: activeBranchId || 'global'
                 };
           const res = await fetch('/api/lab/trainer-inbox/action', {
@@ -786,19 +786,19 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           }).then((r) => r.json());
           if (!silent) {
             if (res?.success) {
-              onToast?.(type === 'notify_student' ? 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø±Ø³Ø§Ù„Ø© Ù„Ù„Ø·Ø§Ù„Ø¨' : 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨ Ù…Ø´Ø§Ø±ÙƒØ© Ø§Ù„Ø´Ø§Ø´Ø© Ù„Ù„Ø·Ø§Ù„Ø¨', 'success');
+              onToast?.(type === 'notify_student' ? 'تم إرسال الرسالة للطالب' : 'تم إرسال طلب مشاركة الشاشة للطالب', 'success');
               refreshHub();
             } else {
-              onToast?.(res?.error || 'ØªØ¹Ø°Ø± ØªÙ†ÙÙŠØ° Ø§Ù„Ø·Ù„Ø¨', 'error');
+              onToast?.(res?.error || 'تعذر تنفيذ الطلب', 'error');
             }
           }
         } catch {
-          if (!silent) onToast?.('ÙØ´Ù„ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù…', 'error');
+          if (!silent) onToast?.('فشل الاتصال بالخادم', 'error');
         }
         return;
       }
       if (!silent) {
-        onToast?.('Ù‡Ø°Ù‡ Ø§Ù„Ù…Ø­Ø·Ø© ØªØ¹Ù…Ù„ Ø¹Ø¨Ø± Ø§Ù„Ù…ØªØµÙØ­ ÙÙ‚Ø· (Ø§Ù„ØªØ­ÙƒÙ… Ø§Ù„ÙƒØ§Ù…Ù„ Ø¨Ø§Ù„Ù…Ø§ÙˆØ³ ÙˆØ§Ù„ÙƒÙŠØ¨ÙˆØ±Ø¯ ÙŠØªØ·Ù„Ø¨ ØªØ´ØºÙŠÙ„ ÙˆÙƒÙŠÙ„ Windows)', 'info');
+        onToast?.('هذه المحطة تعمل عبر المتصفح فقط (التحكم الكامل بالماوس والكيبورد يتطلب تشغيل وكيل Windows)', 'info');
       }
       return;
     }
@@ -810,14 +810,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       }).then((r) => r.json());
       if (!silent) {
         if (res?.success) {
-          onToast?.(`ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø£Ù…Ø± Ù„Ù„Ø¬Ù‡Ø§Ø²`, 'success');
+          onToast?.(`تم إرسال الأمر للجهاز`, 'success');
           refreshHub();
         } else {
-          onToast?.(res?.error || 'ØªØ¹Ø°Ø± ØªÙ†ÙÙŠØ° Ø§Ù„Ø£Ù…Ø±', 'error');
+          onToast?.(res?.error || 'تعذر تنفيذ الأمر', 'error');
         }
       }
     } catch {
-      if (!silent) onToast?.('ÙØ´Ù„ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù…', 'error');
+      if (!silent) onToast?.('فشل الاتصال بالخادم', 'error');
     }
   };
 
@@ -830,13 +830,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
   }) => {
     const codeU = String(seat.studentCode || '').trim().toUpperCase();
     if (!codeU) {
-      onToast?.('Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ø§Ù„Ø¨ Ù…Ø³Ø¬Ù‘Ù„ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø² Ù„Ø¹Ø±Ø¶ Ø´Ø§Ø´ØªÙ‡', 'warning');
+      onToast?.('لا يوجد طالب مسجّل على هذا الجهاز لعرض شاشته', 'warning');
       return;
     }
     if (spotlightStudent && spotlightStudent.studentCode === codeU) {
       wsConnRef.current?.send('trainer:spotlight_student_stop', {});
       setSpotlightStudent(null);
-      onToast?.('ØªÙ… Ø¥Ù†Ù‡Ø§Ø¡ Ø¹Ø±Ø¶ Ø´Ø§Ø´Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ù…Ø¨Ø¯Ø¹ Ù„Ù„ÙØµÙ„', 'info');
+      onToast?.('تم إنهاء عرض شاشة الطالب المبدع للفصل', 'info');
       return;
     }
     const initialFrame = seat.frame || seat.screen?.frame || '';
@@ -854,13 +854,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
     if (seat.deviceId && !String(seat.deviceId).startsWith('WEB-')) {
       sendSignedDeviceCommand(seat.deviceId, 'capture_screen', {}, true);
     }
-    onToast?.(`ÙŠØªÙ… Ø§Ù„Ø¢Ù† Ø¨Ø« Ø´Ø§Ø´Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ù…Ø¨Ø¯Ø¹ "${seat.studentName || codeU}" Ù„Ù„ÙØµÙ„ ÙƒÙ„Ù‡!`, 'success');
+    onToast?.(`يتم الآن بث شاشة الطالب المبدع "${seat.studentName || codeU}" للفصل كله!`, 'success');
   };
 
   const handleClearConfusion = () => {
     wsConnRef.current?.send('lab:confusion_clear', {});
     setConfusionState({ count: 0, entries: [], bySlide: {}, updatedAt: Date.now() });
-    onToast?.('ØªÙ… Ù…Ø³Ø­ Ø¥Ø´Ø§Ø±Ø§Øª Ø®Ø±ÙŠØ·Ø© Ø§Ù„Ø§Ø±ØªØ¨Ø§Ùƒ Ø¨Ù†Ø¬Ø§Ø­', 'success');
+    onToast?.('تم مسح إشارات خريطة الارتباك بنجاح', 'success');
   };
 
   const handleSendTierGroupMessage = (codes: string[], tierLabel: string, message: string) => {
@@ -870,10 +870,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       wsConnRef.current?.send('trainer:message', {
         targetStudentCode: code,
         text: `[${tierLabel}] ${text}`,
-        trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨'
+        trainerName: 'المدرب'
       });
     });
-    onToast?.(`ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ØªÙˆØ¬ÙŠÙ‡ Ø¥Ù„Ù‰ ${codes.length} Ø·Ø§Ù„Ø¨ ÙÙŠ "${tierLabel}"`, 'success');
+    onToast?.(`تم إرسال التوجيه إلى ${codes.length} طالب في "${tierLabel}"`, 'success');
   };
 
   const handleCapturePortfolioSnapshot = () => {
@@ -906,18 +906,18 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       });
     window.setTimeout(() => {
       setPortfolioCapturing(false);
-      onToast?.('ØªÙ… Ø§Ù„ØªÙ‚Ø§Ø· Ù„Ù‚Ø·Ø© Ø§Ù„Ø¥Ù†Ø¬Ø§Ø² Ø§Ù„Ø¬Ù…Ø§Ø¹ÙŠØ© Ù„Ù„Ù…Ø¹Ù…Ù„ â€” Ø¬Ø§Ù‡Ø²Ø© Ù„Ù„ØªÙ†Ø²ÙŠÙ„ Ø£Ùˆ Ø§Ù„Ø¥Ø±Ø³Ø§Ù„ Ù„Ø£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ±', 'success');
+      onToast?.('تم التقاط لقطة الإنجاز الجماعية للمعمل — جاهزة للتنزيل أو الإرسال لأولياء الأمور', 'success');
     }, 1200);
   };
 
   const handleToggleTrainerBroadcast = async () => {
     if (isBroadcastingMyScreen) {
       stopTrainerBroadcast();
-      onToast?.('ØªÙ… Ø¥ÙŠÙ‚Ø§Ù Ù…Ø´Ø§Ø±ÙƒØ© Ø´Ø§Ø´ØªÙƒ Ù…Ø¹ Ø§Ù„Ù…Ø¹Ù…Ù„', 'info');
+      onToast?.('تم إيقاف مشاركة شاشتك مع المعمل', 'info');
       return;
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      onToast?.('Ø§Ù„Ù…ØªØµÙØ­ Ù„Ø§ ÙŠØ¯Ø¹Ù… Ø§Ù„ØªÙ‚Ø§Ø· Ø§Ù„Ø´Ø§Ø´Ø© ÙÙŠ Ù‡Ø°Ø§ Ø§Ù„ÙˆØ¶Ø¹ â€” Ø§ÙØªØ­ Ø¹Ø¨Ø± ØªØ·Ø¨ÙŠÙ‚ Ø³Ø·Ø­ Ø§Ù„Ù…ÙƒØªØ¨ Ø£Ùˆ Ø±Ø§Ø¨Ø· Ø¢Ù…Ù†', 'warning');
+      onToast?.('المتصفح لا يدعم التقاط الشاشة في هذا الوضع — افتح عبر تطبيق سطح المكتب أو رابط آمن', 'warning');
       return;
     }
     try {
@@ -952,21 +952,21 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       const initialFrame = captureFrame();
       wsConnRef.current?.send('trainer:screen_start', {
         sourceType: 'screen',
-        title: 'Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© (ÙÙŠØ¯ÙŠÙˆ Ø­ÙŠ)',
-        trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨',
+        title: 'شاشة المدرب المباشرة (فيديو حي)',
+        trainerName: 'المدرب',
         broadcastToAllLab: true
       });
       wsConnRef.current?.send('trainer:webrtc_announce', {
         active: true,
-        title: 'Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© (ÙÙŠØ¯ÙŠÙˆ Ø­ÙŠ)',
-        trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨'
+        title: 'شاشة المدرب المباشرة (فيديو حي)',
+        trainerName: 'المدرب'
       });
       fetch('/api/agent/broadcast/start', {
         method: 'POST',
         headers: getTrainerTokenHeaders(),
         body: JSON.stringify({
-          trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨',
-          title: 'Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© (ÙÙŠØ¯ÙŠÙˆ Ø­ÙŠ)',
+          trainerName: 'المدرب',
+          title: 'شاشة المدرب المباشرة (فيديو حي)',
           sourceType: 'screen',
           initialFrame,
           broadcastToAllLab: true
@@ -976,7 +976,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       devices
         .filter((d) => d.status !== 'revoked')
         .forEach((d) => {
-          sendSignedDeviceCommand(d.deviceId, 'broadcast_screen_start', { trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨' }, true);
+          sendSignedDeviceCommand(d.deviceId, 'broadcast_screen_start', { trainerName: 'المدرب' }, true);
         });
 
       let frameTick = 0;
@@ -996,10 +996,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
 
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         stopTrainerBroadcast();
-        onToast?.('ØªÙˆÙ‚ÙØª Ù…Ø´Ø§Ø±ÙƒØ© Ø´Ø§Ø´ØªÙƒ', 'info');
+        onToast?.('توقفت مشاركة شاشتك', 'info');
       });
 
-      onToast?.('Ø¨Ø¯Ø£ Ø¨Ø« Ø´Ø§Ø´ØªÙƒ ÙÙŠØ¯ÙŠÙˆ ÙØ§Ø¦Ù‚ Ø§Ù„Ø³Ù„Ø§Ø³Ø© (WebRTC + Ù…Ø¤Ø´Ø± Ø­ÙŠ) Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ø¢Ù†', 'success');
+      onToast?.('بدأ بث شاشتك فيديو فائق السلاسة (WebRTC + مؤشر حي) لجميع الطلاب الآن', 'success');
     } catch {
       // User cancelled picker
     }
@@ -1010,19 +1010,19 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
     if (scene === 'free') {
       setExamModeActive(false);
       if (!labIsOpen) await toggleAllFocusLock(false);
-      onToast?.('ÙˆØ¶Ø¹ Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ø­Ø± Ù…ÙØ¹Ù‘Ù„ â€” Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£Ø¬Ù‡Ø²Ø© Ù…ÙØªÙˆØ­Ø© Ù„Ù„Ø·Ù„Ø§Ø¨', 'success');
+      onToast?.('وضع التطبيق الحر مفعّل — جميع الأجهزة مفتوحة للطلاب', 'success');
     } else if (scene === 'explain') {
       setExamModeActive(false);
       if (labIsOpen) await toggleAllFocusLock(true);
-      onToast?.('ÙˆØ¶Ø¹ Ø§Ù„Ø´Ø±Ø­ â€” ØªÙ… Ù‚ÙÙ„ Ø§Ù„ØªØ´ØªÙŠØª Ù„ØªØ±ÙƒÙŠØ² Ø§Ù„Ø·Ù„Ø§Ø¨ Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø±Ø­', 'info');
+      onToast?.('وضع الشرح — تم قفل التشتيت لتركيز الطلاب على الشرح', 'info');
     } else if (scene === 'exam') {
       setExamModeActive(true);
       if (!labIsOpen) await toggleAllFocusLock(false);
-      onToast?.('ÙˆØ¶Ø¹ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù…ÙØ¹Ù‘Ù„ â€” Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ù…Ø±ÙƒÙ‘Ø²Ø© ØªØ¹Ù…Ù„ Ø§Ù„Ø¢Ù†', 'warning');
+      onToast?.('وضع الاختبار مفعّل — المتابعة المركّزة تعمل الآن', 'warning');
     } else if (scene === 'calm') {
       setExamModeActive(false);
       if (labIsOpen) await toggleAllFocusLock(true);
-      onToast?.('ÙˆØ¶Ø¹ Ø§Ù„Ù‡Ø¯ÙˆØ¡ â€” Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø´Ø§Ø´Ø§Øª Ù…Ù‚ÙÙ„Ø© Ø¨Ø±Ø³Ø§Ù„Ø© Ø§Ù†ØªØ¸Ø§Ø± Ù‡Ø§Ø¯Ø¦Ø©', 'info');
+      onToast?.('وضع الهدوء — جميع الشاشات مقفلة برسالة انتظار هادئة', 'info');
     }
   };
 
@@ -1033,7 +1033,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
     sendSignedDeviceCommand(
       seat.deviceId,
       autoEnableRemote ? 'remote_control_start' : 'request_screen_share',
-      { trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨', lanLiveView: true },
+      { trainerName: 'المدرب', lanLiveView: true },
       true
     );
     if (autoEnableRemote) {
@@ -1047,7 +1047,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           action: 'request_screen',
           studentCode: seat.studentCode,
           studentName: seat.studentName || seat.studentCode,
-          trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨',
+          trainerName: 'المدرب',
           branchId: activeBranchId || 'global'
         })
       }).catch(() => {});
@@ -1074,7 +1074,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       sendSignedDeviceCommand(
         nextSeat.deviceId,
         remoteActive ? 'remote_control_start' : 'request_screen_share',
-        { trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨', lanLiveView: true },
+        { trainerName: 'المدرب', lanLiveView: true },
         true
       );
     }
@@ -1099,16 +1099,16 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               headers: getTrainerTokenHeaders(),
               body: JSON.stringify({
                 type: lockAll ? 'focus_lock' : 'focus_unlock',
-                payload: { message: 'Ø§Ù†ØªØ¸Ø± ÙˆØªØ§Ø¨Ø¹ Ø§Ù„Ø´Ø±Ø­' }
+                payload: { message: 'انتظر وتابع الشرح' }
               })
             }).catch(() => {})
           )
       );
       setLabIsOpen(!lockAll);
-      onToast?.(lockAll ? 'ØªÙ… ØªÙØ¹ÙŠÙ„ Ù‚ÙÙ„ Ø§Ù„ØªØ±ÙƒÙŠØ² Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£Ø¬Ù‡Ø²Ø©' : 'ØªÙ… ÙÙƒ Ù‚ÙÙ„ Ø§Ù„ØªØ±ÙƒÙŠØ² Ø¹Ù† Ø§Ù„Ø¬Ù…ÙŠØ¹', 'success');
+      onToast?.(lockAll ? 'تم تفعيل قفل التركيز لجميع الأجهزة' : 'تم فك قفل التركيز عن الجميع', 'success');
       refreshHub();
     } catch {
-      onToast?.('ØªØ¹Ø°Ø± ØªØºÙŠÙŠØ± Ø­Ø§Ù„Ø© Ù‚ÙÙ„ Ø§Ù„ØªØ±ÙƒÙŠØ²', 'error');
+      onToast?.('تعذر تغيير حالة قفل التركيز', 'error');
     }
   };
 
@@ -1117,12 +1117,12 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       await fetch('/api/lab/ack-hand', {
         method: 'POST',
         headers: getTrainerTokenHeaders(),
-        body: JSON.stringify({ studentCode, studentName, reply: 'ØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ø·Ù„Ø¨Ùƒ ÙˆØ§Ù„Ù…Ø¯Ø±Ø¨ ÙÙŠ Ø·Ø±ÙŠÙ‚Ù‡ Ø¥Ù„ÙŠÙƒ ðŸ‘' })
+        body: JSON.stringify({ studentCode, studentName, reply: 'تم استلام طلبك والمدرب في طريقه إليك 👍' })
       });
-      onToast?.(`ØªÙ… Ø§Ù„Ø±Ø¯ Ø¹Ù„Ù‰ Ø·Ù„Ø¨ Ù…Ø³Ø§Ø¹Ø¯Ø© ${studentName || studentCode}`, 'success');
+      onToast?.(`تم الرد على طلب مساعدة ${studentName || studentCode}`, 'success');
       refreshHub();
     } catch {
-      onToast?.('ØªØ¹Ø°Ø± Ø¥ØºÙ„Ø§Ù‚ Ø·Ù„Ø¨ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©', 'error');
+      onToast?.('تعذر إغلاق طلب المساعدة', 'error');
     }
   };
 
@@ -1133,13 +1133,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       await fetch('/api/lab/push-url', {
         method: 'POST',
         headers: getTrainerTokenHeaders(),
-        body: JSON.stringify({ url: clean, title: 'Ø±Ø§Ø¨Ø· Ù…Ø±Ø³Ù„ Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨' })
+        body: JSON.stringify({ url: clean, title: 'رابط مرسل من المدرب' })
       });
       if (urlVal === undefined) setPushUrlInput('');
       else setViewerUrlInput('');
-      onToast?.('ØªÙ… ÙØªØ­ Ø§Ù„Ø±Ø§Ø¨Ø· Ù„Ø¯Ù‰ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…ØªØµÙ„Ø©', 'success');
+      onToast?.('تم فتح الرابط لدى أجهزة الطلاب المتصلة', 'success');
     } catch {
-      onToast?.('ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø±Ø§Ø¨Ø·', 'error');
+      onToast?.('تعذر إرسال الرابط', 'error');
     }
   };
 
@@ -1184,7 +1184,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
     if (!file) return;
     const maxBytes = 6 * 1024 * 1024;
     if (file.size > maxBytes) {
-      onToast?.('Ø­Ø¬Ù… Ø§Ù„Ù…Ù„Ù ÙŠØªØ¬Ø§ÙˆØ² 6 Ù…ÙŠØ¬Ø§Ø¨Ø§ÙŠØª Ù„Ù„Ø±ÙØ¹ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ø§Ù„Ø³Ø±ÙŠØ¹ â€” Ø§Ø³ØªØ®Ø¯Ù… Ø±Ø§Ø¨Ø·Ø§Ù‹ Ù…Ø¨Ø§Ø´Ø±Ø§Ù‹ Ù„Ù„Ù…Ù„ÙØ§Øª Ø§Ù„ÙƒØ¨ÙŠØ±Ø©', 'warning');
+      onToast?.('حجم الملف يتجاوز 6 ميجابايت للرفع المباشر السريع — استخدم رابطاً مباشراً للملفات الكبيرة', 'warning');
       return;
     }
     setFileBusy(true);
@@ -1194,7 +1194,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
         ? [targetDeviceId]
         : devices.filter((d) => d.status !== 'revoked').map((d) => d.deviceId);
       if (targets.length === 0) {
-        onToast?.('Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£Ø¬Ù‡Ø²Ø© Ù…Ø¹Ù…Ù„ Ù…Ø³Ø¬Ù„Ø© Ù„Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù…Ù„Ù', 'warning');
+        onToast?.('لا توجد أجهزة معمل مسجلة لإرسال الملف', 'warning');
         return;
       }
       await Promise.all(
@@ -1213,12 +1213,12 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
       );
       onToast?.(
         targetDeviceId
-          ? `ØªÙ… Ø¥Ø±Ø³Ø§Ù„ "${file.name}" Ø¥Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø² Ø¨Ù†Ø¬Ø§Ø­`
-          : `ØªÙ… ØªÙˆØ²ÙŠØ¹ "${file.name}" Ø¥Ù„Ù‰ ${targets.length} Ø¬Ù‡Ø§Ø² Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„`,
+          ? `تم إرسال "${file.name}" إلى الجهاز بنجاح`
+          : `تم توزيع "${file.name}" إلى ${targets.length} جهاز بالمعمل`,
         'success'
       );
     } catch {
-      onToast?.('ØªØ¹Ø°Ø± Ù‚Ø±Ø§Ø¡Ø© Ø£Ùˆ Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù…Ù„Ù', 'error');
+      onToast?.('تعذر قراءة أو إرسال الملف', 'error');
     } finally {
       setFileBusy(false);
     }
@@ -1227,24 +1227,24 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
   const handleCollectFile = async (deviceId: string) => {
     const cleanRel = collectPathInput.trim();
     if (!cleanRel) {
-      onToast?.('Ø§ÙƒØªØ¨ Ù…Ø³Ø§Ø± Ø§Ù„Ù…Ù„Ù Ø§Ù„Ù†Ø³Ø¨ÙŠ Ø¯Ø§Ø®Ù„ Ù…Ø¬Ù„Ø¯ Ø§Ù„Ø·Ø§Ù„Ø¨ (Ù…Ø«Ø§Ù„: Submissions/work.py)', 'warning');
+      onToast?.('اكتب مسار الملف النسبي داخل مجلد الطالب (مثال: Submissions/work.py)', 'warning');
       return;
     }
     await sendSignedDeviceCommand(deviceId, 'collect_file', { relativePath: cleanRel }, false);
-    onToast?.('ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨ Ø³Ø­Ø¨ Ø§Ù„Ù…Ù„Ù â€” Ø³ÙŠØ¨Ø¯Ø£ Ø§Ù„ØªÙ†Ø²ÙŠÙ„ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¹Ù†Ø¯ Ø§Ù„Ø§Ø³ØªØ¬Ø§Ø¨Ø©', 'info');
+    onToast?.('تم إرسال طلب سحب الملف — سيبدأ التنزيل تلقائياً عند الاستجابة', 'info');
   };
 
   const handleInstallPackage = async (targetDeviceId?: string) => {
     const cleanTarget = installerTarget.trim();
     if (!cleanTarget) {
-      onToast?.('Ø£Ø¯Ø®Ù„ Ù…Ø¹Ø±Ù‘Ù winget Ø£Ùˆ Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ø«Ø¨Ù‘Øª Ø§Ù„Ù…Ø¨Ø§Ø´Ø±', 'warning');
+      onToast?.('أدخل معرّف winget أو رابط المثبّت المباشر', 'warning');
       return;
     }
     const targets = targetDeviceId
       ? [targetDeviceId]
       : devices.filter((d) => d.status !== 'revoked').map((d) => d.deviceId);
     if (targets.length === 0) {
-      onToast?.('Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£Ø¬Ù‡Ø²Ø© Ù…Ø³ØªÙ‡Ø¯ÙØ©', 'warning');
+      onToast?.('لا توجد أجهزة مستهدفة', 'warning');
       return;
     }
     await Promise.all(
@@ -1259,8 +1259,8 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
     );
     onToast?.(
       targetDeviceId
-        ? `ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø£Ù…Ø± ØªØ«Ø¨ÙŠØª (${cleanTarget}) Ù„Ù„Ø¬Ù‡Ø§Ø²`
-        : `ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø£Ù…Ø± ØªØ«Ø¨ÙŠØª (${cleanTarget}) Ø¥Ù„Ù‰ ${targets.length} Ø¬Ù‡Ø§Ø²`,
+        ? `تم إرسال أمر تثبيت (${cleanTarget}) للجهاز`
+        : `تم إرسال أمر تثبيت (${cleanTarget}) إلى ${targets.length} جهاز`,
       'success'
     );
   };
@@ -1278,7 +1278,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
         sendSignedDeviceCommand(devId, action, { delaySec: 10 }, targets.length > 1)
       )
     );
-    onToast?.(`ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø£Ù…Ø± "${label}" Ø¥Ù„Ù‰ ${targets.length === 1 ? 'Ø§Ù„Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø­Ø¯Ø¯' : `${targets.length} Ø¬Ù‡Ø§Ø²`}`, 'success');
+    onToast?.(`تم إرسال أمر "${label}" إلى ${targets.length === 1 ? 'الجهاز المحدد' : `${targets.length} جهاز`}`, 'success');
   };
 
   const handleSendWol = async (deviceId: string, macAddress?: string) => {
@@ -1290,20 +1290,20 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
         body: JSON.stringify(macAddress ? { macAddress } : {})
       }).then((r) => r.json());
       if (res?.success) {
-        onToast?.(`ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø§Ø±Ø© Ø§Ù„ØªØ´ØºÙŠÙ„ Ø¹Ù† Ø¨ÙØ¹Ø¯ (Wake-on-LAN) Ø¥Ù„Ù‰ ${res.macAddress}`, 'success');
+        onToast?.(`تم إرسال إشارة التشغيل عن بُعد (Wake-on-LAN) إلى ${res.macAddress}`, 'success');
         setWolTarget(null);
       } else {
-        onToast?.(res?.error || 'ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Wake-on-LAN â€” ØªØ£ÙƒØ¯ Ù…Ù† Ø¹Ù†ÙˆØ§Ù† MAC', 'warning');
+        onToast?.(res?.error || 'تعذر إرسال Wake-on-LAN — تأكد من عنوان MAC', 'warning');
       }
     } catch {
-      onToast?.('ÙØ´Ù„ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù„ØªÙ†ÙÙŠØ° Wake-on-LAN', 'error');
+      onToast?.('فشل الاتصال بالخادم لتنفيذ Wake-on-LAN', 'error');
     }
   };
 
   const handleSendDirectMessage = async (deviceId: string) => {
     const msg = directMessageInput.trim();
     if (!msg) return;
-    await sendSignedDeviceCommand(deviceId, 'notify_student', { title: 'Ø±Ø³Ø§Ù„Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨', message: msg }, false);
+    await sendSignedDeviceCommand(deviceId, 'notify_student', { title: 'رسالة من المدرب', message: msg }, false);
     setDirectMessageInput('');
   };
 
@@ -1385,9 +1385,9 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               <Monitor className="w-5 h-5 text-emerald-300" />
             </div>
             <div>
-              <h2 className="text-sm sm:text-lg font-black">ØºØ±ÙØ© Ù‚ÙŠØ§Ø¯Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© â€” ØªØ­ÙƒÙ… ÙƒØ§Ù…Ù„</h2>
+              <h2 className="text-sm sm:text-lg font-black">غرفة قيادة المعمل المباشرة — تحكم كامل</h2>
               <p className="text-[11px] text-slate-300">
-                Ø£Ø¬Ù‡Ø²Ø©: {devices.length} Â· Ø·Ù„Ø§Ø¨ Ù…ØªØµÙ„ÙˆÙ†: {connectedStudents.length} Â· Ø·Ù„Ø¨Ø§Øª Ù…Ø³Ø§Ø¹Ø¯Ø©: {raisedHands.length}
+                أجهزة: {devices.length} · طلاب متصلون: {connectedStudents.length} · طلبات مساعدة: {raisedHands.length}
               </p>
             </div>
           </div>
@@ -1403,7 +1403,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               }`}
             >
               {isBroadcastingMyScreen ? <MonitorOff className="w-4 h-4" /> : <MonitorUp className="w-4 h-4" />}
-              <span>{isBroadcastingMyScreen ? 'Ø¥ÙŠÙ‚Ø§Ù Ù…Ø´Ø§Ø±ÙƒØ© Ø´Ø§Ø´ØªÙŠ' : 'Ù…Ø´Ø§Ø±ÙƒØ© Ø´Ø§Ø´ØªÙŠ Ù„Ù„Ù…Ø¹Ù…Ù„'}</span>
+              <span>{isBroadcastingMyScreen ? 'إيقاف مشاركة شاشتي' : 'مشاركة شاشتي للمعمل'}</span>
             </button>
 
             <button
@@ -1416,7 +1416,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               }`}
             >
               {!labIsOpen ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-              <span>{!labIsOpen ? 'ÙÙƒ Ù‚ÙÙ„ Ø§Ù„ØªØ±ÙƒÙŠØ²' : 'Ù‚ÙÙ„ Ø§Ù„ØªØ±ÙƒÙŠØ²'}</span>
+              <span>{!labIsOpen ? 'فك قفل التركيز' : 'قفل التركيز'}</span>
             </button>
 
             <button
@@ -1424,14 +1424,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               onClick={() => {
                 const next = !examModeActive;
                 setExamModeActive(next);
-                onToast?.(next ? 'ØªÙ… ØªÙØ¹ÙŠÙ„ ÙˆØ¶Ø¹ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù„Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ù…Ø±ÙƒÙ‘Ø²Ø©' : 'ØªÙ… Ø¥Ù†Ù‡Ø§Ø¡ ÙˆØ¶Ø¹ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', 'info');
+                onToast?.(next ? 'تم تفعيل وضع الاختبار للمتابعة المركّزة' : 'تم إنهاء وضع الاختبار', 'info');
               }}
               className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
                 examModeActive ? 'bg-rose-600 text-white' : 'bg-white/10 hover:bg-white/20 text-white'
               }`}
             >
               <ShieldAlert className="w-4 h-4" />
-              <span>{examModeActive ? 'Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù…ÙØ¹Ù‘Ù„' : 'ÙˆØ¶Ø¹ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±'}</span>
+              <span>{examModeActive ? 'الاختبار مفعّل' : 'وضع الاختبار'}</span>
             </button>
 
             <button
@@ -1440,10 +1440,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
                 showProDrawer === 'installer' ? 'bg-violet-600 text-white' : 'bg-white/10 hover:bg-white/20 text-white'
               }`}
-              title="ØªØ«Ø¨ÙŠØª Ø¨Ø±Ø§Ù…Ø¬ ØµØ§Ù…Øª Ø¹Ù† Ø¨ÙØ¹Ø¯"
+              title="تثبيت برامج صامت عن بُعد"
             >
               <Package className="w-4 h-4 text-violet-300" />
-              <span className="hidden sm:inline">ØªØ«Ø¨ÙŠØª</span>
+              <span className="hidden sm:inline">تثبيت</span>
             </button>
 
             <button
@@ -1452,10 +1452,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
                 showProDrawer === 'power' ? 'bg-rose-600 text-white' : 'bg-white/10 hover:bg-white/20 text-white'
               }`}
-              title="Ø¥Ø¯Ø§Ø±Ø© Ø·Ø§Ù‚Ø© Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„"
+              title="إدارة طاقة أجهزة المعمل"
             >
               <Power className="w-4 h-4 text-rose-300" />
-              <span className="hidden sm:inline">Ø§Ù„Ø·Ø§Ù‚Ø©</span>
+              <span className="hidden sm:inline">الطاقة</span>
             </button>
 
             <button
@@ -1464,11 +1464,11 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <BookOpen className="w-4 h-4 text-amber-300" />
-              <span className="hidden md:inline">Ø®Ø·Ø© Ø§Ù„Ø¯Ø±Ø³</span>
+              <span className="hidden md:inline">خطة الدرس</span>
             </button>
 
             {layoutMode === 'grid' && (
-              <div className="hidden md:flex items-center gap-1 px-2 py-1.5 rounded-xl bg-white/10 text-white" title="Ø­Ø¬Ù… Ù…ØµØºØ±Ø§Øª Ø§Ù„Ø´Ø§Ø´Ø§Øª">
+              <div className="hidden md:flex items-center gap-1 px-2 py-1.5 rounded-xl bg-white/10 text-white" title="حجم مصغرات الشاشات">
                 <ZoomIn className="w-3.5 h-3.5 text-slate-300" />
                 {(['sm', 'md', 'lg'] as const).map((z) => (
                   <button
@@ -1489,7 +1489,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               type="button"
               onClick={() => setLayoutMode((m) => (m === 'grid' ? 'rows' : 'grid'))}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              title="ØªØ¨Ø¯ÙŠÙ„ Ø¹Ø±Ø¶ Ø§Ù„Ø´Ø¨ÙƒØ© / Ø§Ù„ØµÙÙˆÙ"
+              title="تبديل عرض الشبكة / الصفوف"
             >
               {layoutMode === 'grid' ? <Rows3 className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
             </button>
@@ -1503,10 +1503,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
                   : 'bg-slate-800/80 border-slate-600 text-slate-300 hover:bg-slate-700'
               }`}
-              title="Ø§Ù„ØªØ­ÙƒÙ… Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ Ù„Ù„Ø£Ø¬Ù‡Ø²Ø©: Ù…ØªÙˆÙ‚Ù Ø§ÙØªØ±Ø§Ø¶ÙŠØ§Ù‹ Ù„Ø­Ù…Ø§ÙŠØ© ÙƒÙˆØªØ© Ø§Ù„Ø³Ø­Ø§Ø¨Ø© (0% Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ)ØŒ ÙˆØ§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø­Ù„ÙŠ ÙŠØ¹Ù…Ù„ Ù…Ø¨Ø§Ø´Ø±Ø© Ø¯Ø§Ø¦Ù…Ø§Ù‹"
+              title="التحكم السحابي للأجهزة: متوقف افتراضياً لحماية كوتة السحابة (0% استهلاك)، والمعمل المحلي يعمل مباشرة دائماً"
             >
               {cloudRemoteEnabled ? <Cloud className="w-4 h-4 text-emerald-300" /> : <CloudOff className="w-4 h-4 text-slate-400" />}
-              <span className="hidden xl:inline">{cloudRemoteEnabled ? 'ØªØ­ÙƒÙ… Ø³Ø­Ø§Ø¨ÙŠ: Ù…ÙØ¹Ù‘Ù„' : 'Ø³Ø­Ø§Ø¨ÙŠ: Ù…ØªÙˆÙ‚Ù (0% ÙƒÙˆØªØ©)'}</span>
+              <span className="hidden xl:inline">{cloudRemoteEnabled ? 'تحكم سحابي: مفعّل' : 'سحابي: متوقف (0% كوتة)'}</span>
             </button>
 
             <button
@@ -1514,7 +1514,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               onClick={() => refreshHub(true)}
               disabled={loading}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              title="ØªØ­Ø¯ÙŠØ«"
+              title="تحديث"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -1524,7 +1524,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               data-modal-fs-toggle="true"
               onClick={() => setIsFullscreen((f) => !f)}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              title={isFullscreen ? 'ØªØµØºÙŠØ±' : 'Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©'}
+              title={isFullscreen ? 'تصغير' : 'ملء الشاشة'}
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
@@ -1536,7 +1536,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClose();
               }}
               className="p-2 rounded-xl bg-white/10 hover:bg-rose-600 text-white cursor-pointer"
-              aria-label="Ø¥ØºÙ„Ø§Ù‚"
+              aria-label="إغلاق"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1546,12 +1546,12 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
         {/* Classroom Scene Presets + Live Attention Pulse Bar */}
         <div className="px-4 sm:px-5 py-2 bg-slate-100/90 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 ml-1">Ù…Ø´Ù‡Ø¯ Ø§Ù„Ø­ØµØ©:</span>
+            <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 ml-1">مشهد الحصة:</span>
             {([
-              { id: 'free', label: 'Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ø­Ø±', icon: Play },
-              { id: 'explain', label: 'ÙˆØ¶Ø¹ Ø§Ù„Ø´Ø±Ø­', icon: Focus },
-              { id: 'exam', label: 'ÙˆØ¶Ø¹ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', icon: ShieldAlert },
-              { id: 'calm', label: 'ÙˆØ¶Ø¹ Ø§Ù„Ù‡Ø¯ÙˆØ¡', icon: Moon }
+              { id: 'free', label: 'التطبيق الحر', icon: Play },
+              { id: 'explain', label: 'وضع الشرح', icon: Focus },
+              { id: 'exam', label: 'وضع الاختبار', icon: ShieldAlert },
+              { id: 'calm', label: 'وضع الهدوء', icon: Moon }
             ] as const).map((sc) => {
               const Icon = sc.icon;
               const isAct = activeScene === sc.id;
@@ -1584,10 +1584,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200 border border-rose-300'
                   : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-rose-400'
               }`}
-              title="Ø®Ø±ÙŠØ·Ø© Ø§Ù„Ø§Ø±ØªØ¨Ø§Ùƒ Ø§Ù„Ù„Ø­Ø¸ÙŠØ© (Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ø°ÙŠÙ† Ø¶ØºØ·ÙˆØ§: Ù…Ø´ ÙØ§Ù‡Ù… Ø§Ù„Ù†Ù‚Ø·Ø© Ø¯ÙŠ)"
+              title="خريطة الارتباك اللحظية (الطلاب الذين ضغطوا: مش فاهم النقطة دي)"
             >
               <Flame className="w-3.5 h-3.5" />
-              <span>Ø®Ø±ÙŠØ·Ø© Ø§Ù„Ø§Ø±ØªØ¨Ø§Ùƒ</span>
+              <span>خريطة الارتباك</span>
               <span className="px-1.5 rounded bg-black/15 text-[10px] tabular-nums">{confusionState.count}</span>
             </button>
 
@@ -1599,10 +1599,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-indigo-400'
               }`}
-              title="Ø§Ù„ØªÙ‚Ø³ÙŠÙ… Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ Ù„Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø§Ù„Ø°ÙƒÙŠØ©"
+              title="التقسيم التلقائي للمجموعات الذكية"
             >
               <Users className="w-3.5 h-3.5" />
-              <span>Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø°ÙƒÙŠØ©</span>
+              <span>مجموعات ذكية</span>
             </button>
 
             <button
@@ -1616,18 +1616,18 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-400'
               }`}
-              title="Ù„Ù‚Ø·Ø© Ø§Ù„Ø¥Ù†Ø¬Ø§Ø² Ø§Ù„Ø¬Ù…Ø§Ø¹ÙŠØ© Ø¨Ø¶ØºØ·Ø© Ø²Ø±"
+              title="لقطة الإنجاز الجماعية بضغطة زر"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span>Ù„Ù‚Ø·Ø© Ø§Ù„Ù…Ø¹Ù…Ù„</span>
+              <span>لقطة المعمل</span>
             </button>
 
             <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
-            <span>Ù…ØªØµÙ„: <strong className="text-emerald-600 dark:text-emerald-400">{Object.values(agentWsOnlineMap).filter(Boolean).length}</strong></span>
-            <span>Â·</span>
-            <span>Ø·Ù„Ø§Ø¨: <strong className="text-indigo-600 dark:text-indigo-400">{connectedStudents.length}</strong></span>
-            <span>Â·</span>
-            <span>Ø±ÙØ¹ ÙŠØ¯: <strong className={raisedHands.length > 0 ? 'text-amber-600 dark:text-amber-400' : ''}>{raisedHands.length}</strong></span>
+            <span>متصل: <strong className="text-emerald-600 dark:text-emerald-400">{Object.values(agentWsOnlineMap).filter(Boolean).length}</strong></span>
+            <span>·</span>
+            <span>طلاب: <strong className="text-indigo-600 dark:text-indigo-400">{connectedStudents.length}</strong></span>
+            <span>·</span>
+            <span>رفع يد: <strong className={raisedHands.length > 0 ? 'text-amber-600 dark:text-amber-400' : ''}>{raisedHands.length}</strong></span>
           </div>
         </div>
 
@@ -1636,7 +1636,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           <div className="px-5 py-2 bg-gradient-to-l from-amber-500 via-orange-500 to-amber-500 text-slate-950 text-xs font-black flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2">
               <Tv className="w-4 h-4 animate-pulse" />
-              <span>Ø´Ø§Ø´Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ù…Ø¨Ø¯Ø¹ Â«{spotlightStudent.studentName}Â» ({spotlightStudent.studentCode}) ØªÙØ¨Ø« Ø§Ù„Ø¢Ù† Ù…Ø¨Ø§Ø´Ø±Ø© Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§Øª ÙƒÙ„ Ø§Ù„ÙØµÙ„!</span>
+              <span>شاشة الطالب المبدع «{spotlightStudent.studentName}» ({spotlightStudent.studentCode}) تُبث الآن مباشرة على شاشات كل الفصل!</span>
             </div>
             <button
               type="button"
@@ -1646,7 +1646,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               }}
               className="px-3 py-1 rounded-lg bg-slate-950 text-white hover:bg-slate-800 text-[11px] font-black cursor-pointer"
             >
-              Ø¥Ù†Ù‡Ø§Ø¡ Ø¹Ø±Ø¶ Ø´Ø§Ø´Ø© Ø§Ù„Ø·Ø§Ù„Ø¨
+              إنهاء عرض شاشة الطالب
             </button>
           </div>
         )}
@@ -1656,7 +1656,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           <div className="px-5 py-2 bg-emerald-600 text-white text-xs font-black flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2">
               <Mic className="w-4 h-4 animate-pulse" />
-              <span>Ù‡Ù…Ø³ ØµÙˆØªÙŠ ÙØ±Ø¯ÙŠ Ù†Ø´Ø· Ù…Ø¹ Ø§Ù„Ø·Ø§Ù„Ø¨ Â«{whisperTarget.studentName}Â» ({whisperTarget.studentCode}) ÙÙ‚Ø· â€” Ø¨Ø§Ù‚ÙŠ Ø§Ù„Ù…Ø¹Ù…Ù„ Ù„Ø§ ÙŠØ³Ù…Ø¹Ùƒ</span>
+              <span>همس صوتي فردي نشط مع الطالب «{whisperTarget.studentName}» ({whisperTarget.studentCode}) فقط — باقي المعمل لا يسمعك</span>
             </div>
             <button
               type="button"
@@ -1664,7 +1664,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
             >
               <MicOff className="w-3.5 h-3.5" />
-              <span>Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ù‡Ù…Ø³</span>
+              <span>إنهاء الهمس</span>
             </button>
           </div>
         )}
@@ -1674,7 +1674,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           <div className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
             <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold">
               <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>ÙˆØ¶Ø¹ Ø­Ù…Ø§ÙŠØ© Ø§Ù„ÙƒÙˆØªØ© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ© Ù…ÙØ¹Ù‘Ù„ (0% Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ): Ø§Ù„ØªØ­Ø¯ÙŠØ« Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ Ù„Ù„Ø£Ø¬Ù‡Ø²Ø© Ù…ØªÙˆÙ‚Ù Ø¹Ù„Ù‰ Ø§Ù„Ø³Ø­Ø§Ø¨Ø©. Ù„ØªØ´ØºÙŠÙ„ Ø§Ù„ØªØ­ÙƒÙ… Ø¹Ù† Ø¨ÙØ¹Ø¯ Ù…Ù† Ø§Ù„Ø³Ø­Ø§Ø¨Ø© ÙØ¹Ù‘Ù„ Ø§Ù„Ø²Ø± Ø¹Ù†Ø¯ Ø§Ù„Ø­Ø§Ø¬Ø© ÙÙ‚Ø·.</span>
+              <span>وضع حماية الكوتة السحابية مفعّل (0% استهلاك): التحديث التلقائي للأجهزة متوقف على السحابة. لتشغيل التحكم عن بُعد من السحابة فعّل الزر عند الحاجة فقط.</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -1682,14 +1682,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClick={() => refreshHub(true)}
                 className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-black cursor-pointer"
               >
-                ØªØ­Ø¯ÙŠØ« Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø©
+                تحديث مرة واحدة
               </button>
               <button
                 type="button"
                 onClick={handleToggleCloudRemote}
                 className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
               >
-                ØªÙØ¹ÙŠÙ„ Ø§Ù„ØªØ­ÙƒÙ… Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ
+                تفعيل التحكم السحابي
               </button>
             </div>
           </div>
@@ -1701,15 +1701,15 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
             <div className="px-5 py-2 bg-sky-600/95 text-white text-xs font-black flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Radio className="w-4 h-4 text-white" />
-                <span>Ø¨Ø« ÙÙŠØ¯ÙŠÙˆ Ø­ÙŠ (WebRTC HD) Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨</span>
-                <span className="text-[11px] font-bold text-sky-100">Â· Ù…Ø´Ø§Ù‡Ø¯Ø§Øª ÙÙŠØ¯ÙŠÙˆ Ù…Ø¨Ø§Ø´Ø±Ø©: {webrtcPeerCount}</span>
+                <span>بث فيديو حي (WebRTC HD) لجميع الطلاب</span>
+                <span className="text-[11px] font-bold text-sky-100">· مشاهدات فيديو مباشرة: {webrtcPeerCount}</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-sky-100 ml-1">Ù…Ø¤Ø´Ø± Ø§Ù„Ø´Ø±Ø­:</span>
+                <span className="text-[11px] text-sky-100 ml-1">مؤشر الشرح:</span>
                 {([
-                  { id: 'cursor', label: 'Ù…Ø§ÙˆØ³ Ø­ÙŠ' },
-                  { id: 'laser', label: 'Ù„ÙŠØ²Ø± Ø£Ø­Ù…Ø±' },
-                  { id: 'spotlight', label: 'Ø³Ø¨ÙˆØª Ù„Ø§ÙŠØª' }
+                  { id: 'cursor', label: 'ماوس حي' },
+                  { id: 'laser', label: 'ليزر أحمر' },
+                  { id: 'spotlight', label: 'سبوت لايت' }
                 ] as const).map((pm) => (
                   <button
                     key={pm.id}
@@ -1727,14 +1727,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   onClick={() => setShowBroadcastMonitor((v) => !v)}
                   className="px-2.5 py-0.5 rounded-md bg-slate-950/35 hover:bg-slate-950/55 text-white text-[11px] cursor-pointer"
                 >
-                  {showBroadcastMonitor ? 'Ø¥Ø®ÙØ§Ø¡ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©' : 'Ø¥Ø¸Ù‡Ø§Ø± Ù„ÙˆØ­Ø© Ø§Ù„Ø¥Ø´Ø§Ø±Ø©'}
+                  {showBroadcastMonitor ? 'إخفاء المعاينة' : 'إظهار لوحة الإشارة'}
                 </button>
                 <button
                   type="button"
                   onClick={stopTrainerBroadcast}
                   className="px-3 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] cursor-pointer"
                 >
-                  Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ø¨Ø«
+                  إيقاف البث
                 </button>
               </div>
             </div>
@@ -1744,7 +1744,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   onMouseMove={(e) => emitBroadcastPointer(e, false)}
                   onMouseDown={(e) => emitBroadcastPointer(e, true)}
                   className="relative w-full max-w-md aspect-video rounded-xl overflow-hidden border border-sky-500/40 bg-black cursor-crosshair select-none shadow-lg"
-                  title="Ø­Ø±Ù‘Ùƒ Ø§Ù„Ù…Ø§ÙˆØ³ Ø£Ùˆ Ø§Ø¶ØºØ· Ù‡Ù†Ø§ Ù„Ø¥Ø¸Ù‡Ø§Ø± Ù…Ø¤Ø´Ø± Ø§Ù„Ù„ÙŠØ²Ø±/Ø§Ù„Ù…Ø§ÙˆØ³ ÙˆØ§Ù„Ù†Ø¨Ø¶Ø§Øª Ø§Ù„Ø­ÙŠØ© Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§Øª Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨"
+                  title="حرّك الماوس أو اضغط هنا لإظهار مؤشر الليزر/الماوس والنبضات الحية على شاشات جميع الطلاب"
                 >
                   <video
                     ref={broadcastPreviewVideoRef}
@@ -1755,7 +1755,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   />
                   <div className="absolute bottom-1.5 right-2 px-2 py-0.5 rounded bg-slate-950/75 text-[10px] font-bold text-sky-200 flex items-center gap-1 pointer-events-none">
                     <Crosshair className="w-3 h-3 text-rose-400" />
-                    <span>Ø­Ø±Ù‘Ùƒ Ø§Ù„Ù…Ø§ÙˆØ³ Ø£Ùˆ Ø§Ù†Ù‚Ø± Ù‡Ù†Ø§ Ù„ÙŠØ¸Ù‡Ø± Ù…Ø¤Ø´Ø±Ùƒ ÙÙˆØ±Ø§Ù‹ Ø¹Ù†Ø¯ ÙƒÙ„ Ø§Ù„Ø·Ù„Ø§Ø¨</span>
+                    <span>حرّك الماوس أو انقر هنا ليظهر مؤشرك فوراً عند كل الطلاب</span>
                   </div>
                 </div>
               </div>
@@ -1800,7 +1800,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               <input
                 value={pushUrlInput}
                 onChange={(e) => setPushUrlInput(e.target.value)}
-                placeholder="Ø±Ø§Ø¨Ø· Ù„ÙØªØ­Ù‡ Ø¹Ù„Ù‰ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨..."
+                placeholder="رابط لفتحه على أجهزة الطلاب..."
                 dir="ltr"
                 className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
               />
@@ -1809,7 +1809,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClick={() => handlePushUrlToRoom()}
                 className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black cursor-pointer"
               >
-                ÙØªØ­ Ù„Ù„ÙƒÙ„
+                فتح للكل
               </button>
             </div>
 
@@ -1818,7 +1818,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               <input
                 value={distributeFileUrl}
                 onChange={(e) => setDistributeFileUrl(e.target.value)}
-                placeholder="Ø±Ø§Ø¨Ø· Ù…Ù„Ù Ø£Ùˆ Ø§Ø±ÙØ¹ Ù…Ù† Ø¬Ù‡Ø§Ø²Ùƒ..."
+                placeholder="رابط ملف أو ارفع من جهازك..."
                 dir="ltr"
                 className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
               />
@@ -1837,17 +1837,17 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 disabled={fileBusy}
                 onClick={() => pushFileInputRef.current?.click()}
                 className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
-                title="Ø±ÙØ¹ Ù…Ù„Ù Ø­Ù‚ÙŠÙ‚ÙŠ Ù…Ù† Ø¬Ù‡Ø§Ø²Ùƒ ÙˆØªÙˆØ²ÙŠØ¹Ù‡ Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£Ø¬Ù‡Ø²Ø©"
+                title="رفع ملف حقيقي من جهازك وتوزيعه لجميع الأجهزة"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>Ù…Ù„Ù</span>
+                <span>ملف</span>
               </button>
               <button
                 type="button"
                 onClick={handleDistributeFile}
                 className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shrink-0"
               >
-                ØªÙˆØ²ÙŠØ¹
+                توزيع
               </button>
             </div>
 
@@ -1867,7 +1867,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClick={() => handleLaunchApp()}
                 className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shrink-0"
               >
-                ØªØ´ØºÙŠÙ„ Ù„Ù„ÙƒÙ„
+                تشغيل للكل
               </button>
             </div>
           </div>
@@ -1878,7 +1878,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-black text-violet-900 dark:text-violet-200 flex items-center gap-1.5">
                   <Package className="w-4 h-4 text-violet-600" />
-                  <span>ØªØ«Ø¨ÙŠØª Ø¨Ø±Ù†Ø§Ù…Ø¬ ØµØ§Ù…Øª Ø¹Ù„Ù‰ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ (winget Ø£Ùˆ Ø±Ø§Ø¨Ø· .exe/.msi)</span>
+                  <span>تثبيت برنامج صامت على أجهزة المعمل (winget أو رابط .exe/.msi)</span>
                 </div>
                 <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-0.5 rounded-lg border border-violet-200 dark:border-slate-700">
                   <button
@@ -1897,7 +1897,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                       installerMode === 'url' ? 'bg-violet-600 text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    Ø±Ø§Ø¨Ø· Ù…Ø¨Ø§Ø´Ø±
+                    رابط مباشر
                   </button>
                 </div>
               </div>
@@ -1932,7 +1932,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   onClick={() => handleInstallPackage()}
                   className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black cursor-pointer shrink-0"
                 >
-                  ØªØ«Ø¨ÙŠØª Ù„Ù„ÙƒÙ„
+                  تثبيت للكل
                 </button>
               </div>
             </div>
@@ -1943,7 +1943,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
             <div className="p-3.5 rounded-2xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-800/60 flex flex-wrap items-center justify-between gap-2.5">
               <div className="text-xs font-black text-rose-900 dark:text-rose-200 flex items-center gap-1.5">
                 <Power className="w-4 h-4 text-rose-600" />
-                <span>Ø£ÙˆØ§Ù…Ø± Ø§Ù„Ø·Ø§Ù‚Ø© Ø§Ù„Ø¬Ù…Ø§Ø¹ÙŠØ© Ù„Ø¬Ù…ÙŠØ¹ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø³Ø¬Ù‘Ù„Ø©:</span>
+                <span>أوامر الطاقة الجماعية لجميع أجهزة المعمل المسجّلة:</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1956,37 +1956,37 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5" />
-                  <span>ØªØ´ØºÙŠÙ„ Ø§Ù„ÙƒÙ„ (WOL)</span>
+                  <span>تشغيل الكل (WOL)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    setPowerConfirm({ action: 'sleep_pc', label: 'ÙˆØ¶Ø¹ Ø§Ù„Ø³ÙƒÙˆÙ†', deviceLabel: 'Ø¬Ù…ÙŠØ¹ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„' })
+                    setPowerConfirm({ action: 'sleep_pc', label: 'وضع السكون', deviceLabel: 'جميع أجهزة المعمل' })
                   }
                   className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Moon className="w-3.5 h-3.5" />
-                  <span>Ø³ÙƒÙˆÙ† Ø§Ù„ÙƒÙ„</span>
+                  <span>سكون الكل</span>
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    setPowerConfirm({ action: 'restart_pc', label: 'Ø¥Ø¹Ø§Ø¯Ø© ØªØ´ØºÙŠÙ„', deviceLabel: 'Ø¬Ù…ÙŠØ¹ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„' })
+                    setPowerConfirm({ action: 'restart_pc', label: 'إعادة تشغيل', deviceLabel: 'جميع أجهزة المعمل' })
                   }
                   className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Ø¥Ø¹Ø§Ø¯Ø© ØªØ´ØºÙŠÙ„ Ø§Ù„ÙƒÙ„</span>
+                  <span>إعادة تشغيل الكل</span>
                 </button>
                 <button
                   type="button"
                   onClick={() =>
-                    setPowerConfirm({ action: 'shutdown_pc', label: 'Ø¥ÙŠÙ‚Ø§Ù ØªØ´ØºÙŠÙ„', deviceLabel: 'Ø¬Ù…ÙŠØ¹ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„' })
+                    setPowerConfirm({ action: 'shutdown_pc', label: 'إيقاف تشغيل', deviceLabel: 'جميع أجهزة المعمل' })
                   }
                   className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Power className="w-3.5 h-3.5" />
-                  <span>Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„ÙƒÙ„</span>
+                  <span>إيقاف الكل</span>
                 </button>
               </div>
             </div>
@@ -1994,7 +1994,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
 
           {showLessonDrawer && (
             <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2">
-              <div className="text-xs font-black text-amber-900 dark:text-amber-200">Ù…ÙÙƒØ±Ø© ÙˆØ®Ø·Ø© Ø§Ù„Ø­ØµØ© Ø§Ù„Ø³Ø±ÙŠØ¹Ø© Ù„Ù„Ù…Ø¯Ø±Ø¨:</div>
+              <div className="text-xs font-black text-amber-900 dark:text-amber-200">مفكرة وخطة الحصة السريعة للمدرب:</div>
               <textarea
                 rows={3}
                 value={lessonNote}
@@ -2002,7 +2002,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   setLessonNote(e.target.value);
                   try { localStorage.setItem('nagah_teacher_lesson_note', e.target.value); } catch {}
                 }}
-                placeholder="Ø§ÙƒØªØ¨ Ø®Ø·ÙˆØ§Øª Ø§Ù„Ø¯Ø±Ø³ ÙˆØ§Ù„ØªÙ…Ø§Ø±ÙŠÙ† Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ÙŠØ© Ø§Ù„Ù…Ø·Ù„ÙˆØ¨ Ù…ØªØ§Ø¨Ø¹ØªÙ‡Ø§ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„..."
+                placeholder="اكتب خطوات الدرس والتمارين التطبيقية المطلوب متابعتها بالمعمل..."
                 className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-slate-700 text-xs"
               />
             </div>
@@ -2012,7 +2012,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
             <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 space-y-2">
               <div className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                 <Hand className="w-4 h-4 text-amber-600" />
-                <span>Ø·Ø§Ø¨ÙˆØ± Ø·Ù„Ø¨Ø§Øª Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø© Ø§Ù„Ù†Ø´Ø· ({raisedHands.length}):</span>
+                <span>طابور طلبات المساعدة النشط ({raisedHands.length}):</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {raisedHands.map((h) => (
@@ -2027,7 +2027,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                       onClick={() => handleAckHand(h.studentCode, h.studentName)}
                       className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer"
                     >
-                      Ø§Ø³ØªÙ„Ø§Ù… âœ“
+                      استلام ✓
                     </button>
                   </div>
                 ))}
@@ -2039,8 +2039,8 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
           {mergedSeats.length === 0 ? (
             <div className="p-10 text-center rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 space-y-2">
               <Monitor className="w-10 h-10 mx-auto text-slate-400" />
-              <p className="font-black text-slate-700 dark:text-slate-300">Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…Ø­Ø·Ø§Øª Ù…Ø¹Ù…Ù„ Ù…ØªØµÙ„Ø© Ø­Ø§Ù„ÙŠØ§Ù‹</p>
-              <p>Ø¨Ù…Ø¬Ø±Ø¯ ØªØ´ØºÙŠÙ„ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ Ø£Ùˆ Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø¹Ù„Ù‰ /lab Ø³ØªØ¸Ù‡Ø± Ø´Ø§Ø´Ø§ØªÙ‡Ù… Ù‡Ù†Ø§ Ù…Ø¨Ø§Ø´Ø±Ø©.</p>
+              <p className="font-black text-slate-700 dark:text-slate-300">لا توجد محطات معمل متصلة حالياً</p>
+              <p>بمجرد تشغيل أجهزة الطلاب أو دخول الطلاب على /lab ستظهر شاشاتهم هنا مباشرة.</p>
             </div>
           ) : (
             <div
@@ -2106,7 +2106,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                         <div className="min-w-0">
                           <div className="text-xs font-black text-slate-900 dark:text-white truncate">{seat.machineName}</div>
                           <div className="text-[10px] text-slate-500 truncate">
-                            {seat.labName || 'Ø§Ù„Ù…Ø¹Ù…Ù„'} Â· {seat.agentVersion || '1.5.0'}
+                            {seat.labName || 'المعمل'} · {seat.agentVersion || '1.5.0'}
                           </div>
                         </div>
                       </div>
@@ -2117,12 +2117,12 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                           }`}
                         >
                           {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                          <span>{isOnline ? 'Ù…ØªØµÙ„' : 'Ø£ÙˆÙÙ„Ø§ÙŠÙ†'}</span>
+                          <span>{isOnline ? 'متصل' : 'أوفلاين'}</span>
                         </span>
                         {isWsRealtime && (
                           <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[9px] font-black flex items-center gap-0.5">
                             <Zap className="w-2.5 h-2.5" />
-                            <span>Ù…Ø¨Ø§Ø´Ø±</span>
+                            <span>مباشر</span>
                           </span>
                         )}
                       </div>
@@ -2135,13 +2135,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                       ) : (
                         <div className="text-center text-slate-500 text-[10px] p-2">
                           <Monitor className="w-5 h-5 mx-auto mb-1 opacity-50" />
-                          <span>{isOnline ? 'Ø§Ø¶ØºØ· Ù„ÙØªØ­ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ ÙˆØ§Ù„ØªØ­ÙƒÙ…' : 'Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± Ù…ØªØµÙ„'}</span>
+                          <span>{isOnline ? 'اضغط لفتح الفيديو والتحكم' : 'الجهاز غير متصل'}</span>
                         </div>
                       )}
                       {hasHand && (
                         <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black shadow flex items-center gap-1 animate-bounce">
                           <Hand className="w-3 h-3" />
-                          Ù…Ø³Ø§Ø¹Ø¯Ø©
+                          مساعدة
                         </span>
                       )}
                       <div className="absolute inset-0 bg-slate-950/65 opacity-0 group-hover:opacity-100 transition-opacity flex flex-wrap items-center justify-center gap-1.5 p-2">
@@ -2154,7 +2154,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                           className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black flex items-center gap-1 cursor-pointer"
                         >
                           <Eye className="w-3 h-3" />
-                          <span>Ø¹Ø±Ø¶</span>
+                          <span>عرض</span>
                         </button>
                         <button
                           type="button"
@@ -2165,7 +2165,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                           className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black flex items-center gap-1 cursor-pointer"
                         >
                           <MousePointer2 className="w-3 h-3" />
-                          <span>ØªØ­ÙƒÙ…</span>
+                          <span>تحكم</span>
                         </button>
                         {seat.studentCode && (
                           <>
@@ -2180,10 +2180,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                                   ? 'bg-amber-400 text-slate-950'
                                   : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                               }`}
-                              title="Ø¹Ø±Ø¶ Ø´Ø§Ø´Ø© Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ù…Ø¨Ø¯Ø¹ Ù„Ù„ÙØµÙ„ ÙƒÙ„Ù‡"
+                              title="عرض شاشة هذا الطالب المبدع للفصل كله"
                             >
                               <Tv className="w-3 h-3" />
-                              <span>Ø¨Ø« Ù„Ù„ÙØµÙ„</span>
+                              <span>بث للفصل</span>
                             </button>
                             <button
                               type="button"
@@ -2196,10 +2196,10 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                                   ? 'bg-rose-600 text-white'
                                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                               }`}
-                              title="Ù‡Ù…Ø³ ØµÙˆØªÙŠ ÙØ±Ø¯ÙŠ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙÙ‚Ø·"
+                              title="همس صوتي فردي لهذا الطالب فقط"
                             >
                               <Mic className="w-3 h-3" />
-                              <span>{whisperTarget?.studentCode === String(seat.studentCode).toUpperCase() ? 'Ø¥ÙŠÙ‚Ø§Ù' : 'Ù‡Ù…Ø³'}</span>
+                              <span>{whisperTarget?.studentCode === String(seat.studentCode).toUpperCase() ? 'إيقاف' : 'همس'}</span>
                             </button>
                           </>
                         )}
@@ -2208,7 +2208,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
 
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <div className="font-bold text-slate-800 dark:text-slate-200 truncate">
-                        {seat.studentName ? `${seat.studentName} (${seat.studentCode})` : 'Ø¨Ø¯ÙˆÙ† Ø·Ø§Ù„Ø¨ Ù…Ø³Ø¬Ù„'}
+                        {seat.studentName ? `${seat.studentName} (${seat.studentCode})` : 'بدون طالب مسجل'}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {!isOnline && !seat.isWebOnly && (
@@ -2223,14 +2223,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                               }
                             }}
                             className="px-1.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-black flex items-center gap-0.5 cursor-pointer"
-                            title="ØªØ´ØºÙŠÙ„ Ø§Ù„Ø¬Ù‡Ø§Ø² Ø¹Ù† Ø¨ÙØ¹Ø¯ (Wake-on-LAN)"
+                            title="تشغيل الجهاز عن بُعد (Wake-on-LAN)"
                           >
                             <Zap className="w-2.5 h-2.5" />
-                            <span>ØªØ´ØºÙŠÙ„</span>
+                            <span>تشغيل</span>
                           </button>
                         )}
                         <span className="font-mono text-[10px] text-slate-500">
-                          {typeof seat.latencyMs === 'number' ? `${seat.latencyMs}ms` : 'â€”'}
+                          {typeof seat.latencyMs === 'number' ? `${seat.latencyMs}ms` : '—'}
                         </span>
                       </div>
                     </div>
@@ -2245,14 +2245,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
               <div className="text-xs font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                <span>Ø£Ø­Ø¯Ø« ØªØ³Ù„ÙŠÙ…Ø§Øª Ø§Ù„Ø·Ù„Ø§Ø¨ ({submissions.length})</span>
+                <span>أحدث تسليمات الطلاب ({submissions.length})</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 {submissions.slice(0, 6).map((s) => (
                   <div key={s.id} className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-black truncate">{s.fileName}</div>
-                      <div className="text-[10px] text-slate-500 truncate">{s.studentName || s.studentCode} Â· {s.transferOrigin}</div>
+                      <div className="text-[10px] text-slate-500 truncate">{s.studentName || s.studentCode} · {s.transferOrigin}</div>
                     </div>
                     {s.fileUrl && (
                       <a href={s.fileUrl} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 shrink-0">
@@ -2281,7 +2281,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClick={() => stepSeat(-1)}
                 disabled={mergedSeats.length <= 1}
                 className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
-                title="Ø§Ù„Ø¬Ù‡Ø§Ø² Ø§Ù„Ø³Ø§Ø¨Ù‚"
+                title="الجهاز السابق"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -2290,23 +2290,23 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClick={() => stepSeat(1)}
                 disabled={mergedSeats.length <= 1}
                 className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
-                title="Ø§Ù„Ø¬Ù‡Ø§Ø² Ø§Ù„ØªØ§Ù„ÙŠ"
+                title="الجهاز التالي"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <div className="min-w-0 pr-1">
                 <div className="text-xs sm:text-sm font-black truncate">
                   {selectedSeat.machineName}
-                  {selectedSeat.studentName ? ` â€” ${selectedSeat.studentName} (${selectedSeat.studentCode})` : ''}
+                  {selectedSeat.studentName ? ` — ${selectedSeat.studentName} (${selectedSeat.studentCode})` : ''}
                 </div>
                 <div className="text-[10px] text-emerald-400 font-bold flex items-center gap-2">
                   <span>
-                    {remoteActive ? 'ØªØ­ÙƒÙ… ÙƒØ§Ù…Ù„ Ø¨Ø§Ù„Ù…Ø§ÙˆØ³ ÙˆØ§Ù„Ø¹Ø¬Ù„Ø© ÙˆØ§Ù„ÙƒÙŠØ¨ÙˆØ±Ø¯ Ù…Ø¨Ø§Ø´Ø±' : 'ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø´Ø§Ù‡Ø¯Ø© Ø§Ù„Ø­ÙŠØ© (Ø§Ø¶ØºØ· ØªØ­ÙƒÙ… ÙƒØ§Ù…Ù„ Ù„Ù„ØªÙØ§Ø¹Ù„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±)'}
+                    {remoteActive ? 'تحكم كامل بالماوس والعجلة والكيبورد مباشر' : 'وضع المشاهدة الحية (اضغط تحكم كامل للتفاعل المباشر)'}
                   </span>
                   {agentWsOnlineMap[String(selectedSeat.deviceId || '').toUpperCase()] && (
                     <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black flex items-center gap-0.5">
                       <Zap className="w-2.5 h-2.5" />
-                      <span>&lt;40ms LAN Ù…Ø¨Ø§Ø´Ø±</span>
+                      <span>&lt;40ms LAN مباشر</span>
                     </span>
                   )}
                 </div>
@@ -2322,7 +2322,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   sendSignedDeviceCommand(
                     selectedSeat.deviceId,
                     next ? 'remote_control_start' : 'request_screen_share',
-                    { trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨', lanLiveView: true }
+                    { trainerName: 'المدرب', lanLiveView: true }
                   );
                   if (next) setTimeout(() => remoteStageRef.current?.focus(), 80);
                 }}
@@ -2331,7 +2331,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 }`}
               >
                 <MousePointer2 className="w-3.5 h-3.5" />
-                <span>{remoteActive ? 'Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„ØªØ­ÙƒÙ…' : 'ØªØ­ÙƒÙ… ÙƒØ§Ù…Ù„'}</span>
+                <span>{remoteActive ? 'إيقاف التحكم' : 'تحكم كامل'}</span>
               </button>
 
               <button
@@ -2340,13 +2340,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   sendSignedDeviceCommand(
                     selectedSeat.deviceId,
                     selectedSeat.focusLocked ? 'focus_unlock' : 'focus_lock',
-                    { message: 'Ø§Ù†ØªØ¸Ø± ÙˆØªØ§Ø¨Ø¹ Ø§Ù„Ø´Ø±Ø­' }
+                    { message: 'انتظر وتابع الشرح' }
                   )
                 }
                 className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer"
               >
                 {selectedSeat.focusLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                <span>{selectedSeat.focusLocked ? 'ÙÙƒ Ø§Ù„Ù‚ÙÙ„' : 'Ù‚ÙÙ„'}</span>
+                <span>{selectedSeat.focusLocked ? 'فك القفل' : 'قفل'}</span>
               </button>
 
               {!selectedSeat.isWebOnly && (
@@ -2359,37 +2359,37 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                         : setWolTarget({ deviceId: selectedSeat.deviceId, machineName: selectedSeat.machineName, macAddress: '' })
                     }
                     className="p-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white cursor-pointer"
-                    title="ØªØ´ØºÙŠÙ„ Ø¹Ù† Ø¨ÙØ¹Ø¯ (Wake-on-LAN)"
+                    title="تشغيل عن بُعد (Wake-on-LAN)"
                   >
                     <Zap className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      setPowerConfirm({ action: 'sleep_pc', label: 'ÙˆØ¶Ø¹ Ø§Ù„Ø³ÙƒÙˆÙ†', deviceId: selectedSeat.deviceId, deviceLabel: selectedSeat.machineName })
+                      setPowerConfirm({ action: 'sleep_pc', label: 'وضع السكون', deviceId: selectedSeat.deviceId, deviceLabel: selectedSeat.machineName })
                     }
                     className="p-1.5 rounded-xl bg-slate-700 hover:bg-indigo-600 text-white cursor-pointer"
-                    title="ÙˆØ¶Ø¹ Ø§Ù„Ø³ÙƒÙˆÙ†"
+                    title="وضع السكون"
                   >
                     <Moon className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      setPowerConfirm({ action: 'restart_pc', label: 'Ø¥Ø¹Ø§Ø¯Ø© ØªØ´ØºÙŠÙ„', deviceId: selectedSeat.deviceId, deviceLabel: selectedSeat.machineName })
+                      setPowerConfirm({ action: 'restart_pc', label: 'إعادة تشغيل', deviceId: selectedSeat.deviceId, deviceLabel: selectedSeat.machineName })
                     }
                     className="p-1.5 rounded-xl bg-slate-700 hover:bg-amber-500 hover:text-slate-950 text-white cursor-pointer"
-                    title="Ø¥Ø¹Ø§Ø¯Ø© ØªØ´ØºÙŠÙ„ Ø§Ù„Ø¬Ù‡Ø§Ø²"
+                    title="إعادة تشغيل الجهاز"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      setPowerConfirm({ action: 'shutdown_pc', label: 'Ø¥ÙŠÙ‚Ø§Ù ØªØ´ØºÙŠÙ„', deviceId: selectedSeat.deviceId, deviceLabel: selectedSeat.machineName })
+                      setPowerConfirm({ action: 'shutdown_pc', label: 'إيقاف تشغيل', deviceId: selectedSeat.deviceId, deviceLabel: selectedSeat.machineName })
                     }
                     className="p-1.5 rounded-xl bg-slate-700 hover:bg-rose-600 text-white cursor-pointer"
-                    title="Ø¥ÙŠÙ‚Ø§Ù ØªØ´ØºÙŠÙ„ Ø§Ù„Ø¬Ù‡Ø§Ø²"
+                    title="إيقاف تشغيل الجهاز"
                   >
                     <Power className="w-3.5 h-3.5" />
                   </button>
@@ -2404,7 +2404,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 }`}
               >
                 <MonitorUp className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isBroadcastingMyScreen ? 'Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ø¨Ø«' : 'Ø¨Ø« Ø´Ø§Ø´ØªÙŠ'}</span>
+                <span className="hidden sm:inline">{isBroadcastingMyScreen ? 'إيقاف البث' : 'بث شاشتي'}</span>
               </button>
 
               <button
@@ -2413,7 +2413,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
-                <span className="hidden sm:inline">Ø¥ØºÙ„Ø§Ù‚</span>
+                <span className="hidden sm:inline">إغلاق</span>
               </button>
             </div>
           </div>
@@ -2459,13 +2459,13 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
               ) : (
                 <div className="text-center text-slate-400 space-y-2 p-6">
                   <Monitor className="w-12 h-12 mx-auto opacity-40" />
-                  <p className="text-sm font-black">Ø¬Ø§Ø±Ù Ø§Ù†ØªØ¸Ø§Ø± Ø¨Ø« Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ø§Ù„Ø­ÙŠ Ù…Ù† Ø§Ù„Ø¬Ù‡Ø§Ø²...</p>
-                  <p className="text-xs text-slate-500">ØªØ£ÙƒØ¯ Ù…Ù† ØªØ´ØºÙŠÙ„ ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø¹Ù…Ù„ Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø² Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØ§ØªØµØ§Ù„Ù‡ Ø¨Ø§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ù…Ø­Ù„ÙŠØ©</p>
+                  <p className="text-sm font-black">جارٍ انتظار بث الفيديو الحي من الجهاز...</p>
+                  <p className="text-xs text-slate-500">تأكد من تشغيل تطبيق المعمل على جهاز الطالب واتصاله بالشبكة المحلية</p>
                 </div>
               )}
               {remoteActive && (
                 <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-rose-600/95 text-white text-[10px] font-black shadow pointer-events-none">
-                  LIVE REMOTE Â· Ù…Ø§ÙˆØ³ + Ø¹Ø¬Ù„Ø© + ÙƒÙŠØ¨ÙˆØ±Ø¯ Ù…Ø¨Ø§Ø´Ø± Â· Ø§Ø³Ø­Ø¨ Ù…Ù„ÙØ§Ù‹ Ù„Ø¥Ø±Ø³Ø§Ù„Ù‡
+                  LIVE REMOTE · ماوس + عجلة + كيبورد مباشر · اسحب ملفاً لإرساله
                 </span>
               )}
             </div>
@@ -2494,7 +2494,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   value={remoteKeyInput}
                   onChange={(e) => setRemoteKeyInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleSendKeysText(); }}
-                  placeholder="Ø¥Ø±Ø³Ø§Ù„ Ù†Øµ Ù„Ù„ÙƒÙŠØ¨ÙˆØ±Ø¯..."
+                  placeholder="إرسال نص للكيبورد..."
                   className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white"
                 />
                 <button
@@ -2512,7 +2512,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   value={directMessageInput}
                   onChange={(e) => setDirectMessageInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleSendDirectMessage(selectedSeat.deviceId); }}
-                  placeholder="Ø±Ø³Ø§Ù„Ø© Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø© Ø§Ù„Ø·Ø§Ù„Ø¨..."
+                  placeholder="رسالة على شاشة الطالب..."
                   className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white"
                 />
                 <button
@@ -2520,7 +2520,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   onClick={() => handleSendDirectMessage(selectedSeat.deviceId)}
                   className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer shrink-0"
                 >
-                  Ø¥Ø±Ø³Ø§Ù„
+                  إرسال
                 </button>
               </div>
 
@@ -2540,7 +2540,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   onClick={() => handleLaunchApp(selectedSeat.deviceId)}
                   className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-black cursor-pointer shrink-0"
                 >
-                  ØªØ´ØºÙŠÙ„
+                  تشغيل
                 </button>
               </div>
 
@@ -2549,7 +2549,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 <input
                   value={viewerUrlInput}
                   onChange={(e) => setViewerUrlInput(e.target.value)}
-                  placeholder="Ø±Ø§Ø¨Ø· Ù„ÙØªØ­Ù‡..."
+                  placeholder="رابط لفتحه..."
                   dir="ltr"
                   className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white"
                 />
@@ -2558,7 +2558,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   onClick={() => handlePushUrlToRoom(viewerUrlInput)}
                   className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-black cursor-pointer shrink-0"
                 >
-                  ÙØªØ­
+                  فتح
                 </button>
               </div>
             </div>
@@ -2583,16 +2583,16 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                     className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Ø¥Ø±Ø³Ø§Ù„ Ù…Ù„Ù Ù„Ù„Ø¬Ù‡Ø§Ø²</span>
+                    <span>إرسال ملف للجهاز</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleInstallPackage(selectedSeat.deviceId)}
                     className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
-                    title={`ØªØ«Ø¨ÙŠØª: ${installerTarget}`}
+                    title={`تثبيت: ${installerTarget}`}
                   >
                     <Package className="w-3.5 h-3.5" />
-                    <span className="truncate max-w-[140px]">ØªØ«Ø¨ÙŠØª {installerTarget}</span>
+                    <span className="truncate max-w-[140px]">تثبيت {installerTarget}</span>
                   </button>
                 </div>
 
@@ -2601,7 +2601,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                   <input
                     value={collectPathInput}
                     onChange={(e) => setCollectPathInput(e.target.value)}
-                    placeholder="Ø³Ø­Ø¨ Ù…Ù„Ù Ù†Ø³Ø¨ÙŠ: Submissions/work.py"
+                    placeholder="سحب ملف نسبي: Submissions/work.py"
                     dir="ltr"
                     className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white font-mono"
                   />
@@ -2610,7 +2610,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                     onClick={() => handleCollectFile(selectedSeat.deviceId)}
                     className="px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-black cursor-pointer shrink-0"
                   >
-                    Ø³Ø­Ø¨ ÙˆØªÙ†Ø²ÙŠÙ„
+                    سحب وتنزيل
                   </button>
                 </div>
               </div>
@@ -2628,8 +2628,8 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">ØªØ£ÙƒÙŠØ¯ Ø£Ù…Ø± {powerConfirm.label}</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Ø³ÙŠØªÙ… Ø§Ù„ØªÙ†ÙÙŠØ° Ø¹Ù„Ù‰: {powerConfirm.deviceLabel}</p>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">تأكيد أمر {powerConfirm.label}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">سيتم التنفيذ على: {powerConfirm.deviceLabel}</p>
               </div>
             </div>
             <div className="flex items-center justify-end gap-2">
@@ -2638,14 +2638,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClick={() => setPowerConfirm(null)}
                 className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
               >
-                Ø¥Ù„ØºØ§Ø¡
+                إلغاء
               </button>
               <button
                 type="button"
                 onClick={executeConfirmedPowerAction}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
               >
-                ØªØ£ÙƒÙŠØ¯ Ø§Ù„ØªÙ†ÙÙŠØ°
+                تأكيد التنفيذ
               </button>
             </div>
           </div>
@@ -2661,7 +2661,7 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 <Zap className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">ØªØ´ØºÙŠÙ„ Ø¹Ù† Ø¨ÙØ¹Ø¯ (Wake-on-LAN)</h3>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">تشغيل عن بُعد (Wake-on-LAN)</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">{wolTarget.machineName}</p>
               </div>
             </div>
@@ -2678,14 +2678,14 @@ export const TeacherLabCommandHubModal: React.FC<TeacherLabCommandHubModalProps>
                 onClick={() => setWolTarget(null)}
                 className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
               >
-                Ø¥Ù„ØºØ§Ø¡
+                إلغاء
               </button>
               <button
                 type="button"
                 onClick={() => handleSendWol(wolTarget.deviceId, wolTarget.macAddress)}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
               >
-                Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø§Ø±Ø© Ø§Ù„ØªØ´ØºÙŠÙ„
+                إرسال إشارة التشغيل
               </button>
             </div>
           </div>

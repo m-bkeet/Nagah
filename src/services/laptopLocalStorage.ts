@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Laptop Local Storage Vault (IndexedDB + File System Access API)
  * Persists user-picked local directory handle in IndexedDB so local data, session attendance,
  * grades, and full backups stay safely stored on the user's laptop and can be renewed/archived on demand.
@@ -10,7 +10,7 @@ import { WINDOWS_DISK_BRIDGE_URL } from '../utils/windowsDiskBridgeInstaller';
  * The localhost Windows disk bridge (127.0.0.1:47890) only exists on the
  * trainer's own PC (Electron desktop app or local server). On production cloud
  * hosting (Cloud/Firebase/HTTPS) calling it causes mixed-content failures,
- * console errors and wasted 127.0.0.1 requests â€” so it is strictly gated.
+ * console errors and wasted 127.0.0.1 requests — so it is strictly gated.
  */
 export function isWindowsDiskBridgeAvailable(): boolean {
   try {
@@ -179,7 +179,7 @@ export async function readFullBackupFromWindowsDiskBridge(timeoutMs = 3000): Pro
 function openVaultDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
-      return reject(new Error('IndexedDB ØºÙŠØ± Ù…Ø¯Ø¹ÙˆÙ… ÙÙŠ Ù‡Ø°Ø§ Ø§Ù„Ù…ØªØµÙØ­'));
+      return reject(new Error('IndexedDB غير مدعوم في هذا المتصفح'));
     }
     const req = indexedDB.open(IDB_NAME, IDB_VERSION);
     req.onupgradeneeded = () => {
@@ -195,7 +195,7 @@ function openVaultDB(): Promise<IDBDatabase> {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('ÙØ´Ù„ ÙØªØ­ Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø­Ù„ÙŠØ©'));
+    req.onerror = () => reject(req.error || new Error('فشل فتح قاعدة البيانات المحلية'));
   });
 }
 
@@ -277,7 +277,7 @@ export async function pickLaptopDirectory(): Promise<{
     return {
       success: false,
       needsNewTab: true,
-      error: 'Ù‡Ø°Ø§ Ø§Ù„Ù…ØªØµÙØ­ Ù„Ø§ ÙŠØ¯Ø¹Ù… Ø±Ø¨Ø· Ø§Ù„Ù…Ø¬Ù„Ø¯Ø§Øª Ù…Ø¨Ø§Ø´Ø±Ø©. Ø§Ø³ØªØ®Ø¯Ù… Ø£Ø¯Ø§Ø© Ø§Ù„Ù‡Ø§Ø±Ø¯ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠØ© (C:\\Nagah_Local_Storage) Ù„Ø±Ø¨Ø· Ø§Ù„Ø¬Ù‡Ø§Ø² Ø¨Ø¯ÙˆÙ† Ù‚ÙŠÙˆØ¯ Ø§Ù„Ù…ØªØµÙØ­.'
+      error: 'هذا المتصفح لا يدعم ربط المجلدات مباشرة. استخدم أداة الهارد التلقائية (C:\\Nagah_Local_Storage) لربط الجهاز بدون قيود المتصفح.'
     };
   }
 
@@ -285,7 +285,7 @@ export async function pickLaptopDirectory(): Promise<{
     return {
       success: false,
       needsNewTab: true,
-      error: 'Ù†Ø§ÙØ°Ø© Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ù…ØµØºØ±Ø© ØªÙ…Ù†Ø¹ Ø±Ø¨Ø· Ù…Ø¬Ù„Ø¯Ø§Øª Ø§Ù„ÙˆÙŠÙ†Ø¯ÙˆØ². Ø§ÙØªØ­ Ø§Ù„Ù…Ù†ØµØ© ÙÙŠ ØªØ¨ÙˆÙŠØ¨ Ù…Ø³ØªÙ‚Ù„ Ø£Ùˆ Ø´ØºÙ‘Ù„ Ø£Ø¯Ø§Ø© Ø§Ù„Ù‡Ø§Ø±Ø¯ (.bat).'
+      error: 'نافذة المعاينة المصغرة تمنع ربط مجلدات الويندوز. افتح المنصة في تبويب مستقل أو شغّل أداة الهارد (.bat).'
     };
   }
 
@@ -307,7 +307,7 @@ export async function pickLaptopDirectory(): Promise<{
     if (!granted) {
       return {
         success: false,
-        error: 'Ù„Ù… ÙŠØªÙ… Ù…Ù†Ø­ Ø§Ù„Ù…ØªØµÙØ­ Ø¥Ø°Ù† Ø§Ù„ÙƒØªØ§Ø¨Ø© Ø¯Ø§Ø®Ù„ Ø§Ù„Ù…Ø¬Ù„Ø¯ Ø§Ù„Ù…Ø®ØªØ§Ø±.'
+        error: 'لم يتم منح المتصفح إذن الكتابة داخل المجلد المختار.'
       };
     }
 
@@ -348,10 +348,10 @@ export async function pickLaptopDirectory(): Promise<{
     ) {
       return {
         success: false,
-        error: 'ÙˆÙŠÙ†Ø¯ÙˆØ² ÙˆØ§Ù„Ù…ØªØµÙØ­ ÙŠÙ…Ù†Ø¹Ø§Ù† Ø±Ø¨Ø· Ù…Ø¬Ù„Ø¯ Ø±Ø¦ÙŠØ³ÙŠ Ù…Ø¨Ø§Ø´Ø± (Ù…Ø«Ù„ C:\\ Ø£Ùˆ Ø³Ø·Ø­ Ø§Ù„Ù…ÙƒØªØ¨ Ø£Ùˆ Ø§Ù„ØªÙ†Ø²ÙŠÙ„Ø§Øª). Ø£Ù†Ø´Ø¦ Ù…Ø¬Ù„Ø¯Ø§Ù‹ ÙØ±Ø¹ÙŠØ§Ù‹ Ø¨Ø§Ø³Ù… Ù…Ø«Ù„ Nagah_Backup Ø¨Ø§Ù„Ø¯Ø§Ø®Ù„ ÙˆØ§Ø®ØªØ±Ù‡ â€” Ø£Ùˆ Ø´ØºÙ‘Ù„ Ø£Ø¯Ø§Ø© Ø§Ù„Ù‡Ø§Ø±Ø¯ (.bat) Ù„Ù„Ø­ÙØ¸ Ø£ÙˆØªÙˆÙ…Ø§ØªÙŠÙƒ ÙÙŠ C:\\Nagah_Local_Storage.'
+        error: 'ويندوز والمتصفح يمنعان ربط مجلد رئيسي مباشر (مثل C:\\ أو سطح المكتب أو التنزيلات). أنشئ مجلداً فرعياً باسم مثل Nagah_Backup بالداخل واختره — أو شغّل أداة الهارد (.bat) للحفظ أوتوماتيك في C:\\Nagah_Local_Storage.'
       };
     }
-    return { success: false, error: msg || 'ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ¯ Ù…Ø¬Ù„Ø¯ Ø§Ù„Ù„Ø§Ø¨' };
+    return { success: false, error: msg || 'تعذر تحديد مجلد اللاب' };
   }
 }
 
@@ -446,7 +446,7 @@ export async function saveFullBackupToLaptop(
     data: backupData
   });
 
-  // Always mirror into Origin Private File System (OPFS) â€” zero prompts, disk-backed
+  // Always mirror into Origin Private File System (OPFS) — zero prompts, disk-backed
   const savedToOpfs = await writeOpfsJsonFile('Nagah_MS_Fixed_Backup.json', {
     savedAt: nowIso,
     data: backupData
@@ -482,7 +482,7 @@ export async function saveFullBackupToLaptop(
     }
   } catch (err: any) {
     savedToFolder = false;
-    writeError = err?.message || 'ØªØ¹Ø°Ø± Ø§Ù„ÙƒØªØ§Ø¨Ø© ÙÙŠ Ù…Ø¬Ù„Ø¯ Ø§Ù„Ø¬Ù‡Ø§Ø²';
+    writeError = err?.message || 'تعذر الكتابة في مجلد الجهاز';
   }
 
   const anyHardDriveSuccess = savedToDiskBridge || savedToFolder;
@@ -492,7 +492,7 @@ export async function saveFullBackupToLaptop(
     lastFolderSavedAt: folderSavedAt,
     lastFolderWriteError: anyHardDriveSuccess
       ? null
-      : (writeError || (needsPermission ? 'Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ù…ÙˆØ§ÙÙ‚Ø© Ø§Ù„Ù…ØªØµÙØ­ Ø¹Ù„Ù‰ ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù…Ø¬Ù„Ø¯' : (!hasHandle ? 'Ù„Ù… ÙŠØªÙ… ØªÙØ¹ÙŠÙ„ Ø®Ø¯Ù…Ø© Ø§Ù„Ù‡Ø§Ø±Ø¯ Ø£Ùˆ Ø±Ø¨Ø· Ù…Ø¬Ù„Ø¯ Ø¨Ø¹Ø¯' : null)))
+      : (writeError || (needsPermission ? 'بانتظار موافقة المتصفح على تعديل المجلد' : (!hasHandle ? 'لم يتم تفعيل خدمة الهارد أو ربط مجلد بعد' : null)))
   });
 
   return {

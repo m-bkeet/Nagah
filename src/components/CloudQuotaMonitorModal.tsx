@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Cloud,
   RefreshCw,
@@ -17,20 +17,20 @@ interface CloudQuotaMonitorModalProps {
 }
 
 const COL_LABELS_AR: Record<string, string> = {
-  trainee_points_delta: 'Ø§Ù„Ù†Ù‚Ø§Ø·',
-  pt_live_delta: 'Ø³Ø¬Ù„ Ø§Ù„Ù†Ù‚Ø§Ø·',
-  certificates_live_delta: 'Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª',
-  wall_live_delta: 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ',
-  trainees_live_delta: 'Ø§Ù„Ø·Ù„Ø§Ø¨',
-  attendance_live_delta: 'Ø§Ù„Ø­Ø¶ÙˆØ±',
-  grades_live_delta: 'Ø§Ù„Ø¯Ø±Ø¬Ø§Øª',
-  trainees: 'Ù…Ù„Ù Ø§Ù„Ø·Ù„Ø§Ø¨',
-  certificates: 'Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª',
-  examResults: 'Ù†ØªØ§Ø¦Ø¬ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª',
-  attendance: 'Ø§Ù„Ø­Ø¶ÙˆØ±',
-  homeworkSubmissions: 'Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª',
-  homework_status_live_delta: 'Ø­Ø§Ù„Ø© Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª',
-  payments: 'Ø§Ù„Ù…Ø¯ÙÙˆØ¹Ø§Øª'
+  trainee_points_delta: 'النقاط',
+  pt_live_delta: 'سجل النقاط',
+  certificates_live_delta: 'الشهادات',
+  wall_live_delta: 'النجاح بوك',
+  trainees_live_delta: 'الطلاب',
+  attendance_live_delta: 'الحضور',
+  grades_live_delta: 'الدرجات',
+  trainees: 'ملف الطلاب',
+  certificates: 'الشهادات',
+  examResults: 'نتائج الاختبارات',
+  attendance: 'الحضور',
+  homeworkSubmissions: 'الواجبات',
+  homework_status_live_delta: 'حالة الواجبات',
+  payments: 'المدفوعات'
 };
 
 export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
@@ -62,7 +62,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
         setCloudSyncPaused(pauseResp.paused);
       }
     } catch {
-      if (showToast) showToast('ØªØ¹Ø°Ø± Ø¬Ù„Ø¨ Ø­Ø§Ù„Ø© Ø§Ù„ÙƒÙˆØªØ§', 'error');
+      if (showToast) showToast('تعذر جلب حالة الكوتا', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -87,13 +87,13 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
         try {
           await (window as any).nagahDesktop?.saveConfig?.({ pauseExternalCloudSync: Boolean(json.paused) });
         } catch {}
-        if (showToast) showToast(json.message || (json.paused ? 'ØªÙ… Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ© Ø§Ù„Ø®Ø§Ø±Ø¬ÙŠØ©' : 'ØªÙ… Ø§Ø³ØªØ¦Ù†Ø§Ù Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©'), 'info');
+        if (showToast) showToast(json.message || (json.paused ? 'تم إيقاف المزامنة السحابية الخارجية' : 'تم استئناف المزامنة السحابية'), 'info');
         fetchQuotaStatus(true);
       } else {
-        if (showToast) showToast(json?.error || 'ØªØ¹Ø°Ø± ØªØºÙŠÙŠØ± ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©', 'error');
+        if (showToast) showToast(json?.error || 'تعذر تغيير وضع المزامنة السحابية', 'error');
       }
     } catch {
-      if (showToast) showToast('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ø§Ù„Ù…Ø­Ù„ÙŠ', 'error');
+      if (showToast) showToast('تعذر الاتصال بالخادم المحلي', 'error');
     } finally {
       setTogglingPause(false);
     }
@@ -121,7 +121,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
   const isOfficialFeed = officialGcp?.source === 'official_feed';
 
   const isFirestorePaused = Boolean(quotaData?.firestore?.circuitBreaker?.active);
-  const resetAtCairo = quotaData?.firestore?.resetAtCairo || '10:00 Øµ';
+  const resetAtCairo = quotaData?.firestore?.resetAtCairo || '10:00 ص';
   const resetHours = quotaData?.firestore?.resetCountdownHours ?? 0;
   const resetMins = quotaData?.firestore?.resetCountdownMinutes ?? 0;
   const remote = quotaData?.firestoreRemote;
@@ -158,10 +158,10 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
             </div>
             <div className="leading-tight">
               <h3 className="text-[13px] font-black text-slate-800 dark:text-slate-100">
-                ÙƒÙˆØªØ§ Firestore
+                كوتا Firestore
               </h3>
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                ØªØ¬Ø¯ÙŠØ¯ ÙŠÙˆÙ…ÙŠ {resetAtCairo} ({resetHours}Ø³ {resetMins}Ø¯)
+                تجديد يومي {resetAtCairo} ({resetHours}س {resetMins}د)
               </span>
             </div>
           </div>
@@ -172,7 +172,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               onClick={() => fetchQuotaStatus(true)}
               disabled={isLoading}
               className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
-              title="ØªØ­Ø¯ÙŠØ«"
+              title="تحديث"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-500' : ''}`} />
             </button>
@@ -180,7 +180,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer"
-              title="Ø¥ØºÙ„Ø§Ù‚"
+              title="إغلاق"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -200,11 +200,11 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
                     : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
-              {isLimitHit ? 'ÙˆØµÙ„ Ù„Ù„Ø­Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ (ÙŠØ¹Ù…Ù„ Ù…Ø­Ù„ÙŠØ§Ù‹)' : remote?.ok ? 'Ù…ØªØµÙ„ ÙˆÙŠØ¹Ù…Ù„' : (remote?.statusLabel || 'Ø¬Ø§Ø±ÙŠ Ø§Ù„ÙØ­Øµ...')}
+              {isLimitHit ? 'وصل للحد اليومي (يعمل محلياً)' : remote?.ok ? 'متصل ويعمل' : (remote?.statusLabel || 'جاري الفحص...')}
             </span>
             {remote?.lastRemoteWriteCairo && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                Ø¢Ø®Ø± ÙƒØªØ§Ø¨Ø©: <strong className="text-slate-700 dark:text-slate-200">{remote.lastRemoteWriteCairo}</strong>
+                آخر كتابة: <strong className="text-slate-700 dark:text-slate-200">{remote.lastRemoteWriteCairo}</strong>
               </span>
             )}
           </div>
@@ -213,7 +213,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 space-y-2">
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600 dark:text-slate-400">Ø§Ù„Ù‚Ø±Ø§Ø¡Ø§Øª (Ù‡Ø°Ù‡ Ø§Ù„Ù†Ø³Ø®Ø©)</span>
+                <span className="text-slate-600 dark:text-slate-400">القراءات (هذه النسخة)</span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                   {readsUsed.toLocaleString()} / {readsMax.toLocaleString()}
                 </span>
@@ -225,7 +225,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-slate-600 dark:text-slate-400">Ø§Ù„ÙƒØªØ§Ø¨Ø§Øª (Ù‡Ø°Ù‡ Ø§Ù„Ù†Ø³Ø®Ø©)</span>
+                <span className="text-slate-600 dark:text-slate-400">الكتابات (هذه النسخة)</span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                   {writesUsed.toLocaleString()} / {writesMax.toLocaleString()}
                 </span>
@@ -240,12 +240,12 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
           <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
             <div className="min-w-0">
               <div className="text-[11px] font-black text-slate-800 dark:text-slate-100">
-                Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ© Ø§Ù„Ø®Ø§Ø±Ø¬ÙŠØ© Ù…Ø¤Ù‚ØªØ§Ù‹
+                إيقاف المزامنة السحابية الخارجية مؤقتاً
               </div>
               <div className="text-[9.5px] text-slate-500 dark:text-slate-400">
                 {cloudSyncPaused
-                  ? 'Ù…ÙØ¹Ù‘Ù„ â€” Ø§Ù„Ø­ÙØ¸ Ù…Ø­Ù„ÙŠØ§Ù‹ + syncOutbox ÙÙ‚Ø· Ø¨Ø¯ÙˆÙ† Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ ÙƒÙˆØªØ§ Ø®Ø§Ø±Ø¬ÙŠØ©'
-                  : 'ØªÙˆÙ‚Ù Ø§Ù„Ø·Ù„Ø¨Ø§Øª Ø§Ù„Ø®Ø§Ø±Ø¬ÙŠØ© Ø¹Ù†Ø¯ ØªÙˆÙ‚Ù Cloud Ø£Ùˆ Ù„Ù„Ø­ÙØ§Ø¸ Ø¹Ù„Ù‰ Ø§Ù„ÙƒÙˆØªØ§'}
+                  ? 'مفعّل — الحفظ محلياً + syncOutbox فقط بدون استهلاك كوتا خارجية'
+                  : 'توقف الطلبات الخارجية عند توقف Cloud أو للحفاظ على الكوتا'}
               </div>
             </div>
             <button
@@ -258,22 +258,22 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
                   : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100'
               }`}
             >
-              {togglingPause ? '...' : cloudSyncPaused ? 'Ù…ÙˆÙ‚ÙˆÙØ© â¸' : 'ØªÙØ¹ÙŠÙ„ Ø§Ù„Ø¥ÙŠÙ‚Ø§Ù'}
+              {togglingPause ? '...' : cloudSyncPaused ? 'موقوفة ⏸' : 'تفعيل الإيقاف'}
             </button>
           </div>
 
           {/* Official Feed vs Internal Counter + Local Sync Outbox Telemetry */}
           <div className="grid grid-cols-2 gap-1.5 text-[10px]">
             <div className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
-              <div className="text-slate-500 dark:text-slate-400">Ù…ØµØ¯Ø± Ø§Ù„Ù‚ÙŠØ§Ø³</div>
+              <div className="text-slate-500 dark:text-slate-400">مصدر القياس</div>
               <div className={`font-black mt-0.5 ${isOfficialFeed ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`}>
                 {isOfficialFeed ? 'Official Feed (GCP)' : 'Internal Counter'}
               </div>
             </div>
             <div className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
-              <div className="text-slate-500 dark:text-slate-400">Ø·Ø§Ø¨ÙˆØ± syncOutbox</div>
+              <div className="text-slate-500 dark:text-slate-400">طابور syncOutbox</div>
               <div className="font-mono font-black text-slate-800 dark:text-slate-100 mt-0.5">
-                {localSync?.syncOutbox?.pending ?? 0} Ù‚ÙŠØ¯ Ø§Ù„Ø§Ù†ØªØ¸Ø§Ø± â€¢ {peakPct}% Ø°Ø±ÙˆØ©
+                {localSync?.syncOutbox?.pending ?? 0} قيد الانتظار • {peakPct}% ذروة
               </div>
             </div>
           </div>
@@ -283,8 +283,8 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>
               {isLocalZero
-                ? 'Ù‡Ø°Ù‡ Ø§Ù„Ù†Ø³Ø®Ø© ØªØ¹Ù…Ù„ Ù…Ø­Ù„ÙŠØ§Ù‹ Ø£Ùˆ Ø£Ø¹ÙŠØ¯ ØªØ´ØºÙŠÙ„Ù‡Ø§Ø› Ø§Ù„Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„ÙØ¹Ù„ÙŠ Ø§Ù„Ù…Ø¬Ù…Ù‘Ø¹ (ÙÙŠØ±Ø³ÙŠÙ„ + Ø§Ù„Ù…Ø´ØªØ±Ùƒ + Ø§Ù„ØªØ·ÙˆÙŠØ±) ÙŠØ¸Ù‡Ø± ÙÙŠ Ù„ÙˆØ­Ø© Firebase.'
-                : 'Ø§Ù„Ø¹Ø¯Ø§Ø¯ Ø£Ø¹Ù„Ø§Ù‡ Ù„Ù‡Ø°Ù‡ Ø§Ù„Ù†Ø³Ø®Ø© ÙÙ‚Ø·. Ø§Ù„Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„Ù…Ø¬Ù…Ù‘Ø¹ Ù„ÙƒÙ„ Ø§Ù„Ø±ÙˆØ§Ø¨Ø· Ø¯Ø§Ø®Ù„ Ù„ÙˆØ­Ø© Firebase.'}
+                ? 'هذه النسخة تعمل محلياً أو أعيد تشغيلها؛ الاستهلاك الفعلي المجمّع (فيرسيل + المشترك + التطوير) يظهر في لوحة Firebase.'
+                : 'العداد أعلاه لهذه النسخة فقط. الإجمالي المجمّع لكل الروابط داخل لوحة Firebase.'}
             </span>
           </div>
 
@@ -297,7 +297,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span>Ù„ÙˆØ­Ø© Firebase Ø§Ù„Ø±Ø³Ù…ÙŠØ©</span>
+              <span>لوحة Firebase الرسمية</span>
             </a>
 
             <button
@@ -305,7 +305,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               onClick={() => setShowDetails((v) => !v)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10.5px] cursor-pointer"
             >
-              <span>ØªÙØ§ØµÙŠÙ„</span>
+              <span>تفاصيل</span>
               {showDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </button>
           </div>
@@ -314,24 +314,24 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
           {showDetails && (
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2 text-[10px]">
               <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40">
-                <span className="font-bold text-emerald-800 dark:text-emerald-300">Ø­ØµØ© Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©</span>
+                <span className="font-bold text-emerald-800 dark:text-emerald-300">حصة المعمل السحابية</span>
                 <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                  {quotaData?.firestore?.labPolicy?.dailyWriteLimit ?? 0}% (Ù…Ø­Ù„ÙŠ LAN ÙÙ‚Ø·)
+                  {quotaData?.firestore?.labPolicy?.dailyWriteLimit ?? 0}% (محلي LAN فقط)
                 </span>
               </div>
 
               {quotaData?.firestore?.studentQuotaSummary && (
                 <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60">
-                  <span className="font-bold text-slate-600 dark:text-slate-300">Ù…ÙŠØ²Ø§Ù†ÙŠØ© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„ÙŠÙˆÙ…ÙŠØ©</span>
+                  <span className="font-bold text-slate-600 dark:text-slate-300">ميزانية الطالب اليومية</span>
                   <span className="font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums">
-                    {quotaData.firestore.studentQuotaSummary.perStudentDailyWrites} Ø¹Ù…Ù„ÙŠØ©/ÙŠÙˆÙ…
+                    {quotaData.firestore.studentQuotaSummary.perStudentDailyWrites} عملية/يوم
                   </span>
                 </div>
               )}
 
               {Array.isArray(quotaData?.firestore?.priorityTiers) && quotaData.firestore.priorityTiers.length > 0 && (
                 <div className="space-y-1">
-                  <div className="font-bold text-slate-500 dark:text-slate-400">ØªÙˆØ²ÙŠØ¹ Ø§Ù„ÙƒÙˆØªØ§ Ø§Ù„ÙŠÙˆÙ…ÙŠ Ø¨Ø§Ù„Ø£ÙˆÙ„ÙˆÙŠØ§Øª (24 Ø³Ø§Ø¹Ø©)</div>
+                  <div className="font-bold text-slate-500 dark:text-slate-400">توزيع الكوتا اليومي بالأولويات (24 ساعة)</div>
                   <div className="space-y-1">
                     {quotaData.firestore.priorityTiers.map((t: any) => (
                       <div
@@ -353,7 +353,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 
               {Array.isArray(quotaData?.firestore?.groupQuotas) && quotaData.firestore.groupQuotas.length > 0 && (
                 <div className="space-y-1">
-                  <div className="font-bold text-slate-500 dark:text-slate-400">Ø£Ø¹Ù„Ù‰ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª (Ø§Ù„ÙŠÙˆÙ…)</div>
+                  <div className="font-bold text-slate-500 dark:text-slate-400">أعلى المجموعات (اليوم)</div>
                   <div className="space-y-1">
                     {quotaData.firestore.groupQuotas.slice(0, 3).map((g: any) => (
                       <div
@@ -372,7 +372,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
 
               {Array.isArray(remote?.recentCollections) && remote.recentCollections.length > 0 && (
                 <div className="space-y-1">
-                  <div className="font-bold text-slate-500 dark:text-slate-400">Ø¢Ø®Ø± ØªØ­Ø¯ÙŠØ«Ø§Øª Ø§Ù„Ø³Ø­Ø§Ø¨Ø©</div>
+                  <div className="font-bold text-slate-500 dark:text-slate-400">آخر تحديثات السحابة</div>
                   <div className="grid grid-cols-2 gap-1">
                     {remote.recentCollections.slice(0, 4).map((c: any) => (
                       <div
@@ -390,7 +390,7 @@ export const CloudQuotaMonitorModal: React.FC<CloudQuotaMonitorModalProps> = ({
               )}
               {localDb?.totalKB > 0 && (
                 <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 pt-1">
-                  <span>Ø­Ø¬Ù… Ø§Ù„Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ù…Ø­Ù„ÙŠØ©</span>
+                  <span>حجم القاعدة المحلية</span>
                   <span className="font-mono font-bold text-slate-700 dark:text-slate-200">{localDb.totalKB} KB</span>
                 </div>
               )}

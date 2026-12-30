@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import {
   isExplicitlySignedOut,
   isTrustedOwnerDeviceSync,
@@ -110,7 +110,7 @@ import { ShieldAlert, LayoutDashboard, Loader2 } from 'lucide-react';
 const ViewLoadingFallback = () => (
   <div className="flex flex-col items-center justify-center min-h-[50vh] p-6 text-slate-500 animate-fadeIn">
     <Loader2 className="w-8 h-8 text-amber-500 animate-spin mb-3" />
-    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Ø¬Ø§Ø±Ù ØªØ¬Ù‡ÙŠØ² Ø§Ù„Ø´Ø§Ø´Ø© ÙˆØ§Ù„Ø¨ÙŠØ§Ù†Ø§Øª...</span>
+    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">جارٍ تجهيز الشاشة والبيانات...</span>
   </div>
 );
 
@@ -120,16 +120,16 @@ const AccessDeniedView: React.FC<{ tabId: string; onGoHome: () => void }> = ({ t
       <div className="w-20 h-20 rounded-3xl bg-rose-500/10 border border-rose-500/30 text-rose-500 flex items-center justify-center mb-5 shadow-xl shadow-rose-950/20 animate-bounce">
         <ShieldAlert className="w-10 h-10" />
       </div>
-      <h2 className="text-2xl font-black text-slate-100 mb-2">ØºÙŠØ± Ù…ØµØ±Ø­ Ø¨Ø§Ù„ÙˆØµÙˆÙ„ Ù„Ù‡Ø°Ø§ Ø§Ù„Ù‚Ø³Ù…</h2>
+      <h2 className="text-2xl font-black text-slate-100 mb-2">غير مصرح بالوصول لهذا القسم</h2>
       <p className="text-sm text-slate-400 max-w-md mb-6 leading-relaxed">
-        Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø­Ø³Ø§Ø¨Ùƒ Ù„Ø§ ÙŠÙ…ØªÙ„Ùƒ Ø§Ù„ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„ÙƒØ§ÙÙŠØ© Ù„Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ù‚Ø³Ù… (<span className="text-amber-400 font-bold">{tabId}</span>). ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªÙˆØ§ØµÙ„ Ù…Ø¹ Ø§Ù„Ù…Ø¯ÙŠØ± Ø§Ù„Ø¹Ø§Ù… Ù„ØªØ¹Ø¯ÙŠÙ„ ØµÙ„Ø§Ø­ÙŠØ§Øª Ø¯ÙˆØ±Ùƒ.
+        عذراً، حسابك لا يمتلك الصلاحية الكافية للوصول إلى هذا القسم (<span className="text-amber-400 font-bold">{tabId}</span>). يرجى التواصل مع المدير العام لتعديل صلاحيات دورك.
       </p>
       <button
         onClick={onGoHome}
         className="px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-amber-500/20 flex items-center gap-2 cursor-pointer"
       >
         <LayoutDashboard className="w-4 h-4" />
-        Ø§Ù„Ø¹ÙˆØ¯Ø© Ø¥Ù„Ù‰ Ù„ÙˆØ­Ø© Ø§Ù„ØªØ­ÙƒÙ…
+        العودة إلى لوحة التحكم
       </button>
     </div>
   );
@@ -145,7 +145,7 @@ const AppContent: React.FC = () => {
       const saved = localStorage.getItem('sidebar_collapsed');
       if (saved !== null) return saved === 'true';
     }
-    return false; // Open menu by default ("ÙŠÙØªØ­ Ø¨Ù…Ø§Ù†ÙŠÙˆ")
+    return false; // Open menu by default ("يفتح بمانيو")
   });
 
   useEffect(() => {
@@ -404,53 +404,53 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const PUBLIC_SEO: Record<string, { title: string; description: string; path: string }> = {
       public_home: {
-        title: 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª â€” Ù…Ù†ØµØ© ØªØ¹Ù„ÙŠÙ…ÙŠØ© ÙˆØªØ¯Ø±ÙŠØ¨ÙŠØ© Ø¹Ø§Ù„Ù…ÙŠØ© Ø¹Ø¨Ø± Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª Ù„Ø¨Ø±Ø§Ù…Ø¬ Ø§Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT ÙˆØ§Ù„Ù„ØºØ§Øª ÙˆØ§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„Ø±Ù‚Ù…ÙŠØ©.',
+        title: 'النجاح للتدريب والاستشارات',
+        description: 'النجاح للتدريب والاستشارات — منصة تعليمية وتدريبية عالمية عبر الإنترنت لبرامج التدريب وتكنولوجيا المعلومات ICT واللغات والاختبارات التفاعلية والشهادات الرقمية.',
         path: '/'
       },
       'student-portal': {
-        title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ø­ØµØµ ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª ÙˆØ§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙˆØ§Ù„Ù†Ù‚Ø§Ø· ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„Ø±Ù‚Ù…ÙŠØ©.',
+        title: 'بوابة الطلاب | النجاح للتدريب والاستشارات',
+        description: 'بوابة الطلاب في النجاح للتدريب والاستشارات لمتابعة الحصص والواجبات والاختبارات التفاعلية والنقاط والشهادات الرقمية.',
         path: '/student-portal'
       },
       student_portal: {
-        title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ø­ØµØµ ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª ÙˆØ§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙˆØ§Ù„Ù†Ù‚Ø§Ø· ÙˆØ§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„Ø±Ù‚Ù…ÙŠØ©.',
+        title: 'بوابة الطلاب | النجاح للتدريب والاستشارات',
+        description: 'بوابة الطلاب في النجاح للتدريب والاستشارات لمتابعة الحصص والواجبات والاختبارات التفاعلية والنقاط والشهادات الرقمية.',
         path: '/student-portal'
       },
       'parent-portal': {
-        title: 'Ø¨ÙˆØ§Ø¨Ø© Ø£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ± | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø¨ÙˆØ§Ø¨Ø© Ø£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ± ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø­Ø¶ÙˆØ± Ø§Ù„Ø£Ø¨Ù†Ø§Ø¡ ÙˆÙ†ØªØ§Ø¦Ø¬Ù‡Ù… ÙˆØªÙ‚Ø§Ø±ÙŠØ±Ù‡Ù… Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ© Ù„Ø­Ø¸ÙŠØ§Ù‹.',
+        title: 'بوابة أولياء الأمور | النجاح للتدريب والاستشارات',
+        description: 'بوابة أولياء الأمور في النجاح للتدريب والاستشارات لمتابعة حضور الأبناء ونتائجهم وتقاريرهم التدريبية لحظياً.',
         path: '/parent-portal'
       },
       parent_portal: {
-        title: 'Ø¨ÙˆØ§Ø¨Ø© Ø£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ± | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø¨ÙˆØ§Ø¨Ø© Ø£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ± ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ù„Ù…ØªØ§Ø¨Ø¹Ø© Ø­Ø¶ÙˆØ± Ø§Ù„Ø£Ø¨Ù†Ø§Ø¡ ÙˆÙ†ØªØ§Ø¦Ø¬Ù‡Ù… ÙˆØªÙ‚Ø§Ø±ÙŠØ±Ù‡Ù… Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ© Ù„Ø­Ø¸ÙŠØ§Ù‹.',
+        title: 'بوابة أولياء الأمور | النجاح للتدريب والاستشارات',
+        description: 'بوابة أولياء الأمور في النجاح للتدريب والاستشارات لمتابعة حضور الأبناء ونتائجهم وتقاريرهم التدريبية لحظياً.',
         path: '/parent-portal'
       },
       'trainer-portal': {
-        title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ø¬Ù„Ø³Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙˆØ§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„ØªÙ‚ÙŠÙŠÙ…Ø§Øª ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª.',
+        title: 'بوابة المدربين | النجاح للتدريب والاستشارات',
+        description: 'بوابة المدربين في النجاح للتدريب والاستشارات لإدارة الجلسات التفاعلية والحضور والتقييمات والواجبات.',
         path: '/trainer-portal'
       },
       trainer_portal: {
-        title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ø¬Ù„Ø³Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙˆØ§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„ØªÙ‚ÙŠÙŠÙ…Ø§Øª ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª.',
+        title: 'بوابة المدربين | النجاح للتدريب والاستشارات',
+        description: 'بوابة المدربين في النجاح للتدريب والاستشارات لإدارة الجلسات التفاعلية والحضور والتقييمات والواجبات.',
         path: '/trainer-portal'
       },
       'interactive-exam': {
-        title: 'Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„ØªÙ‚ÙŠÙŠÙ… Ø§Ù„ÙÙˆØ±ÙŠ ÙÙŠ ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT ÙˆØ§Ù„Ù„ØºØ§Øª.',
+        title: 'الاختبارات التفاعلية | النجاح للتدريب والاستشارات',
+        description: 'الاختبارات التفاعلية في النجاح للتدريب والاستشارات للتدريب والتقييم الفوري في تكنولوجيا المعلومات ICT واللغات.',
         path: '/interactive-exam'
       },
       register: {
-        title: 'ØªØ³Ø¬ÙŠÙ„ Ø·Ø§Ù„Ø¨ Ø¬Ø¯ÙŠØ¯ | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ø§Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ ÙÙŠ Ø¨Ø±Ø§Ù…Ø¬ ÙˆØ¯ÙˆØ±Ø§Øª Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª Ø¹Ø¨Ø± Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª.',
+        title: 'تسجيل طالب جديد | النجاح للتدريب والاستشارات',
+        description: 'التسجيل الإلكتروني في برامج ودورات النجاح للتدريب والاستشارات عبر الإنترنت.',
         path: '/?view=register'
       },
       'register-trainer': {
-        title: 'Ø§Ù†Ø¶Ù…Ø§Ù… Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† | Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-        description: 'Ù†Ù…ÙˆØ°Ø¬ Ø§Ù†Ø¶Ù…Ø§Ù… Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† ÙˆØ§Ù„Ø®Ø¨Ø±Ø§Ø¡ Ø¥Ù„Ù‰ ÙØ±ÙŠÙ‚ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª.',
+        title: 'انضمام المدربين | النجاح للتدريب والاستشارات',
+        description: 'نموذج انضمام المدربين والخبراء إلى فريق النجاح للتدريب والاستشارات.',
         path: '/?view=register-trainer'
       }
     };
@@ -532,7 +532,7 @@ const AppContent: React.FC = () => {
       case 'signup':
       case 'register-student':
         return (
-          <PortalAccessGuard portalKey="register" portalLabel="ØµÙØ­Ø© Ø§Ù„ØªØ³Ø¬ÙŠÙ„" onBack={() => setActiveTab('public_home')}>
+          <PortalAccessGuard portalKey="register" portalLabel="صفحة التسجيل" onBack={() => setActiveTab('public_home')}>
             <PublicRegistrationView onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
@@ -541,7 +541,7 @@ const AppContent: React.FC = () => {
       case 'trainer_registration':
       case 'trainer-registration':
         return (
-          <PortalAccessGuard portalKey="register" portalLabel="ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ†" onBack={() => setActiveTab('public_home')}>
+          <PortalAccessGuard portalKey="register" portalLabel="تسجيل المدربين" onBack={() => setActiveTab('public_home')}>
             <PublicTrainerRegistrationView onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
@@ -549,7 +549,7 @@ const AppContent: React.FC = () => {
       case 'student-portal':
       case 'student_portal':
         return (
-          <PortalAccessGuard portalKey="student" portalLabel="Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨" onBack={() => setActiveTab('public_home')}>
+          <PortalAccessGuard portalKey="student" portalLabel="بوابة الطالب" onBack={() => setActiveTab('public_home')}>
             <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
@@ -557,21 +557,21 @@ const AppContent: React.FC = () => {
       case 'parent-portal':
       case 'parent_portal':
         return (
-          <PortalAccessGuard portalKey="parent" portalLabel="Ø¨ÙˆØ§Ø¨Ø© ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø±" onBack={() => setActiveTab('public_home')}>
+          <PortalAccessGuard portalKey="parent" portalLabel="بوابة ولي الأمر" onBack={() => setActiveTab('public_home')}>
             <PublicParentPortalView onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
       case 'portal':
       case 'family':
         return (
-          <PortalAccessGuard portalKey="student" portalLabel="Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨" onBack={() => setActiveTab('public_home')}>
+          <PortalAccessGuard portalKey="student" portalLabel="بوابة الطالب" onBack={() => setActiveTab('public_home')}>
             <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
       case 'quiz-challenge':
       case 'challenge':
         return (
-          <PortalAccessGuard portalKey="student" portalLabel="Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„ØªØ­Ø¯ÙŠØ§Øª" onBack={() => setActiveTab('public_home')}>
+          <PortalAccessGuard portalKey="student" portalLabel="بوابة التحديات" onBack={() => setActiveTab('public_home')}>
             <PublicStudentPortalView directTaskId={directTaskId} onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
@@ -582,7 +582,7 @@ const AppContent: React.FC = () => {
       case 'teacher-portal':
       case 'teacher_portal':
         return (
-          <PortalAccessGuard portalKey="trainer" portalLabel="Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨" onBack={() => setActiveTab('public_home')}>
+          <PortalAccessGuard portalKey="trainer" portalLabel="بوابة المدرب" onBack={() => setActiveTab('public_home')}>
             <PublicTrainerPortalView standalone={true} onBack={() => setActiveTab('public_home')} />
           </PortalAccessGuard>
         );
@@ -631,7 +631,7 @@ const AppContent: React.FC = () => {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-white dark:bg-slate-950 text-slate-900 dark:text-white gap-4">
         <div className="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-semibold tracking-wider text-amber-600 dark:text-amber-300">Ø¬Ø§Ø±ÙŠ ØªØ­Ù…ÙŠÙ„ Ù†Ø¸Ø§Ù… Ø§Ù„Ù†Ø¬Ø§Ø­...</p>
+        <p className="text-sm font-semibold tracking-wider text-amber-600 dark:text-amber-300">جاري تحميل نظام النجاح...</p>
       </div>
     );
   }
@@ -646,10 +646,10 @@ const AppContent: React.FC = () => {
 
   // Strict desktop app isolation: Accountant Desktop enforces accountant-only tabs; Teacher Desktop locks out admin/finance tabs
   if (activeDesktopRole === 'accountant' && user && !['accountant', 'super_admin', 'branch_manager'].includes(user.role)) {
-    return <AccessDeniedView tabId="ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ â€” Ù…ØµØ±Ø­ Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ ÙÙ‚Ø·" onGoHome={() => { window.location.href = '/?appRole=accountant'; }} />;
+    return <AccessDeniedView tabId="تطبيق المحاسب — مصرح لحساب المحاسب فقط" onGoHome={() => { window.location.href = '/?appRole=accountant'; }} />;
   }
   if (activeDesktopRole === 'teacher' && user && user.role === 'accountant') {
-    return <AccessDeniedView tabId="ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø¯Ø±Ø¨ â€” ØºÙŠØ± Ù…ØµØ±Ø­ Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ù…Ø­Ø§Ø³Ø¨" onGoHome={() => { window.location.href = '/?appRole=accountant'; }} />;
+    return <AccessDeniedView tabId="تطبيق المدرب — غير مصرح لحساب المحاسب" onGoHome={() => { window.location.href = '/?appRole=accountant'; }} />;
   }
 
   // Render Active Tab View Directly & Safely
@@ -678,7 +678,7 @@ const AppContent: React.FC = () => {
             centerLogo={settings?.logoUrl}
             currentUser={{
               role: 'admin',
-              name: settings?.centerName || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
+              name: settings?.centerName || 'النجاح للتدريب والاستشارات',
               photo: settings?.logoUrl
             }}
             onShowToast={showToast}
@@ -773,7 +773,7 @@ const AppContent: React.FC = () => {
           id="main-content-scrollable"
           className="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 pb-24 md:pb-8 custom-scrollbar overscroll-contain transition-all duration-300 bg-white dark:bg-[#080a14]"
         >
-          <ErrorBoundary key={activeTab} fallbackTitle={`Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ ØªØ­Ù…ÙŠÙ„ Ù‡Ø°Ø§ Ø§Ù„ØªØ¨ÙˆÙŠØ¨ (${activeTab})`}>
+          <ErrorBoundary key={activeTab} fallbackTitle={`حدث خطأ في تحميل هذا التبويب (${activeTab})`}>
             <Suspense fallback={<ViewLoadingFallback />}>
               {renderActiveView()}
             </Suspense>

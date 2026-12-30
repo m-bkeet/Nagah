@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Play,
@@ -112,8 +112,8 @@ function buildLecturePlan(durationMinutes: 60 | 120, lessons: RevisionLesson[]):
   const stages: LectureStage[] = [
     {
       id: 'arrival',
-      labelAr: 'Ø§Ø³ØªÙ‚Ø¨Ø§Ù„ ÙˆØªØ¬Ù‡ÙŠØ² Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ¯Ø®ÙˆÙ„ Ø§Ù„Ø£Ø¬Ù‡Ø²Ø©',
-      shortLabel: 'Ø§Ø³ØªÙ‚Ø¨Ø§Ù„',
+      labelAr: 'استقبال وتجهيز الطلاب ودخول الأجهزة',
+      shortLabel: 'استقبال',
       kind: 'arrival',
       durationSec: arrivalSec
     }
@@ -122,16 +122,16 @@ function buildLecturePlan(durationMinutes: 60 | 120, lessons: RevisionLesson[]):
     const l = lesson.lessonNumber;
     stages.push({
       id: `l${l}-explain`,
-      labelAr: `Ø§Ù„Ø¯Ø±Ø³ ${l} (${lesson.titleAr}) â€” Ø´Ø±Ø­ Ø§Ù„Ù…Ù„Ø®Øµ`,
-      shortLabel: `Ø¯${l} Ø´Ø±Ø­`,
+      labelAr: `الدرس ${l} (${lesson.titleAr}) — شرح الملخص`,
+      shortLabel: `د${l} شرح`,
       kind: 'explain',
       lessonNumber: l,
       durationSec: explainSec
     });
     stages.push({
       id: `l${l}-wheel`,
-      labelAr: `Ø§Ù„Ø¯Ø±Ø³ ${l} (${lesson.titleAr}) â€” Ù…Ø³Ø§Ø¨Ù‚Ø© Ø§Ù„Ø¹Ø¬Ù„Ø©`,
-      shortLabel: `Ø¯${l} Ù…Ø³Ø§Ø¨Ù‚Ø©`,
+      labelAr: `الدرس ${l} (${lesson.titleAr}) — مسابقة العجلة`,
+      shortLabel: `د${l} مسابقة`,
       kind: 'wheel',
       lessonNumber: l,
       durationSec: wheelSec
@@ -159,7 +159,7 @@ function describeSlice(cx: number, cy: number, r: number, startDeg: number, endD
 
 function shortFirstName(name: string): string {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return 'Ø·Ø§Ù„Ø¨';
+  if (!parts.length) return 'طالب';
   return parts.length >= 2 && `${parts[0]} ${parts[1]}`.length <= 13 ? `${parts[0]} ${parts[1]}` : parts[0].slice(0, 12);
 }
 
@@ -172,7 +172,7 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
   groupName = '',
   courseId = '',
   courseName = '',
-  trainerName = 'Ø§Ù„Ù…Ø¯Ø±Ø¨',
+  trainerName = 'المدرب',
   branchId = 'global',
   onShowToast,
   onAwardPointsToStudent,
@@ -216,12 +216,12 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
         </div>
         <div className="space-y-1.5">
           <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-            Ù„Ø§ ØªÙˆØ¬Ø¯ Ø­Ø²Ù…Ø© Ù…Ø±Ø§Ø¬Ø¹Ø© Ù†Ù‡Ø§Ø¦ÙŠØ© Ù…Ø·Ø§Ø¨Ù‚Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ù„Ù‡Ø°Ù‡ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©
+            لا توجد حزمة مراجعة نهائية مطابقة تلقائياً لهذه المجموعة
           </h3>
           <p className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
             {groupName || courseName
-              ? `Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù†Ø´Ø·Ø© Ø­Ø§Ù„ÙŠØ§Ù‹: Â«${groupName || courseName}Â». ÙŠÙ…ÙƒÙ†Ùƒ ÙØªØ­ Ø¥Ø­Ø¯Ù‰ Ø­Ø²Ù… Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© Ø§Ù„Ø¬Ø§Ù‡Ø²Ø© Ù…Ø¨Ø§Ø´Ø±Ø© Ù…Ù† Ø§Ù„Ø£Ø³ÙÙ„:`
-              : 'Ø§Ø®ØªØ± Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø¹Ù„ÙˆÙŠØ© Ø£Ùˆ Ø§ÙØªØ­ Ø¥Ø­Ø¯Ù‰ Ø­Ø²Ù… Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø¬Ø§Ù‡Ø²Ø© Ù…Ø¨Ø§Ø´Ø±Ø©:'}
+              ? `المجموعة النشطة حالياً: «${groupName || courseName}». يمكنك فتح إحدى حزم المراجعة النهائية الجاهزة مباشرة من الأسفل:`
+              : 'اختر المجموعة من القائمة العلوية أو افتح إحدى حزم المراجعة الجاهزة مباشرة:'}
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -233,7 +233,7 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
               className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-black shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
             >
               <Sparkles className="w-4 h-4 text-amber-300" />
-              <span>ÙØªØ­ Ù…Ø±Ø§Ø¬Ø¹Ø© {getGradeShortCode(p.gradeKey)} â€” {p.gradeLabel}</span>
+              <span>فتح مراجعة {getGradeShortCode(p.gradeKey)} — {p.gradeLabel}</span>
             </button>
           ))}
         </div>
@@ -274,14 +274,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   groupName = '',
   courseId = '',
   courseName = '',
-  trainerName = 'Ø§Ù„Ù…Ø¯Ø±Ø¨',
+  trainerName = 'المدرب',
   branchId = 'global',
   onShowToast,
   onAwardPointsToStudent,
   onRevisionPlanChange,
   onExamBroadcasted
 }) => {
-  // Strictly obeys parent group's pack â€” NO duplicate grade switcher inside the studio!
+  // Strictly obeys parent group's pack — NO duplicate grade switcher inside the studio!
   const [unitIdx, setUnitIdx] = useState<number>(0);
   const [lessonIdx, setLessonIdx] = useState<number>(0);
   const [slideIdx, setSlideIdx] = useState<number>(0);
@@ -396,7 +396,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           unitNumber: u.unitNumber,
           lessonNumber: l.lessonNumber,
           slidesCount: l.slides.length,
-          label: `Ø¬${u.unitNumber} Â· Ø¯${l.lessonNumber}: ${l.titleAr}`
+          label: `ج${u.unitNumber} · د${l.lessonNumber}: ${l.titleAr}`
         });
       });
     });
@@ -460,11 +460,11 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               setSelectedQuestionIdx(0);
             }
           }
-          onShowToast(`Ø§Ù†ØªÙ‡Ù‰ ÙˆÙ‚Øª Ø§Ù„Ù…Ø±Ø­Ù„Ø© â€” Ù†Ù†ØªÙ‚Ù„ Ø¥Ù„Ù‰: ${nextSt.labelAr}`, 'info');
+          onShowToast(`انتهى وقت المرحلة — ننتقل إلى: ${nextSt.labelAr}`, 'info');
           return nextSt.durationSec;
         }
         setTimerRunning(false);
-        onShowToast('Ø§Ù†ØªÙ‡Øª Ø®Ø·Ø© Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© Ø¨Ø§Ù„ÙƒØ§Ù…Ù„!', 'success');
+        onShowToast('انتهت خطة المحاضرة بالكامل!', 'success');
         return 0;
       });
     }, 1000);
@@ -475,7 +475,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   useEffect(() => {
     if (!onRevisionPlanChange) return;
     onRevisionPlanChange({
-      title: `${pack.gradeLabel} Â· ${activeUnit.lectureLabelAr}`,
+      title: `${pack.gradeLabel} · ${activeUnit.lectureLabelAr}`,
       items: stages.map((st, idx) => ({
         id: st.id,
         label: st.shortLabel,
@@ -504,7 +504,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                 }`}
               >
-                {m === 60 ? '60Ø¯' : '120Ø¯'}
+                {m === 60 ? '60د' : '120د'}
               </button>
             ))}
           </div>
@@ -530,7 +530,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             }`}
           >
             {timerRunning ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>{timerRunning ? 'Ø¥ÙŠÙ‚Ø§Ù' : 'Ø¨Ø¯Ø¡'}</span>
+            <span>{timerRunning ? 'إيقاف' : 'بدء'}</span>
           </button>
 
           <button
@@ -538,7 +538,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             onClick={() => jumpToStage(stageIndex + 1)}
             disabled={stageIndex >= stages.length - 1}
             className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 cursor-pointer"
-            title="Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„ØªØ§Ù„ÙŠØ©"
+            title="المرحلة التالية"
           >
             <SkipForward className="w-3 h-3" />
           </button>
@@ -547,7 +547,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             type="button"
             onClick={() => jumpToStage(stageIndex)}
             className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
-            title="Ø¥Ø¹Ø§Ø¯Ø© ÙˆÙ‚Øª Ø§Ù„Ù…Ø±Ø­Ù„Ø©"
+            title="إعادة وقت المرحلة"
           >
             <RotateCcw className="w-3 h-3" />
           </button>
@@ -597,12 +597,12 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           const gift = Number(data.giftPoints) || 0;
           const entry = {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            emoji: String(data.emoji || 'ðŸ‘'),
+            emoji: String(data.emoji || '👏'),
             giftPoints: gift,
             text:
               gift > 0
-                ? `${data.fromStudentName} Ø£Ù‡Ø¯Ù‰ +${gift} Ù†Ù‚Ø·Ø© Ù„Ø²Ù…ÙŠÙ„Ù‡ ${data.toStudentName || ''}!`
-                : `${data.fromStudentName} ÙŠØ´Ø¬Ø¹ Ø¨Ø­Ù…Ø§Ø³ ${data.emoji || 'ðŸ‘'}`
+                ? `${data.fromStudentName} أهدى +${gift} نقطة لزميله ${data.toStudentName || ''}!`
+                : `${data.fromStudentName} يشجع بحماس ${data.emoji || '👏'}`
           };
           setCheerFeed((prev) => [entry, ...prev].slice(0, 6));
         }
@@ -679,7 +679,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '').trim();
     const sp = liveArena?.spotlightStudent;
     const spCode = String(sp?.studentCode || sp?.code || '').trim().toUpperCase();
-    const spName = String(sp?.studentName || sp?.name || spCode || 'Ø§Ù„Ø¨Ø·Ù„');
+    const spName = String(sp?.studentName || sp?.name || spCode || 'البطل');
     if (!qId) return;
 
     if (phase === 'spotlight_correct' && spCode) {
@@ -688,7 +688,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         spCode,
         spName,
         10,
-        'Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙÙŠ Ø¹Ø¬Ù„Ø© Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© (+10)'
+        'إجابة صحيحة في عجلة المراجعة النهائية (+10)'
       );
     }
 
@@ -703,8 +703,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             spName,
             gift,
             gift === 2
-              ? `Ù…ÙƒØ§ÙØ£Ø© Ù‚Ù„Ø¨ Ù…Ù† Ø²Ù…ÙŠÙ„Ùƒ ${c.fromName || fromCode} (+2)`
-              : `Ù…ÙƒØ§ÙØ£Ø© Ø¥Ø¹Ø¬Ø§Ø¨ Ù…Ù† Ø²Ù…ÙŠÙ„Ùƒ ${c.fromName || fromCode} (+1)`
+              ? `مكافأة قلب من زميلك ${c.fromName || fromCode} (+2)`
+              : `مكافأة إعجاب من زميلك ${c.fromName || fromCode} (+1)`
           );
         }
       });
@@ -726,7 +726,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           rCode,
           String(ans.studentName || rCode),
           dynamicRescuePts,
-          `Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙÙŠ Ù…Ø³Ø§Ø¨Ù‚Ø© Ø§Ù„Ø¥Ù†Ù‚Ø§Ø° Ø¨Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© (+${dynamicRescuePts})`
+          `إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+${dynamicRescuePts})`
         );
       }
     });
@@ -773,7 +773,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       return exists ? prev : [...prev, { ...guest, isPresent: true, isOnlineInLab: true }];
     });
     onAddGuestStudent?.(guest);
-    onShowToast(`âž• ØªÙ…Øª Ø¥Ø¶Ø§ÙØ© ${guest.fullName} Ø¥Ù„Ù‰ Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ ÙˆØ§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø¢Ù†!`, 'success');
+    onShowToast(`➕ تمت إضافة ${guest.fullName} إلى عجلة الحظ والمجموعة الآن!`, 'success');
   };
 
   const activeQuestion: RevisionQuestion | undefined =
@@ -783,7 +783,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     setIsBroadcastingSlide(true);
     const payload = {
       sourceType: 'powerpoint',
-      title: `${slide.titleEn} â€” ${slide.titleAr}`,
+      title: `${slide.titleEn} — ${slide.titleAr}`,
       trainerName,
       slideIndex: idx + 1,
       totalSlides: total,
@@ -818,7 +818,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     async (text: string, lang: 'en' | 'ar', broadcastToStudents = false) => {
       const targetText = String(text || '').trim();
       if (!targetText) {
-        onShowToast('Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ù†Øµ Ø³Ø¤Ø§Ù„ Ù„Ù„Ù‚Ø±Ø§Ø¡Ø© Ø­Ø§Ù„ÙŠØ§Ù‹', 'warning');
+        onShowToast('لا يوجد نص سؤال للقراءة حالياً', 'warning');
         return;
       }
       if (broadcastToStudents) {
@@ -829,7 +829,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       }
       await speakRevisionQuestion(targetText, lang, {
         onError: (reason) => {
-          onShowToast(`ØªØ¹Ø°Ø± Ø§Ù„Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„ØµÙˆØªÙŠØ© Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø² (${reason})`, 'warning');
+          onShowToast(`تعذر القراءة الصوتية على هذا الجهاز (${reason})`, 'warning');
         }
       });
     },
@@ -854,7 +854,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         sendRevisionHostAction('revision:set_options', { autoRead: val, displayLang: questionLang });
       }
       onShowToast(
-        val ? 'ðŸ”Š ØªÙ… ØªÙØ¹ÙŠÙ„ ÙˆØ¶Ø¹ Ø§Ù„Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠØ© Ø¹Ù†Ø¯ Ø¨Ø« ÙƒÙ„ Ø³Ø¤Ø§Ù„' : 'ØªÙ… Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠØ©',
+        val ? '🔊 تم تفعيل وضع القراءة التلقائية عند بث كل سؤال' : 'تم إيقاف القراءة التلقائية',
         'info'
       );
     },
@@ -872,7 +872,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
 
   const handleBroadcastOpenWheel = useCallback((openPresentation = true) => {
     if (wheelStudents.length === 0) {
-      onShowToast('Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ù„Ø§Ø¨ ÙÙŠ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ù„Ø¨Ø« Ø§Ù„Ø¹Ø¬Ù„Ø©', 'warning');
+      onShowToast('لا يوجد طلاب في المجموعة الحالية لبث العجلة', 'warning');
       return;
     }
     if (openPresentation) {
@@ -891,7 +891,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       gradeKey: pack.gradeKey,
       allowUnassignedLab: true
     });
-    onShowToast('ðŸŽ¡ ØªÙ… Ø¨Ø« Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ Ø¨ÙˆØ¶Ø¹ Ø§Ù„Ø¹Ø±Ø¶ Ø§Ù„ØªÙ‚Ø¯ÙŠÙ…ÙŠ Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§Øª Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨!', 'success');
+    onShowToast('🎡 تم بث عجلة الحظ بوضع العرض التقديمي على شاشات جميع الطلاب!', 'success');
   }, [
     wheelStudents.length,
     sendRevisionHostAction,
@@ -911,7 +911,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   const handleSpinWheel = () => {
     if (isSpinning) return;
     if (wheelStudents.length === 0) {
-      onShowToast('Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø·Ù„Ø§Ø¨ ÙÙŠ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ù„ØªØ¯ÙˆÙŠØ± Ø§Ù„Ø¹Ø¬Ù„Ø©', 'warning');
+      onShowToast('لا يوجد طلاب في المجموعة الحالية لتدوير العجلة', 'warning');
       return;
     }
     setIsSpinning(true);
@@ -964,13 +964,13 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         audioService.playCelebrationCheer();
         confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });
       } catch {}
-      onShowToast(`ØªÙ… Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø¨Ø·Ù„: ${winner.fullName}! Ø§Ø¶ØºØ· Â«Ø¨Ø¯Ø¡ Ø§Ù„Ø³Ø¤Ø§Ù„Â» Ù„Ø¥Ø±Ø³Ø§Ù„Ù‡ Ù„Ù„Ø´Ø§Ø´Ø§Øª`, 'success');
+      onShowToast(`تم اختيار البطل: ${winner.fullName}! اضغط «بدء السؤال» لإرساله للشاشات`, 'success');
     }, 3200);
   };
 
   const handleBroadcastQuestionToSpotlight = (q: RevisionQuestion) => {
     if (!liveArena?.spotlightStudent?.studentCode) {
-      onShowToast('Ù‚Ù… Ø¨ØªØ¯ÙˆÙŠØ± Ø§Ù„Ø¹Ø¬Ù„Ø© Ù„Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø¨Ø·Ù„ Ø£ÙˆÙ„Ø§Ù‹', 'warning');
+      onShowToast('قم بتدوير العجلة لاختيار الطالب البطل أولاً', 'warning');
       return;
     }
     setUsedQuestionIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
@@ -999,7 +999,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       const txt = questionLang === 'ar' && q.textAr ? q.textAr : q.text;
       speakRevisionQuestion(txt, questionLang).catch(() => {});
     }
-    onShowToast(`ØªÙ… Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„ Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø´Ø§Ø´Ø§Øª (Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù…ÙØ¹Ù‘Ù„Ø© Ù„Ù„Ø¨Ø·Ù„ ${liveArena.spotlightStudent.studentName} ÙÙ‚Ø·)`, 'success');
+    onShowToast(`تم بث السؤال لجميع الشاشات (الإجابة مفعّلة للبطل ${liveArena.spotlightStudent.studentName} فقط)`, 'success');
   };
 
   const handleAwardSpotlightWin = () => {
@@ -1009,12 +1009,12 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     const spCode = String(sp.studentCode || sp.code || '').toUpperCase();
     const roundKey = `sp_win:${qId}:${spCode}`;
     if (autoCreditedKeysRef.current.has(roundKey) || awardedRoundKey === roundKey) {
-      onShowToast(`ØªÙ… Ø§Ø¹ØªÙ…Ø§Ø¯ +10 Ù†Ù‚Ø§Ø· ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¨Ø§Ù„ÙØ¹Ù„ Ù„Ù„Ø¨Ø·Ù„ ${sp.studentName}`, 'info');
+      onShowToast(`تم اعتماد +10 نقاط تلقائياً بالفعل للبطل ${sp.studentName}`, 'info');
       return;
     }
-    creditStudentOnce(roundKey, spCode, sp.studentName, 10, 'Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙÙŠ Ø¹Ø¬Ù„Ø© Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© (+10)');
+    creditStudentOnce(roundKey, spCode, sp.studentName, 10, 'إجابة صحيحة في عجلة المراجعة النهائية (+10)');
     setAwardedRoundKey(roundKey);
-    onShowToast(`ØªÙ… Ø§Ø¹ØªÙ…Ø§Ø¯ +10 Ù†Ù‚Ø§Ø· Ù„Ù„Ø¨Ø·Ù„ ${sp.studentName}!`, 'success');
+    onShowToast(`تم اعتماد +10 نقاط للبطل ${sp.studentName}!`, 'success');
   };
 
   const handleAwardAllRescuers = () => {
@@ -1029,7 +1029,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         : 5;
     const answers = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>).filter((a) => a.isCorrect);
     if (answers.length === 0) {
-      onShowToast('Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¥Ø¬Ø§Ø¨Ø§Øª Ø¥Ù†Ù‚Ø§Ø° ØµØ­ÙŠØ­Ø© Ø¨Ø¹Ø¯', 'info');
+      onShowToast('لا توجد إجابات إنقاذ صحيحة بعد', 'info');
       return;
     }
     let newlyCredited = 0;
@@ -1037,14 +1037,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       const rCode = String(a.studentCode || '').toUpperCase();
       const key = `rescue_win:${qId}:${rCode}`;
       if (!autoCreditedKeysRef.current.has(key)) {
-        creditStudentOnce(key, rCode, a.studentName, dynamicRescuePts, `Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙÙŠ Ù…Ø³Ø§Ø¨Ù‚Ø© Ø§Ù„Ø¥Ù†Ù‚Ø§Ø° Ø¨Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© (+${dynamicRescuePts})`);
+        creditStudentOnce(key, rCode, a.studentName, dynamicRescuePts, `إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+${dynamicRescuePts})`);
         newlyCredited++;
       }
     });
     onShowToast(
       newlyCredited > 0
-        ? `ØªÙ… Ù…Ù†Ø­ +${dynamicRescuePts} ${dynamicRescuePts === 1 ? 'Ù†Ù‚Ø·Ø©' : 'Ù†Ù‚Ø§Ø·'} Ù„Ù€ ${newlyCredited} Ø¨Ø·Ù„!`
-        : `ØªÙ… Ø§Ø­ØªØ³Ø§Ø¨ +${dynamicRescuePts} ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£Ø¨Ø·Ø§Ù„ (${answers.length}) Ø¨Ø§Ù„ÙØ¹Ù„ âœ“`,
+        ? `تم منح +${dynamicRescuePts} ${dynamicRescuePts === 1 ? 'نقطة' : 'نقاط'} لـ ${newlyCredited} بطل!`
+        : `تم احتساب +${dynamicRescuePts} تلقائياً لجميع الأبطال (${answers.length}) بالفعل ✓`,
       'success'
     );
   };
@@ -1073,8 +1073,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           questionLang === 'ar'
             ? activeQuestion.type === 'true_false'
               ? /^true$/i.test(opt)
-                ? 'ØµØ­'
-                : 'Ø®Ø·Ø£'
+                ? 'صح'
+                : 'خطأ'
               : activeQuestion.optionsAr?.[idx] || opt
             : opt,
         isCorrect: opt === activeQuestion.correctAnswer
@@ -1107,7 +1107,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
                   }`}
                 >
-                  Ù…Ø­Ø§Ø¶Ø±Ø© {idx + 1} Â· ÙˆØ­Ø¯Ø© {u.unitNumber} Â· {u.lessons.length} Ø¯Ø±ÙˆØ³
+                  محاضرة {idx + 1} · وحدة {u.unitNumber} · {u.lessons.length} دروس
                 </button>
               ))}
             </div>
@@ -1118,13 +1118,13 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                 onClick={() => {
                   wsRef.current?.send('lab:confusion_clear', {});
                   setConfusedStudents([]);
-                  onShowToast('ØªÙ… ØªØµÙÙŠØ± Ù…Ø¤Ø´Ø± Ø§Ù„Ø§Ø±ØªØ¨Ø§Ùƒ Ø¨Ø¹Ø¯ Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø´Ø±Ø­ âœ…', 'success');
+                  onShowToast('تم تصفير مؤشر الارتباك بعد إعادة الشرح ✅', 'success');
                 }}
-                title="Ø§Ø¶ØºØ· Ø¨Ø¹Ø¯ Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø´Ø±Ø­ Ù„ØªØµÙÙŠØ± ØªÙ†Ø¨ÙŠÙ‡ Ø§Ù„Ø·Ù„Ø§Ø¨"
+                title="اضغط بعد إعادة الشرح لتصفير تنبيه الطلاب"
                 className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-black flex items-center gap-1.5 cursor-pointer animate-pulse"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
-                <span>{confusedStudents.length} Ø·Ø§Ù„Ø¨ Ù…Ø­ØªØ§Ø¬ Ø¥Ø¹Ø§Ø¯Ø© Ø´Ø±Ø­ (ØªØµÙÙŠØ±)</span>
+                <span>{confusedStudents.length} طالب محتاج إعادة شرح (تصفير)</span>
               </button>
             )}
           </div>
@@ -1139,19 +1139,19 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
                   : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
               }`}
-              title="Ø¥Ø®ÙØ§Ø¡ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª Ø§Ù„ØµØ­ÙŠØ­Ø© Ø£Ø«Ù†Ø§Ø¡ Ø¹Ø±Ø¶ Ø§Ù„Ø´Ø§Ø´Ø© Ù„Ù„Ø·Ù„Ø§Ø¨"
+              title="إخفاء الإجابات الصحيحة أثناء عرض الشاشة للطلاب"
             >
               {showAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span>{showAnswers ? 'Ø¥Ø®ÙØ§Ø¡ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª' : 'Ø¥Ø¸Ù‡Ø§Ø± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª'}</span>
+              <span>{showAnswers ? 'إخفاء الإجابات' : 'إظهار الإجابات'}</span>
             </button>
 
             {/* View Switch */}
             <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl shrink-0 flex-wrap">
               {([
-                { id: 'split', label: 'Ø§Ù„ÙƒÙ„' },
-                { id: 'slides', label: 'Ø§Ù„Ø´Ø±Ø§Ø¦Ø­' },
-                { id: 'wheel', label: 'Ø§Ù„Ø¹Ø¬Ù„Ø© ÙˆØ§Ù„Ø£Ø³Ø¦Ù„Ø©' },
-                { id: 'models', label: `Ù†Ù…Ø§Ø°Ø¬ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± (${pack.models.length})` }
+                { id: 'split', label: 'الكل' },
+                { id: 'slides', label: 'الشرائح' },
+                { id: 'wheel', label: 'العجلة والأسئلة' },
+                { id: 'models', label: `نماذج الاختبار (${pack.models.length})` }
               ] as const).map((v) => (
                 <button
                   key={v.id}
@@ -1187,7 +1187,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-700'
               }`}
             >
-              Ø¯{l.lessonNumber}: {l.titleAr.slice(0, 18)}{l.titleAr.length > 18 ? 'â€¦' : ''}
+              د{l.lessonNumber}: {l.titleAr.slice(0, 18)}{l.titleAr.length > 18 ? '…' : ''}
             </button>
           ))}
         </div>
@@ -1204,11 +1204,11 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Presentation className="w-4 h-4 text-orange-600 shrink-0" />
                 <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                  Ù…Ù„Ø®Øµ Ø§Ù„Ø¯Ø±Ø³ {activeLesson.lessonNumber} â€” {activeLesson.titleAr}
+                  ملخص الدرس {activeLesson.lessonNumber} — {activeLesson.titleAr}
                 </h3>
               </div>
               <span className="text-[11px] font-bold text-slate-500 shrink-0">
-                {activeLesson.slides.length} Ø´Ø±ÙŠØ­Ø©
+                {activeLesson.slides.length} شريحة
               </span>
             </div>
 
@@ -1229,7 +1229,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                 setIsBroadcastingSlide(true);
                 const payload = {
                   sourceType: 'whiteboard',
-                  title: `Ø§Ù„Ø³Ø¨ÙˆØ±Ø© Ø§Ù„Ø¨ÙŠØ¶Ø§Ø¡ â€” ${activeLesson.titleAr}`,
+                  title: `السبورة البيضاء — ${activeLesson.titleAr}`,
                   trainerName,
                   groupId: groupId || undefined,
                   groupName: groupName || undefined,
@@ -1361,19 +1361,19 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     disabled={wheelStudents.length === 0}
                     onClick={() => handleBroadcastOpenWheel(true)}
                     className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    title="Ø¥Ø¸Ù‡Ø§Ø± Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ Ø¨ÙˆØ¶Ø¹ Ø§Ù„Ø¹Ø±Ø¶ Ø§Ù„ØªÙ‚Ø¯ÙŠÙ…ÙŠ Ø¹Ù„Ù‰ Ø´Ø§Ø´ØªÙƒ ÙˆØ´Ø§Ø´Ø§Øª Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨"
+                    title="إظهار عجلة الحظ بوضع العرض التقديمي على شاشتك وشاشات جميع الطلاب"
                   >
                     <Radio className="w-3.5 h-3.5 text-amber-300" />
-                    <span>Ø¨Ø« Ø§Ù„Ø¹Ø¬Ù„Ø© Ù„Ù„Ø·Ù„Ø§Ø¨</span>
+                    <span>بث العجلة للطلاب</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsWheelPresentationOpen(true)}
                     className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-black flex items-center gap-1 cursor-pointer"
-                    title="ÙØªØ­ Ø§Ù„Ø¹Ø¬Ù„Ø© ÙÙŠ ÙˆØ¶Ø¹ Ø§Ù„Ø¹Ø±Ø¶ Ø§Ù„ØªÙ‚Ø¯ÙŠÙ…ÙŠ Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©"
+                    title="فتح العجلة في وضع العرض التقديمي ملء الشاشة"
                   >
                     <Maximize2 className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Ø¹Ø±Ø¶ ØªÙ‚Ø¯ÙŠÙ…ÙŠ</span>
+                    <span>عرض تقديمي</span>
                   </button>
                   <button
                     type="button"
@@ -1382,15 +1382,15 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
                   >
                     <Dices className={`w-4 h-4 ${isSpinning ? 'animate-spin' : ''}`} />
-                    <span>{isSpinning ? 'ØªØ¯ÙˆØ±...' : 'ØªØ¯ÙˆÙŠØ± Ø§Ù„Ø¹Ø¬Ù„Ø©'}</span>
+                    <span>{isSpinning ? 'تدور...' : 'تدوير العجلة'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPickedCodesHistory([])}
                     className="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-bold cursor-pointer"
-                    title="Ø¥Ø¹Ø§Ø¯Ø© Ø¥ØªØ§Ø­Ø© Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨ ÙÙŠ Ø§Ù„Ø¹Ø¬Ù„Ø©"
+                    title="إعادة إتاحة جميع الطلاب في العجلة"
                   >
-                    ØªØµÙÙŠØ± ({pickedCodesHistory.length})
+                    تصفير ({pickedCodesHistory.length})
                   </button>
                 </div>
 
@@ -1401,7 +1401,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     onChange={(e) => setExcludePicked(e.target.checked)}
                     className="rounded"
                   />
-                  <span>Ø¨Ø¯ÙˆÙ† ØªÙƒØ±Ø§Ø± ({wheelStudents.length} Ù…ØªØ§Ø­)</span>
+                  <span>بدون تكرار ({wheelStudents.length} متاح)</span>
                 </label>
 
                 {/* 1-Click Add Online Lab Guest Student from Another Group */}
@@ -1409,7 +1409,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <div className="w-full p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
                     <div className="text-[11px] font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-1">
                       <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>Ø·Ù„Ø§Ø¨ Ø­Ø§Ø¶Ø±ÙˆÙ† Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…Ù† Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø£Ø®Ø±Ù‰ (Ø§Ø¶ØºØ· Ù„Ù„Ø¥Ø¶Ø§ÙØ© Ù„Ù„Ø¹Ø¬Ù„Ø©):</span>
+                      <span>طلاب حاضرون بالمعمل من مجموعات أخرى (اضغط للإضافة للعجلة):</span>
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {availableGuestOnlineStudents.map((g) => (
@@ -1435,10 +1435,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 flex items-center gap-1">
                       <Trophy className="w-3.5 h-3.5 text-amber-500" />
                       {liveArena?.phase === 'wheel_ready'
-                        ? 'Ø§Ù„Ø¹Ø¬Ù„Ø© Ù…Ø¨Ø«ÙˆØ«Ø© Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§Øª Ø§Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø¢Ù†'
+                        ? 'العجلة مبثوثة على شاشات الجميع الآن'
                         : liveArena?.phase === 'spinning'
-                        ? 'Ø§Ù„Ø¹Ø¬Ù„Ø© ØªØ¯ÙˆØ± Ù…Ø¨Ø§Ø´Ø±Ø© Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§Øª Ø§Ù„Ø¬Ù…ÙŠØ¹...'
-                        : 'Ø§Ù„Ø¨Ø·Ù„ Ø§Ù„Ù…Ø®ØªØ§Ø± Ø­Ø§Ù„ÙŠØ§Ù‹'}
+                        ? 'العجلة تدور مباشرة على شاشات الجميع...'
+                        : 'البطل المختار حالياً'}
                     </span>
                     {liveArena?.phase && liveArena.phase !== 'idle' && (
                       <button
@@ -1446,7 +1446,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         onClick={() => sendRevisionHostAction('revision:close', {})}
                         className="text-[10px] font-black text-rose-600 hover:underline cursor-pointer"
                       >
-                        Ø¥ØºÙ„Ø§Ù‚ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø©
+                        إغلاق المسابقة
                       </button>
                     )}
                   </div>
@@ -1455,7 +1455,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   {isQuestionStageActive && liveArena?.question?.text && (
                     <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 space-y-1.5">
                       <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
-                        Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ù…Ø¹Ø±ÙˆØ¶ Ø§Ù„Ø¢Ù† Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§Øª Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨:
+                        السؤال المعروض الآن على شاشات جميع الطلاب:
                       </div>
                       <div dir="ltr" className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-snug">
                         {liveArena.question.text}
@@ -1471,27 +1471,27 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   {liveArena?.spotlightStudent ? (
                     <div className="space-y-1.5">
                       <div className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-                        <span>ðŸŒŸ {liveArena.spotlightStudent.studentName}</span>
+                        <span>🌟 {liveArena.spotlightStudent.studentName}</span>
                         <span className="text-xs font-mono text-slate-500">({liveArena.spotlightStudent.studentCode})</span>
                       </div>
 
                       {liveArena.phase === 'picked' && (
                         <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                          Ø´Ø§Ø´ØªÙ‡ ØªØ­ØªÙÙ„ Ø§Ù„Ø¢Ù†! Ø§Ø®ØªØ± Ø³Ø¤Ø§Ù„Ø§Ù‹ Ø¨Ø§Ù„Ø£Ø³ÙÙ„ ÙˆØ§Ø¶ØºØ· Â«Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„Â».
+                          شاشته تحتفل الآن! اختر سؤالاً بالأسفل واضغط «بث السؤال».
                         </div>
                       )}
 
                       {liveArena.phase === 'question_spotlight' && (
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                           <span className="text-xs font-black text-sky-700 dark:text-sky-300">
-                            Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ø¨Ø·Ù„ (Ø£Ø²Ø±Ø§Ø± Ø¨Ø§Ù‚ÙŠ Ø§Ù„Ø·Ù„Ø§Ø¨ Ù…Ù‚ÙÙˆÙ„Ø© Ù„Ù„ØªØ´Ø¬ÙŠØ¹)...
+                            بانتظار إجابة البطل (أزرار باقي الطلاب مقفولة للتشجيع)...
                           </span>
                           <button
                             type="button"
                             onClick={() => sendRevisionHostAction('revision:force_rescue', {})}
                             className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
                           >
-                            ÙØªØ­ Ø§Ù„Ø¥Ù†Ù‚Ø§Ø° Ø§Ù„Ø¢Ù†
+                            فتح الإنقاذ الآن
                           </button>
                         </div>
                       )}
@@ -1501,8 +1501,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           <div className="text-xs font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
                             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                             <span>
-                              Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø©! ÙŠØ³ØªØ­Ù‚ +10 Ù†Ù‚Ø§Ø·
-                              {liveArena.giftedPointsTotal > 0 ? ` + ${liveArena.giftedPointsTotal} Ù‡Ø¯Ø§ÙŠØ§ Ø²Ù…Ù„Ø§Ø¡` : ''}
+                              إجابة صحيحة! يستحق +10 نقاط
+                              {liveArena.giftedPointsTotal > 0 ? ` + ${liveArena.giftedPointsTotal} هدايا زملاء` : ''}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -1512,14 +1512,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                               className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                             >
                               <Award className="w-3.5 h-3.5" />
-                              <span>Ø§Ø¹ØªÙ…Ø§Ø¯ Ø§Ù„Ù†Ù‚Ø§Ø·</span>
+                              <span>اعتماد النقاط</span>
                             </button>
                             <button
                               type="button"
                               onClick={handleFinishRoundAndNext}
                               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer"
                             >
-                              Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„ØªØ§Ù„ÙŠ
+                              السؤال التالي
                             </button>
                           </div>
                         </div>
@@ -1527,14 +1527,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
 
                       {liveArena.phase === 'rescue_countdown' && (
                         <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs font-black text-amber-900 dark:text-amber-200">
-                          â³ Ø£Ø®Ø·Ø£ Ø§Ù„Ø¨Ø·Ù„ â€” Ø¥Ù†Ù‚Ø§Ø° Ø§Ù„Ø£ØµØ¯Ù‚Ø§Ø¡ Ø®Ù„Ø§Ù„ ({liveArena.rescueCountdownSec ?? 5} Ø«)...
+                          ⏳ أخطأ البطل — إنقاذ الأصدقاء خلال ({liveArena.rescueCountdownSec ?? 5} ث)...
                         </div>
                       )}
 
                       {liveArena.phase === 'rescue_open' && (
                         <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 border border-violet-300 dark:border-violet-700 space-y-2">
                           <div className="text-xs font-black text-violet-900 dark:text-violet-200 flex items-center justify-between gap-2">
-                            <span>ðŸŽˆ Ù…Ø³Ø§Ø¨Ù‚Ø© Ø§Ù„Ø¥Ù†Ù‚Ø§Ø° Ù…ÙØªÙˆØ­Ø©!</span>
+                            <span>🎈 مسابقة الإنقاذ مفتوحة!</span>
                             <span>{correctRescuers.length} / {peerRescueList.length}</span>
                           </div>
                           {correctRescuers.length > 0 && (
@@ -1544,7 +1544,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                                   key={r.studentCode}
                                   className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black"
                                 >
-                                  ðŸŽˆ {r.studentName} (+5)
+                                  🎈 {r.studentName} (+5)
                                 </span>
                               ))}
                             </div>
@@ -1557,14 +1557,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                               className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>Ù…Ù†Ø­ +5 ({correctRescuers.length})</span>
+                              <span>منح +5 ({correctRescuers.length})</span>
                             </button>
                             <button
                               type="button"
                               onClick={handleFinishRoundAndNext}
                               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer"
                             >
-                              Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ø¬ÙˆÙ„Ø©
+                              إنهاء الجولة
                             </button>
                           </div>
                         </div>
@@ -1572,7 +1572,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     </div>
                   ) : (
                     <div className="text-xs font-bold text-slate-600 dark:text-slate-400">
-                      Ø§Ø¶ØºØ· Â«Ø¨Ø« Ø§Ù„Ø¹Ø¬Ù„Ø© Ù„Ù„Ø·Ù„Ø§Ø¨Â» Ø«Ù… Â«ØªØ¯ÙˆÙŠØ± Ø§Ù„Ø¹Ø¬Ù„Ø©Â» Ù„ÙŠØ´Ø§Ù‡Ø¯ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ø¹Ø¬Ù„Ø© ØªØ¯ÙˆØ± Ù…Ø¨Ø§Ø´Ø±Ø© Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø§ØªÙ‡Ù…!
+                      اضغط «بث العجلة للطلاب» ثم «تدوير العجلة» ليشاهد جميع الطلاب العجلة تدور مباشرة على شاشاتهم!
                     </div>
                   )}
                 </div>
@@ -1581,7 +1581,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 space-y-1">
                     <div className="text-[10px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1">
                       <Heart className="w-3 h-3" />
-                      ØªØ´Ø¬ÙŠØ¹ ÙˆÙ‡Ø¯Ø§ÙŠØ§ Ø§Ù„Ø²Ù…Ù„Ø§Ø¡:
+                      تشجيع وهدايا الزملاء:
                     </div>
                     <div className="space-y-0.5 max-h-20 overflow-y-auto">
                       {cheerFeed.map((c) => (
@@ -1602,7 +1602,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-black text-slate-800 dark:text-white flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-amber-500" />
-                  <span>Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø¯Ø±Ø³ {activeLesson.lessonNumber} ({lessonQuestions.length} Ø³Ø¤Ø§Ù„Ø§Ù‹)</span>
+                  <span>أسئلة الدرس {activeLesson.lessonNumber} ({lessonQuestions.length} سؤالاً)</span>
                 </div>
 
                     {/* Instant Zero-Latency Offline Language Switch */}
@@ -1624,7 +1624,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       questionLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    Ø¹Ø±Ø¨ÙŠ
+                    عربي
                   </button>
                 </div>
               </div>
@@ -1657,7 +1657,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-black">
-                        Ø³Ø¤Ø§Ù„ {selectedQuestionIdx + 1}/{lessonQuestions.length} Â· {activeQuestion.type === 'mcq' ? 'Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ù…ØªØ¹Ø¯Ø¯' : 'ØµØ­ ÙˆØ®Ø·Ø£'} Â· {activeQuestion.thinkingSeconds} Ø«
+                        سؤال {selectedQuestionIdx + 1}/{lessonQuestions.length} · {activeQuestion.type === 'mcq' ? 'اختيار من متعدد' : 'صح وخطأ'} · {activeQuestion.thinkingSeconds} ث
                       </span>
                     </div>
 
@@ -1670,10 +1670,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                             ? 'bg-sky-600 border-sky-600 text-white'
                             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                         }`}
-                        title="ØªÙØ¹ÙŠÙ„ Ø§Ù„Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„ØµÙˆØªÙŠØ© Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠØ© Ø¹Ù†Ø¯ Ø¨Ø« Ø£ÙŠ Ø³Ø¤Ø§Ù„"
+                        title="تفعيل القراءة الصوتية التلقائية عند بث أي سؤال"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
-                        <span>Ù‚Ø±Ø§Ø¡Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ©</span>
+                        <span>قراءة تلقائية</span>
                       </button>
 
                       <button
@@ -1682,7 +1682,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-400 text-xs font-black flex items-center gap-1 cursor-pointer"
                       >
                         <Volume2 className="w-3.5 h-3.5 text-sky-600" />
-                        <span>Ù‚Ø±Ø§Ø¡Ø©</span>
+                        <span>قراءة</span>
                       </button>
 
                       <button
@@ -1695,7 +1695,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         }`}
                       >
                         {showAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                        <span>{showAnswers ? 'Ø¥Ø®ÙØ§Ø¡' : 'Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©'}</span>
+                        <span>{showAnswers ? 'إخفاء' : 'الإجابة'}</span>
                       </button>
 
                       <button
@@ -1704,7 +1704,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Ø¨Ø« Ø§Ù„Ø³Ø¤Ø§Ù„</span>
+                        <span>بث السؤال</span>
                       </button>
                     </div>
                   </div>
@@ -1745,7 +1745,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
 
                   {showAnswers && activeQuestion.explanationAr && (
                     <div className="px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold text-emerald-900 dark:text-emerald-200">
-                      ðŸ’¡ Ø§Ù„Ø´Ø±Ø­: {activeQuestion.explanationAr}
+                      💡 الشرح: {activeQuestion.explanationAr}
                     </div>
                   )}
                 </div>
@@ -1765,11 +1765,11 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-indigo-600" />
               <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                Ù†Ù…Ø§Ø°Ø¬ Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© ({pack.models.length} Ù†Ù…Ø§Ø°Ø¬ Â· {getGradeShortCode(pack.gradeKey)})
+                نماذج اختبارات المراجعة النهائية ({pack.models.length} نماذج · {getGradeShortCode(pack.gradeKey)})
               </h3>
             </div>
             <span className="text-[11px] font-bold text-slate-500">
-              Ù…Ø¹Ø§ÙŠÙ†Ø© Ù…Ø¨Ø§Ø´Ø±Ø© Ø£Ùˆ ÙˆØ±Ù‚Ø© Ø¨ÙˆÙƒÙ„ÙŠØª Ø£Ùˆ Ø¨Ø« Ù…Ø¨Ø§Ø´Ø± Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨
+              معاينة مباشرة أو ورقة بوكليت أو بث مباشر لأجهزة الطلاب
             </span>
           </div>
 
@@ -1786,17 +1786,17 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[11px] font-black text-indigo-600 dark:text-indigo-400">
-                        Ù†Ù…ÙˆØ°Ø¬ #{model.modelNumber}
+                        نموذج #{model.modelNumber}
                       </span>
                       <span className="text-[10px] font-bold text-slate-500">
-                        {model.durationMinutes} Ø¯
+                        {model.durationMinutes} د
                       </span>
                     </div>
                     <div dir="ltr" className="text-xs font-black text-slate-900 dark:text-white leading-snug">
                       {model.title}
                     </div>
                     <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
-                      {model.questions.length} Ø³Ø¤Ø§Ù„ ({mcqCount} MCQ Â· {tfCount} T/F)
+                      {model.questions.length} سؤال ({mcqCount} MCQ · {tfCount} T/F)
                     </div>
                   </div>
 
@@ -1810,10 +1810,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         setBookletAnswers({});
                       }}
                       className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10.5px] font-black text-slate-700 dark:text-slate-200 hover:border-indigo-400 flex items-center justify-center gap-1 cursor-pointer"
-                      title="Ù…Ø¹Ø§ÙŠÙ†Ø© Ù…Ø¨Ø§Ø´Ø±Ø© Ù„Ù„Ø£Ø³Ø¦Ù„Ø©"
+                      title="معاينة مباشرة للأسئلة"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Ù…Ø¹Ø§ÙŠÙ†Ø©</span>
+                      <span>معاينة</span>
                     </button>
                     <button
                       type="button"
@@ -1824,7 +1824,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         setBookletAnswers({});
                       }}
                       className="px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-[10.5px] font-black cursor-pointer"
-                      title="Ø¹Ø±Ø¶ ÙˆØ±Ù‚Ø© Ø§Ù„Ø¨ÙˆÙƒÙ„ÙŠØª Ù„Ù„Ø·Ø¨Ø§Ø¹Ø© Ø£Ùˆ Ø§Ù„Ø¹Ø±Ø¶"
+                      title="عرض ورقة البوكليت للطباعة أو العرض"
                     >
                       <Printer className="w-3.5 h-3.5" />
                     </button>
@@ -1920,31 +1920,31 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           }).then((r) => r.json()).catch(() => null);
                           if (bRes?.success) {
                             audioService.playFanfare();
-                            onShowToast(`ØªÙ… Ø¨Ø« Â«${model.title}Â» Ù„Ø£Ø¬Ù‡Ø²Ø© Ø·Ù„Ø§Ø¨ ${groupName || pack.gradeLabel} Ø§Ù„Ø¢Ù†!`, 'success');
+                            onShowToast(`تم بث «${model.title}» لأجهزة طلاب ${groupName || pack.gradeLabel} الآن!`, 'success');
                             onExamBroadcasted?.(finalExamId, model.title);
                           } else {
-                            onShowToast(bRes?.error || 'ØªØ¹Ø°Ø± Ø¨Ø« Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ Ø­Ø§Ù„ÙŠØ§Ù‹', 'error');
+                            onShowToast(bRes?.error || 'تعذر بث النموذج لأجهزة الطلاب حالياً', 'error');
                           }
                         } catch {
-                          onShowToast('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù„Ø¨Ø« Ø§Ù„Ù†Ù…ÙˆØ°Ø¬', 'error');
+                          onShowToast('تعذر الاتصال بالخادم لبث النموذج', 'error');
                         } finally {
                           setLaunchingModelId(null);
                         }
                       }}
                       className="flex-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
-                      title="Ù†Ø´Ø± ÙˆØ¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙÙˆØ±Ø§Ù‹ Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ§Ù„Ø§Ù†ØªÙ‚Ø§Ù„ Ù„Ø´Ø§Ø´Ø© Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø©"
+                      title="نشر وبث الاختبار فوراً لأجهزة الطلاب والانتقال لشاشة المتابعة"
                     >
                       {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
-                      <span>Ø¨Ø«</span>
+                      <span>بث</span>
                     </button>
                     <a
                       href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
-                        `Ø§Ù„Ø³Ù„Ø§Ù… Ø¹Ù„ÙŠÙƒÙ… ðŸŒŸ\nØ¥Ù„ÙŠÙƒÙ… Ø±Ø§Ø¨Ø· Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ: "${model.title}"\nØ§ÙØªØ­ Ø§Ù„Ø±Ø§Ø¨Ø· ÙˆØ§ÙƒØªØ¨ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØ§Ø¨Ø¯Ø£ Ø§Ù„Ø­Ù„ Ù…Ø¨Ø§Ø´Ø±Ø© (ÙŠØ¹Ù…Ù„ Ø­ØªÙ‰ Ù…Ø¹ Ø¶Ø¹Ù Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª):\n${getPublicBaseUrl()}/?view=interactive-exam&examId=${encodeURIComponent(getDeterministicRevisionModelId(pack.gradeKey, model.modelNumber))}\nØ¨Ø§Ù„ØªÙˆÙÙŠÙ‚ Ù„Ø£Ø¨Ø·Ø§Ù„Ù†Ø§!`
+                        `السلام عليكم 🌟\nإليكم رابط اختبار المراجعة التفاعلي: "${model.title}"\nافتح الرابط واكتب كود الطالب وابدأ الحل مباشرة (يعمل حتى مع ضعف الإنترنت):\n${getPublicBaseUrl()}/?view=interactive-exam&examId=${encodeURIComponent(getDeterministicRevisionModelId(pack.gradeKey, model.modelNumber))}\nبالتوفيق لأبطالنا!`
                       )}`}
                       target="_blank"
                       rel="noreferrer"
                       className="px-2 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-[10.5px] font-black flex items-center justify-center"
-                      title="Ù…Ø´Ø§Ø±ÙƒØ© Ø±Ø§Ø¨Ø· Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù…Ø¨Ø§Ø´Ø±Ø© Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨"
+                      title="مشاركة رابط الاختبار مباشرة عبر واتساب"
                     >
                       <Share2 className="w-3.5 h-3.5" />
                     </a>
@@ -1956,20 +1956,20 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         </div>
       )}
 
-      {/* DUAL PREVIEW MODAL FOR REVISION MODELS (Ù…Ø¹Ø§ÙŠÙ†Ø© Ù…Ø¨Ø§Ø´Ø±Ø© + ÙˆØ±Ù‚Ø© Ø§Ù„Ø¨ÙˆÙƒÙ„ÙŠØª + Ø¹Ø±Ø¨ÙŠ/EN) */}
+      {/* DUAL PREVIEW MODAL FOR REVISION MODELS (معاينة مباشرة + ورقة البوكليت + عربي/EN) */}
       {previewModel && (() => {
         const isAr = questionLang === 'ar';
         const bookletQuestions: PaperQuestion[] = previewModel.questions.map((q) => {
           const opts =
             q.type === 'true_false'
-              ? isAr ? ['ØµØ­', 'Ø®Ø·Ø£'] : ['True', 'False']
+              ? isAr ? ['صح', 'خطأ'] : ['True', 'False']
               : isAr && Array.isArray(q.optionsAr) && q.optionsAr.length > 0
               ? q.optionsAr
               : q.options;
           const correctIdx = q.options.findIndex((o) => o === q.correctAnswer);
           const localizedCorrect =
             q.type === 'true_false'
-              ? isAr ? (/^true$/i.test(q.correctAnswer) ? 'ØµØ­' : 'Ø®Ø·Ø£') : q.correctAnswer
+              ? isAr ? (/^true$/i.test(q.correctAnswer) ? 'صح' : 'خطأ') : q.correctAnswer
               : isAr && correctIdx >= 0 && q.optionsAr?.[correctIdx]
               ? q.optionsAr[correctIdx]
               : q.correctAnswer;
@@ -2004,7 +2004,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         previewTab === 'direct' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      Ù…Ø¹Ø§ÙŠÙ†Ø© Ù…Ø¨Ø§Ø´Ø±Ø©
+                      معاينة مباشرة
                     </button>
                     <button
                       type="button"
@@ -2013,7 +2013,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         previewTab === 'booklet' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      ÙˆØ±Ù‚Ø© Ø§Ù„Ø¨ÙˆÙƒÙ„ÙŠØª
+                      ورقة البوكليت
                     </button>
                   </div>
                   <div className="inline-flex items-center gap-0.5 bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
@@ -2034,7 +2034,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         questionLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      Ø¹Ø±Ø¨ÙŠ
+                      عربي
                     </button>
                   </div>
                   {previewTab === 'direct' && (
@@ -2048,7 +2048,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       }`}
                     >
                       {previewShowAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                      <span>{previewShowAnswers ? 'Ø¥Ø®ÙØ§Ø¡ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª' : 'Ø¥Ø¸Ù‡Ø§Ø± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª'}</span>
+                      <span>{previewShowAnswers ? 'إخفاء الإجابات' : 'إظهار الإجابات'}</span>
                     </button>
                   )}
                   <button
@@ -2082,7 +2082,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       const qText = isAr && q.textAr ? q.textAr : q.text;
                       const qOpts =
                         q.type === 'true_false'
-                          ? isAr ? ['ØµØ­', 'Ø®Ø·Ø£'] : ['True', 'False']
+                          ? isAr ? ['صح', 'خطأ'] : ['True', 'False']
                           : isAr && Array.isArray(q.optionsAr) && q.optionsAr.length > 0
                           ? q.optionsAr
                           : q.options;
@@ -2094,11 +2094,11 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-black text-indigo-600 dark:text-indigo-400">
-                              Ø³Ø¤Ø§Ù„ {idx + 1} Â· {q.type === 'mcq' ? 'Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ù…ØªØ¹Ø¯Ø¯' : 'ØµØ­ ÙˆØ®Ø·Ø£'} Â· Lesson {q.lesson}
+                              سؤال {idx + 1} · {q.type === 'mcq' ? 'اختيار من متعدد' : 'صح وخطأ'} · Lesson {q.lesson}
                             </span>
                             {previewShowAnswers && (
                               <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-400" dir={isAr ? 'rtl' : 'ltr'}>
-                                âœ“ {isAr && correctIdx >= 0 && q.optionsAr?.[correctIdx] ? q.optionsAr[correctIdx] : q.correctAnswer}
+                                ✓ {isAr && correctIdx >= 0 && q.optionsAr?.[correctIdx] ? q.optionsAr[correctIdx] : q.correctAnswer}
                               </span>
                             )}
                           </div>
@@ -2152,7 +2152,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               label:
                 questionLang === 'ar'
                   ? liveQ.type === 'true_false'
-                    ? /^true$/i.test(opt) ? 'ØµØ­' : 'Ø®Ø·Ø£'
+                    ? /^true$/i.test(opt) ? 'صح' : 'خطأ'
                     : liveQ.optionsAr?.[idx] || opt
                   : opt,
               isCorrect:
@@ -2173,10 +2173,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
-                    ðŸŽ¡ Ù…Ø³Ø§Ø¨Ù‚Ø© Ø¹Ø¬Ù„Ø© Ø§Ù„Ø£Ø¨Ø·Ø§Ù„ â€” Ø§Ù„Ø¯Ø±Ø³ {activeLesson.lessonNumber}: {activeLesson.titleAr}
+                    🎡 مسابقة عجلة الأبطال — الدرس {activeLesson.lessonNumber}: {activeLesson.titleAr}
                   </div>
                   <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    {pack.gradeLabel} Â· {wheelStudents.length} Ø·Ø§Ù„Ø¨ Ù…ØªØ§Ø­ Â· Ø³Ø¤Ø§Ù„ {selectedQuestionIdx + 1} Ù…Ù† {lessonQuestions.length}
+                    {pack.gradeLabel} · {wheelStudents.length} طالب متاح · سؤال {selectedQuestionIdx + 1} من {lessonQuestions.length}
                   </div>
                 </div>
               </div>
@@ -2188,10 +2188,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     window.dispatchEvent(new CustomEvent('nagah:open_teaching_tool', { detail: { tool: 'stars' } }))
                   }
                   className="px-2.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 border border-amber-500 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
-                  title="Ù…Ù†Ø­ Ù†Ø¬ÙˆÙ… Ù„Ù„Ø­Ø§Ø¶Ø±ÙŠÙ† Ø£Ùˆ Ù„Ø·Ù„Ø§Ø¨ Ù…Ø­Ø¯Ø¯ÙŠÙ† ÙÙˆÙ‚ Ø§Ù„Ø¹Ø¬Ù„Ø© Ù…Ø¨Ø§Ø´Ø±Ø©"
+                  title="منح نجوم للحاضرين أو لطلاب محددين فوق العجلة مباشرة"
                 >
                   <Star className="w-3.5 h-3.5 fill-slate-950 text-slate-950" />
-                  <span>Ù†Ø¬ÙˆÙ…</span>
+                  <span>نجوم</span>
                 </button>
                 <button
                   type="button"
@@ -2199,10 +2199,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     window.dispatchEvent(new CustomEvent('nagah:open_teaching_tool', { detail: { tool: 'quick_question' } }))
                   }
                   className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black flex items-center gap-1 cursor-pointer"
-                  title="Ø¥Ø·Ù„Ø§Ù‚ Ø³Ø¤Ø§Ù„ Ø³Ø±ÙŠØ¹ Ù„Ù„Ø·Ù„Ø§Ø¨"
+                  title="إطلاق سؤال سريع للطلاب"
                 >
                   <Zap className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Ø³Ø¤Ø§Ù„ Ø³Ø±ÙŠØ¹</span>
+                  <span>سؤال سريع</span>
                 </button>
                 {/* Language Switch */}
                 <div className="inline-flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
@@ -2223,7 +2223,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       questionLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    Ø¹Ø±Ø¨ÙŠ
+                    عربي
                   </button>
                 </div>
 
@@ -2238,7 +2238,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   }`}
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  <span>Ù‚Ø±Ø§Ø¡Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ©</span>
+                  <span>قراءة تلقائية</span>
                 </button>
 
                 {/* Read Question Now */}
@@ -2249,7 +2249,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     className="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 text-xs font-black flex items-center gap-1 cursor-pointer"
                   >
                     <Volume2 className="w-3.5 h-3.5 text-sky-600" />
-                    <span>Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„Ø³Ø¤Ø§Ù„</span>
+                    <span>قراءة السؤال</span>
                   </button>
                 )}
 
@@ -2264,7 +2264,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   }`}
                 >
                   {showAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  <span>{showAnswers ? 'Ø¥Ø®ÙØ§Ø¡ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©' : 'Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©'}</span>
+                  <span>{showAnswers ? 'إخفاء الإجابة' : 'الإجابة'}</span>
                 </button>
 
                 {/* Close / Exit Presentation */}
@@ -2277,7 +2277,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-700 border border-slate-200 dark:border-slate-700 text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Minimize2 className="w-3.5 h-3.5" />
-                  <span>Ø®Ø±ÙˆØ¬ Ù…Ù† Ø§Ù„Ø¹Ø±Ø¶</span>
+                  <span>خروج من العرض</span>
                 </button>
               </div>
             </div>
@@ -2375,7 +2375,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       className="px-8 py-3.5 rounded-2xl bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 disabled:opacity-50 text-slate-950 text-base sm:text-lg font-black flex items-center gap-2.5 cursor-pointer shadow-xl active:scale-95 transition-transform"
                     >
                       <Dices className={`w-6 h-6 ${isSpinning ? 'animate-spin' : ''}`} />
-                      <span>{isSpinning ? 'Ø§Ù„Ø¹Ø¬Ù„Ø© ØªØ¯ÙˆØ± Ù„Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø¨Ø·Ù„...' : 'Ø£Ø¯ÙØ± Ø§Ù„Ø¹Ø¬Ù„Ø© Ù„Ø§Ø®ØªÙŠØ§Ø± Ø¨Ø·Ù„ Ø§Ù„Ø³Ø¤Ø§Ù„'}</span>
+                      <span>{isSpinning ? 'العجلة تدور لاختيار البطل...' : 'أدِر العجلة لاختيار بطل السؤال'}</span>
                     </button>
 
                     <button
@@ -2384,7 +2384,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       className="px-4 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-black flex items-center gap-2 cursor-pointer shadow-md"
                     >
                       <Radio className="w-4 h-4 text-amber-300" />
-                      <span>ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¨Ø« Ù„Ù„Ø·Ù„Ø§Ø¨</span>
+                      <span>تحديث البث للطلاب</span>
                     </button>
 
                     <button
@@ -2392,7 +2392,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       onClick={() => setPickedCodesHistory([])}
                       className="px-4 py-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-black cursor-pointer"
                     >
-                      ØªØµÙÙŠØ± Ø§Ù„Ø£Ø³Ù…Ø§Ø¡ ({pickedCodesHistory.length})
+                      تصفير الأسماء ({pickedCodesHistory.length})
                     </button>
                   </div>
 
@@ -2400,7 +2400,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     <div className="w-full max-w-2xl p-3 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-center gap-2">
                       <span className="text-xs font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-1">
                         <UserPlus className="w-4 h-4" />
-                        Ø·Ù„Ø§Ø¨ Ø­Ø§Ø¶Ø±ÙˆÙ† Ù…Ù† Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ø£Ø®Ø±Ù‰:
+                        طلاب حاضرون من مجموعات أخرى:
                       </span>
                       {availableGuestOnlineStudents.map((g) => (
                         <button
@@ -2421,7 +2421,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   {/* Left/Side Docked Mini Wheel Corner Card */}
                   <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-md flex flex-col items-center gap-3">
                     <div className="text-xs font-black text-indigo-600 dark:text-indigo-400">
-                      ðŸŽ¡ Ø§Ù„Ø¹Ø¬Ù„Ø© (Ù…ØµØºÙ‘Ø±Ø©)
+                      🎡 العجلة (مصغّرة)
                     </div>
                     <div className="relative w-36 h-36 select-none">
                       <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[14px] border-t-amber-500" />
@@ -2478,7 +2478,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         className="w-full px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                       >
                         <ArrowLeft className="w-4 h-4" />
-                        <span>Ø§Ù„ØªØ§Ù„ÙŠ (ØªÙƒØ¨ÙŠØ± Ø§Ù„Ø¹Ø¬Ù„Ø©)</span>
+                        <span>التالي (تكبير العجلة)</span>
                       </button>
 
                       <button
@@ -2486,7 +2486,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         onClick={() => handleBroadcastOpenWheel(true)}
                         className="w-full px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black cursor-pointer"
                       >
-                        Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„ØªØ¯ÙˆÙŠØ± Ù„Ø·Ø§Ù„Ø¨ Ø¢Ø®Ø±
+                        إعادة التدوير لطالب آخر
                       </button>
                     </div>
 
@@ -2494,7 +2494,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       <div className="w-full p-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 space-y-1">
                         <div className="text-[11px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1">
                           <Heart className="w-3.5 h-3.5" />
-                          <span>Ù…ÙƒØ§ÙØ¢Øª Ø§Ù„Ø²Ù…Ù„Ø§Ø¡:</span>
+                          <span>مكافآت الزملاء:</span>
                         </div>
                         <div className="space-y-0.5 max-h-28 overflow-y-auto">
                           {cheerFeed.map((c) => (
@@ -2517,10 +2517,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         </div>
                         <div>
                           <div className="text-xs font-black text-indigo-600 dark:text-indigo-400">
-                            Ø§Ù„Ø¨Ø·Ù„ Ø§Ù„Ù…Ø®ØªØ§Ø± Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø§Ø´Ø©
+                            البطل المختار على الشاشة
                           </div>
                           <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-                            <span>ðŸŒŸ {spStudent?.studentName || 'Ø§Ù„Ø·Ø§Ù„Ø¨'}</span>
+                            <span>🌟 {spStudent?.studentName || 'الطالب'}</span>
                             {spStudent?.studentCode && (
                               <span className="text-xs font-mono px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                 {spStudent.studentCode}
@@ -2538,7 +2538,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                             className="px-6 py-3 rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shadow-lg"
                           >
                             <Send className="w-5 h-5" />
-                            <span>Ø¨Ø¯Ø¡ / Ø¥Ø¸Ù‡Ø§Ø± Ø§Ù„Ø³Ø¤Ø§Ù„ Ù„Ù„Ø¬Ù…ÙŠØ¹</span>
+                            <span>بدء / إظهار السؤال للجميع</span>
                           </button>
                         )}
                         {phase === 'question_spotlight' && (
@@ -2547,7 +2547,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                             onClick={() => sendRevisionHostAction('revision:force_rescue', { immediate: true })}
                             className="px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
                           >
-                            ÙØªØ­ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ø¢Ù†
+                            فتح الإجابة لجميع الطلاب الآن
                           </button>
                         )}
                         {(phase === 'spotlight_correct' || phase === 'rescue_open') && (
@@ -2556,7 +2556,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                             onClick={handleFinishRoundAndNext}
                             className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shadow-lg"
                           >
-                            <span>Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„ØªØ§Ù„ÙŠ</span>
+                            <span>السؤال التالي</span>
                             <ArrowLeft className="w-5 h-5" />
                           </button>
                         )}
@@ -2570,13 +2570,13 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           <CheckCircle2 className="w-8 h-8 text-amber-300 shrink-0" />
                           <div>
                             <div className="text-lg sm:text-xl font-black">
-                              ðŸ† Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø©! ØªÙ… Ø¥Ø¶Ø§ÙØ© +10 Ù†Ù‚Ø§Ø· ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ù„Ù€ {spStudent?.studentName}
+                              🏆 إجابة صحيحة! تم إضافة +10 نقاط تلقائياً لـ {spStudent?.studentName}
                             </div>
                             <div className="text-xs sm:text-sm font-bold text-emerald-100 flex items-center gap-3">
-                              <span>Ø§Ù„Ø²Ù…Ù„Ø§Ø¡ ÙŠÙ…ÙƒÙ†Ù‡Ù… Ø§Ù„Ø¢Ù† Ù…ÙƒØ§ÙØ£ØªÙ‡ Ø¨Ù€ ðŸ‘ Ù„Ø§ÙŠÙƒ (+1) Ø£Ùˆ â¤ï¸ Ù‚Ù„Ø¨ (+2)</span>
+                              <span>الزملاء يمكنهم الآن مكافأته بـ 👍 لايك (+1) أو ❤️ قلب (+2)</span>
                               {liveArena.giftedPointsTotal > 0 && (
                                 <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">
-                                  Ù‡Ø¯Ø§ÙŠØ§ Ù…Ø³ØªÙ„Ù…Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹: +{liveArena.giftedPointsTotal} â­
+                                  هدايا مستلمة تلقائياً: +{liveArena.giftedPointsTotal} ⭐
                                 </span>
                               )}
                             </div>
@@ -2589,10 +2589,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       <div className="p-4 sm:p-5 rounded-3xl bg-violet-600 text-white shadow-lg space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="text-base sm:text-lg font-black">
-                            âš¡ Ø£Ø®Ø·Ø£ Ø§Ù„Ø¨Ø·Ù„ â€” Ø£ÙØºÙ„Ù‚Øª Ù…Ø­Ø§ÙˆÙ„ØªÙ‡ Ø¨Ø¯ÙˆÙ† ÙƒØ´Ù Ø§Ø®ØªÙŠØ§Ø±Ù‡ØŒ ÙˆÙÙØªØ­Øª Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù„Ø¨Ø§Ù‚ÙŠ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ø¢Ù† (+5 Ù†Ù‚Ø§Ø· Ù„ÙƒÙ„ Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹)!
+                            ⚡ أخطأ البطل — أُغلقت محاولته بدون كشف اختياره، وفُتحت الإجابة لباقي الطلاب الآن (+5 نقاط لكل إجابة صحيحة تلقائياً)!
                           </div>
                           <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black">
-                            Ø§Ù„ØµØ­: {correctRescuers.length} / {peerRescueList.length}
+                            الصح: {correctRescuers.length} / {peerRescueList.length}
                           </span>
                         </div>
                         {correctRescuers.length > 0 && (
@@ -2603,7 +2603,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                                 className="px-3 py-1 rounded-xl bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
                               >
                                 <ThumbsUp className="w-3.5 h-3.5" />
-                                <span>{r.studentName} (+5 ØªÙ… Ø§Ø¹ØªÙ…Ø§Ø¯Ù‡Ø§)</span>
+                                <span>{r.studentName} (+5 تم اعتمادها)</span>
                               </span>
                             ))}
                           </div>
@@ -2616,7 +2616,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-black text-slate-600 dark:text-slate-300">
-                            Ø§Ø®ØªØ± Ø±Ù‚Ù… Ø§Ù„Ø³Ø¤Ø§Ù„ Ù„Ø¥Ø±Ø³Ø§Ù„Ù‡ Ø¹Ù„Ù‰ Ø´Ø§Ø´Ø© {spStudent?.studentName} ÙˆØ´Ø§Ø´Ø§Øª Ø§Ù„Ø¬Ù…ÙŠØ¹:
+                            اختر رقم السؤال لإرساله على شاشة {spStudent?.studentName} وشاشات الجميع:
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {lessonQuestions.map((q, idx) => {
@@ -2648,8 +2648,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 shadow-xl space-y-5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-black">
-                            {(liveQ?.type || activeQuestion?.type) === 'mcq' ? 'Ø§Ø®ØªÙŠØ§Ø± Ù…Ù† Ù…ØªØ¹Ø¯Ø¯' : 'ØµØ­ Ø£Ù… Ø®Ø·Ø£'}
-                            {phase === 'question_spotlight' ? ' Â· Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù…ØªØ§Ø­Ø© Ù„Ù„Ø¨Ø·Ù„ ÙÙ‚Ø· ÙˆØ§Ù„Ø¨Ù‚ÙŠØ© Ù…Ù‚ÙÙˆÙ„Ø©' : ''}
+                            {(liveQ?.type || activeQuestion?.type) === 'mcq' ? 'اختيار من متعدد' : 'صح أم خطأ'}
+                            {phase === 'question_spotlight' ? ' · الإجابة متاحة للبطل فقط والبقية مقفولة' : ''}
                           </span>
                           <button
                             type="button"
@@ -2657,7 +2657,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                             className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
                           >
                             <Volume2 className="w-4 h-4" />
-                            <span>Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„Ø³Ø¤Ø§Ù„</span>
+                            <span>قراءة السؤال</span>
                           </button>
                         </div>
 

@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Monitor,
   GraduationCap,
@@ -137,8 +137,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
   const portals: PortalItem[] = [
     {
       id: 'lab_device',
-      title: 'Ø¨ÙˆØ§Ø¨Ø© Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ (Ø§Ù„ÙƒØ´Ùƒ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ)',
-      subtitle: 'Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø·Ù„Ø§Ø¨ Ø£Ø«Ù†Ø§Ø¡ Ø§Ù„Ø­ØµØ© ÙˆØ§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ù…Ø¨Ø§Ø´Ø±',
+      title: 'بوابة أجهزة المعمل (الكشك التفاعلي)',
+      subtitle: 'دخول الطلاب أثناء الحصة والاختبار المباشر',
       queryPath: '/?view=kiosk',
       icon: Monitor,
       lightBadgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200',
@@ -146,8 +146,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'interactive_exam',
-      title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ø£ÙˆÙ†Ù„Ø§ÙŠÙ† Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©',
-      subtitle: 'Ù…Ù†ØµØ© Ø£Ø¯Ø§Ø¡ Ø§Ù„Ø§Ù…ØªØ­Ø§Ù†Ø§Øª ÙˆØ§Ù„ØªØµØ­ÙŠØ­ Ø§Ù„ÙÙˆØ±ÙŠ',
+      title: 'بوابة الاختبارات الأونلاين التفاعلية',
+      subtitle: 'منصة أداء الامتحانات والتصحيح الفوري',
       queryPath: '/?view=interactive-exam',
       icon: Sparkles,
       lightBadgeColor: 'bg-cyan-50 text-cyan-700 border-cyan-200',
@@ -155,8 +155,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'student_portal',
-      title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…ØªØ¯Ø±Ø¨ÙŠÙ† ÙˆØ§Ù„Ø·Ù„Ø§Ø¨',
-      subtitle: 'Ø§Ù„Ø¯Ø±Ø¬Ø§ØªØŒ Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„Ø±Ø³Ù…ÙŠØ© ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª',
+      title: 'بوابة المتدربين والطلاب',
+      subtitle: 'الدرجات، الشهادات الرسمية والواجبات',
       queryPath: '/?view=student_portal',
       icon: GraduationCap,
       lightBadgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -164,8 +164,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'parent_portal',
-      title: 'Ø¨ÙˆØ§Ø¨Ø© Ø£ÙˆÙ„ÙŠØ§Ø¡ Ø§Ù„Ø£Ù…ÙˆØ±',
-      subtitle: 'Ù…ØªØ§Ø¨Ø¹Ø© Ø­Ø¶ÙˆØ± Ø§Ù„Ø£Ø¨Ù†Ø§Ø¡ ÙˆØ§Ù„Ù†ØªØ§Ø¦Ø¬ ÙˆØ§Ù„ØªÙ‚Ø§Ø±ÙŠØ±',
+      title: 'بوابة أولياء الأمور',
+      subtitle: 'متابعة حضور الأبناء والنتائج والتقارير',
       queryPath: '/?view=parent_portal',
       icon: Users,
       lightBadgeColor: 'bg-teal-50 text-teal-700 border-teal-200',
@@ -173,8 +173,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'trainer_portal',
-      title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† ÙˆØ§Ù„Ù…Ø­Ø§Ø³Ø¨ÙŠÙ† (TR / ACC)',
-      subtitle: 'Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ø¬Ù„Ø³Ø§Øª ÙˆØ§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„ØªØ­ØµÙŠÙ„ Ø§Ù„Ù…Ø§Ù„ÙŠ',
+      title: 'بوابة المدربين والمحاسبين (TR / ACC)',
+      subtitle: 'إدارة الجلسات والحضور والتحصيل المالي',
       queryPath: '/?view=trainer_portal',
       icon: UserCheck,
       lightBadgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -182,8 +182,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'student_registration',
-      title: 'Ø§Ø³ØªÙ…Ø§Ø±Ø© ØªØ³Ø¬ÙŠÙ„ Ù…ØªØ¯Ø±Ø¨ Ø¬Ø¯ÙŠØ¯',
-      subtitle: 'Ø§Ù„Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ù„ØªÙ‚Ø¯ÙŠÙ… ÙˆØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø·Ù„Ø§Ø¨',
+      title: 'استمارة تسجيل متدرب جديد',
+      subtitle: 'الرابط المباشر لتقديم وتسجيل الطلاب',
       queryPath: '/?view=register',
       icon: FileSpreadsheet,
       lightBadgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
@@ -191,8 +191,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'trainer_registration',
-      title: 'Ø§Ø³ØªÙ…Ø§Ø±Ø© Ø§Ù†Ø¶Ù…Ø§Ù… ÙˆØªÙˆØ¸ÙŠÙ Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ†',
-      subtitle: 'Ø±Ø§Ø¨Ø· ØªÙ‚Ø¯ÙŠÙ… Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† Ø§Ù„Ø¬Ø¯Ø¯ Ù„Ù„Ù…Ø±ÙƒØ²',
+      title: 'استمارة انضمام وتوظيف المدربين',
+      subtitle: 'رابط تقديم المدربين الجدد للمركز',
       queryPath: '/?view=register-trainer',
       icon: BookmarkCheck,
       lightBadgeColor: 'bg-pink-50 text-pink-700 border-pink-200',
@@ -200,8 +200,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'public_home',
-      title: 'Ø§Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ© (Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ)',
-      subtitle: 'Ø§Ù„ÙˆØ§Ø¬Ù‡Ø© Ø§Ù„Ø¹Ø§Ù…Ø© ÙˆÙ„ÙˆØ­Ø© Ø§Ù„Ø´Ø±Ù ÙˆØ¥Ø¹Ù„Ø§Ù†Ø§Øª Ø§Ù„Ù…Ø±ÙƒØ²',
+      title: 'الصفحة الرئيسية (النجاح بوك)',
+      subtitle: 'الواجهة العامة ولوحة الشرف وإعلانات المركز',
       queryPath: '/?view=public_home',
       icon: Home,
       lightBadgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
@@ -209,8 +209,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     },
     {
       id: 'admin_login',
-      title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙˆØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„',
-      subtitle: 'Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù„Ù„ÙˆØ­Ø© Ø§Ù„ØªØ­ÙƒÙ… ÙˆØ§Ù„Ù…ÙˆØ¸ÙÙŠÙ†',
+      title: 'بوابة الإدارة وتسجيل الدخول',
+      subtitle: 'الدخول للوحة التحكم والموظفين',
       queryPath: '/?view=login',
       icon: Laptop,
       lightBadgeColor: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -243,15 +243,15 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       showToast(toastMsg, 'success');
       setTimeout(() => setCopiedId(null), 2000);
     } catch {
-      showToast('ØªØ¹Ø°Ø± Ø§Ù„Ù†Ø³Ø® Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ', 'error');
+      showToast('تعذر النسخ التلقائي', 'error');
     }
   };
 
   const handleCopyUrl = async (portal: PortalItem, specificMode?: 'platform' | 'Cloud') => {
     const targetMode = specificMode || domainMode;
     const url = getFullUrl(portal, targetMode);
-    const modeLabel = targetMode === 'Cloud' ? 'Cloud' : 'Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø¨Ø§Ø´Ø±';
-    await copyText(url, `${portal.id}-${targetMode}`, `ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· "${portal.title}" (${modeLabel}) Ø¨Ù†Ø¬Ø§Ø­!`);
+    const modeLabel = targetMode === 'Cloud' ? 'Cloud' : 'السيرفر المباشر';
+    await copyText(url, `${portal.id}-${targetMode}`, `تم نسخ رابط "${portal.title}" (${modeLabel}) بنجاح!`);
   };
 
   const handleOpenUrl = (portal: PortalItem, specificMode?: 'platform' | 'Cloud') => {
@@ -261,26 +261,26 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
 
   const handleShareWhatsApp = (portal: PortalItem) => {
     const url = getFullUrl(portal, domainMode);
-    const centerName = settings?.centerName || 'Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª';
+    const centerName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
     const message = encodeURIComponent(
-      `ðŸŒŸ *${centerName}*\n\n` +
-      `ðŸ“Œ *${portal.title}*\n` +
+      `🌟 *${centerName}*\n\n` +
+      `📌 *${portal.title}*\n` +
       `${portal.subtitle}\n\n` +
-      `ðŸ”— *Ø±Ø§Ø¨Ø· Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±:*\n${url}`
+      `🔗 *رابط الدخول المباشر:*\n${url}`
     );
     window.open(`https://api.whatsapp.com/send?text=${message}`, '_blank');
   };
 
   const handleCopyAllLinks = async () => {
-    const centerName = settings?.centerName || 'Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª';
-    const modeTitle = domainMode === 'Cloud' ? 'Cloud' : 'Ø§Ù„Ù…Ù†ØµØ© Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©';
-    let text = `ðŸŒŸ *Ø¯Ù„ÙŠÙ„ Ø±ÙˆØ§Ø¨Ø· ÙˆØ¨ÙˆØ§Ø¨Ø§Øª ${centerName} (${modeTitle})* ðŸŒŸ\n\n`;
+    const centerName = settings?.centerName || 'مركز النجاح للتدريب والاستشارات';
+    const modeTitle = domainMode === 'Cloud' ? 'Cloud' : 'المنصة المباشرة';
+    let text = `🌟 *دليل روابط وبوابات ${centerName} (${modeTitle})* 🌟\n\n`;
     portals.forEach((p, index) => {
-      text += `${index + 1}ï¸âƒ£ *${p.title}*\n`;
-      text += `ðŸ”— ${getFullUrl(p, domainMode)}\n\n`;
+      text += `${index + 1}️⃣ *${p.title}*\n`;
+      text += `🔗 ${getFullUrl(p, domainMode)}\n\n`;
     });
-    text += `âœ¨ ØªÙ… Ø¥Ø¹Ø¯Ø§Ø¯ Ù‡Ø°Ù‡ Ø§Ù„Ø±ÙˆØ§Ø¨Ø· Ù„ØªØ³Ù‡ÙŠÙ„ Ø§Ù„ÙˆØµÙˆÙ„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ù„ÙƒØ§ÙØ© Ø¨ÙˆØ§Ø¨Ø§Øª Ø§Ù„Ù…Ø±ÙƒØ².`;
-    await copyText(text, 'all-links', 'ØªÙ… Ù†Ø³Ø® Ø¯Ù„ÙŠÙ„ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø±ÙˆØ§Ø¨Ø· Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ Ø¨Ù†Ø¬Ø§Ø­!');
+    text += `✨ تم إعداد هذه الروابط لتسهيل الوصول المباشر لكافة بوابات المركز.`;
+    await copyText(text, 'all-links', 'تم نسخ دليل جميع الروابط بالكامل بنجاح!');
   };
 
   const standaloneLanLabBase = (isPrivateLanIp(serverIp)
@@ -307,7 +307,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
-      showToast('ØªÙ… ØªÙ†Ø²ÙŠÙ„ Ù…Ù„Ù ØªØ«Ø¨ÙŠØª Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ â€” Ø´ØºÙ‘Ù„Ù‡ Ù…Ù† Ù…Ø¬Ù„Ø¯ Ø§Ù„ØªÙ†Ø²ÙŠÙ„Ø§Øª Ù…Ø¨Ø§Ø´Ø±Ø© (ÙˆÙ„Ø§ ØªØ±Ø³Ù„Ù‡ Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨ Ø­ØªÙ‰ Ù„Ø§ ÙŠØ­Ø¬Ø¨Ù‡).', 'success');
+      showToast('تم تنزيل ملف تثبيت معمل النجاح — شغّله من مجلد التنزيلات مباشرة (ولا ترسله عبر واتساب حتى لا يحجبه).', 'success');
     } catch {
       const link = document.createElement('a');
       link.href = `/api/download/lab-student-bat?url=${encodeURIComponent(kioskUrl)}`;
@@ -332,7 +332,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
           </div>
           <div>
             <h3 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-none">
-              Ø±ÙˆØ§Ø¨Ø· ÙˆØ¨ÙˆØ§Ø¨Ø§Øª Ø§Ù„Ù…Ø±ÙƒØ²
+              روابط وبوابات المركز
             </h3>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate max-w-[260px]" dir="ltr">
               {getBaseForMode(domainMode).replace(/^https?:\/\//, '')}
@@ -344,20 +344,20 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
           type="button"
           onClick={onClose}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-colors cursor-pointer"
-          title="Ø¥ØºÙ„Ø§Ù‚"
+          title="إغلاق"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Dedicated Standalone LAN Lab Portal Card â€” 100% Local Network (LAN) & Independently Installable */}
+      {/* Dedicated Standalone LAN Lab Portal Card — 100% Local Network (LAN) & Independently Installable */}
       <div className="px-3 pt-2.5 pb-2 bg-gradient-to-l from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 border-b border-emerald-200/80 dark:border-emerald-800/50 shrink-0 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <img src="/icon-192.png?v=3" alt="Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­" className="w-7 h-7 rounded-full shadow-xs shrink-0" />
+            <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-7 h-7 rounded-full shadow-xs shrink-0" />
             <div className="min-w-0">
               <div className="text-[11.5px] font-black text-emerald-900 dark:text-emerald-200 truncate">
-                Ø¨ÙˆØ§Ø¨Ø© Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ù…Ø³ØªÙ‚Ù„Ø© (LAN Ù…Ø­Ù„ÙŠ)
+                بوابة معمل النجاح المستقلة (LAN محلي)
               </div>
               <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 truncate" dir="ltr">
                 {standaloneLanLabUrl}
@@ -371,11 +371,11 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
-            onClick={() => copyText(standaloneLanLabUrl, 'lan-lab-url', 'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø­Ù„ÙŠØ© (LAN) â€” Ø§ÙØªØ­Ù‡ Ø¹Ù„Ù‰ Ù…ØªØµÙØ­ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ«Ø¨Ù‘ØªÙ‡ ÙƒØªØ·Ø¨ÙŠÙ‚ Ù…Ø³ØªÙ‚Ù„!')}
+            onClick={() => copyText(standaloneLanLabUrl, 'lan-lab-url', 'تم نسخ رابط بوابة المعمل المحلية (LAN) — افتحه على متصفح أجهزة الطلاب وثبّته كتطبيق مستقل!')}
             className="py-1.5 px-2 rounded-lg bg-white hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-700 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
           >
             {copiedId === 'lan-lab-url' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedId === 'lan-lab-url' ? 'ØªÙ… Ø§Ù„Ù†Ø³Ø®' : 'Ù†Ø³Ø® LAN'}</span>
+            <span>{copiedId === 'lan-lab-url' ? 'تم النسخ' : 'نسخ LAN'}</span>
           </button>
           <button
             type="button"
@@ -383,16 +383,16 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
           >
             <ExternalLink className="w-3 h-3" />
-            <span>ÙØªØ­ Ù„Ù„ØªØ«Ø¨ÙŠØª</span>
+            <span>فتح للتثبيت</span>
           </button>
           <button
             type="button"
             onClick={() => handleDownloadLabBat(true)}
             className="py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
-            title="ØªÙ†Ø²ÙŠÙ„ Ù…Ù„Ù ØªØ«Ø¨ÙŠØª Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¹Ù„Ù‰ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ Ø¨Ø±Ø¨Ø· LAN ÙˆØ£ÙŠÙ‚ÙˆÙ†Ø© Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø¯Ø§Ø¦Ø±ÙŠØ©"
+            title="تنزيل ملف تثبيت معمل النجاح على أجهزة الطلاب بربط LAN وأيقونة النجاح الدائرية"
           >
             <Download className="w-3 h-3" />
-            <span>Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª</span>
+            <span>ملف التثبيت</span>
           </button>
         </div>
       </div>
@@ -410,7 +410,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>Ø§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ù…Ø­Ù„ÙŠØ© (LAN)</span>
+            <span>الشبكة المحلية (LAN)</span>
           </button>
 
           <button
@@ -423,7 +423,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             }`}
           >
             <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>Ø±Ø§Ø¨Ø· ÙÙŠØ±Ø³Ù„ (Ø£ÙˆÙ†Ù„Ø§ÙŠÙ†)</span>
+            <span>رابط فيرسل (أونلاين)</span>
           </button>
         </div>
       </div>
@@ -464,17 +464,17 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
                       ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm'
                       : 'bg-white hover:bg-indigo-50 text-indigo-600 border-slate-200 hover:border-indigo-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-indigo-300 dark:border-slate-700'
                   }`}
-                  title="Ù†Ø³Ø® Ø§Ù„Ø±Ø§Ø¨Ø· Ø¨Ù†Ù‚Ø±Ø© ÙˆØ§Ø­Ø¯Ø©"
+                  title="نسخ الرابط بنقرة واحدة"
                 >
                   {isCopied ? (
                     <>
                       <Check className="w-3 h-3 text-white" />
-                      <span>ØªÙ…</span>
+                      <span>تم</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3 h-3" />
-                      <span>Ù†Ø³Ø®</span>
+                      <span>نسخ</span>
                     </>
                   )}
                 </button>
@@ -483,7 +483,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
                   type="button"
                   onClick={() => handleOpenUrl(portal)}
                   className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:text-indigo-300 dark:hover:bg-slate-700 border border-transparent hover:border-indigo-200 dark:hover:border-slate-600 transition-all cursor-pointer"
-                  title="ÙØªØ­ ÙÙŠ ØªØ¨ÙˆÙŠØ¨ Ø¬Ø¯ÙŠØ¯"
+                  title="فتح في تبويب جديد"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                 </button>
@@ -492,7 +492,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
                   type="button"
                   onClick={() => handleShareWhatsApp(portal)}
                   className="p-1 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-300 dark:hover:bg-slate-700 border border-transparent hover:border-emerald-200 dark:hover:border-slate-600 transition-all cursor-pointer"
-                  title="Ù…Ø´Ø§Ø±ÙƒØ© Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨"
+                  title="مشاركة عبر واتساب"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>
@@ -504,9 +504,9 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
 
       {/* Compact DNS Tip */}
       <div className="px-3 py-1.5 bg-amber-500/10 border-t border-amber-500/20 text-[10px] text-amber-800 dark:text-amber-300 flex items-center gap-1.5 shrink-0">
-        <span className="shrink-0">ðŸ’¡</span>
+        <span className="shrink-0">💡</span>
         <span className="leading-snug">
-          Ù„Ùˆ Ø¸Ù‡Ø± Ø®Ø·Ø£ <span className="font-mono font-bold">DNS_PROBE</span> Ø¹Ù„Ù‰ Ø¨Ø§Ù‚Ø§Øª Ø§Ù„Ù…ÙˆØ¨Ø§ÙŠÙ„ØŒ Ø§Ø³ØªØ®Ø¯Ù… Wi-Fi Ø£Ùˆ ÙØ¹Ù‘Ù„ Secure DNS ÙÙŠ Chrome.
+          لو ظهر خطأ <span className="font-mono font-bold">DNS_PROBE</span> على باقات الموبايل، استخدم Wi-Fi أو فعّل Secure DNS في Chrome.
         </span>
       </div>
 
@@ -516,10 +516,10 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
           type="button"
           onClick={() => handleDownloadLabBat(true)}
           className="w-full py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-sm"
-          title="Ù†Ø²Ù‘Ù„ Ø§Ù„Ù…Ù„Ù Ø§Ù„ØµØºÙŠØ± ÙˆØ¶Ø¹Ù‡ Ø¹Ù„Ù‰ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ Ù„ÙØªØ­ Ø§Ù„Ù…Ø¹Ù…Ù„ Ø¹Ø¨Ø± Ø§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ù…Ø­Ù„ÙŠØ© LAN Ø¨Ø£ÙŠÙ‚ÙˆÙ†Ø© Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø¯Ø§Ø¦Ø±ÙŠØ©"
+          title="نزّل الملف الصغير وضعه على أجهزة الطلاب لفتح المعمل عبر الشبكة المحلية LAN بأيقونة النجاح الدائرية"
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
-          <span>ØªÙ†Ø²ÙŠÙ„ Ù…Ù„Ù ØªØ«Ø¨ÙŠØª Ù…Ø¹Ù…Ù„ LAN Ù„Ù„Ø·Ù„Ø§Ø¨ (Nagah-Lab-Student.bat)</span>
+          <span>تنزيل ملف تثبيت معمل LAN للطلاب (Nagah-Lab-Student.bat)</span>
         </button>
 
         <button
@@ -534,12 +534,12 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
           {copiedId === 'all-links' ? (
             <>
               <Check className="w-3.5 h-3.5" />
-              <span>ØªÙ… Ù†Ø³Ø® Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø±ÙˆØ§Ø¨Ø·!</span>
+              <span>تم نسخ جميع الروابط!</span>
             </>
           ) : (
             <>
               <Copy className="w-3.5 h-3.5" />
-              <span>Ù†Ø³Ø® Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø±ÙˆØ§Ø¨Ø· ÙƒØ±Ø³Ø§Ù„Ø© Ø¬Ø§Ù‡Ø²Ø©</span>
+              <span>نسخ جميع الروابط كرسالة جاهزة</span>
             </>
           )}
         </button>

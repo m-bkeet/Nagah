@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Progressive Web App Service Worker for Nagah Training Center Portal
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
@@ -13,8 +13,8 @@ function makeOfflineResponse(kind = 'text', status = 504) {
       JSON.stringify({
         success: false,
         offline: true,
-        error: 'ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… (ÙˆØ¶Ø¹ Ø¹Ø¯Ù… Ø§Ù„Ø§ØªØµØ§Ù„)',
-        message: 'ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ø­Ø§Ù„ÙŠØ§Ù‹ â€” ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ø¹Ù†Ø¯ Ø¹ÙˆØ¯Ø© Ø§Ù„Ø§ØªØµØ§Ù„'
+        error: 'تعذر الاتصال بالخادم (وضع عدم الاتصال)',
+        message: 'تعذر الاتصال بالخادم حالياً — يرجى المحاولة عند عودة الاتصال'
       }),
       { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
     );
@@ -23,7 +23,7 @@ function makeOfflineResponse(kind = 'text', status = 504) {
     return new Response('', { status, statusText: 'Offline' });
   }
   return new Response(
-    '<!DOCTYPE html><html dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2>Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨</h2><p>Ø£Ù†Øª Ø­Ø§Ù„ÙŠØ§Ù‹ ÙÙŠ ÙˆØ¶Ø¹ Ø¹Ø¯Ù… Ø§Ù„Ø§ØªØµØ§Ù„. ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø±Ø© Ø£Ø®Ø±Ù‰ Ø¹Ù†Ø¯ ØªÙˆÙØ± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª.</p></body></html>',
+    '<!DOCTYPE html><html dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2>مركز النجاح للتدريب</h2><p>أنت حالياً في وضع عدم الاتصال. يرجى المحاولة مرة أخرى عند توفر الاتصال بالإنترنت.</p></body></html>',
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
   );
 }

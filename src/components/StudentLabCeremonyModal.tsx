@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Trophy,
   Crown,
@@ -45,9 +45,9 @@ function normalizeArabicName(name?: string): string {
   return String(name || '')
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/[Ø£Ø¥Ø¢]/g, 'Ø§')
-    .replace(/Ø©/g, 'Ù‡')
-    .replace(/Ù‰/g, 'ÙŠ')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
     .toLowerCase();
 }
 
@@ -226,25 +226,25 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
   };
 
   const handleShareWhatsApp = () => {
-    const champName = champion?.fullName || 'Ø£Ø­Ø¯ Ø§Ù„Ø£Ø¨Ø·Ø§Ù„';
+    const champName = champion?.fullName || 'أحد الأبطال';
     const champPts = champion?.periodPoints ?? champion?.totalPoints ?? 0;
     const personalLine = myRevealedRank
-      ? `ðŸŽ‰ Ø¨Ø­Ù…Ø¯ Ø§Ù„Ù„Ù‡ Ø­ØµÙ„Øª Ø§Ù„ÙŠÙˆÙ… Ø¹Ù„Ù‰ ${
+      ? `🎉 بحمد الله حصلت اليوم على ${
           myRevealedRank === 1
-            ? 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø£ÙˆÙ„ ÙˆØ§Ù„ØªØ§Ø¬ Ø§Ù„Ø°Ù‡Ø¨ÙŠ ðŸ‘‘ðŸ¥‡'
+            ? 'المركز الأول والتاج الذهبي 👑🥇'
             : myRevealedRank === 2
-            ? 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù†ÙŠ ÙˆØ§Ù„ÙˆØ³Ø§Ù… Ø§Ù„ÙØ¶ÙŠ ðŸ¥ˆâœ¨'
-            : 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù„Ø« ÙˆØ§Ù„ÙˆØ³Ø§Ù… Ø§Ù„Ø¨Ø±ÙˆÙ†Ø²ÙŠ ðŸ¥‰ðŸ”¥'
+            ? 'المركز الثاني والوسام الفضي 🥈✨'
+            : 'المركز الثالث والوسام البرونزي 🥉🔥'
         }!\n\n`
       : '';
 
     const msg =
-      `ðŸ† Ø­ÙÙ„ ØªØªÙˆÙŠØ¬ Ù†Ø¬ÙˆÙ… Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª ðŸŒŸ\n\n` +
+      `🏆 حفل تتويج نجوم معمل النجاح للتدريب والاستشارات 🌟\n\n` +
       personalLine +
-      `ðŸ¥‡ Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø£ÙˆÙ„: ${champName} (${champPts} Ù†Ù‚Ø·Ø© â­ï¸)\n` +
-      (second ? `ðŸ¥ˆ Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù†ÙŠ: ${second.fullName} (${second.periodPoints ?? second.totalPoints ?? 0} Ù†Ù‚Ø·Ø©)\n` : '') +
-      (third ? `ðŸ¥‰ Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù„Ø«: ${third.fullName} (${third.periodPoints ?? third.totalPoints ?? 0} Ù†Ù‚Ø·Ø©)\n` : '') +
-      `\nðŸ”— Ù…Ù†ØµØ© Ø§Ù„Ù†Ø¬Ø§Ø­: https://ngah.Cloud.app`;
+      `🥇 المركز الأول: ${champName} (${champPts} نقطة ⭐️)\n` +
+      (second ? `🥈 المركز الثاني: ${second.fullName} (${second.periodPoints ?? second.totalPoints ?? 0} نقطة)\n` : '') +
+      (third ? `🥉 المركز الثالث: ${third.fullName} (${third.periodPoints ?? third.totalPoints ?? 0} نقطة)\n` : '') +
+      `\n🔗 منصة النجاح: https://ngah.Cloud.app`;
 
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
   };
@@ -264,11 +264,11 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             border: 'border-amber-300',
             ring: 'ring-amber-400/60',
             badgeBg: 'bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 text-slate-950',
-            badgeText: 'ðŸ‘‘ Ø¨Ø·Ù„ Ø§Ù„Ø¬Ù„Ø³Ø© ÙˆØµØ§Ø­Ø¨ Ø§Ù„ØªØ§Ø¬ Ø§Ù„Ø°Ù‡Ø¨ÙŠ ðŸ‘‘',
-            rankTitle: 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø£ÙˆÙ„',
-            headline: `Ø£Ù„Ù Ù…Ø¨Ø±ÙˆÙƒ ÙŠØ§ Ø¨Ø·Ù„ ÙŠØ§ ${myWinnerEntry.fullName}!`,
-            subtext: 'Ø£Ù†Øª Ù†Ø¬Ù… Ø§Ù„Ù‚Ù…Ø© Ø§Ù„ÙŠÙˆÙ… ÙˆØªØ³ØªØ­Ù‚ Ø§Ù„ØªØ§Ø¬ Ø§Ù„Ø°Ù‡Ø¨ÙŠ Ø¨ÙƒÙ„ Ø¬Ø¯Ø§Ø±Ø© ÙˆØ§Ø³ØªØ­Ù‚Ø§Ù‚! ÙˆØ§ØµÙ„ ØªØ£Ù„Ù‚Ùƒ ÙŠØ§ Ø£Ø³Ø·ÙˆØ±Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ ðŸŒŸ',
-            medalEmoji: 'ðŸ¥‡',
+            badgeText: '👑 بطل الجلسة وصاحب التاج الذهبي 👑',
+            rankTitle: 'المركز الأول',
+            headline: `ألف مبروك يا بطل يا ${myWinnerEntry.fullName}!`,
+            subtext: 'أنت نجم القمة اليوم وتستحق التاج الذهبي بكل جدارة واستحقاق! واصل تألقك يا أسطورة المعمل 🌟',
+            medalEmoji: '🥇',
             pointsBg: 'bg-amber-400 text-slate-950 shadow-[0_0_30px_rgba(251,191,36,0.65)]',
             btnPrimary: 'bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950',
             accentText: 'text-amber-200'
@@ -281,11 +281,11 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             border: 'border-sky-300',
             ring: 'ring-sky-300/60',
             badgeBg: 'bg-gradient-to-r from-slate-100 via-sky-200 to-slate-200 text-slate-950',
-            badgeText: 'ðŸ¥ˆ ÙØ§Ø±Ø³ Ø§Ù„ØªÙ…ÙŠØ² ÙˆØ§Ù„ÙˆØ³Ø§Ù… Ø§Ù„ÙØ¶ÙŠ âœ¨',
-            rankTitle: 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù†ÙŠ',
-            headline: `Ù…Ø¨Ø±ÙˆÙƒ Ø§Ù„ØªÙ…ÙŠØ² ÙŠØ§ Ø¨Ø·Ù„ ÙŠØ§ ${myWinnerEntry.fullName}!`,
-            subtext: 'Ø£Ø¯Ø§Ø¡ Ø§Ø³ØªØ«Ù†Ø§Ø¦ÙŠ ÙˆÙ…Ù†Ø§ÙØ³Ø© Ø¨Ø·ÙˆÙ„ÙŠØ© Ø¹Ù„Ù‰ Ø§Ù„Ù‚Ù…Ø©! Ø®Ø·ÙˆØ© ÙˆØ§Ø­Ø¯Ø© ÙÙ‚Ø· ØªÙØµÙ„Ùƒ Ø¹Ù† Ø§Ù„ØªØ§Ø¬ Ø§Ù„Ø°Ù‡Ø¨ÙŠ Ø§Ù„Ù…Ø±Ø© Ø§Ù„Ù‚Ø§Ø¯Ù…Ø© ðŸš€',
-            medalEmoji: 'ðŸ¥ˆ',
+            badgeText: '🥈 فارس التميز والوسام الفضي ✨',
+            rankTitle: 'المركز الثاني',
+            headline: `مبروك التميز يا بطل يا ${myWinnerEntry.fullName}!`,
+            subtext: 'أداء استثنائي ومنافسة بطولية على القمة! خطوة واحدة فقط تفصلك عن التاج الذهبي المرة القادمة 🚀',
+            medalEmoji: '🥈',
             pointsBg: 'bg-sky-300 text-slate-950 shadow-[0_0_28px_rgba(125,211,252,0.55)]',
             btnPrimary: 'bg-gradient-to-r from-sky-400 to-blue-500 hover:from-sky-300 hover:to-blue-400 text-white',
             accentText: 'text-sky-200'
@@ -297,11 +297,11 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             border: 'border-orange-300',
             ring: 'ring-orange-400/60',
             badgeBg: 'bg-gradient-to-r from-orange-300 via-amber-400 to-orange-400 text-slate-950',
-            badgeText: 'ðŸ¥‰ Ù†Ø¬Ù… Ø§Ù„Ø¥ØµØ±Ø§Ø± ÙˆØ§Ù„ÙˆØ³Ø§Ù… Ø§Ù„Ø¨Ø±ÙˆÙ†Ø²ÙŠ ðŸ”¥',
-            rankTitle: 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù„Ø«',
-            headline: `Ø£Ø­Ø³Ù†Øª ÙŠØ§ Ù†Ø¬Ù… ÙŠØ§ ${myWinnerEntry.fullName}!`,
-            subtext: 'ØµØ¹ÙˆØ¯ Ù…Ø³ØªØ­Ù‚ Ø¥Ù„Ù‰ Ù…Ù†ØµØ© Ø§Ù„Ø£Ø¨Ø·Ø§Ù„! Ø§Ø¬ØªÙ‡Ø§Ø¯Ùƒ ÙˆØªÙØ§Ø¹Ù„Ùƒ ÙŠØ´Ù‡Ø¯ Ù„Ùƒ â€” Ø§Ù„Ù‚Ø§Ø¯Ù… Ø£Ø¬Ù…Ù„ ÙˆØ£Ù‚ÙˆÙ‰ Ø¨Ø¥Ø°Ù† Ø§Ù„Ù„Ù‡ ðŸ’ª',
-            medalEmoji: 'ðŸ¥‰',
+            badgeText: '🥉 نجم الإصرار والوسام البرونزي 🔥',
+            rankTitle: 'المركز الثالث',
+            headline: `أحسنت يا نجم يا ${myWinnerEntry.fullName}!`,
+            subtext: 'صعود مستحق إلى منصة الأبطال! اجتهادك وتفاعلك يشهد لك — القادم أجمل وأقوى بإذن الله 💪',
+            medalEmoji: '🥉',
             pointsBg: 'bg-orange-400 text-slate-950 shadow-[0_0_28px_rgba(251,146,60,0.55)]',
             btnPrimary: 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white',
             accentText: 'text-orange-200'
@@ -338,15 +338,15 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
         <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex items-center gap-2">
           {autoCloseLeft !== null && autoCloseLeft > 0 && (
             <span className="px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md text-xs font-bold text-amber-200 tabular-nums">
-              Ø¥ØºÙ„Ø§Ù‚ Ø®Ù„Ø§Ù„ {autoCloseLeft}Ø«
+              إغلاق خلال {autoCloseLeft}ث
             </span>
           )}
           <button
             type="button"
             onClick={onClose}
-            aria-label="Ø¥ØºÙ„Ø§Ù‚"
+            aria-label="إغلاق"
             className="p-2 sm:p-2.5 rounded-xl bg-white/15 hover:bg-rose-500 backdrop-blur-md text-white cursor-pointer transition-colors border border-white/25"
-            title="Ø¥ØºÙ„Ø§Ù‚"
+            title="إغلاق"
           >
             <X className="w-5 h-5" />
           </button>
@@ -392,7 +392,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           {/* Main Victory Text */}
           <div className="space-y-1.5 pt-2">
             <div className={`text-xs sm:text-base font-black tracking-wide ${theme.accentText}`}>
-              {ceremony.sessionName || 'Ø­ÙÙ„ ØªØªÙˆÙŠØ¬ Ø£Ø¨Ø·Ø§Ù„ Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­'} â€¢ {theme.rankTitle}
+              {ceremony.sessionName || 'حفل تتويج أبطال معمل النجاح'} • {theme.rankTitle}
             </div>
             <h1 className="text-xl sm:text-3xl lg:text-4xl font-black leading-snug drop-shadow-lg">
               {theme.headline}
@@ -406,7 +406,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           <div className="flex items-center justify-center gap-2.5 flex-wrap">
             <div className={`inline-flex items-center gap-2 px-5 py-2 rounded-2xl text-base sm:text-xl font-black ${theme.pointsBg}`}>
               <Star className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
-              <span>{pointsVal} Ù†Ù‚Ø·Ø©</span>
+              <span>{pointsVal} نقطة</span>
             </div>
             <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-xs sm:text-sm font-bold">
               <Trophy className="w-4 h-4 text-amber-300" />
@@ -422,7 +422,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
               className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all"
             >
               <Share2 className="w-4 h-4" />
-              <span>Ø´Ø§Ø±Ùƒ ÙØ±Ø­ØªÙƒ Ø¹Ù„Ù‰ ÙˆØ§ØªØ³Ø§Ø¨</span>
+              <span>شارك فرحتك على واتساب</span>
             </button>
             <button
               type="button"
@@ -430,14 +430,14 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
               className={`px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl cursor-pointer active:scale-95 transition-all ${theme.btnPrimary}`}
             >
               <Eye className="w-4 h-4" />
-              <span>Ø¹Ø±Ø¶ Ù…Ù†ØµØ© Ø§Ù„Ø£ÙˆØ§Ø¦Ù„ Ø§Ù„Ø«Ù„Ø§Ø«Ø©</span>
+              <span>عرض منصة الأوائل الثلاثة</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               className="px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm cursor-pointer transition-colors"
             >
-              Ø¥ØºÙ„Ø§Ù‚
+              إغلاق
             </button>
           </div>
         </div>
@@ -466,15 +466,15 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
         <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
           {autoCloseLeft !== null && autoCloseLeft > 0 && (
             <span className="px-2.5 py-1 rounded-xl bg-black/50 text-[11px] font-bold text-amber-200 tabular-nums">
-              Ø¥ØºÙ„Ø§Ù‚ Ø®Ù„Ø§Ù„ {autoCloseLeft}Ø«
+              إغلاق خلال {autoCloseLeft}ث
             </span>
           )}
           <button
             type="button"
             onClick={onClose}
-            aria-label="Ø¥ØºÙ„Ø§Ù‚"
+            aria-label="إغلاق"
             className="p-2 rounded-xl bg-white/15 hover:bg-rose-500 text-white transition-all cursor-pointer border border-white/25"
-            title="Ø¥ØºÙ„Ø§Ù‚"
+            title="إغلاق"
           >
             <X className="w-5 h-5" />
           </button>
@@ -484,15 +484,15 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
         <div className="shrink-0 text-center space-y-1">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] sm:text-xs font-black">
             <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
-            <span>Ø¨Ø« Ù…Ø¨Ø§Ø´Ø± â€¢ Ù…Ù†ØµØ© ØªØªÙˆÙŠØ¬ Ø£Ø¨Ø·Ø§Ù„ Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­</span>
+            <span>بث مباشر • منصة تتويج أبطال معمل النجاح</span>
             <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
           </div>
           <h2 className="text-lg sm:text-2xl lg:text-3xl font-black text-white truncate px-8">
-            {ceremony.sessionName || 'ØªØªÙˆÙŠØ¬ Ø£Ø¨Ø·Ø§Ù„ ÙˆÙ†Ø¬ÙˆÙ… Ø§Ù„ÙŠÙˆÙ… ðŸŒŸ'}
+            {ceremony.sessionName || 'تتويج أبطال ونجوم اليوم 🌟'}
           </h2>
           {currentStudentName && !myRevealedRank && (
             <p className="text-[11px] sm:text-sm text-amber-200/90 font-bold truncate">
-              ðŸŒŸ Ø£Ø­Ø³Ù†Øª Ù…Ø¬Ù‡ÙˆØ¯Ùƒ ÙŠØ§ <span className="text-white">{currentStudentName}</span>! ØµÙÙ‚ Ø§Ù„Ø¢Ù† Ù„Ø²Ù…Ù„Ø§Ø¦Ùƒ Ø§Ù„Ø£Ø¨Ø·Ø§Ù„!
+              🌟 أحسنت مجهودك يا <span className="text-white">{currentStudentName}</span>! صفق الآن لزملائك الأبطال!
             </p>
           )}
           {myRevealedRank && (
@@ -502,12 +502,12 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500 text-slate-950 text-xs font-black cursor-pointer hover:bg-amber-400"
             >
               <Crown className="w-3.5 h-3.5" />
-              <span>Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ø´Ø§Ø´Ø© Ø§Ø­ØªÙØ§Ù„ÙŠ Ø§Ù„Ø®Ø§ØµØ©</span>
+              <span>العودة لشاشة احتفالي الخاصة</span>
             </button>
           )}
         </div>
 
-        {/* Animated Podium Stage (2nd - 1st - 3rd) â€” Fits Remaining Height with Zero Scroll */}
+        {/* Animated Podium Stage (2nd - 1st - 3rd) — Fits Remaining Height with Zero Scroll */}
         <div className="flex-1 min-h-0 grid grid-cols-3 gap-2 sm:gap-5 items-end pt-6 pb-1 max-w-4xl w-full mx-auto">
           {/* 2nd Place (Silver) */}
           <div
@@ -520,16 +520,16 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                 <img
                   src={getResolvedTraineePhoto(second?.photoUrl)}
                   onError={handleTraineePhotoError}
-                  alt={second?.fullName || 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù†ÙŠ'}
+                  alt={second?.fullName || 'المركز الثاني'}
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -top-2 -right-1 text-lg sm:text-2xl">ðŸ¥ˆ</span>
+              <span className="absolute -top-2 -right-1 text-lg sm:text-2xl">🥈</span>
             </div>
             <div className="bg-gradient-to-b from-sky-500/25 to-slate-800/80 rounded-2xl p-2 sm:p-3.5 w-full border border-sky-300/60 min-h-[86px] sm:min-h-[116px] flex flex-col justify-center">
-              <span className="text-[10px] sm:text-xs font-black text-sky-300 block">Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù†ÙŠ</span>
+              <span className="text-[10px] sm:text-xs font-black text-sky-300 block">المركز الثاني</span>
               <h4 className="text-xs sm:text-base font-black text-white truncate mt-0.5">
-                {isRankRevealed(2) ? second?.fullName || '---' : 'Ø¬Ø§Ø±Ù Ø§Ù„Ø¥Ø¹Ù„Ø§Ù†...'}
+                {isRankRevealed(2) ? second?.fullName || '---' : 'جارٍ الإعلان...'}
               </h4>
               {isRankRevealed(2) && (
                 <span className="text-xs sm:text-base font-black text-sky-200 inline-flex items-center justify-center gap-1 mt-1 tabular-nums">
@@ -554,26 +554,26 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                 <img
                   src={getResolvedTraineePhoto(champion?.photoUrl)}
                   onError={handleTraineePhotoError}
-                  alt={champion?.fullName || 'Ø¨Ø·Ù„ Ø§Ù„Ø¬Ù„Ø³Ø©'}
+                  alt={champion?.fullName || 'بطل الجلسة'}
                   className="w-full h-full object-cover"
                 />
               </div>
               <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full shadow-md whitespace-nowrap">
-                ðŸ¥‡ Ø§Ù„Ø¨Ø·Ù„
+                🥇 البطل
               </span>
             </div>
             <div className="bg-gradient-to-b from-amber-500/35 to-amber-900/40 rounded-2xl p-2.5 sm:p-4 w-full border-2 border-amber-400 shadow-xl min-h-[106px] sm:min-h-[144px] flex flex-col justify-center">
               <div className="flex items-center justify-center gap-1 text-amber-300 mb-0.5">
                 <Trophy className="w-4 h-4 fill-amber-400" />
-                <span className="text-[10px] sm:text-xs font-black">Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø£ÙˆÙ„</span>
+                <span className="text-[10px] sm:text-xs font-black">المركز الأول</span>
               </div>
               <h3 className="text-xs sm:text-lg font-black text-white truncate">
-                {isRankRevealed(1) ? champion?.fullName || 'Ù†Ø¬Ù… Ø§Ù„Ø¬Ù„Ø³Ø©' : 'Ù…Ù† ÙŠØ§ ØªØ±Ù‰ØŸ ðŸ‘‘'}
+                {isRankRevealed(1) ? champion?.fullName || 'نجم الجلسة' : 'من يا ترى؟ 👑'}
               </h3>
               {isRankRevealed(1) && (
                 <div className="inline-flex items-center justify-center gap-1 mt-1.5 mx-auto px-2.5 sm:px-3.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs sm:text-sm tabular-nums">
                   <Star className="w-3.5 h-3.5 fill-slate-950" />
-                  <span>{champion ? champion.periodPoints ?? champion.totalPoints ?? 0 : 0} Ù†Ù‚Ø·Ø©</span>
+                  <span>{champion ? champion.periodPoints ?? champion.totalPoints ?? 0 : 0} نقطة</span>
                 </div>
               )}
             </div>
@@ -590,16 +590,16 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
                 <img
                   src={getResolvedTraineePhoto(third?.photoUrl)}
                   onError={handleTraineePhotoError}
-                  alt={third?.fullName || 'Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù„Ø«'}
+                  alt={third?.fullName || 'المركز الثالث'}
                   className="w-full h-full object-cover"
                 />
               </div>
-              <span className="absolute -top-2 -right-1 text-lg sm:text-2xl">ðŸ¥‰</span>
+              <span className="absolute -top-2 -right-1 text-lg sm:text-2xl">🥉</span>
             </div>
             <div className="bg-gradient-to-b from-orange-500/25 to-slate-800/80 rounded-2xl p-2 sm:p-3.5 w-full border border-orange-400/60 min-h-[78px] sm:min-h-[104px] flex flex-col justify-center">
-              <span className="text-[10px] sm:text-xs font-black text-orange-300 block">Ø§Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø«Ø§Ù„Ø«</span>
+              <span className="text-[10px] sm:text-xs font-black text-orange-300 block">المركز الثالث</span>
               <h4 className="text-xs sm:text-base font-black text-white truncate mt-0.5">
-                {isRankRevealed(3) ? third?.fullName || '---' : 'Ø¬Ø§Ø±Ù Ø§Ù„Ø¥Ø¹Ù„Ø§Ù†...'}
+                {isRankRevealed(3) ? third?.fullName || '---' : 'جارٍ الإعلان...'}
               </h4>
               {isRankRevealed(3) && (
                 <span className="text-xs sm:text-base font-black text-orange-200 inline-flex items-center justify-center gap-1 mt-1 tabular-nums">
@@ -620,7 +620,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
           >
             <HeartHandshake className="w-4 h-4" />
             <span>
-              ðŸ‘ ØµÙÙ‚ Ù„Ù„Ø£Ø¨Ø·Ø§Ù„ {applauseCount > 0 ? `(${applauseCount})` : ''}
+              👏 صفق للأبطال {applauseCount > 0 ? `(${applauseCount})` : ''}
             </span>
           </button>
           <button
@@ -629,14 +629,14 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
             className="py-2.5 sm:py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-95"
           >
             <Share2 className="w-4 h-4" />
-            <span className="hidden sm:inline">Ù…Ø´Ø§Ø±ÙƒØ©</span>
+            <span className="hidden sm:inline">مشاركة</span>
           </button>
           <button
             type="button"
             onClick={onClose}
             className="py-2.5 sm:py-3 px-5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer"
           >
-            Ù…ØªØ§Ø¨Ø¹Ø©
+            متابعة
           </button>
         </div>
       </div>

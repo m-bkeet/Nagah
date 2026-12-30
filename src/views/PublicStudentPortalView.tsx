@@ -1,4 +1,4 @@
-﻿import { api, request } from '../services/api';
+import { api, request } from '../services/api';
 import { NextLectureWidget } from "../components/NextLectureWidget";
 import { resilientOfflineService } from '../services/resilientOfflineService';
 import { cloudDb } from '../services/cloudDatabase';
@@ -304,9 +304,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           body: JSON.stringify({
             actorRole: 'student',
             actorId: student.id,
-            actorName: student.fullName || 'Ø·Ø§Ù„Ø¨',
+            actorName: student.fullName || 'طالب',
             actorCode: student.code,
-            detail: 'ØªØ³Ø¬ÙŠÙ„ Ø®Ø±ÙˆØ¬ Ø§Ù„Ø·Ø§Ù„Ø¨ Ù…Ù† Ø§Ù„Ø¨ÙˆØ§Ø¨Ø©'
+            detail: 'تسجيل خروج الطالب من البوابة'
           }),
           keepalive: true
         }).catch(() => {});
@@ -373,7 +373,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           base.unshift({
             id: `local-backup-${entry.examId}`,
             examId: entry.examId,
-            title: entry.examTitle || 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ (Ù†Ø³Ø®Ø© Ù…Ø­Ù„ÙŠØ©)',
+            title: entry.examTitle || 'اختبار تفاعلي (نسخة محلية)',
             score: entry.result.score ?? entry.result.totalScore ?? 0,
             totalMarks: entry.result.totalMarks ?? entry.result.maxScore ?? 100,
             percentage: entry.result.percentage ?? 0,
@@ -671,8 +671,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         audioService.playPreSessionAlert();
         setSessionNotifs(prev => [{
           id: event.id,
-          title: 'Ù…Ø­Ø§Ø¶Ø±ØªÙƒ ØªÙ‚ØªØ±Ø¨...',
-          message: 'Ø§Ø³ØªØ¹Ø¯ØŒ ÙÙ…ÙˆØ¹Ø¯ Ø§Ù„Ù†Ø¬Ø§Ø­ ÙŠØ¨Ø¯Ø£ Ø¨Ø¹Ø¯ Ù‚Ù„ÙŠÙ„!',
+          title: 'محاضرتك تقترب...',
+          message: 'استعد، فموعد النجاح يبدأ بعد قليل!',
           time: eventTime,
           type: 'reminder'
         }, ...prev]);
@@ -680,8 +680,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         audioService.playSessionStartAlert();
         setSessionNotifs(prev => [{
           id: event.id,
-          title: 'Ø¨Ø¯Ø£Øª Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© Ø§Ù„Ø¢Ù†!',
-          message: 'Ø¨Ø§Ù„ØªÙˆÙÙŠÙ‚ ÙŠØ§ Ø¨Ø·Ù„... Ø±ÙƒÙ‘Ø²ØŒ Ø´Ø§Ø±ÙƒØŒ ÙˆØªØ£Ù„Ù‚!',
+          title: 'بدأت المحاضرة الآن!',
+          message: 'بالتوفيق يا بطل... ركّز، شارك، وتألق!',
           time: eventTime,
           type: 'start'
         }, ...prev]);
@@ -689,22 +689,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         audioService.playFiveMinuteWarningAlert();
         setSessionNotifs(prev => [{
           id: event.id,
-          title: 'ØªØ¨Ù‚Ù‰ 5 Ø¯Ù‚Ø§Ø¦Ù‚ Ø¹Ù„Ù‰ Ù†Ù‡Ø§ÙŠØ© Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø©',
-          message: 'Ø¨Ø§Ù‚ÙŠ 5 Ø¯Ù‚Ø§Ø¦Ù‚ ÙÙ‚Ø· Ø¹Ù„Ù‰ Ù†Ù‡Ø§ÙŠØ© Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø©... Ø£ÙƒÙ…Ù„ Ø¨Ù‚ÙˆØ©ØŒ ÙØ§Ù„Ø®ØªØ§Ù… Ø§Ù„Ø¬Ù…ÙŠÙ„ Ø§Ù‚ØªØ±Ø¨!',
+          title: 'تبقى 5 دقائق على نهاية المحاضرة',
+          message: 'باقي 5 دقائق فقط على نهاية المحاضرة... أكمل بقوة، فالختام الجميل اقترب!',
           time: eventTime,
           type: 'warning'
         }, ...prev]);
       } else if (event.eventType === 'SESSION_CELEBRATION' || event.eventType === 'SESSION_ENDED') {
         setCelebrationData({
-          title: `Ù…Ø­Ø§Ø¶Ø±Ø© ${event.groupName || student.groupName}`,
+          title: `محاضرة ${event.groupName || student.groupName}`,
           winnerName: event.starWinnerName,
           winnerPoints: event.starWinnerPoints
         });
         setShowCelebrationOverlay(true);
         setSessionNotifs(prev => [{
           id: event.id,
-          title: 'ðŸŽ‰ Ø§ÙƒØªÙ…Ù„Øª Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© Ø¨Ù†Ø¬Ø§Ø­!',
-          message: 'Ø£Ø­Ø³Ù†Øª ÙŠØ§ Ø¨Ø·Ù„ ðŸ‘ Ù…Ø¬Ù‡ÙˆØ¯ Ø¹Ø¸ÙŠÙ… ÙÙŠ Ù…Ø­Ø§Ø¶Ø±Ø© Ø§Ù„ÙŠÙˆÙ…!',
+          title: '🎉 اكتملت المحاضرة بنجاح!',
+          message: 'أحسنت يا بطل 👏 مجهود عظيم في محاضرة اليوم!',
           time: eventTime,
           type: 'celebration'
         }, ...prev]);
@@ -742,7 +742,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sender: student.fullName || 'Ø·Ø§Ù„Ø¨',
+          sender: student.fullName || 'طالب',
           text,
           isTrainer: false
         })
@@ -757,7 +757,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         } catch {}
       }
     } catch {
-      showPortalToast('ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø±Ø³Ø§Ù„Ø© Ø§Ù„Ø¯Ø±Ø¯Ø´Ø© Ø­Ø§Ù„ÙŠØ§Ù‹', 'error');
+      showPortalToast('تعذر إرسال رسالة الدردشة حالياً', 'error');
     } finally {
       setIsSendingLiveChat(false);
     }
@@ -980,44 +980,44 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setDeferredPrompt(null);
       }
     } else {
-      showPortalToast('Ù„ØªØ«Ø¨ÙŠØª Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø¹Ù„Ù‰ Ù‡Ø§ØªÙÙƒ: ÙÙŠ Ø§Ù„Ø¢ÙŠÙÙˆÙ† Ø§Ø¶ØºØ· Ù…Ø´Ø§Ø±ÙƒØ© Ø«Ù… "Ø¥Ø¶Ø§ÙØ© Ù„Ù„Ø´Ø§Ø´Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©"ØŒ ÙˆÙÙŠ Ø§Ù„Ø£Ù†Ø¯Ø±ÙˆÙŠØ¯ Ø§Ø¶ØºØ· Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ù…ØªØµÙØ­ Ø«Ù… "ØªØ«Ø¨ÙŠØª Ø§Ù„ØªØ·Ø¨ÙŠÙ‚".', 'info');
+      showPortalToast('لتثبيت التطبيق على هاتفك: في الآيفون اضغط مشاركة ثم "إضافة للشاشة الرئيسية"، وفي الأندرويد اضغط قائمة المتصفح ثم "تثبيت التطبيق".', 'info');
     }
   };
 
   // Share Application with Direct App Download Links
   const handleShareApp = () => {
-    const shareText = `ðŸš€ Ø­Ù…Ù‘Ù„ ØªØ·Ø¨ÙŠÙ‚ "Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø°ÙƒÙŠØ© - Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª" Ø§Ù„Ø¢Ù†!
-ØªØ§Ø¨Ø¹ Ø¯Ø±ÙˆØ³ÙƒØŒ Ø³Ù„Ù‘Ù… ÙˆØ§Ø¬Ø¨Ø§ØªÙƒ ÙˆØµØ­Ø­Ù‡Ø§ Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠØŒ ÙˆÙ†Ø§ÙØ³ Ø²Ù…Ù„Ø§Ø¦Ùƒ Ø¹Ù„Ù‰ Ø£ÙˆØ³Ù…Ø© Ø§Ù„ØµØ¯Ø§Ø±Ø©! ðŸ†
+    const shareText = `🚀 حمّل تطبيق "بوابة الطالب الذكية - مركز النجاح للتدريب والاستشارات" الآن!
+تابع دروسك، سلّم واجباتك وصححها بالذكاء الاصطناعي، ونافس زملائك على أوسمة الصدارة! 🏆
 
-ðŸ“± Ø±ÙˆØ§Ø¨Ø· Ø§Ù„ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©:
-ðŸ¤– Ù„Ù„Ø£Ù†Ø¯Ø±ÙˆÙŠØ¯ (Google Play): https://play.google.com/store/apps/details?id=com.nagah.center
-ðŸŽ Ù„Ù„Ø£ÙŠÙÙˆÙ† (App Store): https://apps.apple.com/app/id164783389
-ðŸ’» Ù„ÙˆÙŠÙ†Ø¯ÙˆØ² ÙˆØ§Ù„ÙƒÙ…Ø¨ÙŠÙˆØªØ± (PWA): ${window.location.origin}
+📱 روابط التحميل المباشرة:
+🤖 للأندرويد (Google Play): https://play.google.com/store/apps/details?id=com.nagah.center
+🍎 للأيفون (App Store): https://apps.apple.com/app/id164783389
+💻 لويندوز والكمبيوتر (PWA): ${window.location.origin}
 
-Ø³Ø¬Ù‘Ù„ Ø¯Ø®ÙˆÙ„Ùƒ Ø¨ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØ§Ø³ØªÙ…ØªØ¹ Ø¨ØªØ¬Ø±Ø¨Ø© ØªØ¹Ù„Ù… Ù…Ù…ØªØ§Ø²Ø©! âœ¨`;
+سجّل دخولك بكود الطالب واستمتع بتجربة تعلم ممتازة! ✨`;
 
     if (navigator.share) {
       navigator.share({
-        title: 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ - Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­',
+        title: 'بوابة الطالب - مركز النجاح',
         text: shareText,
         url: window.location.origin
       }).catch(() => {
         navigator.clipboard.writeText(shareText);
-        showPortalToast('ðŸ“‹ ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· ÙˆÙ†Øµ ØªØ­Ù…ÙŠÙ„ Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø¨Ù†Ø¬Ø§Ø­! ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ù„Ø¢Ù† Ù…Ø´Ø§Ø±ÙƒØªÙ‡ Ù…Ø¹ Ø²Ù…Ù„Ø§Ø¦Ùƒ Ø¹Ù„Ù‰ ÙˆØ§ØªØ³Ø§Ø¨ ÙˆÙÙŠØ³Ø¨ÙˆÙƒ.', 'success');
+        showPortalToast('📋 تم نسخ رابط ونص تحميل التطبيق بنجاح! يمكنك الآن مشاركته مع زملائك على واتساب وفيسبوك.', 'success');
       });
     } else {
       navigator.clipboard.writeText(shareText);
-      showPortalToast('ðŸ“‹ ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· ÙˆÙ†Øµ ØªØ­Ù…ÙŠÙ„ Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø¨Ù†Ø¬Ø§Ø­! ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ù„Ø¢Ù† Ù…Ø´Ø§Ø±ÙƒØªÙ‡ Ù…Ø¹ Ø²Ù…Ù„Ø§Ø¦Ùƒ Ø¹Ù„Ù‰ ÙˆØ§ØªØ³Ø§Ø¨ ÙˆÙÙŠØ³Ø¨ÙˆÙƒ.', 'success');
+      showPortalToast('📋 تم نسخ رابط ونص تحميل التطبيق بنجاح! يمكنك الآن مشاركته مع زملائك على واتساب وفيسبوك.', 'success');
     }
   };
 
-  // Download Certificate as full-bleed A4 Landscape PNG (2246Ã—1588px exact 297:210)
+  // Download Certificate as full-bleed A4 Landscape PNG (2246×1588px exact 297:210)
   const handleDownloadCertImage = async (certId: string, certName: string) => {
     const certObj = certificates.find((c: any) => c.id === certId) || {};
     try {
       const a4Html = buildA4CertificateStandaloneHtml({
         ...certObj,
-        traineeName: certObj.traineeName || certName || student?.fullName || student?.name || 'Ù…ØªØ¯Ø±Ø¨ Ù…ØªÙ…ÙŠØ²',
+        traineeName: certObj.traineeName || certName || student?.fullName || student?.name || 'متدرب متميز',
         traineeCode: certObj.traineeCode || student?.code
       });
       const canvas = await captureA4HtmlStringToCanvas(a4Html, 2);
@@ -1025,13 +1025,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       const imgData = canvas.toDataURL('image/png', 1.0);
       const link = document.createElement('a');
       link.href = imgData;
-      link.download = `Ø´Ù‡Ø§Ø¯Ø©-${(certName || certObj.traineeName || 'Ø§Ù„Ù†Ø¬Ø§Ø­').replace(/\s+/g, '_')}.png`;
+      link.download = `شهادة-${(certName || certObj.traineeName || 'النجاح').replace(/\s+/g, '_')}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      showPortalToast('ØªÙ… ØªÙ†Ø²ÙŠÙ„ Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© Ø¨Ù…Ù‚Ø§Ø³ A4 ÙƒØ§Ù…Ù„ Ø¹Ø§Ù„ÙŠ Ø§Ù„Ø¯Ù‚Ø© Ø¨Ù†Ø¬Ø§Ø­! ðŸŽ‰', 'success');
+      showPortalToast('تم تنزيل الشهادة بمقاس A4 كامل عالي الدقة بنجاح! 🎉', 'success');
     } catch (err) {
-      showPortalToast('Ø­Ø¯Ø« Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ø­ÙØ¸ Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© ÙƒØµÙˆØ±Ø©', 'error');
+      showPortalToast('حدث خطأ أثناء حفظ الشهادة كصورة', 'error');
     }
   };
 
@@ -1093,7 +1093,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     } catch {
       copyFallback();
     }
-    showPortalToast(`ðŸ“‹ ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${val}) â€” Ø§Ù„ØµÙ‚Ù‡ (Ctrl+V) Ù…Ø¨Ø§Ø´Ø±Ø© Ø¹Ù†Ø¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù„Ù„Ù…Ø³Ø§Ø¨Ù‚Ø©!`, 'success');
+    showPortalToast(`📋 تم نسخ اسمك الإنجليزي (${val}) — الصقه (Ctrl+V) مباشرة عند الدخول للمسابقة!`, 'success');
   }, [studentEnglishName]);
 
   const handleSaveEnglishName = async () => {
@@ -1120,13 +1120,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       const data = await res.json();
       if (res.ok && data.success) {
         setStudent(prev => (prev ? { ...prev, englishName: cleanEn, ...(data.student || {}) } : data.student));
-        showPortalToast('âœ¨ ØªÙ… Ø­ÙØ¸ ÙˆØªØ­Ø¯ÙŠØ« Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ Ù„Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø¨Ù†Ø¬Ø§Ø­!', 'success');
+        showPortalToast('✨ تم حفظ وتحديث الاسم الإنجليزي للشهادات بنجاح!', 'success');
       } else {
-        showPortalToast(data.error || 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ', 'error');
+        showPortalToast(data.error || 'تعذر حفظ الاسم الإنجليزي', 'error');
       }
     } catch (err) {
       console.error('Error saving english name:', err);
-      showPortalToast('Ø­Ø¯Ø« Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ø­ÙØ¸ Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ', 'error');
+      showPortalToast('حدث خطأ أثناء حفظ الاسم الإنجليزي', 'error');
     } finally {
       setIsSavingEnglishName(false);
     }
@@ -1137,7 +1137,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     const chosenTheme = overrideTheme || certThemes[cert.id] || 'royal_gold';
     const chosenEn = overrideIsEnglish ?? (cert.isEnglish || false);
     const savedEn = (englishNameInput.trim() || student?.englishName || cert?.traineeNameEn || cert?.studentNameEn || '').trim();
-    const resolvedName = chosenEn && savedEn ? savedEn : (cert?.traineeName || student?.fullName || student?.name || 'Ù…ØªØ¯Ø±Ø¨ Ù…ØªÙ…ÙŠØ²');
+    const resolvedName = chosenEn && savedEn ? savedEn : (cert?.traineeName || student?.fullName || student?.name || 'متدرب متميز');
     const resolvedPhoto = getResolvedTraineePhoto(student) || student?.photoUrl || cert?.traineePhoto || '';
     const html = buildA4CertificateStandaloneHtml({
       ...cert,
@@ -1151,16 +1151,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     });
     const ok = printCertificateHtmlAsA4(
       html,
-      chosenEn ? `Certificate-${resolvedName.replace(/\s+/g, '_')}` : `Ø´Ù‡Ø§Ø¯Ø©-${resolvedName.replace(/\s+/g, '_')}`,
+      chosenEn ? `Certificate-${resolvedName.replace(/\s+/g, '_')}` : `شهادة-${resolvedName.replace(/\s+/g, '_')}`,
       chosenEn ? 'ltr' : 'rtl'
     );
     if (!ok) {
-      showPortalToast('ØªØ¹Ø°Ø± ÙØªØ­ Ù†Ø§ÙØ°Ø© Ø§Ù„Ø·Ø¨Ø§Ø¹Ø©ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø±Ø© Ø£Ø®Ø±Ù‰', 'error');
+      showPortalToast('تعذر فتح نافذة الطباعة، يرجى المحاولة مرة أخرى', 'error');
     }
   };
 
   // Homework Upload Form State
-  const [selectedTaskTitle, setSelectedTaskTitle] = useState('ÙˆØ§Ø¬Ø¨ ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ø¯Ø±Ø³ Ø§Ù„Ø¹Ù…Ù„ÙŠ ÙˆØ§Ù„Ù…Ø´Ø±ÙˆØ¹ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ');
+  const [selectedTaskTitle, setSelectedTaskTitle] = useState('واجب تطبيق الدرس العملي والمشروع الرئيسي');
   const [customTaskTitle, setCustomTaskTitle] = useState('');
   const [selectedLessonName, setSelectedLessonName] = useState('');
   const [selectedCurriculumTerm, setSelectedCurriculumTerm] = useState<1 | 2 | 'all'>('all');
@@ -1413,8 +1413,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             applyUpdateToEntry({
               id: data.resultId || `res-${data.examId}`,
               examId: data.examId,
-              title: 'Ù†ØªÙŠØ¬Ø© Ø§Ø®ØªØ¨Ø§Ø± Ù…Ø­Ø¯Ø«Ø©',
-              courseName: student.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'
+              title: 'نتيجة اختبار محدثة',
+              courseName: student.courseName || 'الدورة التدريبية'
             }),
             ...prev
           ];
@@ -1459,8 +1459,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           }
         } catch {}
 
-        const bonusMsg = Number(data.bonusMarks) > 0 ? ` (+${data.bonusMarks} Ø¨ÙˆÙ†Øµ âœ¨)` : '';
-        showPortalToast(`ØªÙ… ØªØ­Ø¯ÙŠØ« Ø¯Ø±Ø¬ØªÙƒ ÙˆØªØµØ­ÙŠØ­ ÙˆØ±Ù‚Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¥Ù„Ù‰ ${data.score}/${data.totalMarks} (${data.percentage}%)${bonusMsg}`, 'success');
+        const bonusMsg = Number(data.bonusMarks) > 0 ? ` (+${data.bonusMarks} بونص ✨)` : '';
+        showPortalToast(`تم تحديث درجتك وتصحيح ورقة الإجابة من المدرب إلى ${data.score}/${data.totalMarks} (${data.percentage}%)${bonusMsg}`, 'success');
       }
     });
     wsConnRef.current = conn;
@@ -1554,11 +1554,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   // Helper for normalizing Arabic numerals and phone numbers
   const normalizeDigits = (str: string): string => {
     if (!str) return '';
-    const arabicNumbers = ['Ù ', 'Ù¡', 'Ù¢', 'Ù£', 'Ù¤', 'Ù¥', 'Ù¦', 'Ù§', 'Ù¨', 'Ù©'];
-    const persianNumbers = ['Û°', 'Û±', 'Û²', 'Û³', 'Û´', 'Ûµ', 'Û¶', 'Û·', 'Û¸', 'Û¹'];
+    const arabicNumbers = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    const persianNumbers = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
     return str
-      .replace(/[Ù -Ù©]/g, d => String(arabicNumbers.indexOf(d)))
-      .replace(/[Û°-Û¹]/g, d => String(persianNumbers.indexOf(d)))
+      .replace(/[٠-٩]/g, d => String(arabicNumbers.indexOf(d)))
+      .replace(/[۰-۹]/g, d => String(persianNumbers.indexOf(d)))
       .trim();
   };
 
@@ -1573,12 +1573,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const handleStudentLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!studentCodeInput.trim()) {
-      setLoginError('ÙŠØ±Ø¬Ù‰ ÙƒØªØ§Ø¨Ø© ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ ÙÙŠ Ø§Ù„Ø®Ø§Ù†Ø© Ø§Ù„Ø£ÙˆÙ„Ù‰.');
+      setLoginError('يرجى كتابة كود الطالب أو رقم الهاتف في الخانة الأولى.');
       return;
     }
     if (!studentPasswordInput.trim()) {
       setRequiresPassword(true);
-      setLoginError('ðŸ” Ù„Ø­Ù…Ø§ÙŠØ© Ø­Ø³Ø§Ø¨Ùƒ: ÙŠØ±Ø¬Ù‰ ÙƒØªØ§Ø¨Ø© Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø§Ù„Ù…Ø³Ø¬Ù„ (ÙÙŠ Ø£ÙˆÙ„ Ø¯Ø®ÙˆÙ„) Ø£Ùˆ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø®Ø§ØµØ© Ø¨Ùƒ ÙÙŠ Ø§Ù„Ø®Ø§Ù†Ø© Ø§Ù„Ø«Ø§Ù†ÙŠØ©.');
+      setLoginError('🔐 لحماية حسابك: يرجى كتابة رقم الهاتف المسجل (في أول دخول) أو كلمة المرور الخاصة بك في الخانة الثانية.');
       return;
     }
 
@@ -1656,13 +1656,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
       if (data?.requiresPassword) {
         setRequiresPassword(true);
-        setLoginError(data.error || 'Ù‡Ø°Ø§ Ø§Ù„Ø­Ø³Ø§Ø¨ Ù…Ø­Ù…ÙŠ. ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ (Ù„Ø£ÙˆÙ„ Ø¯Ø®ÙˆÙ„) Ø£Ùˆ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±.');
+        setLoginError(data.error || 'هذا الحساب محمي. يرجى إدخال رقم الهاتف (لأول دخول) أو كلمة المرور.');
         setIsLoggingIn(false);
         return;
       }
 
       if (res.status === 404 || res.status === 403 || res.status === 401 || res.status === 429) {
-        setLoginError(data?.error || 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ ØºÙŠØ± Ù…ØªØ·Ø§Ø¨Ù‚Ø©. ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ£ÙƒØ¯ ÙˆØ§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø¬Ø¯Ø¯Ø§Ù‹.');
+        setLoginError(data?.error || 'بيانات الدخول غير متطابقة. يرجى التأكد والمحاولة مجدداً.');
         setIsLoggingIn(false);
         return;
       }
@@ -1697,7 +1697,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       }
     }
 
-    setLoginError('Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ ØºÙŠØ± ØµØ­ÙŠØ­Ø© Ø£Ùˆ ØªØ¹Ø°Ø± Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ø¹ Ø§Ù„Ø®Ø§Ø¯Ù…. ØªØ£ÙƒØ¯ Ù…Ù† Ø§Ù„ÙƒÙˆØ¯ ÙˆØ±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø£Ùˆ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±.');
+    setLoginError('بيانات الدخول غير صحيحة أو تعذر التحقق مع الخادم. تأكد من الكود ورقم الهاتف أو كلمة المرور.');
     setIsLoggingIn(false);
     return;
   };
@@ -1716,7 +1716,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       traineeId: student.id,
       recipientType: 'trainer',
       recipientId: (trainer as any)?.id || '',
-      trainerName: trainer?.name || 'Ø§Ù„Ù…Ø¯Ø±Ø¨',
+      trainerName: trainer?.name || 'المدرب',
       message: msg.trim(),
       createdAt: new Date().toISOString()
     };
@@ -1769,9 +1769,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         const offlineReply = {
           id: 'ai-offline-' + Date.now(),
           senderRole: 'admin',
-          senderName: 'Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯ Ø§Ù„Ø°ÙƒÙŠ (Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø°Ø§ØªÙŠØ©)',
+          senderName: 'المساعد الذكي (المزامنة الذاتية)',
           traineeId: student.id,
-          message: 'ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø±Ø³Ø§Ù„ØªÙƒ Ø¨Ù†Ø¬Ø§Ø­ Ù…Ø­Ù„ÙŠØ§Ù‹ ÙˆØ³ÙŠØ±Ø¯ Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙÙˆØ± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª! ðŸŒŸ',
+          message: 'تم تسجيل رسالتك بنجاح محلياً وسيرد المدرب فور الاتصال بالإنترنت! 🌟',
           createdAt: new Date().toISOString()
         };
         setPortalMessages(prev => [...prev, offlineReply]);
@@ -1787,15 +1787,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     setPwdSecurityError('');
     const newPwd = portalPasswordForm.trim();
     if (newPwd.length < 4) {
-      setPwdSecurityError('ÙŠØ¬Ø¨ Ø£Ù† ØªØªÙƒÙˆÙ† ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© Ù…Ù† 4 Ø£Ø­Ø±Ù Ø£Ùˆ Ø£Ø±Ù‚Ø§Ù… Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„.');
+      setPwdSecurityError('يجب أن تتكون كلمة المرور الجديدة من 4 أحرف أو أرقام على الأقل.');
       return;
     }
     if (newPwd !== confirmPasswordForm.trim()) {
-      setPwdSecurityError('ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ÙˆØªØ£ÙƒÙŠØ¯Ù‡Ø§ ØºÙŠØ± Ù…ØªØ·Ø§Ø¨Ù‚ÙŠÙ†.');
+      setPwdSecurityError('كلمة المرور وتأكيدها غير متطابقين.');
       return;
     }
     if (student.hasPassword && !currentPasswordForm.trim()) {
-      setPwdSecurityError('ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ø£Ùˆ Ø±Ù…Ø² Ø§Ù„Ø£Ù…Ø§Ù† Ø§Ù„Ù…Ø¤Ù‚Øª.');
+      setPwdSecurityError('يرجى إدخال كلمة المرور الحالية أو رمز الأمان المؤقت.');
       return;
     }
 
@@ -1832,12 +1832,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         setConfirmPasswordForm('');
         setPwdWhatsappNotifyUrl(data.whatsappNotifyUrl || '');
         setMustChangePasswordOpen(false);
-        showPortalToast(data.message || 'ðŸ” ØªÙ… ØªØ£Ù…ÙŠÙ† Ø­Ø³Ø§Ø¨Ùƒ ÙˆØ¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± Ø§Ù„Ø£Ù…Ø§Ù† Ù„ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± ÙˆØ§Ù„Ø¥Ø¯Ø§Ø±Ø©!', 'success');
+        showPortalToast(data.message || '🔐 تم تأمين حسابك وإرسال إشعار الأمان لولي الأمر والإدارة!', 'success');
       } else {
-        setPwdSecurityError(data.error || 'ØªØ¹Ø°Ø± ØªØ­Ø¯ÙŠØ« ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±');
+        setPwdSecurityError(data.error || 'تعذر تحديث كلمة المرور');
       }
     } catch {
-      setPwdSecurityError('Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù…');
+      setPwdSecurityError('حدث خطأ في الاتصال بالخادم');
     } finally {
       setPwdSecuritySaving(false);
     }
@@ -1850,15 +1850,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     const newPwd = portalPasswordForm.trim();
     if (newPwd) {
       if (newPwd.length < 4) {
-        showPortalToast('ÙŠØ¬Ø¨ Ø£Ù† ØªØªÙƒÙˆÙ† ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© Ù…Ù† 4 Ø£Ø­Ø±Ù Ø£Ùˆ Ø£Ø±Ù‚Ø§Ù… Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„.', 'warning');
+        showPortalToast('يجب أن تتكون كلمة المرور الجديدة من 4 أحرف أو أرقام على الأقل.', 'warning');
         return;
       }
       if (newPwd !== confirmPasswordForm.trim()) {
-        showPortalToast('ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ÙˆØªØ£ÙƒÙŠØ¯Ù‡Ø§ ØºÙŠØ± Ù…ØªØ·Ø§Ø¨Ù‚ÙŠÙ†.', 'warning');
+        showPortalToast('كلمة المرور وتأكيدها غير متطابقين.', 'warning');
         return;
       }
       if (student.hasPassword && !currentPasswordForm.trim()) {
-        showPortalToast('ÙŠØ±Ø¬Ù‰ ÙƒØªØ§Ø¨Ø© ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ù‚Ø¨Ù„ ØªØ¹ÙŠÙŠÙ† ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø¬Ø¯ÙŠØ¯Ø©.', 'warning');
+        showPortalToast('يرجى كتابة كلمة المرور الحالية قبل تعيين كلمة مرور جديدة.', 'warning');
         return;
       }
     }
@@ -1900,13 +1900,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           setPwdWhatsappNotifyUrl(data.whatsappNotifyUrl);
         }
         setIsProfileSettingsOpen(false);
-        showPortalToast(data.alertNotice || 'ðŸŽ‰ ØªÙ… ØªØ­Ø¯ÙŠØ« Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ø´Ø®ØµÙŠ ÙˆØªØ£Ù…ÙŠÙ† Ø§Ù„Ø¨ÙˆØ§Ø¨Ø© Ø¨Ù†Ø¬Ø§Ø­!', 'success');
+        showPortalToast(data.alertNotice || '🎉 تم تحديث بيانات الحساب الشخصي وتأمين البوابة بنجاح!', 'success');
       } else {
-        showPortalToast(data.error || 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø§Ù„Ù…Ù„Ù Ø§Ù„Ø´Ø®ØµÙŠØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ©', 'error');
+        showPortalToast(data.error || 'تعذر حفظ الملف الشخصي، يرجى التحقق من كلمة المرور الحالية', 'error');
       }
     } catch (err) {
       console.error("Error updating profile:", err);
-      showPortalToast('Ø­Ø¯Ø« Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ø­ÙØ¸ Ø§Ù„Ù…Ù„Ù Ø§Ù„Ø´Ø®ØµÙŠ', 'error');
+      showPortalToast('حدث خطأ أثناء حفظ الملف الشخصي', 'error');
     } finally {
       setSaveProfileLoading(false);
     }
@@ -1938,13 +1938,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     const maxPagesAllowed = hwQuota?.maxPages || 4;
     const slotsLeft = Math.max(0, maxPagesAllowed - selectedPages.length);
     if (slotsLeft <= 0) {
-      showPortalToast(`Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ù„ÙˆØ§Ø¬Ø¨ Ø§Ù„ÙˆØ§Ø­Ø¯ Ù‡Ùˆ ${maxPagesAllowed} ØµÙØ­Ø§Øª ÙˆØ§Ø¶Ø­Ø© ÙÙ‚Ø·.`, 'warning');
+      showPortalToast(`الحد الأقصى للواجب الواحد هو ${maxPagesAllowed} صفحات واضحة فقط.`, 'warning');
       e.target.value = '';
       return;
     }
     const trimmedFiles = fileList.slice(0, slotsLeft);
     if (fileList.length > slotsLeft) {
-      showPortalToast(`ØªÙ… Ø§Ø®ØªÙŠØ§Ø± Ø£ÙˆÙ„ ${slotsLeft} ØµÙØ­Ø§Øª ÙÙ‚Ø· (Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ ${maxPagesAllowed} ØµÙØ­Ø§Øª Ù„Ù„ÙˆØ§Ø¬Ø¨ Ø§Ù„ÙˆØ§Ø­Ø¯).`, 'warning');
+      showPortalToast(`تم اختيار أول ${slotsLeft} صفحات فقط (الحد الأقصى ${maxPagesAllowed} صفحات للواجب الواحد).`, 'warning');
     }
 
     setMediaType(trimmedFiles.length > 1 || selectedPages.length > 0 ? 'multi_image' : 'image');
@@ -2001,7 +2001,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         videoRef.current.srcObject = stream;
       }
     } catch (err) {
-      showPortalToast('ØªØ¹Ø°Ø± ÙØªØ­ Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§: ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø³Ù…Ø§Ø­ Ø¨Ø§Ù„ÙˆØµÙˆÙ„ Ù„Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ø£Ùˆ Ø§Ø®ØªÙŠØ§Ø± ØµÙˆØ±Ø© Ù…Ù† Ø§Ù„Ù…Ø¹Ø±Ø¶.', 'warning');
+      showPortalToast('تعذر فتح الكاميرا: يرجى السماح بالوصول للكاميرا أو اختيار صورة من المعرض.', 'warning');
       setIsCameraActive(false);
     }
   };
@@ -2009,7 +2009,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const capturePhoto = async () => {
     const maxPagesAllowed = hwQuota?.maxPages || 4;
     if (selectedPages.length >= maxPagesAllowed) {
-      showPortalToast(`Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ù„ÙˆØ§Ø¬Ø¨ Ø§Ù„ÙˆØ§Ø­Ø¯ Ù‡Ùˆ ${maxPagesAllowed} ØµÙØ­Ø§Øª ÙˆØ§Ø¶Ø­Ø© ÙÙ‚Ø·.`, 'warning');
+      showPortalToast(`الحد الأقصى للواجب الواحد هو ${maxPagesAllowed} صفحات واضحة فقط.`, 'warning');
       stopCamera();
       return;
     }
@@ -2030,7 +2030,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         const newPageItem = {
           id: `page-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
           base64: finalData,
-          name: `ØµÙØ­Ø© Ù…ØµÙˆØ±Ø© ${selectedPages.length + 1}`
+          name: `صفحة مصورة ${selectedPages.length + 1}`
         };
 
         setSelectedPages(prev => [...prev, newPageItem]);
@@ -2065,7 +2065,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       : (selectedImageBase64 ? [selectedImageBase64] : []);
 
     if (pagesList.length === 0 && !studentNotes.trim()) {
-      showPortalToast('ÙŠØ±Ø¬Ù‰ Ø±ÙØ¹ Ø£Ùˆ ØªØµÙˆÙŠØ± ÙˆØ±Ù‚Ø© Ø£Ùˆ Ø£ÙƒØ«Ø± Ù„Ù„ÙˆØ§Ø¬Ø¨ Ø£Ùˆ ÙƒØªØ§Ø¨Ø© Ù†Øµ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù„ÙŠÙ‚ÙˆÙ… Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Ø¨ØªØµØ­ÙŠØ­Ù‡Ø§.', 'warning');
+      showPortalToast('يرجى رفع أو تصوير ورقة أو أكثر للواجب أو كتابة نص الإجابة ليقوم الذكاء الاصطناعي بتصحيحها.', 'warning');
       return;
     }
 
@@ -2135,11 +2135,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
       if (!res.ok || !data.success) {
         if (res.status === 413) {
-          showPortalToast('Ø­Ø¬Ù… Ø§Ù„ØµÙˆØ± Ø§Ù„Ù…Ø±ÙÙˆØ¹Ø© ÙƒØ¨ÙŠØ± Ø¬Ø¯Ø§Ù‹. ÙŠØ±Ø¬Ù‰ ØªÙ‚Ù„ÙŠÙ„ Ø¹Ø¯Ø¯ Ø§Ù„ØµÙˆØ± Ø£Ùˆ Ø§Ù„ØªÙ‚Ø§Ø·Ù‡Ø§ Ø¨Ø¯Ù‚Ø© Ø£Ù‚Ù„ ÙˆØ§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø¬Ø¯Ø¯Ø§Ù‹.', 'warning');
+          showPortalToast('حجم الصور المرفوعة كبير جداً. يرجى تقليل عدد الصور أو التقاطها بدقة أقل والمحاولة مجدداً.', 'warning');
           return;
         }
         if (res.status >= 400 && res.status < 500) {
-          const serverMsg = data?.error || (res.status === 401 ? 'Ø§Ù†ØªÙ‡Øª Ø¬Ù„Ø³Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ØŒ ÙŠØ±Ø¬Ù‰ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬ ÙˆØ§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø¬Ø¯Ø¯Ø§Ù‹.' : 'ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ÙˆØ§Ø¬Ø¨ØŒ ÙŠØ±Ø¬Ù‰ Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª.');
+          const serverMsg = data?.error || (res.status === 401 ? 'انتهت جلسة الطالب، يرجى تسجيل الخروج والدخول مجدداً.' : 'تعذر إرسال الواجب، يرجى مراجعة البيانات.');
           showPortalToast(serverMsg, data?.alreadySubmitted ? 'warning' : 'error');
           return;
         }
@@ -2151,8 +2151,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       }
       setLastSubmissionResult(data.submission);
       if (data.cachedDuplicate) {
-        showPortalToast(data.message || 'ØªÙ… Ø§Ø³ØªØ±Ø¬Ø§Ø¹ Ù†ØªÙŠØ¬Ø© Ù†ÙØ³ Ø§Ù„ÙˆØ§Ø¬Ø¨ Ø¯ÙˆÙ† Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø­ØµØªÙƒ Ø§Ù„ÙŠÙˆÙ…ÙŠØ©.', 'info');
-        setSubmitSuccessMsg(data.message || 'ØªÙ… Ø§Ø³ØªØ±Ø¬Ø§Ø¹ Ù†ØªÙŠØ¬Ø© ØªØµØ­ÙŠØ­ Ù†ÙØ³ Ø§Ù„ÙˆØ§Ø¬Ø¨ Ø§Ù„Ù…Ø­ÙÙˆØ¸Ø© Ù…Ø³Ø¨Ù‚Ø§Ù‹ Ø¯ÙˆÙ† Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø£ÙŠ Ø­ØµØ© âœ…');
+        showPortalToast(data.message || 'تم استرجاع نتيجة نفس الواجب دون استهلاك حصتك اليومية.', 'info');
+        setSubmitSuccessMsg(data.message || 'تم استرجاع نتيجة تصحيح نفس الواجب المحفوظة مسبقاً دون استهلاك أي حصة ✅');
         return;
       }
       setHomeworks(prev => [data.submission, ...prev]);
@@ -2168,18 +2168,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           {
             id: 'badge-sp-' + Date.now(),
             traineeId: student.id,
-            badgeTitle: 'âš¡ ÙˆØ³Ø§Ù… Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø±Ù‚ÙŠØ© (Ø£ÙˆÙ„ ØªØ³Ù„ÙŠÙ… Ù„Ù„ÙˆØ§Ø¬Ø¨)',
+            badgeTitle: '⚡ وسام السرعة البرقية (أول تسليم للواجب)',
             category: 'educational',
             points: 25,
-            icon: 'âš¡',
+            icon: '⚡',
             awardedAt: new Date().toISOString(),
-            awardedBy: 'Ø°ÙƒØ§Ø¡ Ø§Ù„Ù†Ø¸Ø§Ù…'
+            awardedBy: 'ذكاء النظام'
           },
           ...prev
         ]);
       }
 
-      setSubmitSuccessMsg(`ðŸŽ‰ ØªÙ… ÙØ­Øµ ÙˆØªØµØ­ÙŠØ­ Ø§Ù„ÙˆØ§Ø¬Ø¨ (${pagesList.length || 1} ØµÙØ­Ø©) Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Ø¨Ù†ØªÙŠØ¬Ø© (${data.submission.grade}/${data.submission.maxGrade || 100}) ÙˆØ±ØµØ¯ +${data.submission.pointsAwarded || 20} Ù†Ù‚Ø·Ø© Ø¨Ù†Ø¬Ø§Ø­!`);
+      setSubmitSuccessMsg(`🎉 تم فحص وتصحيح الواجب (${pagesList.length || 1} صفحة) بالذكاء الاصطناعي بنتيجة (${data.submission.grade}/${data.submission.maxGrade || 100}) ورصد +${data.submission.pointsAwarded || 20} نقطة بنجاح!`);
       // Reset form media
       setSelectedImageBase64(null);
       setSelectedPages([]);
@@ -2209,14 +2209,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               mediaType: pagesList.length > 1 ? 'multi_image' : mediaType,
               studentNotes
             },
-            description: `ØªØ³Ù„ÙŠÙ… ÙˆØ§Ø¬Ø¨ (${pagesList.length} ÙˆØ±Ù‚Ø©/ØµÙØ­Ø©): ${taskTitle}`
+            description: `تسليم واجب (${pagesList.length} ورقة/صفحة): ${taskTitle}`
           });
         }
       } catch (qErr) {
         console.warn('Queue enqueue warning:', qErr);
       }
 
-      showPortalToast('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù…Ø¤Ù‚ØªØ§Ù‹ØŒ ÙŠØ±Ø¬Ù‰ Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù„Ù„ØªØµØ­ÙŠØ­ Ø§Ù„ÙÙˆØ±ÙŠ Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ.', 'error');
+      showPortalToast('تعذر الاتصال بالخادم مؤقتاً، يرجى إعادة المحاولة للتصحيح الفوري بالذكاء الاصطناعي.', 'error');
     } finally {
       setIsSubmittingHomework(false);
     }
@@ -2228,8 +2228,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     student?.status === 'suspended' ||
     student?.status === 'inactive' ||
     student?.status === 'stopped' ||
-    student?.status === 'Ù…ØªÙˆÙ‚Ù' ||
-    student?.status === 'Ù…Ù†Ø³Ø­Ø¨'
+    student?.status === 'متوقف' ||
+    student?.status === 'منسحب'
   );
 
   const studentGender = isLoggedIn && student ? detectStudentGender(student) : 'neutral';
@@ -2256,32 +2256,32 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer shadow-xs"
               >
                 <ArrowRight className="w-4 h-4" />
-                <span>Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„Ù…Ø¹Ù…Ù„</span>
+                <span>العودة للمعمل</span>
               </button>
             ) : onBack ? (
               <button
                 type="button"
                 onClick={onBack}
                 className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
-                title="Ø§Ù„Ø±Ø¬ÙˆØ¹ Ù„Ù„Ø±Ø¦ÙŠØ³ÙŠØ©"
+                title="الرجوع للرئيسية"
               >
                 <ArrowRight className="w-4 h-4" />
-                <span className="hidden lg:inline">Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</span>
+                <span className="hidden lg:inline">الرئيسية</span>
               </button>
             ) : null}
             <LogoUpdateProgressRing size={40} strokeWidth={2.5} showTopBanner={true}>
               <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
-                <img src="/logo.png" alt="Ø§Ù„Ù†Ø¬Ø§Ø­" className="w-full h-full object-contain" />
+                <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
               </div>
             </LogoUpdateProgressRing>
             <div className="min-w-0">
               <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                {isLoggedIn && student ? student.fullName : 'Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ â€” Ø§Ù„Ù†Ø¬Ø§Ø­'}
+                {isLoggedIn && student ? student.fullName : 'بوابة الطالب — النجاح'}
               </h1>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
                 {isLoggedIn && student
-                  ? `${student.code}${student.groupName ? ` Â· ${student.groupName}` : ''}`
-                  : 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª'}
+                  ? `${student.code}${student.groupName ? ` · ${student.groupName}` : ''}`
+                  : 'النجاح للتدريب والاستشارات'}
               </p>
             </div>
           </div>
@@ -2294,10 +2294,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   type="button"
                   onClick={() => setIsVoiceSummaryModalOpen(true)}
                   className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="Ù…Ù„Ø®Øµ ÙÙˆÙŠØ³ Ù„Ù„Ù…Ø­Ø§Ø¶Ø±Ø©"
+                  title="ملخص فويس للمحاضرة"
                 >
                   <Mic className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Ù…Ù„Ø®Øµ ÙÙˆÙŠØ³</span>
+                  <span className="hidden sm:inline">ملخص فويس</span>
                 </button>
 
                 <button
@@ -2317,7 +2317,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     }
                   }}
                   className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 relative transition-colors cursor-pointer"
-                  title="Ø§Ù„Ø¥Ø´Ø¹Ø§Ø±Ø§Øª"
+                  title="الإشعارات"
                 >
                   <Bell className="w-4 h-4" />
                   {portalMessages.length > 0 && (
@@ -2331,7 +2331,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   type="button"
                   onClick={() => setIsProfileSettingsOpen(true)}
                   className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
-                  title="ØªØ£Ù…ÙŠÙ† Ø§Ù„Ø­Ø³Ø§Ø¨ ÙˆØ§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª"
+                  title="تأمين الحساب والإعدادات"
                 >
                   <Settings className="w-4 h-4" />
                 </button>
@@ -2345,8 +2345,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               type="button"
               onClick={() => setShowGuideModal(true)}
               className="w-8 h-8 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/30 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-              title="Ø¯Ù„ÙŠÙ„ ÙˆØªØ¹Ù„ÙŠÙ…Ø§Øª Ø§Ù„Ø·Ø§Ù„Ø¨"
-              aria-label="Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©"
+              title="دليل وتعليمات الطالب"
+              aria-label="المساعدة"
             >
               <HelpCircle className="w-4 h-4" />
             </button>
@@ -2356,10 +2356,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 type="button"
                 onClick={handleLogout}
                 className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-600/20 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-                title="ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬"
+                title="تسجيل الخروج"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Ø®Ø±ÙˆØ¬</span>
+                <span className="hidden md:inline">خروج</span>
               </button>
             )}
           </div>
@@ -2369,7 +2369,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       {isLabTrainerPreview && labTrainerPreview && (
         <div className="bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-800/60 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
-            <span>ðŸŽ“ ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¯Ø§Ø®Ù„ Ø§Ù„Ù…Ø¹Ù…Ù„: {labTrainerPreview.trainer.name} ({labTrainerPreview.trainer.code}) â€” Ù…Ø¹Ø§ÙŠÙ†Ø© Ù…Ø¹Ø²ÙˆÙ„Ø©</span>
+            <span>🎓 وضع المدرب داخل المعمل: {labTrainerPreview.trainer.name} ({labTrainerPreview.trainer.code}) — معاينة معزولة</span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {Array.isArray(labTrainerPreview.previewStudents) && labTrainerPreview.previewStudents.length > 0 && (
@@ -2381,7 +2381,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               >
                 {labTrainerPreview.previewStudents.map((st) => (
                   <option key={st.id} value={st.id}>
-                    {st.fullName} ({st.code}){st.groupName ? ` â€” ${st.groupName}` : ''}
+                    {st.fullName} ({st.code}){st.groupName ? ` — ${st.groupName}` : ''}
                   </option>
                 ))}
               </select>
@@ -2392,7 +2392,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 onClick={onReturnToLab}
                 className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer"
               >
-                Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„Ù…Ø¹Ù…Ù„
+                العودة للمعمل
               </button>
             )}
           </div>
@@ -2406,26 +2406,26 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <AlertTriangle className="w-4 h-4 animate-pulse shrink-0" />
             <span>
               {!isOnline || isOfflineFallbackData
-                ? 'âš ï¸ ÙˆØ¶Ø¹ Ø§Ù„Ø·ÙˆØ§Ø±Ø¦ Ù†Ø´Ø·: Ø£Ù†Øª ØªØ¹Ù…Ù„ Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª Ø­Ø§Ù„ÙŠØ§Ù‹. ØªÙ… ØªØ­Ù…ÙŠÙ„ Ø¢Ø®Ø± Ø¨ÙŠØ§Ù†Ø§Øª Ù…Ø³Ø¬Ù„Ø© Ù…Ø­Ù„ÙŠØ§Ù‹.' 
-                : `ðŸ“¡ ØªÙ… Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ø§Ù„Ø§ØªØµØ§Ù„ Ø¬Ø²Ø¦ÙŠØ§Ù‹ Ø¹Ø¨Ø± Ø®Ø§Ø¯Ù… Ø§Ù„Ø·ÙˆØ§Ø±Ø¦ Ø§Ù„Ø¨Ø¯ÙŠÙ„ (${activeServer}).`}
+                ? '⚠️ وضع الطوارئ نشط: أنت تعمل دون اتصال بالإنترنت حالياً. تم تحميل آخر بيانات مسجلة محلياً.' 
+                : `📡 تم استعادة الاتصال جزئياً عبر خادم الطوارئ البديل (${activeServer}).`}
             </span>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {queueCount > 0 && (
               <span className="bg-amber-100 dark:bg-slate-950 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30 px-2.5 py-0.5 rounded-full text-[10px] font-black animate-pulse">
-                Ø·Ø§Ø¨ÙˆØ± Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©: {queueCount} Ø¹Ù…Ù„ÙŠØ§Øª Ù…Ø¹Ù„Ù‚Ø©
+                طابور المزامنة: {queueCount} عمليات معلقة
               </span>
             )}
             <button 
               onClick={() => {
                 resilientOfflineService.processSyncQueue().then(res => {
                   setQueueCount(resilientOfflineService.getQueue().length);
-                  alert(`ðŸ”„ ØªÙ… Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø¹Ù…Ù„ÙŠØ§Øª Ø§Ù„Ù…Ø¹Ù„Ù‚Ø©. Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ: ${resilientOfflineService.getQueue().length}`);
+                  alert(`🔄 تم محاولة مزامنة العمليات المعلقة. المتبقي: ${resilientOfflineService.getQueue().length}`);
                 });
               }}
               className="bg-amber-500 hover:bg-amber-600 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-950 dark:text-white px-2.5 py-1 rounded-lg text-[9px] font-black transition-colors"
             >
-              Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø¢Ù† ðŸ”„
+              مزامنة الآن 🔄
             </button>
           </div>
         </div>
@@ -2447,13 +2447,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               <div className="flex justify-center">
                 <LogoUpdateProgressRing size={74} strokeWidth={3}>
                   <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-slate-800 p-2 border border-amber-300/60 shadow-sm flex items-center justify-center">
-                    <img src="/logo.png" alt="Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­" className="w-full h-full object-contain" />
+                    <img src="/logo.png" alt="مركز النجاح" className="w-full h-full object-contain" />
                   </div>
                 </LogoUpdateProgressRing>
               </div>
-              <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">ØªØ³Ø¬ÙŠÙ„ Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø·Ø§Ù„Ø¨</h2>
+              <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">تسجيل دخول الطالب</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Ø£Ø¯Ø®Ù„ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± (Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ù„Ø£ÙˆÙ„ Ù…Ø±Ø©)
+                أدخل كود الطالب وكلمة المرور (أو رقم الهاتف لأول مرة)
               </p>
             </div>
 
@@ -2463,11 +2463,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <div>
                   <p className="font-black">
                     {isQrCheckinIntent
-                      ? `ØªÙ…Øª Ù‚Ø±Ø§Ø¡Ø© ÙƒÙˆØ¯ Ø§Ù„Ø¨Ø·Ø§Ù‚Ø© Ø§Ù„Ø°ÙƒÙŠØ© (${urlPrefillCode}) Ø¨Ù†Ø¬Ø§Ø­`
-                      : `ØªÙ… ØªØ¹Ø¨Ø¦Ø© ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ (${urlPrefillCode}) Ù…Ù† Ø±Ø§Ø¨Ø· Ø§Ù„ÙƒØ§Ø±Ù†ÙŠÙ‡`}
+                      ? `تمت قراءة كود البطاقة الذكية (${urlPrefillCode}) بنجاح`
+                      : `تم تعبئة كود الطالب (${urlPrefillCode}) من رابط الكارنيه`}
                   </p>
                   <p className="text-[11px] opacity-90 mt-0.5">
-                    Ø£Ø¯Ø®Ù„ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø§Ù„Ù…Ø³Ø¬Ù„ Ø£Ùˆ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø®Ø§ØµØ© Ø¨Ùƒ Ù„Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø¢Ù…Ù† Ø¥Ù„Ù‰ Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨.
+                    أدخل رقم الهاتف المسجل أو كلمة المرور الخاصة بك للدخول الآمن إلى بوابة الطالب.
                   </p>
                 </div>
               </div>
@@ -2493,7 +2493,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
-                    <span>Ù…Ø±Ø§Ø³Ù„Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ù„Ø·Ù„Ø¨ Ø±Ù…Ø² Ø§Ù„Ø£Ù…Ø§Ù† ðŸ“²</span>
+                    <span>مراسلة الإدارة لطلب رمز الأمان 📲</span>
                   </a>
                 )}
               </div>
@@ -2502,7 +2502,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <div role="presentation" className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ (Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ) *
+                  كود الطالب (أو رقم الهاتف) *
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
@@ -2526,7 +2526,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         handleStudentLogin();
                       }
                     }}
-                    placeholder="Ø§ÙƒØªØ¨ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø®Ø§Øµ Ø¨Ùƒ (Ù…Ø«Ø§Ù„: A01)..."
+                    placeholder="اكتب كود الطالب الخاص بك (مثال: A01)..."
                     className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-2xl pr-9 pl-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
                   />
                 </div>
@@ -2534,9 +2534,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex justify-between">
-                  <span>Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø§Ù„Ù…Ø³Ø¬Ù„ (Ù„Ø£ÙˆÙ„ Ø¯Ø®ÙˆÙ„) Ø£Ùˆ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± *</span>
+                  <span>رقم الهاتف المسجل (لأول دخول) أو كلمة المرور *</span>
                   <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
-                    ðŸ”’ Ù…Ø·Ù„ÙˆØ¨ Ù„Ù„Ø­Ù…Ø§ÙŠØ©
+                    🔒 مطلوب للحماية
                   </span>
                 </label>
                 <div className="relative">
@@ -2560,7 +2560,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         handleStudentLogin();
                       }
                     }}
-                    placeholder="Ø£Ø¯Ø®Ù„ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø§Ù„Ù…Ø³Ø¬Ù„ Ø¨Ø§Ù„Ù…Ø±ÙƒØ² Ø£Ùˆ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±..."
+                    placeholder="أدخل رقم الهاتف المسجل بالمركز أو كلمة المرور..."
                     className={`w-full bg-white dark:bg-slate-950 border border-amber-500/70 ring-2 ring-amber-500/10 rounded-2xl pr-9 pl-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 font-mono shadow-xs ${
                       showLoginPassword ? '' : '[-webkit-text-security:disc]'
                     }`}
@@ -2569,7 +2569,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     type="button"
                     onClick={() => setShowLoginPassword(p => !p)}
                     className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5"
-                    title={showLoginPassword ? 'Ø¥Ø®ÙØ§Ø¡' : 'Ø¥Ø¸Ù‡Ø§Ø±'}
+                    title={showLoginPassword ? 'إخفاء' : 'إظهار'}
                   >
                     {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -2578,7 +2578,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <button
                     type="button"
                     onClick={async () => {
-                      if (!studentCodeInput.trim()) return showPortalToast('Ø§Ù„Ø±Ø¬Ø§Ø¡ ÙƒØªØ§Ø¨Ø© ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ø£ÙˆÙ„Ø§Ù‹.', 'warning');
+                      if (!studentCodeInput.trim()) return showPortalToast('الرجاء كتابة كود الطالب أو رقم الهاتف أولاً.', 'warning');
                       try {
                         const res = await fetch('/api/student/forgot-password', {
                           method: 'POST',
@@ -2587,17 +2587,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         });
                         const data = await res.json();
                         setForgotSupportInfo({
-                          text: data.message || data.error || 'ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø·Ù„Ø¨ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©.',
+                          text: data.message || data.error || 'تم تسجيل طلب المساعدة.',
                           whatsappUrl: data.whatsappSupportUrl
                         });
-                        showPortalToast('ØªÙ… Ø¥Ø´Ø¹Ø§Ø± Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø¨Ø·Ù„Ø¨ Ø±Ù…Ø² Ø§Ù„Ø£Ù…Ø§Ù† Ø§Ù„Ù…Ø¤Ù‚Øª', data.success ? 'success' : 'info');
+                        showPortalToast('تم إشعار الإدارة بطلب رمز الأمان المؤقت', data.success ? 'success' : 'info');
                       } catch {
-                        showPortalToast('ØªØ¹Ø°Ø± Ø·Ù„Ø¨ Ø±Ù…Ø² Ø§Ù„Ø£Ù…Ø§Ù† Ø§Ù„Ù…Ø¤Ù‚Øª', 'error');
+                        showPortalToast('تعذر طلب رمز الأمان المؤقت', 'error');
                       }
                     }}
                     className="text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400 hover:underline cursor-pointer"
                   >
-                    Ù†Ø³ÙŠØª ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±ØŸ Ø§Ø·Ù„Ø¨ Ø±Ù…Ø² Ø£Ù…Ø§Ù† Ù…Ø¤Ù‚Øª Ø¹Ø¨Ø± Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ðŸ”
+                    نسيت كلمة المرور؟ اطلب رمز أمان مؤقت عبر الإدارة 🔐
                   </button>
                 </div>
               </div>
@@ -2611,11 +2611,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 {isLoggingIn ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin text-slate-950" />
-                    <span>Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø·Ø§Ù„Ø¨...</span>
+                    <span>جاري التحقق من بيانات الطالب...</span>
                   </>
                 ) : (
                   <>
-                    <span>Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø¨ÙˆØ§Ø¨Ø© ÙˆØ§Ù„Ù…ØªØ§Ø¨Ø¹Ø©</span>
+                    <span>دخول البوابة والمتابعة</span>
                     <ArrowRight className="w-4 h-4 rotate-180" />
                   </>
                 )}
@@ -2628,7 +2628,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 href="/?view=parent_portal"
                 className="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-between transition-colors border border-indigo-200/60 dark:border-indigo-800/60"
               >
-                <span>ðŸ‘¨â€ðŸ‘©â€ðŸ‘§â€ðŸ‘¦ Ø£Ù†Ø§ ÙˆÙ„ÙŠ Ø£Ù…Ø± â€” Ø§Ù„Ø§Ù†ØªÙ‚Ø§Ù„ Ù„Ø¨ÙˆØ§Ø¨Ø© ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø±</span>
+                <span>👨‍👩‍👧‍👦 أنا ولي أمر — الانتقال لبوابة ولي الأمر</span>
                 <ArrowRight className="w-3.5 h-3.5 rotate-180" />
               </a>
 
@@ -2637,7 +2637,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   href="/?view=register"
                   className="text-amber-600 dark:text-amber-400 font-bold hover:underline"
                 >
-                  ðŸ“ ØªØ³Ø¬ÙŠÙ„ Ø·Ø§Ù„Ø¨ Ø¬Ø¯ÙŠØ¯ Ø¨Ø§Ù„Ù…Ø±ÙƒØ²
+                  📝 تسجيل طالب جديد بالمركز
                 </a>
                 <a
                   href="https://wa.me/201001500686"
@@ -2646,7 +2646,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline flex items-center gap-1"
                 >
                   <Phone className="w-3 h-3" />
-                  <span>Ø¯Ø¹Ù… ÙˆØ§ØªØ³Ø§Ø¨</span>
+                  <span>دعم واتساب</span>
                 </a>
               </div>
 
@@ -2657,10 +2657,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/30 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                  <span>Ø¹Ø±Ø¶ ÙˆØªØ­Ù…ÙŠÙ„ ÙƒØªÙŠØ¨ ØªØ¹Ù„ÙŠÙ…Ø§Øª Ø§Ù„Ù…ØªØ¯Ø±Ø¨ PDF</span>
+                  <span>عرض وتحميل كتيب تعليمات المتدرب PDF</span>
                 </button>
                 <div className="text-[10px] text-slate-400">
-                  Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª â€” Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„ØªØ¹Ù„Ù… ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª Ø§Ù„Ù…Ù†Ø²Ù„ÙŠØ© Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©
+                  النجاح للتدريب والاستشارات — بوابة التعلم والواجبات المنزلية التفاعلية
                 </div>
               </div>
             </div>
@@ -2673,7 +2673,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               <div className="flex items-center gap-3 min-w-0">
                 <div className="relative shrink-0">
                   <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden border-2 border-amber-400 bg-amber-100 text-amber-900 font-black flex items-center justify-center text-lg relative">
-                    <span>{student?.fullName?.slice(0, 1) || 'Ø·'}</span>
+                    <span>{student?.fullName?.slice(0, 1) || 'ط'}</span>
                     {student?.photoUrl && (
                       <img
                         src={student.photoUrl}
@@ -2687,7 +2687,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <button
                     type="button"
                     onClick={() => setIsPhotoStudioOpen(true)}
-                    title="ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„ØµÙˆØ±Ø©"
+                    title="تعديل الصورة"
                     className="absolute -bottom-1 -left-1 w-5 h-5 rounded-full bg-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs cursor-pointer"
                   >
                     <Camera className="w-3 h-3" />
@@ -2702,14 +2702,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     </span>
                     {isSuspended && (
                       <span className="bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-[10px] px-2 py-0.5 rounded-lg">
-                        Ù…ØªÙˆÙ‚Ù
+                        متوقف
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {student?.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'}
-                    {student?.groupName ? ` Â· ${student.groupName}` : ''}
-                    {trainer?.name ? ` Â· ${trainer.name}` : ''}
+                    {student?.courseName || 'الدورة التدريبية'}
+                    {student?.groupName ? ` · ${student.groupName}` : ''}
+                    {trainer?.name ? ` · ${trainer.name}` : ''}
                   </p>
                 </div>
               </div>
@@ -2722,11 +2722,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 )}
                 <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl tabular-nums">
                   <div className="text-center pl-2 border-l border-slate-200 dark:border-slate-800">
-                    <span className="text-[9px] text-slate-500 block font-bold">Ø§Ù„Ù†Ù‚Ø§Ø·</span>
+                    <span className="text-[9px] text-slate-500 block font-bold">النقاط</span>
                     <span className="text-sm font-black text-amber-600 dark:text-amber-400">{student?.totalPoints || 0}</span>
                   </div>
                   <div className="text-center">
-                    <span className="text-[9px] text-slate-500 block font-bold">Ø§Ù„Ø£ÙˆØ³Ù…Ø©</span>
+                    <span className="text-[9px] text-slate-500 block font-bold">الأوسمة</span>
                     <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">{badges.length + certificates.length}</span>
                   </div>
                 </div>
@@ -2746,10 +2746,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   </div>
                   <div>
                     <h4 className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-50">
-                      Ø­Ø³Ø§Ø¨Ùƒ ÙŠØ¹Ù…Ù„ Ø¨Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¨Ø¯Ø¦ÙŠ ÙÙ‚Ø· â€” Ù‚Ù… Ø¨ØªØ¹ÙŠÙŠÙ† ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø®Ø§ØµØ© Ø¨Ùƒ
+                      حسابك يعمل بالدخول المبدئي فقط — قم بتعيين كلمة مرور خاصة بك
                     </h4>
                     <p className="text-[11px] font-bold text-amber-900/85 dark:text-amber-200/90">
-                      Ù„Ø­Ù…Ø§ÙŠØ© Ù†Ù‚Ø§Ø·Ùƒ ÙˆÙˆØ§Ø¬Ø¨Ø§ØªÙƒ ÙˆØ´Ù‡Ø§Ø¯Ø§ØªÙƒØŒ Ø£Ù†Ø´Ø¦ ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø³Ø±ÙŠØ© Ø§Ù„Ø¢Ù† (Ø³ÙŠØµÙ„ Ø¥Ø´Ø¹Ø§Ø± Ø£Ù…Ø§Ù† ØªÙ„Ù‚Ø§Ø¦ÙŠ Ù„ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± ÙˆØ§Ù„Ø¥Ø¯Ø§Ø±Ø©).
+                      لحماية نقاطك وواجباتك وشهاداتك، أنشئ كلمة مرور سرية الآن (سيصل إشعار أمان تلقائي لولي الأمر والإدارة).
                     </p>
                   </div>
                 </div>
@@ -2758,7 +2758,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   onClick={() => setMustChangePasswordOpen(true)}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md border border-amber-600/40 cursor-pointer"
                 >
-                  ØªØ£Ù…ÙŠÙ† Ø§Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ø¢Ù† ðŸ”
+                  تأمين الحساب الآن 🔐
                 </button>
               </div>
             )}
@@ -2767,7 +2767,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             {pwdWhatsappNotifyUrl && (
               <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-emerald-900 dark:text-emerald-200">
-                  âœ… ØªÙ… ØªØ£Ù…ÙŠÙ† ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© ÙˆØªØ³Ø¬ÙŠÙ„ ØªÙ†Ø¨ÙŠÙ‡ Ø§Ù„Ø£Ù…Ø§Ù† ÙÙŠ Ø³Ø¬Ù„ ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± ÙˆØ§Ù„Ø¥Ø¯Ø§Ø±Ø©.
+                  ✅ تم تأمين كلمة المرور الجديدة وتسجيل تنبيه الأمان في سجل ولي الأمر والإدارة.
                 </span>
                 <div className="flex items-center gap-2">
                   <a
@@ -2776,14 +2776,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     rel="noreferrer"
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
                   >
-                    Ø¥Ø¨Ù„Ø§Øº ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨ ðŸ“²
+                    إبلاغ ولي الأمر عبر واتساب 📲
                   </a>
                   <button
                     type="button"
                     onClick={() => setPwdWhatsappNotifyUrl('')}
                     className="text-slate-500 hover:text-slate-700 dark:text-slate-400 px-2 py-1"
                   >
-                    Ø¥ØºÙ„Ø§Ù‚
+                    إغلاق
                   </button>
                 </div>
               </div>
@@ -2796,7 +2796,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                     <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                       <Lock className="w-5 h-5" />
-                      <h3 className="font-black text-sm">ØªØ¹ÙŠÙŠÙ† ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø¬Ø¯ÙŠØ¯Ø© Ù„Ø­Ù…Ø§ÙŠØ© Ø­Ø³Ø§Ø¨Ùƒ</h3>
+                      <h3 className="font-black text-sm">تعيين كلمة مرور جديدة لحماية حسابك</h3>
                     </div>
                     <button
                       type="button"
@@ -2807,7 +2807,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     </button>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Ù…Ø±Ø­Ø¨Ø§Ù‹ <strong>{student.fullName}</strong>! Ø§Ø®ØªØ± ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø®Ø§ØµØ© Ø¨Ùƒ (ØºÙŠØ± ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØºÙŠØ± Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ) Ø­ØªÙ‰ Ù„Ø§ ÙŠØªÙ…ÙƒÙ† Ø£ÙŠ Ø´Ø®Øµ Ù…Ù† Ø¯Ø®ÙˆÙ„ Ø­Ø³Ø§Ø¨Ùƒ Ø£Ùˆ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„ ÙÙŠÙ‡. Ø¹Ù†Ø¯ Ø§Ù„Ø­ÙØ¸ Ø³ÙŠØªÙ… Ø¥Ø´Ø¹Ø§Ø± ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± ÙˆØ¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ².
+                    مرحباً <strong>{student.fullName}</strong>! اختر كلمة مرور خاصة بك (غير كود الطالب وغير رقم الهاتف) حتى لا يتمكن أي شخص من دخول حسابك أو التعديل فيه. عند الحفظ سيتم إشعار ولي الأمر وإدارة المركز.
                   </p>
                   {pwdSecurityError && (
                     <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">
@@ -2817,36 +2817,36 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <form onSubmit={handleChangePortalPassword} className="space-y-3 text-xs">
                     {student.hasPassword && (
                       <div>
-                        <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ø£Ùˆ Ø±Ù…Ø² Ø§Ù„Ø£Ù…Ø§Ù† *</label>
+                        <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كلمة المرور الحالية أو رمز الأمان *</label>
                         <input
                           type="password"
                           required
                           value={currentPasswordForm}
                           onChange={(e) => setCurrentPasswordForm(e.target.value)}
-                          placeholder="Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ©..."
+                          placeholder="أدخل كلمة المرور الحالية..."
                           className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white"
                         />
                       </div>
                     )}
                     <div>
-                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© (4 Ø£Ø­Ø±Ù Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„) *</label>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كلمة المرور الجديدة (4 أحرف على الأقل) *</label>
                       <input
                         type="password"
                         required
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
-                        placeholder="Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø³Ø±ÙŠØ© Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©..."
+                        placeholder="أدخل كلمة المرور السرية الجديدة..."
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white"
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">ØªØ£ÙƒÙŠØ¯ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© *</label>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">تأكيد كلمة المرور الجديدة *</label>
                       <input
                         type="password"
                         required
                         value={confirmPasswordForm}
                         onChange={(e) => setConfirmPasswordForm(e.target.value)}
-                        placeholder="Ø£Ø¹Ø¯ ÙƒØªØ§Ø¨Ø© ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©..."
+                        placeholder="أعد كتابة كلمة المرور الجديدة..."
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white"
                       />
                     </div>
@@ -2856,14 +2856,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         disabled={pwdSecuritySaving}
                         className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg cursor-pointer"
                       >
-                        {pwdSecuritySaving ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ´ÙÙŠØ± ÙˆØ§Ù„Ø­ÙØ¸...' : 'Ø­ÙØ¸ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ÙˆØªØ£Ù…ÙŠÙ† Ø§Ù„Ø­Ø³Ø§Ø¨ ðŸ”'}
+                        {pwdSecuritySaving ? 'جاري التشفير والحفظ...' : 'حفظ كلمة المرور وتأمين الحساب 🔐'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setMustChangePasswordOpen(false)}
                         className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
                       >
-                        Ù„Ø§Ø­Ù‚Ø§Ù‹
+                        لاحقاً
                       </button>
                     </div>
                   </form>
@@ -2896,8 +2896,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="flex items-center gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
                     <Settings className="w-5 h-5 text-amber-500 dark:text-amber-400" />
                     <div>
-                      <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">ØªØ£Ù…ÙŠÙ† Ø§Ù„Ø¨ÙˆØ§Ø¨Ø© ÙˆØªØ­Ø¯ÙŠØ« Ù…Ù„ÙÙƒ Ø§Ù„Ø´Ø®ØµÙŠ</h3>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">ØªØ­ÙƒÙ… Ø¨ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø®Ø§ØµØ© Ø¨Ùƒ ÙˆØ§Ø±Ø¨Ø· Ø­Ø³Ø§Ø¨Ø§Øª Ø§Ù„Ø³ÙˆØ´ÙŠØ§Ù„ Ø§Ù„Ø®Ø§ØµØ© Ø¨Ùƒ Ù„Ø¹Ø±Ø¶Ù‡Ø§ ÙÙŠ Ù…Ù„ÙÙƒ</p>
+                      <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">تأمين البوابة وتحديث ملفك الشخصي</h3>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">تحكم بكلمة المرور الخاصة بك واربط حسابات السوشيال الخاصة بك لعرضها في ملفك</p>
                     </div>
                   </div>
 
@@ -2906,17 +2906,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="bg-amber-50/40 dark:bg-slate-950 p-4 rounded-2xl border border-amber-200/80 dark:border-slate-800 space-y-2.5">
                       <span className="text-[11px] font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1">
                         <Lock className="w-3.5 h-3.5" />
-                        ØªØºÙŠÙŠØ± ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø§Ù„Ø¯Ø®ÙˆÙ„ (Ù…Ø´ÙØ± ÙˆÙ…Ø±Ø§Ù‚Ø¨ Ø£Ù…Ù†ÙŠØ§Ù‹):
+                        تغيير كلمة مرور الدخول (مشفر ومراقب أمنياً):
                       </span>
                       <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-relaxed">
                         {student?.hasPassword
-                          ? 'Ù„ØªØºÙŠÙŠØ± ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ©ØŒ Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ø«Ù… Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©. Ø¹Ù†Ø¯ Ø§Ù„ØªØºÙŠÙŠØ± ÙŠØµÙ„ ØªÙ†Ø¨ÙŠÙ‡ Ø£Ù…Ø§Ù† ØªÙ„Ù‚Ø§Ø¦ÙŠ Ù„ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± ÙˆØ¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ².'
-                          : 'Ø£Ù†Ø´Ø¦ ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø®Ø§ØµØ© Ø¨Ùƒ Ø§Ù„Ø¢Ù† (ØºÙŠØ± ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØºÙŠØ± Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ) Ù„ØªØ£Ù…ÙŠÙ† Ø­Ø³Ø§Ø¨Ùƒ Ø¨Ø§Ù„ÙƒØ§Ù…Ù„.'}
+                          ? 'لتغيير كلمة المرور الحالية، أدخل كلمة المرور الحالية ثم الجديدة. عند التغيير يصل تنبيه أمان تلقائي لولي الأمر وإدارة المركز.'
+                          : 'أنشئ كلمة مرور خاصة بك الآن (غير كود الطالب وغير رقم الهاتف) لتأمين حسابك بالكامل.'}
                       </p>
                       {student?.hasPassword && (
                         <input
                           type="password"
-                          placeholder="ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ©..."
+                          placeholder="كلمة المرور الحالية..."
                           value={currentPasswordForm}
                           onChange={(e) => setCurrentPasswordForm(e.target.value)}
                           className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
@@ -2924,7 +2924,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       )}
                       <input
                         type="password"
-                        placeholder="ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© (Ø§ØªØ±ÙƒÙ‡Ø§ ÙØ§Ø±ØºØ© Ø¥Ø°Ø§ Ù„Ù… ØªØ±Ø¯ ØªØºÙŠÙŠØ±Ù‡Ø§)..."
+                        placeholder="كلمة المرور الجديدة (اتركها فارغة إذا لم ترد تغييرها)..."
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
                         className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
@@ -2932,7 +2932,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       {portalPasswordForm.trim().length > 0 && (
                         <input
                           type="password"
-                          placeholder="ØªØ£ÙƒÙŠØ¯ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©..."
+                          placeholder="تأكيد كلمة المرور الجديدة..."
                           value={confirmPasswordForm}
                           onChange={(e) => setConfirmPasswordForm(e.target.value)}
                           className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono shadow-xs"
@@ -2942,11 +2942,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                     {/* Social links */}
                     <div className="space-y-3">
-                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-300 block">Ø±ÙˆØ§Ø¨Ø· Ø­Ø³Ø§Ø¨Ø§Øª Ø§Ù„ØªÙˆØ§ØµÙ„ Ø§Ù„Ø§Ø¬ØªÙ…Ø§Ø¹ÙŠ (Ø§Ù„Ø±Ø¨Ø· ÙˆØ§Ù„ØªÙˆØ«ÙŠÙ‚):</span>
+                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-300 block">روابط حسابات التواصل الاجتماعي (الربط والتوثيق):</span>
                       
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">Ø±Ø§Ø¨Ø· Facebook</label>
+                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">رابط Facebook</label>
                           <input
                             type="url"
                             placeholder="https://facebook.com/username"
@@ -2957,7 +2957,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </div>
 
                         <div>
-                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">Ø±Ø§Ø¨Ø· LinkedIn</label>
+                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">رابط LinkedIn</label>
                           <input
                             type="url"
                             placeholder="https://linkedin.com/in/username"
@@ -2968,7 +2968,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </div>
 
                         <div>
-                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">Ø±Ø§Ø¨Ø· GitHub</label>
+                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">رابط GitHub</label>
                           <input
                             type="url"
                             placeholder="https://github.com/username"
@@ -2979,7 +2979,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </div>
 
                         <div>
-                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">Ø±Ø§Ø¨Ø· Instagram</label>
+                          <label className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">رابط Instagram</label>
                           <input
                             type="url"
                             placeholder="https://instagram.com/username"
@@ -2997,14 +2997,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         onClick={() => setIsProfileSettingsOpen(false)}
                         className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-950 dark:hover:bg-slate-850 text-slate-600 dark:text-slate-400 font-bold transition-colors"
                       >
-                        Ø¥Ù„ØºØ§Ø¡
+                        إلغاء
                       </button>
                       <button
                         type="submit"
                         disabled={saveProfileLoading}
                         className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black flex items-center gap-1 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
                       >
-                        {saveProfileLoading ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸ ÙˆØ§Ù„ØªÙˆØ«ÙŠÙ‚...' : 'Ø­ÙØ¸ Ø§Ù„ØªØºÙŠÙŠØ±Ø§Øª ÙˆØ§Ù„ØªØ£Ù…ÙŠÙ†'}
+                        {saveProfileLoading ? 'جاري الحفظ والتوثيق...' : 'حفظ التغييرات والتأمين'}
                       </button>
                     </div>
                   </form>
@@ -3019,20 +3019,20 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="flex items-center justify-between flex-wrap gap-3">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-emerald-500/25 border border-emerald-400 flex items-center justify-center text-2xl shadow-lg shrink-0">
-                        ðŸ“
+                        📝
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px] flex items-center gap-1 shadow-sm">
                             <span className="w-2 h-2 rounded-full bg-slate-950 animate-ping" />
-                            Ø§Ø®ØªØ¨Ø§Ø± Ù…Ø¹Ù…Ù„ Ù…Ø¨Ø§Ø´Ø± Ø§Ù„Ø¢Ù†
+                            اختبار معمل مباشر الآن
                           </span>
                           <span className="text-[11px] bg-white/15 text-emerald-100 px-2 py-0.5 rounded-md font-bold">
-                            Ù†Ù…Ø§Ø°Ø¬ Ø¹Ø´ÙˆØ§Ø¦ÙŠØ© Ù…Ø¤Ù…Ù‘Ù†Ø© Ø¶Ø¯ Ø§Ù„ØºØ´
+                            نماذج عشوائية مؤمّنة ضد الغش
                           </span>
                         </div>
                         <h3 className="text-base sm:text-lg font-black text-white mt-1">
-                          {activeExternalBroadcast.title || 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ Ù…Ø±Ø³Ù„ Ù…Ù† Ø§Ù„Ù…Ø¹Ù„Ù… Ø¹Ù„Ù‰ Ø§Ù„Ù…Ø¹Ù…Ù„'}
+                          {activeExternalBroadcast.title || 'اختبار تفاعلي مرسل من المعلم على المعمل'}
                         </h3>
                       </div>
                     </div>
@@ -3046,7 +3046,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       }}
                       className="px-5 py-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-2xl shadow-lg shadow-amber-500/30 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <span>ðŸš€ Ø¯Ø®ÙˆÙ„ ÙˆØ­Ù„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø¢Ù†</span>
+                      <span>🚀 دخول وحل الاختبار الآن</span>
                       <ArrowRight className="w-4 h-4 rotate-180" />
                     </button>
                   </div>
@@ -3056,27 +3056,27 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="flex items-center justify-between flex-wrap gap-3">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-purple-600/80 border border-purple-400 flex items-center justify-center text-2xl shadow-lg animate-pulse shrink-0">
-                        ðŸŽ®
+                        🎮
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] uppercase flex items-center gap-1 shadow-sm">
                             <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-                            Ø¨Ø« Ù…Ø¨Ø§Ø´Ø± Ù†Ø´Ø· Ø§Ù„Ø¢Ù†
+                            بث مباشر نشط الآن
                           </span>
                           <span className="text-xs bg-purple-500/40 text-purple-200 px-2 py-0.5 rounded-md font-bold">
                             {activeExternalBroadcast.platform || 'Kahoot'}
                           </span>
                         </div>
                         <h3 className="text-base sm:text-lg font-black text-white mt-1">
-                          {activeExternalBroadcast.title || 'Ù…Ø³Ø§Ø¨Ù‚Ø© ÙƒØ§Ù‡ÙˆØª ØªÙØ§Ø¹Ù„ÙŠØ© Ø£Ø·Ù„Ù‚Ù‡Ø§ Ø§Ù„Ù…Ø¹Ù„Ù… Ø§Ù„Ø¢Ù†!'}
+                          {activeExternalBroadcast.title || 'مسابقة كاهوت تفاعلية أطلقها المعلم الآن!'}
                         </h3>
                       </div>
                     </div>
 
                     {activeExternalBroadcast.gamePin && (
                       <div className="flex items-center gap-2 bg-purple-950/90 border border-purple-400/50 px-4 py-2 rounded-2xl">
-                        <span className="text-xs text-purple-300 font-bold">ÙƒÙˆØ¯ Ø§Ù„Ù„Ø¹Ø¨Ø© (PIN):</span>
+                        <span className="text-xs text-purple-300 font-bold">كود اللعبة (PIN):</span>
                         <span className="font-mono text-xl sm:text-2xl font-black text-amber-300 tracking-widest">
                           {activeExternalBroadcast.gamePin}
                         </span>
@@ -3088,10 +3088,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             setTimeout(() => setCopiedBroadcastPin(false), 2000);
                           }}
                           className="px-2.5 py-1 bg-purple-800 hover:bg-purple-700 rounded-xl text-xs font-bold transition-all text-purple-200 cursor-pointer flex items-center gap-1"
-                          title="Ù†Ø³Ø® Ø§Ù„ÙƒÙˆØ¯"
+                          title="نسخ الكود"
                         >
                           <Copy className="w-3.5 h-3.5" />
-                          <span>{copiedBroadcastPin ? 'ØªÙ… Ø§Ù„Ù†Ø³Ø® âœ“' : 'Ù†Ø³Ø®'}</span>
+                          <span>{copiedBroadcastPin ? 'تم النسخ ✓' : 'نسخ'}</span>
                         </button>
                       </div>
                     )}
@@ -3099,7 +3099,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-purple-800/60">
                     <div className="text-xs text-purple-200 flex items-center gap-1.5 flex-wrap">
-                      <span>Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ Ù„Ù„Ù†Ø³Ø®:</span>
+                      <span>اسمك الإنجليزي للنسخ:</span>
                       <strong dir="ltr" className="text-amber-300 bg-purple-950/90 px-2.5 py-1 rounded-lg border border-purple-700/60 font-mono font-black">
                         {studentEnglishName}
                       </strong>
@@ -3109,7 +3109,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         className="px-2.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/40 text-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <Copy className="w-3 h-3" />
-                        <span>Ù†Ø³Ø® Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ</span>
+                        <span>نسخ الاسم الإنجليزي</span>
                       </button>
                     </div>
 
@@ -3122,7 +3122,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         }}
                         className="px-4 py-2 bg-purple-800/90 hover:bg-purple-700 text-white font-bold text-xs rounded-xl transition-all border border-purple-400/40 flex items-center gap-1.5 cursor-pointer shadow-md"
                       >
-                        <span>ðŸ“± ØªØ´ØºÙŠÙ„ Ø¯Ø§Ø®Ù„ Ø§Ù„ØµÙØ­Ø©</span>
+                        <span>📱 تشغيل داخل الصفحة</span>
                       </button>
 
                       <a
@@ -3140,7 +3140,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         onClick={copyStudentEnglishName}
                         className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
                       >
-                        <span>ðŸš€ Ø§Ù†Ø³Ø® Ø§Ø³Ù…ÙŠ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ ÙˆØ§ÙØªØ­ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø©</span>
+                        <span>🚀 انسخ اسمي الإنجليزي وافتح المسابقة</span>
                         <ExternalLink className="w-4 h-4" />
                       </a>
                     </div>
@@ -3156,18 +3156,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-md bg-emerald-500 text-slate-950 font-black text-[10px]">
-                        Ø¨Ø« Ù…Ø¨Ø§Ø´Ø± Ù…ÙØªÙˆØ­ Ø§Ù„Ø¢Ù†
+                        بث مباشر مفتوح الآن
                       </span>
                       <span className="text-xs font-bold text-slate-300">
-                        {liveLecture.trainerName || trainer?.name || 'Ø§Ù„Ù…Ø¯Ø±Ø¨'}
+                        {liveLecture.trainerName || trainer?.name || 'المدرب'}
                       </span>
                     </div>
                     <h3 className="text-sm sm:text-base font-black text-white">
-                      {liveLecture.title || `Ù…Ø­Ø§Ø¶Ø±Ø© Ù…Ø¨Ø§Ø´Ø±Ø© â€” ${student?.groupName || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©'}`}
+                      {liveLecture.title || `محاضرة مباشرة — ${student?.groupName || 'المجموعة'}`}
                     </h3>
                     {liveLecture.whiteboardNotes && (
                       <p className="text-xs text-amber-200 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-1.5">
-                        ðŸ“Œ Ù…Ù„Ø§Ø­Ø¸Ø© Ø§Ù„Ø³Ø¨ÙˆØ±Ø©: {liveLecture.whiteboardNotes}
+                        📌 ملاحظة السبورة: {liveLecture.whiteboardNotes}
                       </p>
                     )}
                   </div>
@@ -3179,7 +3179,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       disabled={isRefreshingLive}
                       className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
-                      {isRefreshingLive ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ­Ø¯ÙŠØ«...' : 'ðŸ”„ ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¨Ø«'}
+                      {isRefreshingLive ? 'جاري التحديث...' : '🔄 تحديث البث'}
                     </button>
                     {liveLecture.meetingUrl && (
                       <a
@@ -3189,7 +3189,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Ø¯Ø®ÙˆÙ„ Ù‚Ø§Ø¹Ø© Ø§Ù„Ø§Ø¬ØªÙ…Ø§Ø¹</span>
+                        <span>دخول قاعة الاجتماع</span>
                       </a>
                     )}
                   </div>
@@ -3211,7 +3211,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </div>
                       ))
                     ) : (
-                      <p className="text-[11px] text-slate-400 text-center py-2">Ù„Ø§ ØªÙˆØ¬Ø¯ Ø±Ø³Ø§Ø¦Ù„ ÙÙŠ Ø¯Ø±Ø¯Ø´Ø© Ø§Ù„Ù‚Ø§Ø¹Ø© Ø¨Ø¹Ø¯.</p>
+                      <p className="text-[11px] text-slate-400 text-center py-2">لا توجد رسائل في دردشة القاعة بعد.</p>
                     )}
                   </div>
                   <form onSubmit={handleSendStudentLiveChat} className="flex items-center gap-2 pt-1">
@@ -3219,7 +3219,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       type="text"
                       value={liveChatInput}
                       onChange={(e) => setLiveChatInput(e.target.value)}
-                      placeholder="Ø§ÙƒØªØ¨ Ø³Ø¤Ø§Ù„Ø§Ù‹ Ø£Ùˆ ØªØ¹Ù„ÙŠÙ‚Ø§Ù‹ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¯Ø§Ø®Ù„ Ø§Ù„Ù‚Ø§Ø¹Ø©..."
+                      placeholder="اكتب سؤالاً أو تعليقاً للمدرب داخل القاعة..."
                       className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                     />
                     <button
@@ -3227,7 +3227,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       disabled={isSendingLiveChat || !liveChatInput.trim()}
                       className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
                     >
-                      Ø¥Ø±Ø³Ø§Ù„
+                      إرسال
                     </button>
                   </form>
                 </div>
@@ -3255,7 +3255,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                         <TrendingUp className="w-4 h-4 text-amber-500" />
-                        <span>Ø¥Ù†Ø¬Ø§Ø² Ø§Ù„Ù…Ù†Ù‡Ø¬ ({studentCurriculum.gradeNameAr})</span>
+                        <span>إنجاز المنهج ({studentCurriculum.gradeNameAr})</span>
                       </span>
                       <span className="font-mono tabular-nums font-black text-indigo-600 dark:text-indigo-400">
                         {curriculumPct}% ({uniqueCompletedLessons}/{totalLessons})
@@ -3270,10 +3270,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   </div>
                   <div className="flex items-center gap-2 shrink-0 text-[11px] font-bold tabular-nums flex-wrap">
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
-                      Ø§Ù„Ø­Ø¶ÙˆØ±: {attPct}%
+                      الحضور: {attPct}%
                     </span>
                     <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
-                      Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª: {hwCompletionPct}%
+                      الواجبات: {hwCompletionPct}%
                     </span>
                     {!liveLecture?.isLive && (
                       <button
@@ -3282,7 +3282,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         disabled={isRefreshingLive}
                         className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer"
                       >
-                        {isRefreshingLive ? 'ÙØ­Øµ...' : 'ÙØ­Øµ Ø§Ù„Ø¨Ø«'}
+                        {isRefreshingLive ? 'فحص...' : 'فحص البث'}
                       </button>
                     )}
                   </div>
@@ -3290,61 +3290,61 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               );
             })()}
 
-            {/* 14" Laptop & Desktop Single-Row Adaptive Tab Bar â€” Vivid Interactive Light/Dark 3D Colors */}
+            {/* 14" Laptop & Desktop Single-Row Adaptive Tab Bar — Vivid Interactive Light/Dark 3D Colors */}
             <nav className={`hidden md:flex items-center gap-1.5 bg-white/90 dark:bg-slate-900/85 backdrop-blur-md border ${studentAccentBorder} p-1.5 rounded-2xl shadow-sm overflow-x-auto`}>
               {[
                 {
                   id: 'nagah_book',
-                  label: 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ',
+                  label: 'النجاح بوك',
                   icon: Globe,
                   activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600',
                   idleCls: 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/35 dark:border-b-emerald-500/55'
                 },
                 {
                   id: 'submit',
-                  label: 'Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª',
+                  label: 'الواجبات',
                   icon: Sparkles,
                   activeCls: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white border-blue-600',
                   idleCls: 'bg-blue-50/90 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-500/35 dark:border-b-blue-500/55'
                 },
                 {
                   id: 'recap_tasks',
-                  label: 'Ø§Ù„Ù…Ø°Ø§ÙƒØ±Ø©',
+                  label: 'المذاكرة',
                   icon: BookOpen,
                   activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white border-indigo-600',
                   idleCls: 'bg-indigo-50/90 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35 dark:border-b-indigo-500/55'
                 },
                 {
                   id: 'certificates',
-                  label: `Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª${certificates.length > 0 ? ` (${certificates.length})` : ''}`,
+                  label: `الشهادات${certificates.length > 0 ? ` (${certificates.length})` : ''}`,
                   icon: Award,
                   activeCls: 'bg-gradient-to-b from-teal-500 to-cyan-700 text-white border-teal-600',
                   idleCls: 'bg-teal-50/90 hover:bg-teal-100 dark:bg-teal-500/15 dark:hover:bg-teal-500/25 text-teal-800 dark:text-teal-200 border-teal-200 dark:border-teal-500/35 dark:border-b-teal-500/55'
                 },
                 {
                   id: 'history',
-                  label: 'Ø§Ù„Ø¯Ø±Ø¬Ø§Øª',
+                  label: 'الدرجات',
                   icon: FileText,
                   activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
                   idleCls: 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35 dark:border-b-sky-500/55'
                 },
                 {
                   id: 'badges',
-                  label: 'Ø§Ù„Ø£ÙˆØ³Ù…Ø©',
+                  label: 'الأوسمة',
                   icon: Trophy,
                   activeCls: 'bg-gradient-to-b from-violet-500 to-purple-700 text-white border-violet-600',
                   idleCls: 'bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-500/15 dark:hover:bg-violet-500/25 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35 dark:border-b-violet-500/55'
                 },
                 {
                   id: 'schedule',
-                  label: 'Ø§Ù„Ù…ÙˆØ§Ø¹ÙŠØ¯',
+                  label: 'المواعيد',
                   icon: Calendar,
                   activeCls: 'bg-gradient-to-b from-cyan-600 to-sky-700 text-white border-cyan-700',
                   idleCls: 'bg-cyan-50/90 hover:bg-cyan-100 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-500/35'
                 },
                 {
                   id: 'help',
-                  label: 'Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©',
+                  label: 'المساعدة',
                   icon: HelpCircle,
                   activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
                   idleCls: 'bg-amber-50/95 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35 dark:border-b-amber-500/55'
@@ -3373,21 +3373,21 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               {[
                 {
                   id: 'history',
-                  label: 'Ø§Ù„Ø¯Ø±Ø¬Ø§Øª',
+                  label: 'الدرجات',
                   icon: FileText,
                   activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
                   idleCls: 'bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35'
                 },
                 {
                   id: 'badges',
-                  label: 'Ø§Ù„Ø£ÙˆØ³Ù…Ø©',
+                  label: 'الأوسمة',
                   icon: Trophy,
                   activeCls: 'bg-gradient-to-b from-violet-500 to-purple-700 text-white border-violet-600',
                   idleCls: 'bg-violet-50/90 dark:bg-violet-500/15 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35'
                 },
                 {
                   id: 'help',
-                  label: 'Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©',
+                  label: 'المساعدة',
                   icon: HelpCircle,
                   activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
                   idleCls: 'bg-amber-50/95 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35'
@@ -3411,18 +3411,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               })}
             </div>
 
-            {/* TAB: Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ (Student Personal Profile & Wall) */}
+            {/* TAB: النجاح بوك (Student Personal Profile & Wall) */}
             {activeTab === 'nagah_book' && student && (
               <PublicExcellenceWall
                 mode="student"
                 currentUser={{
                   role: 'student',
-                  name: student.fullName || student.name || 'Ù…ØªØ¯Ø±Ø¨',
+                  name: student.fullName || student.name || 'متدرب',
                   code: student.code,
                   photo: getResolvedTraineePhoto(student),
                   points: student.points ?? 0,
                   groupName: student.groupName || '',
-                  subtitle: student.courseName || 'Ù…ØªØ¯Ø±Ø¨ Ø¨Ø§Ù„Ù…Ø±ÙƒØ²'
+                  subtitle: student.courseName || 'متدرب بالمركز'
                 }}
                 onProfileUpdated={(patch) => {
                   if (patch.photoUrl !== undefined) {
@@ -3443,8 +3443,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <HelpCircle className="w-6 h-6" />
                     </div>
                     <div>
-                      <h3 className="text-base font-black text-slate-900 dark:text-slate-100">Ù‚Ø³Ù… Ø§Ù„Ø§Ø³ØªÙØ³Ø§Ø±Ø§Øª ÙˆØ§Ù„Ø±Ø³Ø§Ø¦Ù„ ÙˆØ§Ù„Ø¯Ø¹Ù… Ø§Ù„ÙÙ†ÙŠ</h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">Ø¥Ø±Ø³Ø§Ù„ ÙˆØ§Ø³ØªÙ„Ø§Ù… Ø§Ù„Ø±Ø³Ø§Ø¦Ù„ Ù…Ø¹ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙˆØ§Ù„Ù…Ø¹Ù„Ù… ÙˆÙ…ØªØ§Ø¨Ø¹Ø© Ø§Ù„Ø±Ø¯ÙˆØ¯ Ø§Ù„ÙÙˆØ±ÙŠØ©</p>
+                      <h3 className="text-base font-black text-slate-900 dark:text-slate-100">قسم الاستفسارات والرسائل والدعم الفني</h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">إرسال واستلام الرسائل مع الإدارة والمعلم ومتابعة الردود الفورية</p>
                     </div>
                   </div>
                   <button
@@ -3453,7 +3453,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-2xl flex items-center gap-2 shadow-lg transition-all cursor-pointer"
                   >
                     <MessageSquare className="w-4 h-4" />
-                    <span>ÙØªØ­ Ø§Ù„Ø´Ø§Øª Ø§Ù„ÙÙˆØ±ÙŠ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±</span>
+                    <span>فتح الشات الفوري المباشر</span>
                   </button>
                 </div>
 
@@ -3461,13 +3461,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <div className="bg-white/70 dark:bg-slate-950 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 md:p-5 space-y-4 shadow-xs">
                   <h4 className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-2">
                     <Sparkles className="w-4 h-4" />
-                    <span>Ø¥Ø±Ø³Ø§Ù„ Ø§Ø³ØªÙØ³Ø§Ø± Ø¬Ø¯ÙŠØ¯ Ø¥Ù„Ù‰ Ø§Ù„Ù…Ø¹Ù„Ù… Ø£Ùˆ Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ²:</span>
+                    <span>إرسال استفسار جديد إلى المعلم أو إدارة المركز:</span>
                   </h4>
                   <div className="flex gap-2">
                     <input
                       type="text"
                       id="student-inquiry-input-field"
-                      placeholder="Ø§ÙƒØªØ¨ Ø§Ø³ØªÙØ³Ø§Ø±Ùƒ Ø£Ùˆ Ø³Ø¤Ø§Ù„Ùƒ Ù‡Ù†Ø§..."
+                      placeholder="اكتب استفسارك أو سؤالك هنا..."
                       className="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 shadow-xs"
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -3490,19 +3490,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       }}
                       className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow transition-all shrink-0 cursor-pointer"
                     >
-                      Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø§Ø³ØªÙØ³Ø§Ø±
+                      إرسال الاستفسار
                     </button>
                   </div>
                 </div>
 
                 {/* Previously Sent Messages & Inquiries List */}
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">Ø³Ø¬Ù„ Ø§Ù„Ø§Ø³ØªÙØ³Ø§Ø±Ø§Øª ÙˆØ§Ù„Ø±Ø³Ø§Ø¦Ù„ Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© ({portalMessages.length}):</h4>
+                  <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">سجل الاستفسارات والرسائل السابقة ({portalMessages.length}):</h4>
                   {portalMessages.length === 0 ? (
                     <div className="p-8 text-center bg-white/50 dark:bg-slate-950/40 rounded-2xl border border-slate-200/80 dark:border-slate-800/80">
                       <MessageSquare className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto mb-2" />
-                      <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">Ù„Ø§ ØªÙˆØ¬Ø¯ Ø±Ø³Ø§Ø¦Ù„ Ø³Ø§Ø¨Ù‚Ø© Ø­ØªÙ‰ Ø§Ù„Ø¢Ù†.</p>
-                      <p className="text-[11px] text-slate-500">Ø§ÙƒØªØ¨ Ø³Ø¤Ø§Ù„Ùƒ ÙÙŠ Ø§Ù„Ø­Ù‚Ù„ Ø£Ø¹Ù„Ø§Ù‡ ÙˆØ³ÙŠØ±Ø¯ Ø¹Ù„ÙŠÙƒ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯ Ø§Ù„Ø°ÙƒÙŠ ÙˆØ§Ù„Ù…Ø¹Ù„Ù… ÙÙˆØ±Ø§Ù‹!</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">لا توجد رسائل سابقة حتى الآن.</p>
+                      <p className="text-[11px] text-slate-500">اكتب سؤالك في الحقل أعلاه وسيرد عليك المساعد الذكي والمعلم فوراً!</p>
                     </div>
                   ) : (
                     <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
@@ -3518,7 +3518,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             }`}
                           >
                             <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-bold text-amber-600 dark:text-amber-400">{msg.senderName || (isStudent ? student?.fullName : 'Ø§Ù„Ù…Ø¹Ù„Ù… / Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯ Ø§Ù„Ø°ÙƒÙŠ')}</span>
+                              <span className="font-bold text-amber-600 dark:text-amber-400">{msg.senderName || (isStudent ? student?.fullName : 'المعلم / المساعد الذكي')}</span>
                               <span className="text-slate-500">{new Date(msg.createdAt).toLocaleString('ar-EG')}</span>
                             </div>
                             <p className="text-xs leading-relaxed">{msg.message}</p>
@@ -3539,21 +3539,21 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-slate-950 p-4 rounded-3xl shadow-2xl flex items-center justify-between animate-bounce">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-amber-600 dark:bg-slate-950 text-white dark:text-amber-400 flex items-center justify-center text-2xl font-black shadow-lg">
-                        âš¡
+                        ⚡
                       </div>
                       <div>
                         <h3 className="font-black text-sm md:text-base">
-                          ðŸŽ‰ Ø¥Ù†Ø¬Ø§Ø² Ø§Ø³ØªØ«Ù†Ø§Ø¦ÙŠ! Ø£Ù†Øª Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ø£Ø³Ø±Ø¹ ÙÙŠ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ØªØ³Ù„ÙŠÙ…Ø§Ù‹ Ù„Ù„ÙˆØ§Ø¬Ø¨!
+                          🎉 إنجاز استثنائي! أنت الطالب الأسرع في المجموعة تسليماً للواجب!
                         </h3>
                         <p className="text-xs font-bold text-slate-900">
-                          Ø­ØµÙ„Øª ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¹Ù„Ù‰ "ÙˆØ³Ø§Ù… Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø±Ù‚ÙŠØ©" + 25 Ù†Ù‚Ø·Ø© Ø¥Ø¶Ø§ÙÙŠØ© ÙÙˆÙ‚ Ø¯Ø±Ø¬Ø© Ø§Ù„ÙˆØ§Ø¬Ø¨!
+                          حصلت تلقائياً على "وسام السرعة البرقية" + 25 نقطة إضافية فوق درجة الواجب!
                         </p>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* LATEST GRADED HOMEWORK HERO CARD (Ø§Ù„Ù†ØªÙŠØ¬Ø© ÙˆØ§Ù„Ø¯Ø±Ø¬Ø© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø© Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ) */}
+                {/* LATEST GRADED HOMEWORK HERO CARD (النتيجة والدرجة المعتمدة بالذكاء الاصطناعي) */}
                 {homeworks && homeworks.length > 0 && (
                   (() => {
                     const latestGraded = homeworks.find(h => (h.grade !== undefined && h.grade !== null) || h.status === 'reviewed' || h.status === 'graded') || homeworks[0];
@@ -3563,40 +3563,40 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-emerald-500/20">
                           <div className="flex items-center gap-3">
                             <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-black text-2xl shadow-lg shadow-emerald-500/20 shrink-0">
-                              ðŸŽ¯
+                              🎯
                             </div>
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
-                                  ØªÙ… Ø§Ù„ØªØµØ­ÙŠØ­ ÙˆØ§Ù„Ø§Ø¹ØªÙ…Ø§Ø¯ Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ âœ…
+                                  تم التصحيح والاعتماد بالذكاء الاصطناعي ✅
                                 </span>
                                 <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">
                                   {new Date(latestGraded.submittedAt).toLocaleDateString('ar-EG')}
                                 </span>
                               </div>
                               <h3 className="text-base font-black text-slate-900 dark:text-slate-100 mt-0.5">
-                                {latestGraded.taskTitle || latestGraded.lessonName || 'ÙˆØ§Ø¬Ø¨ Ù…Ø¯Ø±Ø³ÙŠ Ù…ØµØ­Ø­ Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ'}
+                                {latestGraded.taskTitle || latestGraded.lessonName || 'واجب مدرسي مصحح بالذكاء الاصطناعي'}
                               </h3>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end flex-wrap">
                             <div className="text-center bg-white dark:bg-slate-900 px-4 py-2 rounded-2xl border border-emerald-500/30 shadow-xs">
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">Ø§Ù„Ø¯Ø±Ø¬Ø© Ø§Ù„Ù…Ø­Ù‚Ù‚Ø©</span>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">الدرجة المحققة</span>
                               <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
                                 {latestGraded.grade} / {latestGraded.maxGrade || 100}
                               </span>
                             </div>
                             <div className="text-center bg-white dark:bg-slate-900 px-3.5 py-2 rounded-2xl border border-amber-500/30 shadow-xs">
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">Ø§Ù„Ù†Ø³Ø¨Ø© ÙˆØ§Ù„ØªÙ‚Ø¯ÙŠØ±</span>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">النسبة والتقدير</span>
                               <span className="text-sm font-black text-amber-600 dark:text-amber-400">
-                                {latestGraded.percentage || Math.round(((latestGraded.grade || 0) / (latestGraded.maxGrade || 100)) * 100)}% ({latestGraded.rating || 'Ù…Ù…ØªØ§Ø²'})
+                                {latestGraded.percentage || Math.round(((latestGraded.grade || 0) / (latestGraded.maxGrade || 100)) * 100)}% ({latestGraded.rating || 'ممتاز'})
                               </span>
                             </div>
                             <div className="text-center bg-white dark:bg-slate-900 px-3 py-2 rounded-2xl border border-indigo-500/30 shadow-xs">
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">Ù†Ù‚Ø§Ø· Ø§Ù„ØªÙ…ÙŠØ²</span>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">نقاط التميز</span>
                               <span className="text-sm font-black text-indigo-600 dark:text-indigo-400 font-mono">
-                                +{latestGraded.pointsAwarded || 20} â­
+                                +{latestGraded.pointsAwarded || 20} ⭐
                               </span>
                             </div>
                           </div>
@@ -3606,7 +3606,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         {latestGraded.generalFeedback && (
                           <div className="p-3.5 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-emerald-500/20 text-xs text-slate-800 dark:text-slate-200 leading-relaxed space-y-1">
                             <div className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 text-[11px]">
-                              <span>ðŸ’¬ ØªÙ‚Ø±ÙŠØ± ÙˆØªÙˆØ¬ÙŠÙ‡Ø§Øª Ø§Ù„Ù…Ø¹Ù„Ù… ÙˆØ§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ:</span>
+                              <span>💬 تقرير وتوجيهات المعلم والذكاء الاصطناعي:</span>
                             </div>
                             <p className="text-slate-700 dark:text-slate-300">
                               {latestGraded.generalFeedback}
@@ -3620,7 +3620,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             onClick={() => setActiveTab('history')}
                             className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1.5 cursor-pointer"
                           >
-                            <span>Ø¹Ø±Ø¶ ÙƒØ§ÙØ© ØªÙØ§ØµÙŠÙ„ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆØ§Ù„Ø£Ø®Ø·Ø§Ø¡ Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© ({homeworks.length} ÙˆØ§Ø¬Ø¨Ø§Øª) ðŸ“‹</span>
+                            <span>عرض كافة تفاصيل الأسئلة والأخطاء السابقة ({homeworks.length} واجبات) 📋</span>
                           </button>
                         </div>
                       </div>
@@ -3634,11 +3634,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-amber-500 dark:text-amber-400" />
                       <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
-                        Ø±ÙØ¹ Ø§Ù„ÙˆØ§Ø¬Ø¨ Ø£Ùˆ ØªØµÙˆÙŠØ±Ù‡ Ù„Ù„ØªØµØ­ÙŠØ­ Ø§Ù„Ø°ÙƒÙŠ Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ
+                        رفع الواجب أو تصويره للتصحيح الذكي بالذكاء الاصطناعي
                       </h3>
                     </div>
                     <span className="text-[11px] bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-1 rounded-xl border border-emerald-500/30">
-                      ØªØµØ­ÙŠØ­ ÙˆØ¥ØµØ¯Ø§Ø± ØªÙ‚Ø±ÙŠØ± ÙÙˆØ±ÙŠ
+                      تصحيح وإصدار تقرير فوري
                     </span>
                   </div>
 
@@ -3646,7 +3646,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     {/* Task Title Selection */}
                     <div>
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
-                        Ø§Ø®ØªØ± Ø¹Ù†ÙˆØ§Ù† Ø£Ùˆ Ù…ÙˆØ¶ÙˆØ¹ Ø§Ù„ÙˆØ§Ø¬Ø¨ Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© ØªØ³Ù„ÙŠÙ…Ù‡:
+                        اختر عنوان أو موضوع الواجب المطلوبة تسليمه:
                       </label>
 
                       {(groupTasks || []).length > 0 && (
@@ -3656,10 +3656,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               <div className="space-y-1">
                                 <div className="flex items-center gap-2 text-amber-900 dark:text-amber-300 text-xs font-black">
                                   <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                                  <span>Ø¨Ø·ÙˆÙ„Ø© ÙƒØ£Ø³ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø¬Ø§Ø±ÙŠØ© Ø¨ÙŠÙ† Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª</span>
+                                  <span>بطولة كأس النجاح الجارية بين المجموعات</span>
                                 </div>
                                 <p className="text-[11px] text-slate-700 dark:text-slate-300">
-                                  Ù…Ù†Ø§ÙØ³Ø© Ù…ÙØªÙˆØ­Ø© Ù„Ø±ÙØ¹ ØªØ±ØªÙŠØ¨ Ù…Ø¬Ù…ÙˆØ¹ØªÙƒ! Ø£ÙƒÙ…Ù„ Ø§Ù„ØªØ­Ø¯ÙŠ Ù‚Ø¨Ù„ Ø§Ù†ØªÙ‡Ø§Ø¡ Ø§Ù„Ù…Ù‡Ù„Ø© Ø§Ù„Ù…Ø­Ø¯Ø¯Ø© ÙˆØ§Ø­ØµØ¯ Ù†Ù‚Ø§Ø·Ø§Ù‹ Ù…Ø¶Ø§Ø¹ÙØ© Ù„Ù„Ù…Ø±ÙƒØ² Ø§Ù„Ø£ÙˆÙ„.
+                                  منافسة مفتوحة لرفع ترتيب مجموعتك! أكمل التحدي قبل انتهاء المهلة المحددة واحصد نقاطاً مضاعفة للمركز الأول.
                                 </p>
                               </div>
                               {(() => {
@@ -3672,7 +3672,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
                                   >
                                     <Play className="w-3.5 h-3.5 fill-current" />
-                                    <span>Ø§Ø¨Ø¯Ø£ Ø¬ÙˆÙ„Ø© Ø§Ù„ÙƒØ£Ø³ Ø§Ù„Ø¢Ù†</span>
+                                    <span>ابدأ جولة الكأس الآن</span>
                                   </button>
                                 );
                               })()}
@@ -3697,12 +3697,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     <p className="text-xs font-bold truncate">{t.title}</p>
                                     {(t.isCupCompetition || isQuiz) && (
                                       <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0 tabular-nums">
-                                        {t.isCupCompetition ? 'ðŸ† ÙƒØ£Ø³ Ø§Ù„Ù†Ø¬Ø§Ø­' : 'âš¡ ØªØ­Ø¯ÙŠ'}
+                                        {t.isCupCompetition ? '🏆 كأس النجاح' : '⚡ تحدي'}
                                       </span>
                                     )}
                                   </div>
                                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block tabular-nums">
-                                    Ø§Ù„Ø¯Ø±Ø¬Ø©: {t.maxPoints} Â· Ø§Ù„ØªØ³Ù„ÙŠÙ… Ø­ØªÙ‰ {t.dueDate ? new Date(t.dueDate).toLocaleDateString('ar-EG') : 'Ø§Ù„Ù…ÙˆØ¹Ø¯ Ø§Ù„Ù…Ø­Ø¯Ø¯'}
+                                    الدرجة: {t.maxPoints} · التسليم حتى {t.dueDate ? new Date(t.dueDate).toLocaleDateString('ar-EG') : 'الموعد المحدد'}
                                   </span>
                                 </div>
 
@@ -3714,7 +3714,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                       className="w-full py-1.5 px-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:opacity-95 text-white text-[11px] font-black rounded-xl flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                                     >
                                       <Play className="w-3 h-3 fill-white" />
-                                      <span>Ø¨Ø¯Ø¡ Ø§Ù„ØªØ­Ø¯ÙŠ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ</span>
+                                      <span>بدء التحدي التفاعلي</span>
                                     </button>
                                   ) : (
                                     <button
@@ -3725,7 +3725,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                       }}
                                       className="w-full py-1 px-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold rounded-lg cursor-pointer text-center"
                                     >
-                                      {isSelected ? 'âœ“ Ù…Ø­Ø¯Ø¯ Ù„Ù„Ø±ÙØ¹' : 'ØªØ­Ø¯ÙŠØ¯ Ù„Ø±ÙØ¹ Ø§Ù„Ø­Ù„'}
+                                      {isSelected ? '✓ محدد للرفع' : 'تحديد لرفع الحل'}
                                     </button>
                                   )}
                                 </div>
@@ -3745,10 +3745,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               <div>
                                 <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                                   <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                                  <span>Ù†Ù…Ø§Ø°Ø¬ Ø§Ù„Ø§Ù…ØªØ­Ø§Ù†Ø§Øª ÙˆÙ…Ø°ÙƒØ±Ø© Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø®Ø§ØµØ© Ø¨Ùƒ ({bookletProfile.gradeLabelAr})</span>
+                                  <span>نماذج الامتحانات ومذكرة المراجعة الخاصة بك ({bookletProfile.gradeLabelAr})</span>
                                 </h4>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  {bookletProfile.bookletMetaAr} â€” Ù…Ø®ØµØµØ© Ù„ØµÙÙƒ Ø§Ù„Ø¯Ø±Ø§Ø³ÙŠ ÙÙ‚Ø·.
+                                  {bookletProfile.bookletMetaAr} — مخصصة لصفك الدراسي فقط.
                                 </p>
                               </div>
                             </div>
@@ -3761,7 +3761,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     model: 'model1',
                                     studentName: student?.fullName,
                                     includeAnswerKey: false,
-                                    authorName: trainer?.name || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'
+                                    authorName: trainer?.name || 'د. محمد رمضان بخيت'
                                   });
                                   printHtmlAsA4Iframe(html, bookletProfile.examModel1LabelAr);
                                 }}
@@ -3779,7 +3779,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     model: 'model2',
                                     studentName: student?.fullName,
                                     includeAnswerKey: false,
-                                    authorName: trainer?.name || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'
+                                    authorName: trainer?.name || 'د. محمد رمضان بخيت'
                                   });
                                   printHtmlAsA4Iframe(html, bookletProfile.examModel2LabelAr);
                                 }}
@@ -3796,7 +3796,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     buildRevisionBookletHtml({
                                       packId: bookletProfile.packId,
                                       includeAnswerKey: true,
-                                      authorName: trainer?.name || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'
+                                      authorName: trainer?.name || 'د. محمد رمضان بخيت'
                                     }),
                                     bookletProfile.bookletTitleAr
                                   );
@@ -3810,14 +3810,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setSelectedTaskTitle(`Ø­Ù„ Ù†Ù…ÙˆØ°Ø¬ Ø§Ù…ØªØ­Ø§Ù† ÙˆØ±Ù‚ÙŠ â€” ${bookletProfile.gradeLabelAr}`);
-                                  setCustomTaskTitle(`Ø­Ù„ Ù†Ù…ÙˆØ°Ø¬ Ø§Ù…ØªØ­Ø§Ù† ÙˆØ±Ù‚ÙŠ â€” ${bookletProfile.gradeLabelAr}`);
-                                  showPortalToast('ØªÙ… ØªØ­Ø¯ÙŠØ¯ Ø¹Ù†ÙˆØ§Ù† Ù†Ù…ÙˆØ°Ø¬ Ø§Ù„Ø§Ù…ØªØ­Ø§Ù† Ø§Ù„ÙˆØ±Ù‚ÙŠ â€” Ù‚Ù… Ø¨Ø±ÙØ¹ ØµÙˆØ±Ø© Ø­Ù„Ùƒ Ø¨Ø§Ù„Ø£Ø³ÙÙ„', 'info');
+                                  setSelectedTaskTitle(`حل نموذج امتحان ورقي — ${bookletProfile.gradeLabelAr}`);
+                                  setCustomTaskTitle(`حل نموذج امتحان ورقي — ${bookletProfile.gradeLabelAr}`);
+                                  showPortalToast('تم تحديد عنوان نموذج الامتحان الورقي — قم برفع صورة حلك بالأسفل', 'info');
                                 }}
                                 className="px-3 py-2 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/50 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer text-center"
                               >
                                 <Camera className="w-3.5 h-3.5 shrink-0" />
-                                <span>Ø±ÙØ¹ ØµÙˆØ±Ø© Ø­Ù„ Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ Ù„Ù„ØªØµØ­ÙŠØ­</span>
+                                <span>رفع صورة حل النموذج للتصحيح</span>
                               </button>
                             </div>
                           </div>
@@ -3829,7 +3829,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           type="text"
                           value={customTaskTitle}
                           onChange={(e) => setCustomTaskTitle(e.target.value)}
-                          placeholder="Ø£Ùˆ Ø§ÙƒØªØ¨ Ø¹Ù†ÙˆØ§Ù† ÙˆØ§Ø¬Ø¨ Ù…Ø®ØµØµ Ø¢Ø®Ø±..."
+                          placeholder="أو اكتب عنوان واجب مخصص آخر..."
                           className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 shadow-xs"
                         />
                       </div>
@@ -3839,10 +3839,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pb-1 border-b border-slate-100 dark:border-slate-800">
                           <div>
                             <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                              Ø§Ù„Ø¯Ø±Ø³ Ø§Ù„Ù…Ø±ØªØ¨Ø· Ø¨Ø§Ù„ØªÙƒÙ„ÙŠÙ ({studentCurriculum.gradeNameAr} - {studentCurriculum.subjectNameAr}):
+                              الدرس المرتبط بالتكليف ({studentCurriculum.gradeNameAr} - {studentCurriculum.subjectNameAr}):
                             </label>
                             <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                              ØªÙ… Ø¶Ø¨Ø· Ø§Ù„Ù…Ù†Ù‡Ø¬ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ ÙˆÙÙ‚Ø§Ù‹ Ù„ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ({student?.code || studentCodeInput || 'A001'}) ÙˆÙ…Ù†Ù‡Ø¬ ÙˆØ²Ø§Ø±Ø© Ø§Ù„ØªØ±Ø¨ÙŠØ© ÙˆØ§Ù„ØªØ¹Ù„ÙŠÙ…
+                              تم ضبط المنهج تلقائياً وفقاً لكود الطالب ({student?.code || studentCodeInput || 'A001'}) ومنهج وزارة التربية والتعليم
                             </span>
                           </div>
 
@@ -3857,7 +3857,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                               }`}
                             >
-                              Ø§Ù„ÙƒÙ„
+                              الكل
                             </button>
                             <button
                               type="button"
@@ -3868,7 +3868,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                               }`}
                             >
-                              Ø§Ù„ØªØ±Ù… 1
+                              الترم 1
                             </button>
                             <button
                               type="button"
@@ -3879,7 +3879,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                               }`}
                             >
-                              Ø§Ù„ØªØ±Ù… 2
+                              الترم 2
                             </button>
                           </div>
                         </div>
@@ -3893,7 +3893,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               </div>
                               <div className="min-w-0">
                                 <p className="text-[11px] font-black text-indigo-950 dark:text-indigo-200 truncate">
-                                  {studentCurriculum.officialBookTitle || 'ÙƒØªØ§Ø¨ Ø§Ù„ÙˆØ²Ø§Ø±Ø© Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ PDF'}
+                                  {studentCurriculum.officialBookTitle || 'كتاب الوزارة الرسمي المعتمد PDF'}
                                 </p>
                                 <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
                                   {studentCurriculum.officialBookTitleEn || 'Official MOE Textbook 2026/2027'}
@@ -3908,7 +3908,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                 className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold flex items-center gap-1 shadow-xs"
                               >
                                 <ExternalLink className="w-3 h-3" />
-                                <span>ØªØµÙØ­ Ø§Ù„ÙƒØªØ§Ø¨</span>
+                                <span>تصفح الكتاب</span>
                               </a>
                               <a
                                 href={studentCurriculum.officialBookUrl}
@@ -3916,7 +3916,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                 className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 text-[10px] font-bold flex items-center gap-1 shadow-xs"
                               >
                                 <Download className="w-3 h-3" />
-                                <span>ØªØ­Ù…ÙŠÙ„ PDF</span>
+                                <span>تحميل PDF</span>
                               </a>
                             </div>
                           </div>
@@ -3943,7 +3943,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                 </div>
                                 <div className="flex items-center justify-between gap-1 text-[9px] opacity-80 border-t border-current/15 pt-1">
                                   <span className="truncate">{ls.unitTitle}</span>
-                                  <span className="font-mono shrink-0">T{ls.term} â€¢ L{ls.lessonNumber}{ls.pages ? ` (${ls.pages})` : ''}</span>
+                                  <span className="font-mono shrink-0">T{ls.term} • L{ls.lessonNumber}{ls.pages ? ` (${ls.pages})` : ''}</span>
                                 </div>
                               </button>
                             );
@@ -3954,7 +3954,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           type="text"
                           value={selectedLessonName}
                           onChange={(e) => setSelectedLessonName(e.target.value)}
-                          placeholder="Ø£Ùˆ Ø§ÙƒØªØ¨ Ø¹Ù†ÙˆØ§Ù† Ø§Ù„Ø¯Ø±Ø³ Ø£Ùˆ Ø§Ù„Ù…Ø´Ø±ÙˆØ¹ ÙŠØ¯ÙˆÙŠØ§Ù‹..."
+                          placeholder="أو اكتب عنوان الدرس أو المشروع يدوياً..."
                           className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                         />
                       </div>
@@ -3969,14 +3969,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
                             <h4 className="text-xs font-black text-slate-900 dark:text-slate-100">
-                              ØªØ³Ø¬ÙŠÙ„ Ù…Ù„Ø®Øµ ÙÙˆÙŠØ³ Ù„Ù„Ù…Ø­Ø§Ø¶Ø±Ø© Ø£Ùˆ Ø§Ù„ØªÙƒÙ„ÙŠÙ ðŸŽ™ï¸
+                              تسجيل ملخص فويس للمحاضرة أو التكليف 🎙️
                             </h4>
                             <span className="text-[9px] bg-indigo-600 text-white font-black px-2 py-0.5 rounded-full">
-                              ØªÙ‚ÙŠÙŠÙ… ÙÙ‡Ù… Ø§Ù„Ø¯Ø±Ø³
+                              تقييم فهم الدرس
                             </span>
                           </div>
                           <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                            Ø³Ø¬Ù„ ÙÙˆÙŠØ³ Ø¨ØµÙˆØªÙƒ ÙŠÙ„Ø®Øµ Ø¹Ù†Ø§ØµØ± Ø§Ù„Ø¯Ø±Ø³ (Ù…Ø«Ù„ Ù…ÙƒÙˆÙ†Ø§Øª Ø§Ù„ÙƒÙ…Ø¨ÙŠÙˆØªØ±)ØŒ ÙˆØ³ÙŠÙ‚ÙˆÙ… Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Ø¨ÙØ­Øµ ØªÙ†Ø§Ø³Ù‚ Ø§Ù„Ù…ÙØ§Ù‡ÙŠÙ… ÙˆØ§Ø³ØªÙŠØ¹Ø§Ø¨Ùƒ Ù„Ù„Ø¯Ø±Ø³ Ø¯ÙˆÙ† Ù…Ø­Ø§Ø³Ø¨ØªÙƒ Ø¹Ù„Ù‰ Ø§Ù„Ø£Ø®Ø·Ø§Ø¡ Ø§Ù„Ù„ØºÙˆÙŠØ©!
+                            سجل فويس بصوتك يلخص عناصر الدرس (مثل مكونات الكمبيوتر)، وسيقوم الذكاء الاصطناعي بفحص تناسق المفاهيم واستيعابك للدرس دون محاسبتك على الأخطاء اللغوية!
                           </p>
                         </div>
                       </div>
@@ -3987,7 +3987,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white font-black text-xs shadow-md shadow-indigo-600/20 active:scale-95 transition-all flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                       >
                         <Mic className="w-4 h-4" />
-                        <span>ÙØªØ­ Ù…Ø³Ø¬Ù„ Ø§Ù„ÙÙˆÙŠØ³ ÙˆØ§Ù„ØªÙ‚ÙŠÙŠÙ… ðŸŽ™ï¸</span>
+                        <span>فتح مسجل الفويس والتقييم 🎙️</span>
                       </button>
                     </div>
 
@@ -3995,11 +3995,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                          Ø£ÙˆØ±Ø§Ù‚ Ø§Ù„ÙˆØ§Ø¬Ø¨ (ÙŠÙ…ÙƒÙ†Ùƒ ØªØµÙˆÙŠØ± ÙˆØ±ÙØ¹ Ø£ÙƒØ«Ø± Ù…Ù† ØµÙØ­Ø©/ÙˆØ±Ù‚Ø© ðŸ“„):
+                          أوراق الواجب (يمكنك تصوير ورفع أكثر من صفحة/ورقة 📄):
                         </label>
                         {selectedPages.length > 0 && (
                           <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800">
-                            Ø¹Ø¯Ø¯ Ø§Ù„ØµÙØ­Ø§Øª Ø§Ù„Ù…Ø¬Ù‡Ø²Ø©: {selectedPages.length}
+                            عدد الصفحات المجهزة: {selectedPages.length}
                           </span>
                         )}
                       </div>
@@ -4015,8 +4015,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             <Camera className="w-5 h-5" />
                           </div>
                           <div>
-                            <p className="text-xs font-bold text-indigo-800 dark:text-indigo-200">ðŸ“¸ ØªØµÙˆÙŠØ± ØµÙØ­Ø© Ø¨Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§</p>
-                            <p className="text-[10px] text-slate-600 dark:text-slate-300">Ø§Ù„ØªÙ‚Ø· ØµÙØ­Ø© ØªÙ„Ùˆ Ø§Ù„Ø£Ø®Ø±Ù‰ Ù„Ù„ÙˆØ§Ø¬Ø¨</p>
+                            <p className="text-xs font-bold text-indigo-800 dark:text-indigo-200">📸 تصوير صفحة بالكاميرا</p>
+                            <p className="text-[10px] text-slate-600 dark:text-slate-300">التقط صفحة تلو الأخرى للواجب</p>
                           </div>
                         </button>
 
@@ -4030,8 +4030,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             <Mic className="w-5 h-5" />
                           </div>
                           <div className="text-center">
-                            <p className="text-xs font-bold text-blue-800 dark:text-blue-200">ðŸŽ™ï¸ ØªØ³Ø¬ÙŠÙ„ ÙÙˆÙŠØ³ Ù…Ù„Ø®Øµ</p>
-                            <p className="text-[10px] text-slate-600 dark:text-slate-300">ØªØ³Ø¬ÙŠÙ„ ÙˆØªØµØ­ÙŠØ­ ØµÙˆØªÙŠ ÙÙˆØ±ÙŠ</p>
+                            <p className="text-xs font-bold text-blue-800 dark:text-blue-200">🎙️ تسجيل فويس ملخص</p>
+                            <p className="text-[10px] text-slate-600 dark:text-slate-300">تسجيل وتصحيح صوتي فوري</p>
                           </div>
                         </button>
 
@@ -4048,8 +4048,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             <Upload className="w-5 h-5" />
                           </div>
                           <div>
-                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">ðŸ“ Ø§Ø®ØªÙŠØ§Ø± ØµÙˆØ± / ØµÙØ­Ø§Øª Ù…ØªØ¹Ø¯Ø¯Ø©</p>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400">Ø­Ø¯Ø¯ ÙˆØ±Ù‚Ø© ÙˆØ§Ø­Ø¯Ø© Ø£Ùˆ Ø£ÙƒØ«Ø± Ù…Ø¹Ø§Ù‹</p>
+                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">📁 اختيار صور / صفحات متعددة</p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400">حدد ورقة واحدة أو أكثر معاً</p>
                           </div>
                         </label>
                       </div>
@@ -4059,9 +4059,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     {isCameraActive && (
                       <div className="p-4 rounded-3xl bg-white dark:bg-slate-950 border border-indigo-500/40 space-y-3 shadow-lg">
                         <div className="flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-300">
-                          <span>ÙˆØ¬Ù‡ Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ù†Ø­Ùˆ ØµÙØ­Ø© Ø§Ù„ÙˆØ§Ø¬Ø¨ (Ø§Ù„ØµÙØ­Ø© {selectedPages.length + 1})</span>
+                          <span>وجه الكاميرا نحو صفحة الواجب (الصفحة {selectedPages.length + 1})</span>
                           <button type="button" onClick={stopCamera} className="text-rose-500 dark:text-rose-400 hover:underline">
-                            Ø¥Ù„ØºØ§Ø¡ Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§
+                            إلغاء الكاميرا
                           </button>
                         </div>
                         <video ref={videoRef} autoPlay playsInline className="w-full max-h-64 object-cover rounded-2xl border border-slate-200 dark:border-slate-800" />
@@ -4073,7 +4073,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Camera className="w-4 h-4" />
-                            <span>Ø§Ù„ØªÙ‚Ø§Ø· Ù‡Ø°Ù‡ Ø§Ù„ØµÙØ­Ø© ÙˆØ¥Ø¶Ø§ÙØªÙ‡Ø§</span>
+                            <span>التقاط هذه الصفحة وإضافتها</span>
                           </button>
                         </div>
                       </div>
@@ -4085,7 +4085,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                             <FileText className="w-4 h-4 text-indigo-500" />
-                            <span>Ø§Ù„ØµÙØ­Ø§Øª Ø§Ù„Ù…Ø¬Ù‡Ø²Ø© Ù„Ù„Ø±ÙØ¹ ({selectedPages.length} ØµÙØ­Ø©):</span>
+                            <span>الصفحات المجهزة للرفع ({selectedPages.length} صفحة):</span>
                           </span>
                           <button
                             type="button"
@@ -4095,7 +4095,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             }}
                             className="text-[11px] text-rose-500 hover:underline font-bold cursor-pointer"
                           >
-                            Ø­Ø°Ù Ø§Ù„ÙƒÙ„
+                            حذف الكل
                           </button>
                         </div>
 
@@ -4104,23 +4104,23 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             <div key={page.id} className="relative group rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 aspect-[3/4] flex flex-col">
                               <img
                                 src={page.base64}
-                                alt={`ØµÙØ­Ø© ${index + 1}`}
+                                alt={`صفحة ${index + 1}`}
                                 className="w-full h-full object-cover cursor-pointer group-hover:scale-105 transition-transform"
                                 onClick={() => setPreviewZoomImage(page.base64)}
                               />
                               <div className="absolute top-1 right-1 bg-slate-900/80 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md backdrop-blur-sm">
-                                Øµ {index + 1}
+                                ص {index + 1}
                               </div>
                               <button
                                 type="button"
                                 onClick={() => handleRemovePage(page.id)}
                                 className="absolute top-1 left-1 bg-rose-600/90 text-white p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-rose-700 cursor-pointer"
-                                title="Ø­Ø°Ù Ù‡Ø°Ù‡ Ø§Ù„ØµÙØ­Ø©"
+                                title="حذف هذه الصفحة"
                               >
                                 <X className="w-3 h-3" />
                               </button>
                               <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent p-1 text-[9px] text-white text-center truncate">
-                                {page.name || `ØµÙØ­Ø© ${index + 1}`}
+                                {page.name || `صفحة ${index + 1}`}
                               </div>
                             </div>
                           ))}
@@ -4132,7 +4132,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             className="rounded-xl border border-dashed border-indigo-400/50 hover:border-indigo-500 bg-indigo-500/5 hover:bg-indigo-500/10 flex flex-col items-center justify-center p-3 text-center gap-1 aspect-[3/4] cursor-pointer transition-colors"
                           >
                             <Camera className="w-5 h-5 text-indigo-500" />
-                            <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">+ ØªØµÙˆÙŠØ± ÙˆØ±Ù‚Ø© Ø¥Ø¶Ø§ÙÙŠØ©</span>
+                            <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">+ تصوير ورقة إضافية</span>
                           </button>
                         </div>
                       </div>
@@ -4144,16 +4144,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="flex items-center gap-3">
                           <img
                             src={selectedImageBase64}
-                            alt="Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„ÙˆØ§Ø¬Ø¨"
+                            alt="معاينة الواجب"
                             className="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs cursor-pointer"
                             onClick={() => setPreviewZoomImage(selectedImageBase64)}
                           />
                           <div>
                             <p className="text-xs font-bold text-slate-900 dark:text-slate-200">
-                              {selectedVideoName ? `ÙÙŠØ¯ÙŠÙˆ: ${selectedVideoName}` : 'ØªÙ… ØªØ¬Ù‡ÙŠØ² Ù…Ù„Ù Ø§Ù„ÙˆØ§Ø¬Ø¨'}
+                              {selectedVideoName ? `فيديو: ${selectedVideoName}` : 'تم تجهيز ملف الواجب'}
                             </p>
                             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3" /> Ø¬Ø§Ù‡Ø² Ù„Ù„ØªØµØ­ÙŠØ­ Ø§Ù„ÙÙˆØ±ÙŠ
+                              <CheckCircle2 className="w-3 h-3" /> جاهز للتصحيح الفوري
                             </span>
                           </div>
                         </div>
@@ -4165,7 +4165,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           }}
                           className="px-2.5 py-1 text-[11px] font-bold text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg cursor-pointer"
                         >
-                          Ø­Ø°Ù Ø§Ù„Ù…Ù„Ù
+                          حذف الملف
                         </button>
                       </div>
                     )}
@@ -4173,13 +4173,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     {/* Student Notes / Text Explanation */}
                     <div>
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                        Ù…Ù„Ø§Ø­Ø¸Ø§Øª ÙˆØ´Ø±Ø­ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© (Ø§Ø®ØªÙŠØ§Ø±ÙŠ):
+                        ملاحظات وشرح الإجابة (اختياري):
                       </label>
                       <textarea
                         rows={3}
                         value={studentNotes}
                         onChange={(e) => setStudentNotes(e.target.value)}
-                        placeholder="Ø§ÙƒØªØ¨ Ù‡Ù†Ø§ Ø£ÙŠ ØªÙˆØ¶ÙŠØ­ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø£Ùˆ Ø´Ø±Ø­ Ù„Ù„ÙƒÙˆØ¯ ÙˆØ§Ù„Ø®Ø·ÙˆØ§Øª..."
+                        placeholder="اكتب هنا أي توضيح للمدرب أو شرح للكود والخطوات..."
                         className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 shadow-xs"
                       />
                     </div>
@@ -4193,10 +4193,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       }`}>
                         <span>
                           {hwQuota.remainingToday > 0
-                            ? `Ø§Ù„Ø­ØµØ© Ø§Ù„ÙŠÙˆÙ…ÙŠØ© Ø§Ù„Ù…ØªØ¨Ù‚ÙŠØ©: ${hwQuota.remainingToday} Ù…Ù† ${hwQuota.maxPerDay} ÙˆØ§Ø¬Ø¨Ø§Øª`
-                            : `ÙˆØµÙ„Øª Ù„Ù„Ø­Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ (${hwQuota.maxPerDay}/${hwQuota.maxPerDay}) â€” ÙŠÙ…ÙƒÙ†Ùƒ Ù…ÙˆØ§ØµÙ„Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ Ù…Ø¬Ø§Ù†Ø§Ù‹ ÙÙŠ Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø©`}
+                            ? `الحصة اليومية المتبقية: ${hwQuota.remainingToday} من ${hwQuota.maxPerDay} واجبات`
+                            : `وصلت للحد اليومي (${hwQuota.maxPerDay}/${hwQuota.maxPerDay}) — يمكنك مواصلة التدريب مجاناً في المراجعة`}
                         </span>
-                        <span className="shrink-0 opacity-80">Ø­Ø¯ {hwQuota.maxPages} ØµÙØ­Ø§Øª</span>
+                        <span className="shrink-0 opacity-80">حد {hwQuota.maxPages} صفحات</span>
                       </div>
                     )}
 
@@ -4209,12 +4209,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       {isSubmittingHomework ? (
                         <>
                           <RefreshCw className="w-5 h-5 animate-spin text-white" />
-                          <span>Ø¬Ø§Ø±ÙŠ ØªØµØ­ÙŠØ­ Ø§Ù„ÙˆØ§Ø¬Ø¨ ÙˆØªØ­Ù„ÙŠÙ„ Ø§Ù„ØµÙØ­Ø§Øª Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ...</span>
+                          <span>جاري تصحيح الواجب وتحليل الصفحات بواسطة الذكاء الاصطناعي...</span>
                         </>
                       ) : (
                         <>
                           <Zap className="w-5 h-5 text-white fill-white" />
-                          <span>Ø¥Ø±Ø³Ø§Ù„ ÙˆØªØµØ­ÙŠØ­ Ø§Ù„ÙˆØ§Ø¬Ø¨ ({selectedPages.length || (selectedImageBase64 ? 1 : 0)} ØµÙØ­Ø©) Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Ø§Ù„Ø¢Ù†</span>
+                          <span>إرسال وتصحيح الواجب ({selectedPages.length || (selectedImageBase64 ? 1 : 0)} صفحة) بالذكاء الاصطناعي الآن</span>
                         </>
                       )}
                     </button>
@@ -4235,7 +4235,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div className="flex items-center gap-2">
                         <Sparkles className="w-5 h-5 text-indigo-500 dark:text-indigo-400" />
                         <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
-                          ØªÙ‚Ø±ÙŠØ± ØªØµØ­ÙŠØ­ ÙˆØªØµÙ†ÙŠÙ Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Ø§Ù„ÙÙˆØ±ÙŠ
+                          تقرير تصحيح وتصنيف الذكاء الاصطناعي الفوري
                         </h3>
                       </div>
                       <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 font-mono">
@@ -4247,14 +4247,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     {lastSubmissionResult.pagesUrls && lastSubmissionResult.pagesUrls.length > 0 && (
                       <div className="space-y-1.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                         <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
-                          Ø§Ù„ØµÙØ­Ø§Øª Ø§Ù„ØªÙŠ ØªÙ… ÙØ­ØµÙ‡Ø§ ({lastSubmissionResult.pagesUrls.length} ØµÙØ­Ø©):
+                          الصفحات التي تم فحصها ({lastSubmissionResult.pagesUrls.length} صفحة):
                         </span>
                         <div className="flex items-center gap-2 overflow-x-auto pb-1">
                           {lastSubmissionResult.pagesUrls.map((pUrl, idx) => (
                             <img
                               key={idx}
                               src={pUrl}
-                              alt={`ØµÙØ­Ø© ${idx + 1}`}
+                              alt={`صفحة ${idx + 1}`}
                               className="w-16 h-20 object-cover rounded-xl border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer hover:scale-105 transition-transform"
                               onClick={() => setPreviewZoomImage(pUrl)}
                             />
@@ -4265,34 +4265,34 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-center space-y-1 shadow-xs">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">Ø§Ù„Ø¯Ø±Ø¬Ø© ÙˆØ§Ù„ØªÙ‚ÙŠÙŠÙ…</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">الدرجة والتقييم</span>
                         <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
                           {lastSubmissionResult.grade} / {lastSubmissionResult.maxGrade}
                         </div>
                         <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
-                          Ø§Ù„Ù†Ø³Ø¨Ø©: {lastSubmissionResult.percentage}% ({lastSubmissionResult.rating})
+                          النسبة: {lastSubmissionResult.percentage}% ({lastSubmissionResult.rating})
                         </span>
                       </div>
 
                       <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-center space-y-1 shadow-xs">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">Ø§Ù„Ù†Ù‚Ø§Ø· Ø§Ù„Ù…Ø¶Ø§ÙØ© Ù„Ø±ØµÙŠØ¯Ùƒ</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">النقاط المضافة لرصيدك</span>
                         <div className="text-2xl font-black text-indigo-600 dark:text-indigo-400 font-mono">
-                          +{lastSubmissionResult.pointsAwarded} Ù†Ù‚Ø·Ø©
+                          +{lastSubmissionResult.pointsAwarded} نقطة
                         </div>
                         {lastSubmissionResult.isSpeedWinner && (
                           <span className="text-[10px] text-indigo-600 dark:text-indigo-300 font-bold block">
-                            âš¡ Ø´Ø§Ù…Ù„Ø© +25 Ù…ÙƒØ§ÙØ£Ø© Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø±Ù‚ÙŠØ©
+                            ⚡ شاملة +25 مكافأة السرعة البرقية
                           </span>
                         )}
                       </div>
 
                       <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-center space-y-1 shadow-xs">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">Ø­Ø§Ù„Ø© Ø§Ù„ØªØ³Ù„ÙŠÙ…</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">حالة التسليم</span>
                         <div className="text-lg font-black text-indigo-600 dark:text-indigo-300 pt-1">
-                          Ù…Ø³Ø¬Ù„ Ù„Ø¯Ù‰ Ø§Ù„Ù…Ø¯Ø±Ø¨
+                          مسجل لدى المدرب
                         </div>
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                          Ø§Ù„Ù‚Ù†Ø§Ø©: Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ù…Ù†Ø²Ù„ÙŠØ©
+                          القناة: بوابة الطالب المنزلية
                         </span>
                       </div>
                     </div>
@@ -4303,17 +4303,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="flex items-center justify-between">
                           <h4 className="text-xs font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
                             <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                            <span>ØªÙ‚ÙŠÙŠÙ… ØªÙ„Ø®ÙŠØµ ÙˆØ§Ø³ØªÙŠØ¹Ø§Ø¨ Ø¹Ù†Ø§ØµØ± Ø§Ù„Ø¯Ø±Ø³ ({lastSubmissionResult.lessonSummaryEvaluation.lessonName}):</span>
+                            <span>تقييم تلخيص واستيعاب عناصر الدرس ({lastSubmissionResult.lessonSummaryEvaluation.lessonName}):</span>
                           </h4>
                           <span className="text-[10px] bg-indigo-600 text-white font-bold px-2 py-0.5 rounded-full">
-                            ÙÙ‡Ù… Ø§Ù„Ù…ÙØ§Ù‡ÙŠÙ… {lastSubmissionResult.lessonSummaryEvaluation.conceptUnderstandingScore}/100
+                            فهم المفاهيم {lastSubmissionResult.lessonSummaryEvaluation.conceptUnderstandingScore}/100
                           </span>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
                           {lastSubmissionResult.lessonSummaryEvaluation.coveredKeyPoints && lastSubmissionResult.lessonSummaryEvaluation.coveredKeyPoints.length > 0 && (
                             <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-emerald-500/20 space-y-1">
-                              <span className="font-bold text-emerald-600 dark:text-emerald-400 block text-[11px]">âœ“ Ø¹Ù†Ø§ØµØ± ÙˆÙ…ÙØ§Ù‡ÙŠÙ… Ø£Ø­Ø³Ù†Øª Ø¨Ø°ÙƒØ±Ù‡Ø§:</span>
+                              <span className="font-bold text-emerald-600 dark:text-emerald-400 block text-[11px]">✓ عناصر ومفاهيم أحسنت بذكرها:</span>
                               <ul className="list-disc list-inside text-slate-700 dark:text-slate-300 text-[11px] space-y-0.5">
                                 {lastSubmissionResult.lessonSummaryEvaluation.coveredKeyPoints.map((pt, i) => (
                                   <li key={i}>{pt}</li>
@@ -4324,7 +4324,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                           {lastSubmissionResult.lessonSummaryEvaluation.missingOrWeakPoints && lastSubmissionResult.lessonSummaryEvaluation.missingOrWeakPoints.length > 0 && (
                             <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-indigo-500/20 space-y-1">
-                              <span className="font-bold text-indigo-600 dark:text-indigo-400 block text-[11px]">ðŸ’¡ Ø¹Ù†Ø§ØµØ± Ù‡Ø§Ù…Ø© ØªØ°ÙƒØ±Ù‡Ø§ Ø§Ù„Ù…Ø±Ø© Ø§Ù„Ù‚Ø§Ø¯Ù…Ø©:</span>
+                              <span className="font-bold text-indigo-600 dark:text-indigo-400 block text-[11px]">💡 عناصر هامة تذكرها المرة القادمة:</span>
                               <ul className="list-disc list-inside text-slate-700 dark:text-slate-300 text-[11px] space-y-0.5">
                                 {lastSubmissionResult.lessonSummaryEvaluation.missingOrWeakPoints.map((pt, i) => (
                                   <li key={i}>{pt}</li>
@@ -4349,19 +4349,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 via-yellow-500/10 to-amber-500/20 border border-amber-500/40 flex items-center justify-between gap-3 shadow-lg animate-pulse">
                           <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-xl bg-amber-500/30 border border-amber-400/50 flex items-center justify-center text-xl shrink-0">
-                              {lastSubmissionResult.badgeAwarded?.icon || 'ðŸ†'}
+                              {lastSubmissionResult.badgeAwarded?.icon || '🏆'}
                             </div>
                             <div>
                               <h4 className="text-xs font-black text-amber-700 dark:text-amber-300">
-                                {lastSubmissionResult.badgeAwarded?.title || 'ÙˆØ³Ø§Ù… Ø§Ù„ØªÙÙˆÙ‚ ÙˆØ§Ù„Ø­Ù„ Ø§Ù„ÙÙˆØ±ÙŠ'}
+                                {lastSubmissionResult.badgeAwarded?.title || 'وسام التفوق والحل الفوري'}
                               </h4>
                               <p className="text-[11px] text-amber-800/80 dark:text-amber-200/80">
-                                ØªÙ… Ù…Ù†Ø­Ùƒ Ù‡Ø°Ø§ Ø§Ù„ÙˆØ³Ø§Ù… ÙˆØ¥Ø¶Ø§ÙØªÙ‡ Ø¥Ù„Ù‰ Ù…Ù„ÙÙƒ Ø§Ù„Ø£ÙƒØ§Ø¯ÙŠÙ…ÙŠ ØªÙ‚Ø¯ÙŠØ±Ù‹Ø§ Ù„Ø³Ø±Ø¹Ø© ÙˆØ¯Ù‚Ø© Ø­Ù„ Ø§Ù„ÙˆØ§Ø¬Ø¨!
+                                تم منحك هذا الوسام وإضافته إلى ملفك الأكاديمي تقديرًا لسرعة ودقة حل الواجب!
                               </p>
                             </div>
                           </div>
                           <span className="text-xs font-black text-amber-700 dark:text-amber-300 bg-amber-500/20 px-3 py-1 rounded-full border border-amber-400/30 shrink-0">
-                            +{lastSubmissionResult.badgeAwarded?.points || 25} Ù†Ù‚Ø·Ø©
+                            +{lastSubmissionResult.badgeAwarded?.points || 25} نقطة
                           </span>
                         </div>
                       )}
@@ -4369,7 +4369,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-xs">
                         <h4 className="text-xs font-bold text-amber-600 dark:text-amber-300 flex items-center gap-1.5">
                           <Star className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                          <span>Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„ØªØ­Ù„ÙŠÙ„ÙŠ Ø§Ù„Ø´Ø§Ù…Ù„ Ù„Ù„Ù…Ø¯Ø±Ø¨ ÙˆÙ„Ù„Ø·Ø§Ù„Ø¨:</span>
+                          <span>التقرير التحليلي الشامل للمدرب وللطالب:</span>
                         </h4>
                         <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
                           {lastSubmissionResult.generalFeedback}
@@ -4381,7 +4381,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-500/30 space-y-1 shadow-xs">
                           <h4 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                             <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-                            <span>Ù†Ù‚Ø§Ø· Ø§Ù„Ù‚ÙˆØ© ÙˆØ§Ù„Ø¥ØªÙ‚Ø§Ù† Ø§Ù„Ù…Ù„Ø­ÙˆØ¸Ø©:</span>
+                            <span>نقاط القوة والإتقان الملحوظة:</span>
                           </h4>
                           <ul className="list-disc list-inside text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
                             {(lastSubmissionResult.strengths || []).map((s, idx) => (
@@ -4396,7 +4396,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-500/30 space-y-1.5 shadow-xs">
                           <h4 className="text-xs font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
                             <BookOpen className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
-                            <span>ðŸ’¡ Ø´Ø±Ø­ ÙˆØªÙˆØ¶ÙŠØ­ Ø§Ù„Ù†Ù‚Ø§Ø· ÙˆØ§Ù„Ù…ÙØ§Ù‡ÙŠÙ… Ø§Ù„ØµØ¹Ø¨Ø© ÙÙŠ Ù‡Ø°Ø§ Ø§Ù„ÙˆØ§Ø¬Ø¨:</span>
+                            <span>💡 شرح وتوضيح النقاط والمفاهيم الصعبة في هذا الواجب:</span>
                           </h4>
                           <ul className="space-y-1.5 text-xs text-slate-800 dark:text-slate-200">
                             {lastSubmissionResult.difficultPointsExplained.map((point, idx) => (
@@ -4413,7 +4413,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-500/30 space-y-1 shadow-xs">
                           <h4 className="text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                             <AlertCircle className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                            <span>Ù†Ù‚Ø§Ø· Ù„Ù„ØªØ­Ø³ÙŠÙ† Ø§Ù„Ù…Ø±Ø§Øª Ø§Ù„Ù‚Ø§Ø¯Ù…Ø©:</span>
+                            <span>نقاط للتحسين المرات القادمة:</span>
                           </h4>
                           <ul className="list-disc list-inside text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
                             {lastSubmissionResult.corrections.map((c, idx) => (
@@ -4429,10 +4429,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center justify-between">
                             <span className="flex items-center gap-1.5">
                               <CheckCircle2 className="w-4 h-4 text-amber-500" />
-                              <span>ÙØ­Øµ ÙˆØªØµØ­ÙŠØ­ ØªÙØµÙŠÙ„ÙŠ Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆÙ…ÙØ§Ù‡ÙŠÙ… Ø§Ù„ÙˆØ§Ø¬Ø¨:</span>
+                              <span>فحص وتصحيح تفصيلي لأسئلة ومفاهيم الواجب:</span>
                             </span>
                             <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                              {lastSubmissionResult.mistakes.filter(m => m.isCorrect).length} ØµØ­ / {lastSubmissionResult.mistakes.length} Ø£Ø³Ø¦Ù„Ø©
+                              {lastSubmissionResult.mistakes.filter(m => m.isCorrect).length} صح / {lastSubmissionResult.mistakes.length} أسئلة
                             </span>
                           </h4>
                           <div className="space-y-2 pt-1">
@@ -4450,7 +4450,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                     <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black ${
                                       m.isCorrect ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'
                                     }`}>
-                                      {m.isCorrect ? 'âœ“' : 'âœ—'}
+                                      {m.isCorrect ? '✓' : '✗'}
                                     </span>
                                     <span className="text-slate-900 dark:text-slate-100">{m.questionSummary}</span>
                                   </span>
@@ -4459,22 +4459,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                       ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                                       : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
                                   }`}>
-                                    {m.isCorrect ? 'ØµØ­ÙŠØ­ ÙˆÙ…ØªÙ‚Ù†' : 'ÙŠØ­ØªØ§Ø¬ Ù…Ø±Ø§Ø¬Ø¹Ø©'}
+                                    {m.isCorrect ? 'صحيح ومتقن' : 'يحتاج مراجعة'}
                                   </span>
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] pt-1">
                                   <div className="bg-white/80 dark:bg-slate-900 p-2 rounded-lg border border-slate-200/80 dark:border-slate-800">
-                                    <span className="text-slate-500 dark:text-slate-400 block font-bold text-[10px]">Ø¥Ø¬Ø§Ø¨Ø©/ØªØ¹Ø¨ÙŠØ± Ø§Ù„Ø·Ø§Ù„Ø¨:</span>
+                                    <span className="text-slate-500 dark:text-slate-400 block font-bold text-[10px]">إجابة/تعبير الطالب:</span>
                                     <p className="text-slate-800 dark:text-slate-200 mt-0.5">{m.studentAnswer}</p>
                                   </div>
                                   <div className="bg-white/80 dark:bg-slate-900 p-2 rounded-lg border border-slate-200/80 dark:border-slate-800">
-                                    <span className="text-amber-600 dark:text-amber-400 block font-bold text-[10px]">Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø©:</span>
+                                    <span className="text-amber-600 dark:text-amber-400 block font-bold text-[10px]">الإجابة النموذجية المعتمدة:</span>
                                     <p className="text-slate-800 dark:text-slate-200 mt-0.5">{m.correctAnswer}</p>
                                   </div>
                                 </div>
                                 {m.explanation && (
                                   <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-amber-500/10 p-2 rounded-lg border border-amber-500/20 font-sans">
-                                    ðŸ’¡ <strong className="text-amber-700 dark:text-amber-300">ØªÙˆØ¬ÙŠÙ‡ Ø§Ù„Ù…Ø¹Ù„Ù…:</strong> {m.explanation}
+                                    💡 <strong className="text-amber-700 dark:text-amber-300">توجيه المعلم:</strong> {m.explanation}
                                   </p>
                                 )}
                               </div>
@@ -4487,10 +4487,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold flex items-center justify-between gap-2 shadow-xs">
                         <span className="flex items-center gap-2">
                           <Bell className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                          <span>ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¨Ø§Ø³Ù…Ùƒ ({lastSubmissionResult.traineeName}) ÙˆÙƒÙˆØ¯Ùƒ ÙˆØ§Ù„Ø¯Ø±Ø¬Ø© ÙˆØ§Ù„ØªÙ‚Ø±ÙŠØ± Ø¨Ù†Ø¬Ø§Ø­!</span>
+                          <span>تم إرسال إشعار فوري للمدرب باسمك ({lastSubmissionResult.traineeName}) وكودك والدرجة والتقرير بنجاح!</span>
                         </span>
                         <span className="bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full text-[10px]">
-                          Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ ðŸ””
+                          إشعار فوري 🔔
                         </span>
                       </div>
                     </div>
@@ -4511,22 +4511,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       </div>
                       <div>
                         <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
-                          Ø³Ø¬Ù„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙˆØ£ÙˆØ±Ø§Ù‚ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù…ØµØ­Ø­Ø©
+                          سجل الاختبارات التفاعلية وأوراق الإجابة المصححة
                         </h4>
                         <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
-                          ÙˆØ±Ù‚Ø© Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø§Ù„ÙƒØ§Ù…Ù„Ø© Ù…Ø¹ Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ Ø§Ù„Ø±Ø³Ù…ÙŠ ÙˆØªØµØ­ÙŠØ­ Ø§Ù„ÙƒÙ„Ù…Ø§Øª Ø§Ù„Ù…ÙØªØ§Ø­ÙŠØ© (Answer Keys)
+                          ورقة إجابتك الكاملة مع النموذج الرسمي وتصحيح الكلمات المفتاحية (Answer Keys)
                         </p>
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-xl bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 text-xs font-bold font-mono self-start sm:self-auto">
-                      {exams.length} Ø§Ø®ØªØ¨Ø§Ø±
+                      {exams.length} اختبار
                     </span>
                   </div>
 
                   {exams.length === 0 ? (
                     <div className="p-4 text-center bg-white/60 dark:bg-slate-900/60 rounded-xl border border-dashed border-purple-200 dark:border-purple-800">
-                      <p className="text-xs text-slate-500 font-bold">Ù„Ù… ØªØ®Ø¶ Ø£ÙŠ Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ© Ù…Ø³Ø¬Ù„Ø© Ø¨Ø¹Ø¯.</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">Ø¹Ù†Ø¯ Ø­Ù„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ ÙÙŠ Ø§Ù„Ù…Ø¹Ù…Ù„ Ø£Ùˆ Ø¹Ø¨Ø± Ø§Ù„Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ø³ØªØ¬Ø¯ Ù†ØªÙŠØ¬ØªÙ‡ ÙˆØ¥Ø¬Ø§Ø¨Ø§ØªÙƒ Ù‡Ù†Ø§ ÙÙˆØ±Ø§Ù‹.</p>
+                      <p className="text-xs text-slate-500 font-bold">لم تخض أي اختبارات إلكترونية مسجلة بعد.</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">عند حل الاختبار التفاعلي في المعمل أو عبر الرابط المباشر ستجد نتيجته وإجاباتك هنا فوراً.</p>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -4543,7 +4543,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   {ex.title}
                                 </h5>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
-                                  {ex.courseName} â€¢ {ex.submittedAt || ex.examDate ? new Date(ex.submittedAt || ex.examDate).toLocaleDateString('ar-EG') : 'Ø­Ø¯ÙŠØ«Ø§Ù‹'}
+                                  {ex.courseName} • {ex.submittedAt || ex.examDate ? new Date(ex.submittedAt || ex.examDate).toLocaleDateString('ar-EG') : 'حديثاً'}
                                 </p>
                               </div>
                               <span className={`text-xs font-mono font-black px-2 py-0.5 rounded-lg shrink-0 ${
@@ -4558,10 +4558,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             {(ex.trainerEvaluation || ex.updatedByTrainer) && (
                               <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-700/50 text-[11px] text-amber-950 dark:text-amber-200 space-y-1">
                                 <div className="font-black flex items-center justify-between gap-2">
-                                  <span>ØªÙ‚ÙŠÙŠÙ… Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØªÙˆØ¬ÙŠÙ‡Ù‡ Ù„Ùƒ:</span>
+                                  <span>تقييم المدرب وتوجيهه لك:</span>
                                   {Number(ex.bonusMarks) > 0 && (
                                     <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-amber-800/60">
-                                      +{ex.bonusMarks} Ø¨ÙˆÙ†Øµ
+                                      +{ex.bonusMarks} بونص
                                     </span>
                                   )}
                                 </div>
@@ -4573,14 +4573,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                             <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-100 dark:border-slate-800/80">
                               <span className="font-bold text-slate-600 dark:text-slate-400">
-                                Ø§Ù„ØªÙ‚Ø¯ÙŠØ±: <span className="text-amber-600 dark:text-amber-400 font-black">{ex.rating || 'Ù†Ø§Ø¬Ø­'}</span>
+                                التقدير: <span className="text-amber-600 dark:text-amber-400 font-black">{ex.rating || 'ناجح'}</span>
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setSelectedExamReview(ex)}
                                 className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
                               >
-                                <span>Ø¹Ø±Ø¶ ÙˆØ±Ù‚Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© ÙˆØ§Ù„Ù†Ù…ÙˆØ°Ø¬ ðŸ“„</span>
+                                <span>عرض ورقة الإجابة والنموذج 📄</span>
                               </button>
                             </div>
                           </div>
@@ -4592,15 +4592,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                 <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800/80">
                   <FileText className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                  <span>Ø³Ø¬Ù„ Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª Ø§Ù„Ù…Ø³Ù„Ù…Ø© ÙˆØªØµØ­ÙŠØ­Ø§Øª Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ</span>
+                  <span>سجل الواجبات المسلمة وتصحيحات الذكاء الاصطناعي</span>
                 </h3>
 
                 {(!homeworks || homeworks.length === 0) ? (
                   <div className="p-8 text-center bg-slate-50/80 dark:bg-slate-950/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-2">
                     <BookOpen className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
-                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">Ù„Ù… ØªÙ‚Ù… Ø¨Ø±ÙØ¹ Ø£ÙŠ ÙˆØ§Ø¬Ø¨Ø§Øª Ù…Ù†Ø²Ù„ÙŠØ© Ø¨Ø¹Ø¯.</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">لم تقم برفع أي واجبات منزلية بعد.</p>
                     <p className="text-[11px] text-slate-500">
-                      ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ù„Ø¨Ø¯Ø¡ Ø¨Ø§Ù„Ø¶ØºØ· Ø¹Ù„Ù‰ "Ø¥Ø±Ø³Ø§Ù„ ÙˆØ§Ø¬Ø¨ Ø¬Ø¯ÙŠØ¯" ÙˆØªØµÙˆÙŠØ± Ø­Ù„ Ø§Ù„ØªÙ…Ø±ÙŠÙ† ÙÙˆØ±Ø§Ù‹!
+                      يمكنك البدء بالضغط على "إرسال واجب جديد" وتصوير حل التمرين فوراً!
                     </p>
                   </div>
                 ) : (
@@ -4616,32 +4616,32 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">{hw.taskTitle}</h4>
                               {hw.isSpeedWinner && (
                                 <span className="bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-black px-2 py-0.5 rounded-full border border-amber-500/30">
-                                  âš¡ ÙˆØ³Ø§Ù… Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø±Ù‚ÙŠØ©
+                                  ⚡ وسام السرعة البرقية
                                 </span>
                               )}
                             </div>
                             <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              ØªØ§Ø±ÙŠØ® Ø§Ù„ØªØ³Ù„ÙŠÙ…: {new Date(hw.submittedAt).toLocaleString('ar-EG')}
+                              تاريخ التسليم: {new Date(hw.submittedAt).toLocaleString('ar-EG')}
                             </p>
                           </div>
 
                           <div className="flex items-center gap-2">
                             {hw.stars ? (
                               <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold text-xs px-2.5 py-1 rounded-xl border border-amber-500/30 flex items-center gap-0.5">
-                                {'â­'.repeat(Math.min(5, Math.max(1, hw.stars)))}
+                                {'⭐'.repeat(Math.min(5, Math.max(1, hw.stars)))}
                               </span>
                             ) : null}
                             <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-mono font-bold text-xs px-2.5 py-1 rounded-xl border border-emerald-500/30">
                               {hw.grade} / {hw.maxGrade} ({hw.percentage}%)
                             </span>
                             <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono font-bold text-xs px-2.5 py-1 rounded-xl border border-amber-500/30">
-                              +{hw.pointsAwarded} Ù†Ù‚Ø·Ø©
+                              +{hw.pointsAwarded} نقطة
                             </span>
                           </div>
                         </div>
 
                         <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-900/60 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800">
-                          <strong className="text-amber-600 dark:text-amber-400 block mb-1">Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ø°ÙƒÙŠ:</strong>
+                          <strong className="text-amber-600 dark:text-amber-400 block mb-1">التقرير الذكي:</strong>
                           {hw.generalFeedback}
                         </p>
 
@@ -4651,10 +4651,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             <h5 className="text-[11px] font-black text-slate-800 dark:text-slate-200 flex items-center justify-between">
                               <span className="flex items-center gap-1.5">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-500" />
-                                <span>ØªÙØ§ØµÙŠÙ„ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆØ§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª ÙˆØªÙˆØ¬ÙŠÙ‡Ø§Øª Ø§Ù„Ù…Ø¹Ù„Ù…:</span>
+                                <span>تفاصيل الأسئلة والإجابات وتوجيهات المعلم:</span>
                               </span>
                               <span className="text-[10px] text-slate-500 font-bold">
-                                {hw.mistakes.filter(m => m.isCorrect).length} ØµØ­ Ù…Ù† {hw.mistakes.length} Ø£Ø³Ø¦Ù„Ø©
+                                {hw.mistakes.filter(m => m.isCorrect).length} صح من {hw.mistakes.length} أسئلة
                               </span>
                             </h5>
                             <div className="space-y-1.5 pt-1">
@@ -4672,7 +4672,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                       <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-black ${
                                         m.isCorrect ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'
                                       }`}>
-                                        {m.isCorrect ? 'âœ“' : 'âœ—'}
+                                        {m.isCorrect ? '✓' : '✗'}
                                       </span>
                                       <span className="text-slate-900 dark:text-slate-100">{m.questionSummary}</span>
                                     </span>
@@ -4681,22 +4681,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                         ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                                         : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
                                     }`}>
-                                      {m.isCorrect ? 'Ø¥ØªÙ‚Ø§Ù† ØªØ§Ù…' : 'ÙŠØ­ØªØ§Ø¬ Ù…Ø±Ø§Ø¬Ø¹Ø©'}
+                                      {m.isCorrect ? 'إتقان تام' : 'يحتاج مراجعة'}
                                     </span>
                                   </div>
                                   <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[10px]">
                                     <div className="bg-white/90 dark:bg-slate-900 p-1.5 rounded border border-slate-200/60 dark:border-slate-800">
-                                      <span className="text-slate-500 block font-bold">Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨:</span>
+                                      <span className="text-slate-500 block font-bold">إجابة الطالب:</span>
                                       <p className="text-slate-800 dark:text-slate-200">{m.studentAnswer}</p>
                                     </div>
                                     <div className="bg-white/90 dark:bg-slate-900 p-1.5 rounded border border-slate-200/60 dark:border-slate-800">
-                                      <span className="text-amber-600 dark:text-amber-400 block font-bold">Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø©:</span>
+                                      <span className="text-amber-600 dark:text-amber-400 block font-bold">الإجابة النموذجية المعتمدة:</span>
                                       <p className="text-slate-800 dark:text-slate-200">{m.correctAnswer}</p>
                                     </div>
                                   </div>
                                   {m.explanation && (
                                     <p className="text-[10px] text-slate-600 dark:text-slate-300 bg-amber-500/10 p-1.5 rounded border border-amber-500/20">
-                                      ðŸ’¡ <strong>ØªÙˆØ¬ÙŠÙ‡ Ø§Ù„Ù…Ø¹Ù„Ù…:</strong> {m.explanation}
+                                      💡 <strong>توجيه المعلم:</strong> {m.explanation}
                                     </p>
                                   )}
                                 </div>
@@ -4711,7 +4711,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-black text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
                                 <Mic className="w-4 h-4" />
-                                <span>Ù…Ù„Ø®Øµ ÙÙˆÙŠØ³ Ù…ÙØ§Ù‡ÙŠÙ…ÙŠ Ù„Ù„Ù…Ø­Ø§Ø¶Ø±Ø©</span>
+                                <span>ملخص فويس مفاهيمي للمحاضرة</span>
                               </span>
                               {hw.studentGradeLevel && (
                                 <span className="text-[10px] bg-orange-500/20 text-orange-800 dark:text-orange-200 px-2 py-0.5 rounded-md font-bold">
@@ -4724,7 +4724,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             {hw.mediaUrl && (
                               <div className="pt-1">
                                 <audio controls className="w-full h-9 rounded-lg" src={hw.mediaUrl}>
-                                  Ù…ØªØµÙØ­Ùƒ Ù„Ø§ ÙŠØ¯Ø¹Ù… ØªØ´ØºÙŠÙ„ Ø§Ù„ØµÙˆØª
+                                  متصفحك لا يدعم تشغيل الصوت
                                 </audio>
                               </div>
                             )}
@@ -4732,7 +4732,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             {/* Transcription text */}
                             {hw.voiceTranscription && (
                               <div className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-lg border border-orange-500/20 text-xs text-slate-700 dark:text-slate-300">
-                                <span className="font-bold text-orange-600 dark:text-orange-400 block mb-0.5">Ø§Ù„Ù†Øµ Ø§Ù„Ù…Ù†Ø·ÙˆÙ‚ ØµÙˆØªÙŠØ§Ù‹:</span>
+                                <span className="font-bold text-orange-600 dark:text-orange-400 block mb-0.5">النص المنطوق صوتياً:</span>
                                 <p className="italic font-serif">"{hw.voiceTranscription}"</p>
                               </div>
                             )}
@@ -4742,12 +4742,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               <div className="space-y-1">
                                 <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                                   <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>Ù…ÙØ§Ù‡ÙŠÙ… Ø¹Ù„Ù…ÙŠØ© Ø£ØªÙ‚Ù†ØªÙ‡Ø§ ÙÙŠ Ø§Ù„ÙÙˆÙŠØ³:</span>
+                                  <span>مفاهيم علمية أتقنتها في الفويس:</span>
                                 </span>
                                 <div className="flex flex-wrap gap-1.5">
                                   {hw.conceptsCovered.map((c, i) => (
                                     <span key={i} className="text-[10px] bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 px-2 py-0.5 rounded-full font-bold border border-emerald-500/30">
-                                      âœ“ {c}
+                                      ✓ {c}
                                     </span>
                                   ))}
                                 </div>
@@ -4759,7 +4759,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               <div className="space-y-1 pt-1">
                                 <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
                                   <AlertCircle className="w-3.5 h-3.5" />
-                                  <span>ØªØµØ­ÙŠØ­Ø§Øª ÙˆØªØ¯Ù‚ÙŠÙ‚Ø§Øª Ù…ÙØ§Ù‡ÙŠÙ…ÙŠØ© Ù„Ù„Ù…Ù†Ù‡Ø¬:</span>
+                                  <span>تصحيحات وتدقيقات مفاهيمية للمنهج:</span>
                                 </span>
                                 <div className="space-y-1">
                                   {hw.conceptCorrections.map((corr: any, i) => (
@@ -4769,7 +4769,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                       ) : (
                                         <>
                                           {corr?.concept && <strong className="block">{corr.concept}</strong>}
-                                          {corr?.studentSaid && <span className="block opacity-80">Ø§Ù„Ù…Ø°ÙƒÙˆØ±: {corr.studentSaid}</span>}
+                                          {corr?.studentSaid && <span className="block opacity-80">المذكور: {corr.studentSaid}</span>}
                                           {corr?.correctedExplanation && <span className="block">{corr.correctedExplanation}</span>}
                                         </>
                                       )}
@@ -4783,7 +4783,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                         {hw.trainerNotes && (
                           <p className="text-xs text-indigo-800 dark:text-indigo-300 leading-relaxed bg-indigo-50 dark:bg-indigo-950/50 p-3 rounded-xl border border-indigo-200 dark:border-indigo-800/60">
-                            <strong className="text-indigo-600 dark:text-indigo-400 block mb-1">Ù…Ù„Ø§Ø­Ø¸Ø§Øª ÙˆØ§Ø¹ØªØªÙ…Ø§Ø¯ Ø§Ù„Ù…Ø¯Ø±Ø¨:</strong>
+                            <strong className="text-indigo-600 dark:text-indigo-400 block mb-1">ملاحظات واعتتماد المدرب:</strong>
                             {hw.trainerNotes}
                           </p>
                         )}
@@ -4797,7 +4797,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                               className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-bold"
                             >
                               <ImageIcon className="w-3.5 h-3.5" />
-                              <span>Ø¹Ø±Ø¶ ØµÙˆØ±Ø© / Ù…Ù„Ù Ø§Ù„ÙˆØ§Ø¬Ø¨ Ø§Ù„Ù…Ø±ÙÙˆØ¹</span>
+                              <span>عرض صورة / ملف الواجب المرفوع</span>
                             </a>
                           </div>
                         )}
@@ -4811,10 +4811,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     <div className="flex items-center justify-between text-xs font-black text-slate-700 dark:text-slate-300">
                       <span className="flex items-center gap-1.5">
                         <Clock className="w-4 h-4 text-amber-500" />
-                        <span>Ù…Ù„Ø§Ø­Ø¸Ø§Øª Ù…Ø®ØªØµØ±Ø© Ø¹Ù† ÙˆØ§Ø¬Ø¨Ø§ØªÙƒ Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© (Ø£ÙƒØ«Ø± Ù…Ù† 7 Ø£ÙŠØ§Ù…)</span>
+                        <span>ملاحظات مختصرة عن واجباتك السابقة (أكثر من 7 أيام)</span>
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] border border-amber-500/20">
-                        {homeworkArchiveNotes.length} Ø³Ø¬Ù„
+                        {homeworkArchiveNotes.length} سجل
                       </span>
                     </div>
                     <div className="space-y-2">
@@ -4845,7 +4845,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               <div className="space-y-5">
                 <GradeStudyAndPracticeHub
                   student={student}
-                  authorName={trainer?.name || 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'}
+                  authorName={trainer?.name || 'د. محمد رمضان بخيت'}
                   onToast={showPortalToast}
                   defaultSection="summary"
                 />
@@ -4854,7 +4854,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   studentGroupId={student?.groupId}
                   studentGroupName={student?.groupName}
                   studentCourseId={student?.courseId}
-                  studentName={student?.fullName || 'Ø·Ø§Ù„Ø¨ Ù…ØªÙ…ÙŠØ²'}
+                  studentName={student?.fullName || 'طالب متميز'}
                   studentCode={student?.code || 'STU-001'}
                   onNavigateToHomework={(taskTitle) => {
                     setSelectedTaskTitle(taskTitle);
@@ -4870,19 +4870,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
                     <Trophy className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                    <span>Ø³Ø¬Ù„ Ø§Ù„Ø£ÙˆØ³Ù…Ø© ÙˆØ§Ù„Ø¬ÙˆØ§Ø¦Ø² ÙˆØ§Ù„Ø£ÙˆØ³Ù…Ø© Ø§Ù„Ø³Ø±ÙŠØ¹Ø©</span>
+                    <span>سجل الأوسمة والجوائز والأوسمة السريعة</span>
                   </h3>
                   <span className="text-xs text-amber-600 dark:text-amber-400 font-bold">
-                    Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„Ø£ÙˆØ³Ù…Ø©: {(badges || []).length}
+                    إجمالي الأوسمة: {(badges || []).length}
                   </span>
                 </div>
 
                 {(!badges || badges.length === 0) ? (
                   <div className="p-8 text-center bg-slate-50/80 dark:bg-slate-950/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-2">
                     <Award className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
-                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø£ÙˆØ³Ù…Ø© Ù…Ø³Ø¬Ù„Ø© Ø­Ø§Ù„ÙŠØ§Ù‹.</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">لا يوجد أوسمة مسجلة حالياً.</p>
                     <p className="text-[11px] text-slate-500">
-                      ÙƒÙ† Ø£Ø³Ø±Ø¹ Ø·Ø§Ù„Ø¨ ÙŠØ³Ù„Ù… Ø§Ù„ÙˆØ§Ø¬Ø¨ Ø¨Ø¹Ø¯ Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© ÙÙˆØ±Ø§Ù‹ Ù„ØªØ­ØµÙ„ Ø¹Ù„Ù‰ "ÙˆØ³Ø§Ù… Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø±Ù‚ÙŠØ©" âš¡!
+                      كن أسرع طالب يسلم الواجب بعد المحاضرة فوراً لتحصل على "وسام السرعة البرقية" ⚡!
                     </p>
                   </div>
                 ) : (
@@ -4894,43 +4894,43 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       >
                         <div className="flex items-center gap-3.5">
                           <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 flex items-center justify-center text-2xl font-black shrink-0 shadow-lg">
-                            {b.icon || 'ðŸ…'}
+                            {b.icon || '🏅'}
                           </div>
 
                           <div className="space-y-1">
                             <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">{b.badgeTitle || (b as any).title}</h4>
                             <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                              {(b as any).description || (b as any).category || 'ØªÙƒØ±ÙŠÙ… ÙˆØªÙ…ÙŠØ²'} â€¢ <strong className="text-amber-600 dark:text-amber-400 font-mono">+{b.points || 30} Ù†Ù‚Ø·Ø©</strong>
+                              {(b as any).description || (b as any).category || 'تكريم وتميز'} • <strong className="text-amber-600 dark:text-amber-400 font-mono">+{b.points || 30} نقطة</strong>
                             </p>
                             <span className="text-[9px] text-slate-500 block">
-                              ØªØ§Ø±ÙŠØ® Ø§Ù„Ù…Ù†Ø­: {(b as any).date || (b.awardedAt ? new Date(b.awardedAt).toLocaleDateString('ar-EG') : 'Ø§Ù„ÙŠÙˆÙ…')}
+                              تاريخ المنح: {(b as any).date || (b.awardedAt ? new Date(b.awardedAt).toLocaleDateString('ar-EG') : 'اليوم')}
                             </span>
                           </div>
                         </div>
 
                         {/* Social Share for Badge */}
                         <div className="flex flex-col gap-1 items-center border-r border-slate-200 dark:border-slate-800 pr-3 shrink-0">
-                          <span className="text-[8px] text-slate-500 font-bold">Ù…Ø´Ø§Ø±ÙƒØ©:</span>
+                          <span className="text-[8px] text-slate-500 font-bold">مشاركة:</span>
                           <div className="flex gap-1.5">
                             <button
                               type="button"
                               onClick={() => {
-                                const text = `Ø§Ù„Ø­Ù…Ø¯ Ù„Ù„Ù‡! Ø­ØµÙ„Øª Ø¹Ù„Ù‰ "${b.badgeTitle}" ØªÙ…ÙŠØ²Ø§Ù‹ ÙˆØ³Ø±Ø¹Ø©Ù‹ ÙÙŠ Ø¯ÙˆØ±Ø© Ø§Ù„Ø¨Ø±Ù…Ø¬Ø© ÙˆØ§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Ù…Ù† Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª! âš¡ðŸ†`;
+                                const text = `الحمد لله! حصلت على "${b.badgeTitle}" تميزاً وسرعةً في دورة البرمجة والذكاء الاصطناعي من مركز النجاح للتدريب والاستشارات! ⚡🏆`;
                                 window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
                               }}
                               className="text-emerald-500 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
-                              title="Ù…Ø´Ø§Ø±ÙƒØ© Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨"
+                              title="مشاركة عبر واتساب"
                             >
                               <MessageSquare className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => {
-                                const text = `Ø§Ù„Ø­Ù…Ø¯ Ù„Ù„Ù‡! Ø­ØµÙ„Øª Ø¹Ù„Ù‰ "${b.badgeTitle}" ØªÙ…ÙŠØ²Ø§Ù‹ ÙˆØ³Ø±Ø¹Ø©Ù‹ ÙÙŠ Ø¯ÙˆØ±Ø© Ø§Ù„Ø¨Ø±Ù…Ø¬Ø© ÙˆØ§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Ù…Ù† Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª! âš¡ðŸ†`;
+                                const text = `الحمد لله! حصلت على "${b.badgeTitle}" تميزاً وسرعةً في دورة البرمجة والذكاء الاصطناعي من مركز النجاح للتدريب والاستشارات! ⚡🏆`;
                                 window.open(`https://www.facebook.com/sharer/sharer.php?quote=${encodeURIComponent(text)}&u=${encodeURIComponent(window.location.origin)}`, '_blank');
                               }}
                               className="text-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                              title="Ù…Ø´Ø§Ø±ÙƒØ© Ø¹Ù„Ù‰ ÙÙŠØ³Ø¨ÙˆÙƒ"
+                              title="مشاركة على فيسبوك"
                             >
                               <Facebook className="w-4 h-4" />
                             </button>
@@ -4949,7 +4949,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
                     <Calendar className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                    <span>Ø¬Ø¯ÙˆÙ„ Ø§Ù„Ù…ÙˆØ§Ø¹ÙŠØ¯ ÙˆÙ‚Ø§Ø¹Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ù‚Ø±Ø±Ø© Ù„Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©</span>
+                    <span>جدول المواعيد وقاعة المعمل المقررة للمجموعة</span>
                   </h3>
                 </div>
 
@@ -4958,15 +4958,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <NextLectureWidget groupDetails={student.groupDetails} variant="banner" />
                 ) : isSuspended ? (
                   <div className="p-5 rounded-2xl bg-rose-50 dark:bg-rose-950/20 border border-rose-300 dark:border-rose-800 text-center space-y-1">
-                    <p className="font-black text-xs text-rose-800 dark:text-rose-300">ðŸ›‘ Ø­Ø³Ø§Ø¨ Ø§Ù„Ø·Ø§Ù„Ø¨ Ù…ØªÙˆÙ‚Ù / Ù…Ù†Ø³Ø­Ø¨ Ø­Ø§Ù„ÙŠØ§Ù‹</p>
-                    <p className="text-[11px] text-rose-700 dark:text-rose-400">Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ù…ÙˆØ§Ø¹ÙŠØ¯ Ù…Ø­Ø§Ø¶Ø±Ø§Øª Ù†Ø´Ø·Ø© Ù…Ø³Ø¬Ù„Ø© Ø·ÙˆØ§Ù„ ÙØªØ±Ø© Ø§Ù„ØªÙˆÙ‚Ù.</p>
+                    <p className="font-black text-xs text-rose-800 dark:text-rose-300">🛑 حساب الطالب متوقف / منسحب حالياً</p>
+                    <p className="text-[11px] text-rose-700 dark:text-rose-400">لا يوجد مواعيد محاضرات نشطة مسجلة طوال فترة التوقف.</p>
                   </div>
                 ) : null}
 
                 {(!labSchedules || labSchedules.length === 0) ? (
                   <div className="p-8 text-center bg-slate-50/80 dark:bg-slate-950/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-2">
                     <Clock className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
-                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">Ù…ÙˆØ§Ø¹ÙŠØ¯ Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…Ø³Ø¬Ù„Ø© ÙˆÙÙ‚ Ø¬Ø¯ÙˆÙ„ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ.</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">مواعيد المعمل مسجلة وفق جدول المجموعة الرئيسي.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -4977,10 +4977,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">{s.roomName}</span>
                         </div>
                         <p className="text-xs text-slate-800 dark:text-slate-200">
-                          Ø§Ù„ÙˆÙ‚Øª: <span className="font-mono text-amber-600 dark:text-amber-300 font-bold">{s.timeDisplay || `${s.startTime} - ${s.endTime}`}</span>
+                          الوقت: <span className="font-mono text-amber-600 dark:text-amber-300 font-bold">{s.timeDisplay || `${s.startTime} - ${s.endTime}`}</span>
                         </p>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                          Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©: {s.groupName} ({s.courseName})
+                          المجموعة: {s.groupName} ({s.courseName})
                         </p>
                       </div>
                     ))}
@@ -5000,8 +5000,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         EN
                       </div>
                       <div>
-                        <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ Ù„Ù„Ø´Ù‡Ø§Ø¯Ø§Øª</h4>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">ÙŠÙ…ÙƒÙ†Ùƒ ØªØ¹Ø¯ÙŠÙ„ ÙˆØªØ±ØªÙŠØ¨ Ø­Ø±ÙˆÙ Ø§Ø³Ù…Ùƒ Ø¨Ø§Ù„Ù„ØºØ© Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠØ© Ù„Ù„Ø´Ù‡Ø§Ø¯Ø© (ÙŠØ¨Ù‚Ù‰ Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¹Ø±Ø¨ÙŠ ÙˆØ§Ù„ÙƒÙˆØ¯ Ø«Ø§Ø¨ØªÙŠÙ† Ø¯ÙˆÙ† ØªØºÙŠÙŠØ±)</p>
+                        <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">تعديل الاسم الإنجليزي للشهادات</h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">يمكنك تعديل وترتيب حروف اسمك باللغة الإنجليزية للشهادة (يبقى الاسم العربي والكود ثابتين دون تغيير)</p>
                       </div>
                     </div>
                   </div>
@@ -5009,23 +5009,23 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {/* Locked Arabic Name */}
                     <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¹Ø±Ø¨ÙŠ (Ø«Ø§Ø¨Øª ÙˆÙ…Ø­Ù…ÙŠ)</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">الاسم العربي (ثابت ومحمي)</span>
                       <strong className="text-xs font-black text-slate-900 dark:text-slate-100 truncate block">
-                        {student?.fullName || 'â€”'}
+                        {student?.fullName || '—'}
                       </strong>
                     </div>
 
                     {/* Locked Student Code */}
                     <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1">
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ (Ø«Ø§Ø¨Øª ÙˆÙ…Ø­Ù…ÙŠ)</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">كود الطالب (ثابت ومحمي)</span>
                       <strong className="text-xs font-mono font-black text-blue-600 dark:text-blue-400 block">
-                        {student?.code || 'â€”'}
+                        {student?.code || '—'}
                       </strong>
                     </div>
 
                     {/* Editable English Name Input */}
                     <div className="p-3 rounded-2xl bg-white dark:bg-slate-800 border-2 border-blue-400/60 space-y-1 flex flex-col justify-between">
-                      <span className="text-[10px] text-blue-600 dark:text-blue-300 font-black block">Ø§Ù„Ø§Ø³Ù… Ø¨Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠØ© (Ù‚Ø§Ø¨Ù„ Ù„Ù„ØªØ¹Ø¯ÙŠÙ„ ÙˆØ§Ù„ØªÙ‡Ø¬Ø¦Ø©)</span>
+                      <span className="text-[10px] text-blue-600 dark:text-blue-300 font-black block">الاسم بالإنجليزية (قابل للتعديل والتهجئة)</span>
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
@@ -5041,7 +5041,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           onClick={handleSaveEnglishName}
                           className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs shrink-0 shadow-md cursor-pointer disabled:opacity-50"
                         >
-                          {isSavingEnglishName ? 'Ø¬Ø§Ø± Ø§Ù„Ø­ÙØ¸...' : 'Ø­ÙØ¸'}
+                          {isSavingEnglishName ? 'جار الحفظ...' : 'حفظ'}
                         </button>
                       </div>
                     </div>
@@ -5053,19 +5053,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
                       <Award className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                      <span>Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø© Ø§Ù„ØµØ§Ø¯Ø±Ø© Ø¨Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨</span>
+                      <span>الشهادات التدريبية المعتمدة الصادرة باسم الطالب</span>
                     </h3>
                     <span className="text-xs text-amber-600 dark:text-amber-400 font-bold">
-                      Ø¹Ø¯Ø¯ Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª: {certificates.length}
+                      عدد الشهادات: {certificates.length}
                     </span>
                   </div>
 
                   {(!certificates || certificates.length === 0) ? (
                     <div className="p-8 text-center bg-slate-50/80 dark:bg-slate-950/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-2">
                       <Award className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
-                      <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">Ù„Ù… ÙŠØªÙ… Ø¥ØµØ¯Ø§Ø± Ø´Ù‡Ø§Ø¯Ø§Øª Ù…Ø¹ØªÙ…Ø¯Ø© Ù„Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø¨Ø¹Ø¯.</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">لم يتم إصدار شهادات معتمدة لهذا الطالب بعد.</p>
                       <p className="text-[11px] text-slate-500">
-                        Ø³ÙŠØªÙ… Ø¸Ù‡ÙˆØ± Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© Ù‡Ù†Ø§ ÙÙˆØ± ØªÙ… Ø§Ø¹ØªÙ…Ø§Ø¯Ù‡Ø§ ÙˆØ¥ØµØ¯Ø§Ø±Ù‡Ø§ Ù…Ù† Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ².
+                        سيتم ظهور الشهادة هنا فور تم اعتمادها وإصدارها من إدارة المركز.
                       </p>
                     </div>
                   ) : (
@@ -5086,21 +5086,21 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-amber-500/20 pb-4">
                               <div className="flex items-center gap-3">
                                 <div className="w-14 h-14 rounded-2xl bg-white p-1 border border-amber-500/40 shadow-md flex items-center justify-center shrink-0">
-                                  <img src="/icon-512.png" alt="Ø§Ù„Ù†Ø¬Ø§Ø­" className="w-full h-full object-contain rounded-full" />
+                                  <img src="/icon-512.png" alt="النجاح" className="w-full h-full object-contain rounded-full" />
                                 </div>
                                 <div>
                                   <span className="bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full border border-amber-500/30 mb-1 inline-block">
-                                    {cert.title || (cert.type === 'appreciation' || String(cert.grade || '').includes('ÙˆØ³Ø§Ù…') ? 'Ø´Ù‡Ø§Ø¯Ø© ØªÙ‚Ø¯ÙŠØ± ÙˆÙˆØ³Ø§Ù… ØªÙ…ÙŠØ² ðŸŽ–ï¸' : 'Ø´Ù‡Ø§Ø¯Ø© ØªØ¯Ø±ÙŠØ¨ÙŠØ© Ù…Ø¹ØªÙ…Ø¯Ø© ðŸ“œ')}
+                                    {cert.title || (cert.type === 'appreciation' || String(cert.grade || '').includes('وسام') ? 'شهادة تقدير ووسام تميز 🎖️' : 'شهادة تدريبية معتمدة 📜')}
                                   </span>
                                   <h4 className="text-base font-black text-slate-900 dark:text-slate-100">{cert.courseName}</h4>
-                                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">Ø±Ù‚Ù… Ø§Ù„Ø´Ù‡Ø§Ø¯Ø©: {cert.certificateNumber}</p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">رقم الشهادة: {cert.certificateNumber}</p>
                                 </div>
                               </div>
 
                               {/* Theme Selector Dropdown */}
                               <div className="flex items-center gap-3">
                                 <div className="flex flex-col gap-1">
-                                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">Ø§Ø®ØªØ± Ø´ÙƒÙ„ ÙˆØ«ÙŠÙ… Ø§Ù„Ø´Ù‡Ø§Ø¯Ø©:</span>
+                                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">اختر شكل وثيم الشهادة:</span>
                                   <select
                                     value={currentTheme}
                                     onChange={e => setCertThemes(prev => ({ ...prev, [cert.id]: e.target.value as CertificateThemeId }))}
@@ -5114,64 +5114,64 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   </select>
                                 </div>
                                 <div className="text-center hidden sm:block">
-                                  <img src="/stamp.svg" alt="Ø®ØªÙ… Ø§Ù„Ù†Ø¬Ø§Ø­" className="w-14 h-14 object-contain opacity-90 transform -rotate-6" />
+                                  <img src="/stamp.svg" alt="ختم النجاح" className="w-14 h-14 object-contain opacity-90 transform -rotate-6" />
                                 </div>
                               </div>
                             </div>
 
                             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-900/80 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 text-center text-xs">
                               <div>
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Ø§Ø³Ù… Ø§Ù„Ø·Ø§Ù„Ø¨ (Ø§Ù„Ù…Ø¹ØªÙ…Ø¯)</span>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">اسم الطالب (المعتمد)</span>
                                 <strong className="text-amber-700 dark:text-amber-300">{displayedName}</strong>
                               </div>
                               <div>
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Ø§Ù„ØªÙ‚Ø¯ÙŠØ± Ø§Ù„Ø¹Ø§Ù…</span>
-                                <strong className="text-emerald-600 dark:text-emerald-400">{cert.grade || 'Ù…Ù…ØªØ§Ø²'}</strong>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">التقدير العام</span>
+                                <strong className="text-emerald-600 dark:text-emerald-400">{cert.grade || 'ممتاز'}</strong>
                               </div>
                               <div>
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">ØªØ§Ø±ÙŠØ® Ø§Ù„Ø¥ØµØ¯Ø§Ø±</span>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">تاريخ الإصدار</span>
                                 <strong className="text-slate-800 dark:text-slate-200 font-mono">{cert.issueDate}</strong>
                               </div>
                               <div>
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø­Ø§Ø¶Ø±</span>
-                                <strong className="text-slate-800 dark:text-slate-200">{cert.trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯'}</strong>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">المدرب المحاضر</span>
+                                <strong className="text-slate-800 dark:text-slate-200">{cert.trainerName || 'المدرب المعتمد'}</strong>
                               </div>
                             </div>
 
                             {/* Actions */}
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                               <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold ml-1">Ù…Ø´Ø§Ø±ÙƒØ©:</span>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold ml-1">مشاركة:</span>
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const text = `Ø§Ù„Ø­Ù…Ø¯ Ù„Ù„Ù‡ Ø­Ù…Ø¯Ø§Ù‹ ÙƒØ«ÙŠØ±Ø§Ù‹! Ø­ØµÙ„Øª Ø¹Ù„Ù‰ Ø´Ù‡Ø§Ø¯Ø© Ù…Ø¹ØªÙ…Ø¯Ø© ÙˆØ±Ø³Ù…ÙŠØ© ÙÙŠ Ø¯ÙˆØ±Ø© "${cert.courseName}" Ù…Ù† Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª! ðŸŽ“ðŸ†`;
+                                    const text = `الحمد لله حمداً كثيراً! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
                                     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
                                   }}
                                   className="text-emerald-500 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
-                                  title="Ù…Ø´Ø§Ø±ÙƒØ© Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨"
+                                  title="مشاركة عبر واتساب"
                                 >
                                   <MessageSquare className="w-4 h-4" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const text = `Ø§Ù„Ø­Ù…Ø¯ Ù„Ù„Ù‡ Ø­Ù…Ø¯Ø§Ù‹ ÙƒØ«ÙŠØ±Ø§Ù‹! Ø­ØµÙ„Øª Ø¹Ù„Ù‰ Ø´Ù‡Ø§Ø¯Ø© Ù…Ø¹ØªÙ…Ø¯Ø© ÙˆØ±Ø³Ù…ÙŠØ© ÙÙŠ Ø¯ÙˆØ±Ø© "${cert.courseName}" Ù…Ù† Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª! ðŸŽ“ðŸ†`;
+                                    const text = `الحمد لله حمداً كثيراً! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
                                     window.open(`https://www.facebook.com/sharer/sharer.php?quote=${encodeURIComponent(text)}&u=${encodeURIComponent(window.location.origin)}`, '_blank');
                                   }}
                                   className="text-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                                  title="Ù…Ø´Ø§Ø±ÙƒØ© Ø¹Ù„Ù‰ ÙÙŠØ³Ø¨ÙˆÙƒ"
+                                  title="مشاركة على فيسبوك"
                                 >
                                   <Facebook className="w-4 h-4" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const text = `Ø§Ù„Ø­Ù…Ø¯ Ù„Ù„Ù‡! Ø­ØµÙ„Øª Ø¹Ù„Ù‰ Ø´Ù‡Ø§Ø¯Ø© Ù…Ø¹ØªÙ…Ø¯Ø© ÙˆØ±Ø³Ù…ÙŠØ© ÙÙŠ Ø¯ÙˆØ±Ø© "${cert.courseName}" Ù…Ù† Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª! ðŸŽ“ðŸ†`;
+                                    const text = `الحمد لله! حصلت على شهادة معتمدة ورسمية في دورة "${cert.courseName}" من مركز النجاح للتدريب والاستشارات! 🎓🏆`;
                                     window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`, '_blank');
                                   }}
                                   className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300 transition-colors"
-                                  title="Ù…Ø´Ø§Ø±ÙƒØ© Ø¹Ù„Ù‰ ØªÙˆÙŠØªØ±"
+                                  title="مشاركة على تويتر"
                                 >
                                   <Twitter className="w-4 h-4" />
                                 </button>
@@ -5188,7 +5188,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   className="px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
                                 >
                                   <Sparkles className="w-4 h-4" />
-                                  <span>Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ø´Ù‡Ø§Ø¯Ø©</span>
+                                  <span>معاينة الشهادة</span>
                                 </button>
 
                                 <button
@@ -5197,17 +5197,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   className="px-3.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
                                 >
                                   <Printer className="w-4 h-4" />
-                                  <span>Ø·Ø¨Ø§Ø¹Ø© Ø¨Ø§Ù„Ø¹Ø±Ø¨ÙŠØ© (PDF)</span>
+                                  <span>طباعة بالعربية (PDF)</span>
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => handlePrintCert(cert, currentTheme, true)}
                                   className="px-3.5 py-2 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
-                                  title="Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© Ø¨Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ Ø§Ù„Ù…Ø­ÙÙˆØ¸"
+                                  title="طباعة الشهادة بالاسم الإنجليزي المحفوظ"
                                 >
                                   <Globe className="w-4 h-4" />
-                                  <span>Ø·Ø¨Ø§Ø¹Ø© Ø¨Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠØ©</span>
+                                  <span>طباعة بالإنجليزية</span>
                                 </button>
 
                                 <button
@@ -5216,7 +5216,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                   className="px-4 py-2 rounded-2xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 transition-all border border-slate-200 dark:border-slate-700 shadow-xs cursor-pointer"
                                 >
                                   <Download className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                                  <span>ØªØ­Ù…ÙŠÙ„ (PNG)</span>
+                                  <span>تحميل (PNG)</span>
                                 </button>
                               </div>
                             </div>
@@ -5234,10 +5234,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black">
-                            ðŸ“œ
+                            📜
                           </div>
                           <div>
-                            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ø´Ù‡Ø§Ø¯Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©</h3>
+                            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">معاينة الشهادة التدريبية</h3>
                             <p className="text-[11px] text-slate-500">{previewModalCert.courseName}</p>
                           </div>
                         </div>
@@ -5255,7 +5255,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       {/* Modal Toolbar: Theme & Language Switcher */}
                       <div className="p-3 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-slate-600 dark:text-slate-400">Ø§Ù„Ø«ÙŠÙ… Ø§Ù„ÙÙ†ÙŠ:</span>
+                          <span className="font-bold text-slate-600 dark:text-slate-400">الثيم الفني:</span>
                           <select
                             value={previewTheme}
                             onChange={e => setPreviewTheme(e.target.value as CertificateThemeId)}
@@ -5275,7 +5275,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                 : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                             }`}
                           >
-                            {previewIsEnglish ? 'ðŸŒ Ø§Ù„Ù„ØºØ©: English' : 'ðŸŒ Ø§Ù„Ù„ØºØ©: Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©'}
+                            {previewIsEnglish ? '🌐 اللغة: English' : '🌐 اللغة: العربية'}
                           </button>
                         </div>
 
@@ -5286,7 +5286,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl flex items-center gap-1.5 shadow-md cursor-pointer"
                           >
                             <Printer className="w-4 h-4" />
-                            <span>Ø·Ø¨Ø§Ø¹Ø© / Ø­ÙØ¸ PDF</span>
+                            <span>طباعة / حفظ PDF</span>
                           </button>
                         </div>
                       </div>
@@ -5318,7 +5318,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               <div className="bg-white/80 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 md:p-6 space-y-6 shadow-xl backdrop-blur-xl">
                 <div className="flex items-center gap-2 pb-3 border-b border-slate-200/80 dark:border-slate-800">
                   <Settings className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                  <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ù…Ù„Ù Ø§Ù„Ø´Ø®ØµÙŠ ÙˆØ­Ù…Ø§ÙŠØ© Ø§Ù„Ø­Ø³Ø§Ø¨</h3>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">إعدادات الملف الشخصي وحماية الحساب</h3>
                 </div>
 
                 <form onSubmit={handleUpdateProfile} className="space-y-6">
@@ -5326,22 +5326,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="space-y-3 p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800/80">
                     <h4 className="text-xs font-black text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                       <Lock className="w-4 h-4 text-amber-500" />
-                      <span>ØªØ£Ù…ÙŠÙ† Ø§Ù„Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ© ÙˆØ­Ù…Ø§ÙŠØ© Ø­Ø³Ø§Ø¨ Ø§Ù„Ø·Ø§Ù„Ø¨</span>
+                      <span>تأمين البوابة الإلكترونية وحماية حساب الطالب</span>
                     </h4>
                     <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ù…Ø­Ù…ÙŠØ© Ø¯Ø§Ø¦Ù…Ø§Ù‹ Ø¨Ø§Ù„ØªØ­Ù‚Ù‚ Ø§Ù„Ø«Ù†Ø§Ø¦ÙŠ. ÙŠÙ…ÙƒÙ†Ùƒ Ù‡Ù†Ø§ ØªØºÙŠÙŠØ± ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø®Ø§ØµØ© Ø¨Ùƒ (ÙŠØªÙ… ØªØ´ÙÙŠØ±Ù‡Ø§ ÙÙˆØ±Ø§Ù‹ ÙˆØ¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± Ø£Ù…Ø§Ù† ØªÙ„Ù‚Ø§Ø¦ÙŠ Ù„ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± ÙˆØ§Ù„Ø¥Ø¯Ø§Ø±Ø©).
+                      بوابة الطالب محمية دائماً بالتحقق الثنائي. يمكنك هنا تغيير كلمة المرور الخاصة بك (يتم تشفيرها فوراً وإرسال إشعار أمان تلقائي لولي الأمر والإدارة).
                     </p>
 
                     {student?.hasPassword && (
                       <div>
                         <label className="block text-[11px] text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                          ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ©:
+                          كلمة المرور الحالية:
                         </label>
                         <input
                           type="password"
                           value={currentPasswordForm}
                           onChange={(e) => setCurrentPasswordForm(e.target.value)}
-                          placeholder="Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ù‚Ø¨Ù„ ØªØºÙŠÙŠØ±Ù‡Ø§..."
+                          placeholder="أدخل كلمة المرور الحالية قبل تغييرها..."
                           className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-transparent shadow-xs"
                         />
                       </div>
@@ -5349,13 +5349,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                     <div>
                       <label className="block text-[11px] text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                        ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© (Ø§ØªØ±ÙƒÙ‡Ø§ ÙØ§Ø±ØºØ© Ø¥Ø°Ø§ ÙƒÙ†Øª ØªØ­Ø¯Ø« Ø±ÙˆØ§Ø¨Ø· Ø§Ù„ØªÙˆØ§ØµÙ„ ÙÙ‚Ø·):
+                        كلمة المرور الجديدة (اتركها فارغة إذا كنت تحدث روابط التواصل فقط):
                       </label>
                       <input
                         type="password"
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
-                        placeholder="Ø§ÙƒØªØ¨ ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ù‚ÙˆÙŠØ© (4 Ø£Ø­Ø±Ù Ø£Ùˆ Ø£Ø±Ù‚Ø§Ù… Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„)"
+                        placeholder="اكتب كلمة مرور قوية (4 أحرف أو أرقام على الأقل)"
                         className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-transparent shadow-xs"
                       />
                     </div>
@@ -5363,13 +5363,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     {portalPasswordForm.trim().length > 0 && (
                       <div>
                         <label className="block text-[11px] text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                          ØªØ£ÙƒÙŠØ¯ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©:
+                          تأكيد كلمة المرور الجديدة:
                         </label>
                         <input
                           type="password"
                           value={confirmPasswordForm}
                           onChange={(e) => setConfirmPasswordForm(e.target.value)}
-                          placeholder="Ø£Ø¹Ø¯ ÙƒØªØ§Ø¨Ø© ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© Ù„Ù„ØªØ£ÙƒÙŠØ¯"
+                          placeholder="أعد كتابة كلمة المرور الجديدة للتأكيد"
                           className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-transparent shadow-xs"
                         />
                       </div>
@@ -5380,17 +5380,17 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   <div className="space-y-4 p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800/80">
                     <h4 className="text-xs font-black text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                       <Globe className="w-4 h-4 text-amber-500" />
-                      <span>Ø±Ø¨Ø· Ø­Ø³Ø§Ø¨Ø§ØªÙƒ Ø¹Ù„Ù‰ Ù…Ù†ØµØ§Øª Ø§Ù„ØªÙˆØ§ØµÙ„ Ø§Ù„Ø§Ø¬ØªÙ…Ø§Ø¹ÙŠ Ù„Ø¹Ø±Ø¶Ù‡Ø§ Ù„Ø²Ù…Ù„Ø§Ø¦Ùƒ</span>
+                      <span>ربط حساباتك على منصات التواصل الاجتماعي لعرضها لزملائك</span>
                     </h4>
                     <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                      ØªØ³Ø§Ø¹Ø¯Ùƒ Ù‡Ø°Ù‡ Ø§Ù„Ø±ÙˆØ§Ø¨Ø· Ø¹Ù„Ù‰ Ù…Ø´Ø§Ø±ÙƒØ© Ø¥Ù†Ø¬Ø§Ø²Ø§ØªÙƒ ÙˆØªÙˆØ§ØµÙ„ Ø²Ù…Ù„Ø§Ø¦Ùƒ ÙÙŠ Ø§Ù„Ù…Ø±ÙƒØ² Ù…Ø¹Ùƒ Ù…Ø¨Ø§Ø´Ø±Ø© Ù…Ù† Ø¬Ø¯Ø§Ø± Ø§Ù„ØªÙ…ÙŠØ² ÙˆØ§Ù„Ù…Ù†Ø´ÙˆØ±Ø§Øª.
+                      تساعدك هذه الروابط على مشاركة إنجازاتك وتواصل زملائك في المركز معك مباشرة من جدار التميز والمنشورات.
                     </p>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
                         <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold flex items-center gap-1.5 mb-1">
                           <Facebook className="w-3.5 h-3.5 text-blue-500" />
-                          <span>Ø±Ø§Ø¨Ø· Ø­Ø³Ø§Ø¨ ÙÙŠØ³Ø¨ÙˆÙƒ (Facebook URL):</span>
+                          <span>رابط حساب فيسبوك (Facebook URL):</span>
                         </label>
                         <input
                           type="url"
@@ -5405,7 +5405,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div>
                         <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold flex items-center gap-1.5 mb-1">
                           <Linkedin className="w-3.5 h-3.5 text-blue-500" />
-                          <span>Ø±Ø§Ø¨Ø· Ø­Ø³Ø§Ø¨ Ù„ÙŠÙ†ÙƒØ¯ Ø¥Ù† (LinkedIn URL):</span>
+                          <span>رابط حساب لينكد إن (LinkedIn URL):</span>
                         </label>
                         <input
                           type="url"
@@ -5420,7 +5420,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div>
                         <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold flex items-center gap-1.5 mb-1">
                           <Twitter className="w-3.5 h-3.5 text-sky-500" />
-                          <span>Ø±Ø§Ø¨Ø· Ø­Ø³Ø§Ø¨ ØªÙˆÙŠØªØ± / Ø¥ÙƒØ³ (Twitter URL):</span>
+                          <span>رابط حساب تويتر / إكس (Twitter URL):</span>
                         </label>
                         <input
                           type="url"
@@ -5435,7 +5435,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div>
                         <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold flex items-center gap-1.5 mb-1">
                           <Instagram className="w-3.5 h-3.5 text-pink-500" />
-                          <span>Ø±Ø§Ø¨Ø· Ø­Ø³Ø§Ø¨ Ø§Ù†Ø³ØªØ¬Ø±Ø§Ù… (Instagram URL):</span>
+                          <span>رابط حساب انستجرام (Instagram URL):</span>
                         </label>
                         <input
                           type="url"
@@ -5450,7 +5450,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div>
                         <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold flex items-center gap-1.5 mb-1">
                           <Github className="w-3.5 h-3.5 text-purple-500" />
-                          <span>Ø±Ø§Ø¨Ø· Ø­Ø³Ø§Ø¨ Ø¬ÙŠØªÙ‡Ø§Ø¨ (GitHub URL):</span>
+                          <span>رابط حساب جيتهاب (GitHub URL):</span>
                         </label>
                         <input
                           type="url"
@@ -5465,7 +5465,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div>
                         <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold flex items-center gap-1.5 mb-1">
                           <Youtube className="w-3.5 h-3.5 text-red-500" />
-                          <span>Ø±Ø§Ø¨Ø· Ù‚Ù†Ø§Ø© ÙŠÙˆØªÙŠÙˆØ¨ (YouTube URL):</span>
+                          <span>رابط قناة يوتيوب (YouTube URL):</span>
                         </label>
                         <input
                           type="url"
@@ -5489,12 +5489,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       {saveProfileLoading ? (
                         <>
                           <RefreshCw className="w-4 h-4 animate-spin text-slate-950" />
-                          <span>Ø¬Ø§Ø±ÙŠ Ø­ÙØ¸ Ø§Ù„ØªØºÙŠÙŠØ±Ø§Øª...</span>
+                          <span>جاري حفظ التغييرات...</span>
                         </>
                       ) : (
                         <>
                           <Check className="w-4 h-4" />
-                          <span>Ø­ÙØ¸ ÙˆØ¥ØºÙ„Ø§Ù‚ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª</span>
+                          <span>حفظ وإغلاق التعديلات</span>
                         </>
                       )}
                     </button>
@@ -5522,14 +5522,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             <div className="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-500 dark:text-amber-400 flex items-center justify-center text-xl shrink-0">
-                ðŸ’¬
+                💬
               </div>
               <div>
                 <span className="bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-500/30">
-                  Ø±Ø³Ø§Ù„Ø© Ø¬Ø¯ÙŠØ¯Ø© Ù…Ù† Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø±ÙƒØ²
+                  رسالة جديدة من إدارة المركز
                 </span>
-                <h3 className="text-base font-black text-slate-900 dark:text-slate-100">{activeMessageModal.title || 'ØªÙ†Ø¨ÙŠÙ‡ Ù‡Ù€Ø§Ù…'}</h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">{activeMessageModal.senderName || 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª'}</p>
+                <h3 className="text-base font-black text-slate-900 dark:text-slate-100">{activeMessageModal.title || 'تنبيه هـام'}</h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{activeMessageModal.senderName || 'النجاح للتدريب والاستشارات'}</p>
               </div>
             </div>
 
@@ -5539,13 +5539,13 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             <div className="flex items-center gap-3">
               <a
-                href={`https://wa.me/201001500686?text=${encodeURIComponent(`Ù…Ø±Ø­Ø¨Ø§Ù‹ Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§ØªØŒ Ø§Ø³ØªÙ„Ù…Øª Ø±Ø³Ø§Ù„ØªÙƒÙ…: "${activeMessageModal.title}"`)}`}
+                href={`https://wa.me/201001500686?text=${encodeURIComponent(`مرحباً إدارة النجاح للتدريب والاستشارات، استلمت رسالتكم: "${activeMessageModal.title}"`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex-1 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg"
               >
                 <Send className="w-4 h-4" />
-                <span>Ø§Ù„Ø±Ø¯ Ø¹Ø¨Ø± Ø§Ù„ÙˆØ§ØªØ³Ø§Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± ðŸ’¬</span>
+                <span>الرد عبر الواتساب المباشر 💬</span>
               </a>
 
               <button
@@ -5553,7 +5553,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 onClick={() => setActiveMessageModal(null)}
                 className="px-5 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs transition-colors"
               >
-                ØªÙ…Øª Ø§Ù„Ù‚Ø±Ø§Ø¡Ø©
+                تمت القراءة
               </button>
             </div>
           </div>
@@ -5565,7 +5565,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         isOpen={isPhotoStudioOpen}
         onClose={() => setIsPhotoStudioOpen(false)}
         initialImage={student?.photoUrl}
-        studentName={student?.fullName || 'Ø§Ù„Ø·Ø§Ù„Ø¨'}
+        studentName={student?.fullName || 'الطالب'}
         onSavePhoto={async (finalPhoto) => {
           if (!student) return;
           let optimizedPhoto = finalPhoto;
@@ -5649,7 +5649,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
       {/* Footer */}
       <footer className="bg-white/90 dark:bg-slate-900/90 border-t border-slate-200/90 dark:border-slate-800 p-4 text-center text-xs font-bold text-slate-700 dark:text-slate-300 backdrop-blur-md">
-        Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª - Ù†Ø¸Ø§Ù… Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø© ÙˆØªØµØ­ÙŠØ­ Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª Ø§Ù„Ø°ÙƒÙŠ Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ Â© {new Date().getFullYear()}
+        النجاح للتدريب والاستشارات - نظام المتابعة وتصحيح الواجبات الذكي بالذكاء الاصطناعي © {new Date().getFullYear()}
       </footer>
 
       {/* Notifications Panel (Local-First Real Student Notifications) */}
@@ -5659,7 +5659,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <div className="bg-slate-50 dark:bg-slate-900 p-4 flex items-center justify-between text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <Bell className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                <h3 className="font-bold">Ø§Ù„Ø¥Ø´Ø¹Ø§Ø±Ø§Øª ({studentNotifications.length})</h3>
+                <h3 className="font-bold">الإشعارات ({studentNotifications.length})</h3>
               </div>
               <div className="flex items-center gap-1">
                 <button
@@ -5677,9 +5677,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       .finally(() => setIsLoadingStudentNotifs(false));
                   }}
                   className="text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-300 p-1 rounded-lg text-xs font-bold cursor-pointer"
-                  title="ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¥Ø´Ø¹Ø§Ø±Ø§Øª"
+                  title="تحديث الإشعارات"
                 >
-                  â†»
+                  ↻
                 </button>
                 <button onClick={() => setIsNotificationsOpen(false)} className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white p-1 rounded-lg cursor-pointer">
                   <X className="w-5 h-5" />
@@ -5688,10 +5688,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             </div>
             <div className="p-4 max-h-[420px] overflow-y-auto space-y-2.5 bg-slate-50 dark:bg-slate-950/60">
               {isLoadingStudentNotifs ? (
-                <div className="text-center py-8 text-xs font-bold text-slate-500">Ø¬Ø§Ø±ÙŠ ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø¥Ø´Ø¹Ø§Ø±Ø§Øª...</div>
+                <div className="text-center py-8 text-xs font-bold text-slate-500">جاري تحميل الإشعارات...</div>
               ) : studentNotifications.length === 0 ? (
                 <div className="text-center py-8 text-xs font-bold text-slate-500 dark:text-slate-400">
-                  Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¥Ø´Ø¹Ø§Ø±Ø§Øª Ø¬Ø¯ÙŠØ¯Ø© Ø­Ø§Ù„ÙŠØ§Ù‹ â€” Ø³ØªØ¸Ù‡Ø± Ù‡Ù†Ø§ ØªÙ‚ÙŠÙŠÙ…Ø§ØªÙƒ ÙˆÙ†Ù‚Ø§Ø·Ùƒ ÙˆØ¥Ø¹Ù„Ø§Ù†Ø§Øª Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ÙÙˆØ± ØµØ¯ÙˆØ±Ù‡Ø§.
+                  لا توجد إشعارات جديدة حالياً — ستظهر هنا تقييماتك ونقاطك وإعلانات المجموعة فور صدورها.
                 </div>
               ) : (
                 studentNotifications.map((notif) => (
@@ -5774,7 +5774,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           onSubmissionSuccess={(newSub) => {
             if (newSub) {
               setHomeworks(prev => [newSub, ...prev]);
-              setSubmitSuccessMsg(`ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ù…Ù„Ø®Øµ Ø§Ù„ÙÙˆÙŠØ³ ÙˆØªÙ‚ÙŠÙŠÙ…Ù‡ Ø¨Ù†Ø¬Ø§Ø­ ÙˆØ­ØµÙ„Øª Ø¹Ù„Ù‰ ${newSub.grade}/${newSub.maxGrade} (+${newSub.pointsAwarded} Ù†Ù‚Ø·Ø©)!`);
+              setSubmitSuccessMsg(`تم تسجيل ملخص الفويس وتقييمه بنجاح وحصلت على ${newSub.grade}/${newSub.maxGrade} (+${newSub.pointsAwarded} نقطة)!`);
               setLastSubmissionResult(newSub);
               if (student) {
                 setStudent(prev => prev ? { ...prev, points: prev.points + (newSub.pointsAwarded || 0), totalPoints: (prev.totalPoints || prev.points) + (newSub.pointsAwarded || 0) } : null);
@@ -5799,7 +5799,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             </button>
             <img
               src={previewZoomImage}
-              alt="ØªÙƒØ¨ÙŠØ± ØµÙØ­Ø© Ø§Ù„ÙˆØ§Ø¬Ø¨"
+              alt="تكبير صفحة الواجب"
               className="max-h-[80vh] w-auto object-contain rounded-xl"
             />
           </div>
@@ -5822,19 +5822,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <div className="bg-slate-900 border-2 border-purple-500/60 rounded-3xl w-full max-w-4xl h-[90vh] flex flex-col shadow-2xl overflow-hidden">
               <div className="p-4 bg-purple-950/90 border-b border-purple-800 flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="text-2xl shrink-0">ðŸŽ®</span>
+                  <span className="text-2xl shrink-0">🎮</span>
                   <div className="min-w-0">
                     <h3 className="text-white font-black text-sm sm:text-base truncate">
-                      {activeExternalBroadcast.title || 'Ù…Ø³Ø§Ø¨Ù‚Ø© ØªÙØ§Ø¹Ù„ÙŠØ© Ù…Ø¨Ø§Ø´Ø±Ø©'}
+                      {activeExternalBroadcast.title || 'مسابقة تفاعلية مباشرة'}
                     </h3>
                     <p className="text-xs text-purple-300 flex items-center gap-2 flex-wrap">
                       {activeExternalBroadcast.gamePin && (
                         <span>
-                          ÙƒÙˆØ¯ Ø§Ù„Ù„Ø¹Ø¨Ø© (PIN): <strong className="text-amber-300 font-mono font-black">{activeExternalBroadcast.gamePin}</strong>
+                          كود اللعبة (PIN): <strong className="text-amber-300 font-mono font-black">{activeExternalBroadcast.gamePin}</strong>
                         </span>
                       )}
                       <span>
-                        Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ: <strong dir="ltr" className="text-emerald-300 font-mono font-black">{studentEnglishName}</strong>
+                        اسمك الإنجليزي: <strong dir="ltr" className="text-emerald-300 font-mono font-black">{studentEnglishName}</strong>
                       </span>
                     </p>
                   </div>
@@ -5846,7 +5846,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Ù†Ø³Ø® Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ</span>
+                    <span>نسخ الاسم الإنجليزي</span>
                   </button>
                   <a
                     href={resolvedUrl}
@@ -5855,7 +5855,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                     onClick={copyStudentEnglishName}
                     className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white rounded-xl text-xs font-bold flex items-center gap-1"
                   >
-                    <span>ÙØªØ­ Ø¨Ù†Ø§ÙØ°Ø© ÙƒØ§Ù…Ù„Ø©</span>
+                    <span>فتح بنافذة كاملة</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                   <button
@@ -5883,9 +5883,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       <SessionCelebrationOverlay
         isOpen={showCelebrationOverlay}
         onClose={() => setShowCelebrationOverlay(false)}
-        sessionTitle={celebrationData.title || `Ù…Ø­Ø§Ø¶Ø±Ø© ${student?.groupName || 'Ø§Ù„Ù†Ø¬Ø§Ø­'}`}
-        groupName={student?.groupName || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'}
-        courseName={student?.courseName || 'Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ¨ÙŠØ©'}
+        sessionTitle={celebrationData.title || `محاضرة ${student?.groupName || 'النجاح'}`}
+        groupName={student?.groupName || 'المجموعة التدريبية'}
+        courseName={student?.courseName || 'الدورة التدريبية'}
         starWinnerName={celebrationData.winnerName}
         starWinnerPoints={celebrationData.winnerPoints}
       />
@@ -5894,10 +5894,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       {isLoggedIn && nagahHootState?.isActive && !isNagahHootOpen && (
         <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-md z-50 bg-gradient-to-r from-indigo-600 via-purple-600 to-fuchsia-600 text-white p-4 rounded-2xl shadow-2xl border-2 border-amber-300 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-3xl animate-bounce shrink-0">âš¡</span>
+            <span className="text-3xl animate-bounce shrink-0">⚡</span>
             <div className="min-w-0">
-              <div className="text-[11px] font-black text-amber-200">Ù…Ø³Ø§Ø¨Ù‚Ø© Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø¨Ø¯Ø£Øª Ø§Ù„Ø¢Ù†!</div>
-              <div className="text-xs font-black truncate">{nagahHootState.title || 'ØªØ­Ø¯ÙŠ Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª'}</div>
+              <div className="text-[11px] font-black text-amber-200">مسابقة نجاح هوت بدأت الآن!</div>
+              <div className="text-xs font-black truncate">{nagahHootState.title || 'تحدي نجاح هوت'}</div>
             </div>
           </div>
           <button
@@ -5905,7 +5905,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             onClick={() => setIsNagahHootOpen(true)}
             className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Ø§Ø¯Ø®Ù„ Ø§Ù„Ø¢Ù†
+            ادخل الآن
           </button>
         </div>
       )}
@@ -6008,11 +6008,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       {student && (
         <nav className={`fixed bottom-0 left-0 right-0 z-40 bg-white/92 dark:bg-slate-900/92 border-t ${studentAccentBorder} backdrop-blur-xl flex items-stretch justify-around gap-1 px-1.5 py-1.5 shadow-lg md:hidden safe-bottom select-none`}>
           {[
-            { id: 'nagah_book', label: 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ', icon: Globe, activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600', idleCls: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 border-transparent' },
-            { id: 'submit', label: 'Ø§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª', icon: Sparkles, activeCls: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white border-blue-600', idleCls: 'text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-500/10 border-transparent' },
-            { id: 'recap_tasks', label: 'Ø§Ù„Ù…Ø°Ø§ÙƒØ±Ø©', icon: BookOpen, activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white border-indigo-600', idleCls: 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-500/10 border-transparent' },
-            { id: 'certificates', label: 'Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª', icon: Award, activeCls: 'bg-gradient-to-b from-teal-500 to-cyan-700 text-white border-teal-600', idleCls: 'text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-500/10 border-transparent' },
-            { id: 'schedule', label: 'Ø§Ù„Ù…ÙˆØ§Ø¹ÙŠØ¯', icon: Calendar, activeCls: 'bg-gradient-to-b from-cyan-500 to-sky-700 text-white border-cyan-600', idleCls: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50/70 dark:bg-cyan-500/10 border-transparent' }
+            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600', idleCls: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 border-transparent' },
+            { id: 'submit', label: 'الواجبات', icon: Sparkles, activeCls: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white border-blue-600', idleCls: 'text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-500/10 border-transparent' },
+            { id: 'recap_tasks', label: 'المذاكرة', icon: BookOpen, activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white border-indigo-600', idleCls: 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-500/10 border-transparent' },
+            { id: 'certificates', label: 'الشهادات', icon: Award, activeCls: 'bg-gradient-to-b from-teal-500 to-cyan-700 text-white border-teal-600', idleCls: 'text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-500/10 border-transparent' },
+            { id: 'schedule', label: 'المواعيد', icon: Calendar, activeCls: 'bg-gradient-to-b from-cyan-500 to-sky-700 text-white border-cyan-600', idleCls: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50/70 dark:bg-cyan-500/10 border-transparent' }
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === (item.id as any);
@@ -6048,7 +6048,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             }}
             onOpenFiles={() => {
               setActiveTab('recap_tasks');
-              showPortalToast('ØªÙ… ÙØªØ­ Ù‚Ø³Ù… Ø§Ù„Ù…Ù„Ø®ØµØ§Øª ÙˆØ§Ù„Ù…Ù„ÙØ§Øª Ø§Ù„ØªØ¹Ù„ÙŠÙ…ÙŠØ©', 'info');
+              showPortalToast('تم فتح قسم الملخصات والملفات التعليمية', 'info');
             }}
             onOpenNotifications={() => {
               setActiveTab('nagah_book');
@@ -6085,11 +6085,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
                   <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white">
-                    {selectedExamReview.title || 'ÙˆØ±Ù‚Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© ÙˆØ§Ù„ØªØµØ­ÙŠØ­ Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠ'}
+                    {selectedExamReview.title || 'ورقة الإجابة والتصحيح النموذجي'}
                   </h3>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  ØªØ§Ø±ÙŠØ® Ø§Ù„ØªØ³Ù„ÙŠÙ…: {selectedExamReview.submittedAt || selectedExamReview.examDate ? new Date(selectedExamReview.submittedAt || selectedExamReview.examDate).toLocaleString('ar-EG') : 'Ø­Ø¯ÙŠØ«Ø§Ù‹'}
+                  تاريخ التسليم: {selectedExamReview.submittedAt || selectedExamReview.examDate ? new Date(selectedExamReview.submittedAt || selectedExamReview.examDate).toLocaleString('ar-EG') : 'حديثاً'}
                 </p>
               </div>
               <button
@@ -6105,49 +6105,49 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <div className="p-4 bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-emerald-500/10 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="px-3 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs">
-                  <span className="text-[10px] text-slate-500 block">Ø¯Ø±Ø¬ØªÙƒ ÙÙŠ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</span>
+                  <span className="text-[10px] text-slate-500 block">درجتك في الاختبار</span>
                   <span className="text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
                     {selectedExamReview.score} / {selectedExamReview.totalMarks}
                   </span>
                 </div>
                 <div className="px-3 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs">
-                  <span className="text-[10px] text-slate-500 block">Ø§Ù„Ù†Ø³Ø¨Ø© Ø§Ù„Ù…Ø¦ÙˆÙŠØ©</span>
+                  <span className="text-[10px] text-slate-500 block">النسبة المئوية</span>
                   <span className="text-base font-black text-indigo-600 dark:text-indigo-400 font-mono">
                     {selectedExamReview.percentage}%
                   </span>
                 </div>
                 <div className="px-3 py-1.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs">
-                  <span className="text-[10px] text-slate-500 block">Ø§Ù„ØªÙ‚Ø¯ÙŠØ±</span>
+                  <span className="text-[10px] text-slate-500 block">التقدير</span>
                   <span className="text-xs font-black text-amber-600 dark:text-amber-400">
-                    {selectedExamReview.rating || 'Ù†Ø§Ø¬Ø­'}
+                    {selectedExamReview.rating || 'ناجح'}
                   </span>
                 </div>
               </div>
 
               <div className="text-xs font-bold text-slate-600 dark:text-slate-400">
-                <span>Ø§Ù„Ù†ØªÙŠØ¬Ø©: </span>
+                <span>النتيجة: </span>
                 <span className={selectedExamReview.score >= (selectedExamReview.passingMarks || selectedExamReview.totalMarks * 0.6) ? 'text-emerald-600 font-black' : 'text-rose-600 font-black'}>
-                  {selectedExamReview.score >= (selectedExamReview.passingMarks || selectedExamReview.totalMarks * 0.6) ? 'Ø£Ø­Ø³Ù†Øª! Ø§Ø¬ØªÙŠØ§Ø² ÙˆØªÙÙˆÙ‚ Ù…Ù…ØªØ§Ø² ðŸŒŸ' : 'Ø±Ø§Ø¬Ø¹ Ø£Ø®Ø·Ø§Ø¡Ùƒ ÙˆØªØ¹Ù„Ù… Ù…Ù† Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ Ø£Ø¯Ù†Ø§Ù‡ ðŸ’¡'}
+                  {selectedExamReview.score >= (selectedExamReview.passingMarks || selectedExamReview.totalMarks * 0.6) ? 'أحسنت! اجتياز وتفوق ممتاز 🌟' : 'راجع أخطاءك وتعلم من النموذج أدناه 💡'}
                 </span>
               </div>
               {(selectedExamReview.updatedByTrainer || Number(selectedExamReview.bonusMarks) > 0 || selectedExamReview.trainerEvaluation) && (
                 <div className="w-full mt-2 px-3 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-600/50 text-amber-900 dark:text-amber-200 text-xs font-bold space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      âœ¨ ØªÙ…Øª Ù…Ø±Ø§Ø¬Ø¹Ø© ÙˆØ±Ù‚Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© ÙˆØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¯Ø±Ø¬Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨
+                      ✨ تمت مراجعة ورقة الإجابة وتحديث الدرجة من المدرب
                       {Number(selectedExamReview.bonusMarks) > 0
-                        ? ` â€” ÙˆØªÙ…Øª Ø¥Ø¶Ø§ÙØ© +${selectedExamReview.bonusMarks} Ø¯Ø±Ø¬Ø© Ø¨ÙˆÙ†Øµ / ØªÙ‚Ø¯ÙŠØ±ÙŠØ©! ðŸŽ`
+                        ? ` — وتمت إضافة +${selectedExamReview.bonusMarks} درجة بونص / تقديرية! 🎁`
                         : ''}
                     </span>
                     {selectedExamReview.bonusNote && (
                       <span className="text-[11px] bg-white/80 dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-amber-200 dark:border-amber-700">
-                        Ø³Ø¨Ø¨ Ø§Ù„Ø¥Ø¶Ø§ÙØ©: {selectedExamReview.bonusNote}
+                        سبب الإضافة: {selectedExamReview.bonusNote}
                       </span>
                     )}
                   </div>
                   {selectedExamReview.trainerEvaluation && (
                     <div className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-amber-200 dark:border-amber-800 text-[11px] font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
-                      <strong className="text-amber-800 dark:text-amber-300 block mb-0.5">Ø§Ù„ØªÙ‚ÙŠÙŠÙ… ÙˆØ§Ù„ØªÙˆØµÙŠØ© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨:</strong>
+                      <strong className="text-amber-800 dark:text-amber-300 block mb-0.5">التقييم والتوصية من المدرب:</strong>
                       {selectedExamReview.trainerEvaluation}
                     </div>
                   )}
@@ -6156,28 +6156,28 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               {selectedExamReview.behavioralReport && (
                 <div className="w-full mt-2 p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-700/60 text-xs space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-black text-indigo-900 dark:text-indigo-200">âš¡ ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ø£Ø¯Ø§Ø¡ ÙˆØ³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø¯ÙŠÙ‡Ø© ÙˆØ§Ù„ØªØ±ÙƒÙŠØ²</span>
+                    <span className="font-black text-indigo-900 dark:text-indigo-200">⚡ تقرير الأداء وسرعة البديهة والتركيز</span>
                     <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">
                       {selectedExamReview.behavioralReport.speedRating}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
-                      <span className="text-[10px] text-slate-500 block">Ø²Ù…Ù† Ø§Ù„Ø³Ø¤Ø§Ù„</span>
-                      <strong className="font-mono text-indigo-600 dark:text-indigo-300">{selectedExamReview.behavioralReport.avgSecondsPerQuestion} Ø«</strong>
+                      <span className="text-[10px] text-slate-500 block">زمن السؤال</span>
+                      <strong className="font-mono text-indigo-600 dark:text-indigo-300">{selectedExamReview.behavioralReport.avgSecondsPerQuestion} ث</strong>
                     </div>
                     <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
-                      <span className="text-[10px] text-slate-500 block">Ù…Ø¤Ø´Ø± Ø§Ù„Ø¨Ø¯ÙŠÙ‡Ø©</span>
+                      <span className="text-[10px] text-slate-500 block">مؤشر البديهة</span>
                       <strong className="font-mono text-emerald-600 dark:text-emerald-300">{selectedExamReview.behavioralReport.intuitionScore}/100</strong>
                     </div>
                     <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
-                      <span className="text-[10px] text-slate-500 block">Ø§Ù„Ø§Ù†Ø¶Ø¨Ø§Ø·</span>
-                      <strong className="font-mono text-amber-600 dark:text-amber-300">{selectedExamReview.behavioralReport.focusWarnings === 0 ? 'Ù…Ù…ØªØ§Ø² âœ“' : `${selectedExamReview.behavioralReport.focusWarnings} ØªÙ†Ø¨ÙŠÙ‡`}</strong>
+                      <span className="text-[10px] text-slate-500 block">الانضباط</span>
+                      <strong className="font-mono text-amber-600 dark:text-amber-300">{selectedExamReview.behavioralReport.focusWarnings === 0 ? 'ممتاز ✓' : `${selectedExamReview.behavioralReport.focusWarnings} تنبيه`}</strong>
                     </div>
                   </div>
                   {Array.isArray(selectedExamReview.behavioralReport.improvements) && selectedExamReview.behavioralReport.improvements.length > 0 && (
                     <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                      ØªÙˆØµÙŠØ© Ø§Ù„ØªØ·ÙˆÙŠØ±: {selectedExamReview.behavioralReport.improvements.join(' â€¢ ')}
+                      توصية التطوير: {selectedExamReview.behavioralReport.improvements.join(' • ')}
                     </div>
                   )}
                 </div>
@@ -6214,19 +6214,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="flex items-center gap-2 min-w-0">
                           {isCorrect ? (
                             <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
-                              âœ“
+                              ✓
                             </span>
                           ) : isPartial ? (
                             <span className="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
-                              Â½
+                              ½
                             </span>
                           ) : (
                             <span className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
-                              âœ—
+                              ✗
                             </span>
                           )}
                           <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100">
-                            Ø§Ù„Ø³Ø¤Ø§Ù„ {rev.questionNumber || (qIdx + 1)}: {rev.questionText}
+                            السؤال {rev.questionNumber || (qIdx + 1)}: {rev.questionText}
                           </span>
                         </div>
 
@@ -6234,23 +6234,23 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           {isCorrect ? (
                             <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 font-black text-[11px] flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙˆÙ…Ù…ØªØ§Ø²Ø© âœ“</span>
+                              <span>إجابة صحيحة وممتازة ✓</span>
                             </span>
                           ) : isPartial ? (
                             <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-black text-[11px]">
-                              Ø¯Ø±Ø¬Ø© Ù…Ø¹ØªÙ…Ø¯Ø© Ù…Ù† Ø§Ù„Ù…Ø¹Ù„Ù… âœ“
+                              درجة معتمدة من المعلم ✓
                             </span>
                           ) : (
                             <span className="px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700 font-black text-[11px] flex items-center gap-1">
                               <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                              <span>Ø¥Ø¬Ø§Ø¨Ø© ØºÙŠØ± Ø¯Ù‚ÙŠÙ‚Ø© âœ—</span>
+                              <span>إجابة غير دقيقة ✗</span>
                             </span>
                           )}
 
                           <span className={`text-xs font-mono font-black px-2.5 py-0.5 rounded-xl text-white ${
                             isCorrect ? 'bg-emerald-600' : isPartial ? 'bg-amber-500' : 'bg-rose-600'
                           }`}>
-                            {mEarned} / {mTotal} Ø¯Ø±Ø¬Ø©
+                            {mEarned} / {mTotal} درجة
                           </span>
                         </div>
                       </div>
@@ -6260,15 +6260,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border-2 border-emerald-300 dark:border-emerald-700/80 shadow-xs flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block mb-0.5">
-                              Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø§Ù„Ù…Ø³Ø¬Ù„Ø©:
+                              إجابتك المسجلة:
                             </span>
                             <p className="font-black text-xs sm:text-sm text-emerald-800 dark:text-emerald-200">
-                              {rev.studentAnswer || '(ØªÙ… Ø§Ø¹ØªÙ…Ø§Ø¯ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø¨Ù†Ø¬Ø§Ø­)'}
+                              {rev.studentAnswer || '(تم اعتماد الإجابة بنجاح)'}
                             </p>
                           </div>
                           <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-black flex items-center gap-1 shrink-0">
-                            <span>ØµØ­ÙŠØ­Ø© 100%</span>
-                            <span>âœ“</span>
+                            <span>صحيحة 100%</span>
+                            <span>✓</span>
                           </span>
                         </div>
                       ) : (
@@ -6276,22 +6276,22 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           {/* Student Wrong Answer in Red */}
                           <div className="p-3 rounded-xl bg-rose-100/70 dark:bg-rose-950/60 border-2 border-rose-300 dark:border-rose-800 space-y-1">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400">Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø§Ù„ØªÙŠ ÙƒØªØ¨ØªÙ‡Ø§:</span>
-                              <span className="text-rose-600 font-black text-xs">âœ—</span>
+                              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400">إجابتك التي كتبتها:</span>
+                              <span className="text-rose-600 font-black text-xs">✗</span>
                             </div>
                             <p className="font-black text-xs text-rose-900 dark:text-rose-200">
-                              {rev.studentAnswer || '(Ù„Ù… ØªØªÙ… Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©)'}
+                              {rev.studentAnswer || '(لم تتم الإجابة)'}
                             </p>
                           </div>
 
                           {/* Model Answer in Green with Check */}
                           <div className="p-3 rounded-xl bg-emerald-100/80 dark:bg-emerald-950/60 border-2 border-emerald-500 dark:border-emerald-600 space-y-1 shadow-xs">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ© Ø§Ù„ØµØ­ÙŠØ­Ø©:</span>
-                              <span className="text-emerald-600 dark:text-emerald-400 font-black text-xs">âœ“</span>
+                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">الإجابة النموذجية الصحيحة:</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-black text-xs">✓</span>
                             </div>
                             <p className="font-black text-xs text-emerald-950 dark:text-emerald-100">
-                              {rev.correctAnswer || (Array.isArray(rev.keywords) ? rev.keywords.join(' / ') : 'â€”')}
+                              {rev.correctAnswer || (Array.isArray(rev.keywords) ? rev.keywords.join(' / ') : '—')}
                             </p>
                           </div>
                         </div>
@@ -6302,19 +6302,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
                           {expAr && (
                             <div className="p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[11px] text-indigo-950 dark:text-indigo-200">
-                              <span className="font-black text-indigo-700 dark:text-indigo-300 ml-1">ðŸ’¡ Ø§Ù„ØªÙˆØ¶ÙŠØ­ Ø¨Ø§Ù„Ø¹Ø±Ø¨ÙŠ:</span>
+                              <span className="font-black text-indigo-700 dark:text-indigo-300 ml-1">💡 التوضيح بالعربي:</span>
                               <span>{expAr}</span>
                             </div>
                           )}
                           {expEn && (
                             <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-800 dark:text-slate-200" dir="ltr">
-                              <span className="font-black text-slate-600 dark:text-slate-400 mr-1">ðŸŒ In English:</span>
+                              <span className="font-black text-slate-600 dark:text-slate-400 mr-1">🌐 In English:</span>
                               <span>{expEn}</span>
                             </div>
                           )}
                           {!expAr && !expEn && generalExp && (
                             <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-[11px] text-slate-700 dark:text-slate-300">
-                              <span className="font-black text-indigo-600 ml-1">ðŸ’¡ ØªÙˆØ¬ÙŠÙ‡ Ø§Ù„Ù…Ø¹Ù„Ù… Ù„Ù„ØªØ¹Ù„Ù…:</span>
+                              <span className="font-black text-indigo-600 ml-1">💡 توجيه المعلم للتعلم:</span>
                               <span>{generalExp}</span>
                             </div>
                           )}
@@ -6323,7 +6323,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
                       {rev.trainerNote && (
                         <div className="text-[11px] p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 font-bold">
-                          <span className="ml-1">âœï¸ Ù…Ù„Ø§Ø­Ø¸Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø³Ø¤Ø§Ù„:</span>
+                          <span className="ml-1">✏️ ملاحظة المدرب على هذا السؤال:</span>
                           <span>{rev.trainerNote}</span>
                         </div>
                       )}
@@ -6334,10 +6334,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <div className="p-8 text-center bg-slate-50 dark:bg-slate-950/40 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
                   <Award className="w-8 h-8 text-slate-400 mx-auto" />
                   <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    ØªÙ… Ø±ØµØ¯ Ù†ØªÙŠØ¬ØªÙƒ Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠØ© ({selectedExamReview.score} Ù…Ù† {selectedExamReview.totalMarks}).
+                    تم رصد نتيجتك النهائية ({selectedExamReview.score} من {selectedExamReview.totalMarks}).
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    {selectedExamReview.notes || 'ØªØ³Ù„ÙŠÙ… Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ Ù…Ø¹ØªÙ…Ø¯ Ø¨Ø§Ù„Ù…Ø±ÙƒØ²'}
+                    {selectedExamReview.notes || 'تسليم إلكتروني معتمد بالمركز'}
                   </p>
                 </div>
               )}
@@ -6351,14 +6351,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„ØªÙ‚Ø±ÙŠØ±</span>
+                <span>طباعة التقرير</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedExamReview(null)}
                 className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
               >
-                Ø¥ØºÙ„Ø§Ù‚
+                إغلاق
               </button>
             </div>
           </div>

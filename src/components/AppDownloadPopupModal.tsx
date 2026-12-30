@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Download,
@@ -53,20 +53,20 @@ interface AppDownloadPopupModalProps {
 }
 
 const APP_FRIENDLY_NAME: Record<OfficialDesktopAppKey, string> = {
-  nagah: 'Ù†Ø¬Ø§Ø­',
-  nagah_lab: 'Ù†Ø¬Ø§Ø­ Ù„Ø§Ø¨',
-  nagah_tr: 'Ù†Ø¬Ø§Ø­ TR'
+  nagah: 'نجاح',
+  nagah_lab: 'نجاح لاب',
+  nagah_tr: 'نجاح TR'
 };
 
 function formatFileSize(bytes?: number): string {
-  if (!bytes || bytes <= 0) return 'Ø³ÙŠØ¸Ù‡Ø± Ø¹Ù†Ø¯ Ù†Ø´Ø± Ø§Ù„Ø¥ØµØ¯Ø§Ø± Ø¹Ù„Ù‰ GitHub';
+  if (!bytes || bytes <= 0) return 'سيظهر عند نشر الإصدار على GitHub';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function formatReleaseDate(iso?: string | null): string {
-  if (!iso) return 'Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ù†Ø´Ø± Ø£ÙˆÙ„ Ø¥ØµØ¯Ø§Ø± Ù…Ù† GitHub Actions';
+  if (!iso) return 'بانتظار نشر أول إصدار من GitHub Actions';
   try {
     return new Date(iso).toLocaleDateString('ar-EG', {
       year: 'numeric',
@@ -111,10 +111,10 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
         setManifest(data.manifest);
         setGithubSynced(Boolean(data.githubSynced));
       } else {
-        setFetchError(data?.error || 'ØªØ¹Ø°Ø± Ù‚Ø±Ø§Ø¡Ø© Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¥ØµØ¯Ø§Ø± Ù…Ù† Ø§Ù„Ø®Ø§Ø¯Ù….');
+        setFetchError(data?.error || 'تعذر قراءة بيانات الإصدار من الخادم.');
       }
     } catch {
-      setFetchError('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù„Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø£Ø­Ø¯Ø« Ø¥ØµØ¯Ø§Ø±.');
+      setFetchError('تعذر الاتصال بالخادم للتحقق من أحدث إصدار.');
     } finally {
       setLoading(false);
     }
@@ -184,14 +184,14 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
       });
       if (res?.ok) {
         setDownloadPct(100);
-        setDownloadSuccessMsg(`ØªÙ… Ø­ÙØ¸ ${manifest.fileName} Ø¨Ù†Ø¬Ø§Ø­ ÙÙŠ: ${res.filePath || 'Ù…Ø¬Ù„Ø¯ Ø§Ù„ØªÙ†Ø²ÙŠÙ„Ø§Øª'} âœ…`);
+        setDownloadSuccessMsg(`تم حفظ ${manifest.fileName} بنجاح في: ${res.filePath || 'مجلد التنزيلات'} ✅`);
       } else if (res?.canceled) {
-        setDownloadError('ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ø®ØªÙŠØ§Ø± Ù…ÙƒØ§Ù† Ø§Ù„Ø­ÙØ¸.');
+        setDownloadError('تم إلغاء اختيار مكان الحفظ.');
       } else {
-        setDownloadError(res?.error || 'ÙØ´Ù„ ØªÙ†Ø²ÙŠÙ„ Ø§Ù„Ù…Ù„Ù â€” Ø¬Ø±Ù‘Ø¨ ÙØªØ­ ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª.');
+        setDownloadError(res?.error || 'فشل تنزيل الملف — جرّب فتح صفحة الإصدارات.');
       }
     } catch {
-      setDownloadError('ØªØ¹Ø°Ø± Ø¥ØªÙ…Ø§Ù… Ø§Ù„ØªÙ†Ø²ÙŠÙ„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± â€” Ø¬Ø±Ù‘Ø¨ ÙØªØ­ ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª.');
+      setDownloadError('تعذر إتمام التنزيل المباشر — جرّب فتح صفحة الإصدارات.');
     } finally {
       try { unsub?.(); } catch {}
       setIsDownloading(false);
@@ -202,7 +202,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
   const handleDirectSave = async () => {
     if (!manifest || isDownloading) return;
     if (!canDirectDownload) {
-      setDownloadError('Ù„Ù… ÙŠØªÙ… Ù†Ø´Ø± Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª (.exe) Ø¨Ø¹Ø¯ ÙÙŠ GitHub Releases â€” ÙŠÙ…ÙƒÙ†Ùƒ ÙØªØ­ ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª Ù„Ù„ØªØ­Ù‚Ù‚.');
+      setDownloadError('لم يتم نشر ملف التثبيت (.exe) بعد في GitHub Releases — يمكنك فتح صفحة الإصدارات للتحقق.');
       return;
     }
     if (await handleElectronDownload(false)) return;
@@ -210,13 +210,13 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
     setDownloadError('');
     setDownloadPct(100);
     triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
-    setDownloadSuccessMsg(`ØªÙ… Ø¨Ø¯Ø¡ ØªÙ†Ø²ÙŠÙ„ ÙˆØ­ÙØ¸ ${manifest.fileName} ÙÙŠ Ù…Ø¬Ù„Ø¯ Ø§Ù„ØªÙ†Ø²ÙŠÙ„Ø§Øª Ø¨Ø¬Ù‡Ø§Ø²Ùƒ âœ…`);
+    setDownloadSuccessMsg(`تم بدء تنزيل وحفظ ${manifest.fileName} في مجلد التنزيلات بجهازك ✅`);
   };
 
   const handleStartDownload = async () => {
     if (!manifest || isDownloading) return;
     if (!canDirectDownload) {
-      setDownloadError('Ù„Ù… ÙŠØªÙ… Ù†Ø´Ø± Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª (.exe) Ø¨Ø¹Ø¯ ÙÙŠ GitHub Releases â€” ÙŠÙ…ÙƒÙ†Ùƒ ÙØªØ­ ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª Ù„Ù„ØªØ­Ù‚Ù‚.');
+      setDownloadError('لم يتم نشر ملف التثبيت (.exe) بعد في GitHub Releases — يمكنك فتح صفحة الإصدارات للتحقق.');
       return;
     }
 
@@ -241,7 +241,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
     if (isVercelHost) {
       triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
       setDownloadPct(100);
-      setDownloadSuccessMsg(`ØªÙ… Ø¨Ø¯Ø¡ ØªÙ†Ø²ÙŠÙ„ ${manifest.fileName} Ù…Ø¨Ø§Ø´Ø±Ø© Ø¹Ø¨Ø± Ø§Ù„Ù…ØªØµÙØ­ â€” ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ø®ØªÙŠØ§Ø± Ù…Ø¬Ù„Ø¯ Ø§Ù„Ø­ÙØ¸ Ù…Ù† Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ù…ØªØµÙØ­ âœ…`);
+      setDownloadSuccessMsg(`تم بدء تنزيل ${manifest.fileName} مباشرة عبر المتصفح — يمكنك اختيار مجلد الحفظ من إعدادات المتصفح ✅`);
       setIsDownloading(false);
       abortRef.current = null;
       return;
@@ -263,7 +263,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
           });
         } catch (pickerErr: any) {
           if (pickerErr?.name === 'AbortError') {
-            setDownloadError('ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ø®ØªÙŠØ§Ø± Ù…ÙƒØ§Ù† Ø§Ù„Ø­ÙØ¸.');
+            setDownloadError('تم إلغاء اختيار مكان الحفظ.');
             return;
           }
           fileHandle = null;
@@ -284,7 +284,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
       if (!response.body) {
         triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
         setDownloadPct(100);
-        setDownloadSuccessMsg(`ØªÙ… Ø¨Ø¯Ø¡ ØªÙ†Ø²ÙŠÙ„ ${manifest.fileName} Ø¹Ø¨Ø± Ø§Ù„Ù…ØªØµÙØ­ âœ…`);
+        setDownloadSuccessMsg(`تم بدء تنزيل ${manifest.fileName} عبر المتصفح ✅`);
         return;
       }
 
@@ -308,7 +308,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
           }
           await writable.close();
           setDownloadPct(100);
-          setDownloadSuccessMsg(`ØªÙ… ØªÙ†Ø²ÙŠÙ„ ÙˆØ­ÙØ¸ ${manifest.fileName} ÙÙŠ Ø§Ù„Ù…ÙƒØ§Ù† Ø§Ù„Ø°ÙŠ Ø§Ø®ØªØ±ØªÙ‡ Ø¨Ù†Ø¬Ø§Ø­ âœ…`);
+          setDownloadSuccessMsg(`تم تنزيل وحفظ ${manifest.fileName} في المكان الذي اخترته بنجاح ✅`);
           return;
         } catch (writeErr) {
           try { await writable.abort(); } catch {}
@@ -335,17 +335,17 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
       triggerSameOriginDownload(objectUrl, manifest.fileName);
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
       setDownloadPct(100);
-      setDownloadSuccessMsg(`ØªÙ… Ø§ÙƒØªÙ…Ø§Ù„ ØªÙ†Ø²ÙŠÙ„ ÙˆØ­ÙØ¸ ${manifest.fileName} Ø¨Ù†Ø¬Ø§Ø­ âœ…`);
+      setDownloadSuccessMsg(`تم اكتمال تنزيل وحفظ ${manifest.fileName} بنجاح ✅`);
     } catch (err: any) {
       if (err?.name === 'AbortError') {
-        setDownloadError('ØªÙ… Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„ØªÙ†Ø²ÙŠÙ„.');
+        setDownloadError('تم إيقاف التنزيل.');
       } else {
         try {
           triggerSameOriginDownload(proxyDownloadUrl, manifest.fileName);
           setDownloadPct(100);
-          setDownloadSuccessMsg(`ØªÙ… ØªØ­ÙˆÙŠÙ„ ØªÙ†Ø²ÙŠÙ„ ${manifest.fileName} Ø¥Ù„Ù‰ Ù…Ø¯ÙŠØ± Ø§Ù„ØªÙ†Ø²ÙŠÙ„Ø§Øª Ø¨Ø§Ù„Ù…ØªØµÙØ­ âœ…`);
+          setDownloadSuccessMsg(`تم تحويل تنزيل ${manifest.fileName} إلى مدير التنزيلات بالمتصفح ✅`);
         } catch {
-          setDownloadError('ÙØ´Ù„ ØªÙ†Ø²ÙŠÙ„ Ø§Ù„Ù…Ù„Ù ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ â€” Ø¬Ø±Ù‘Ø¨ ÙØªØ­ ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª (GitHub) Ù…Ø¨Ø§Ø´Ø±Ø©.');
+          setDownloadError('فشل تنزيل الملف تلقائياً — جرّب فتح صفحة الإصدارات (GitHub) مباشرة.');
         }
       }
     } finally {
@@ -383,10 +383,10 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-black truncate">
-                ØªØ·Ø¨ÙŠÙ‚ {friendlyName} Ù„Ù„ÙˆÙŠÙ†Ø¯ÙˆØ²
+                تطبيق {friendlyName} للويندوز
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-200 truncate">
-                {manifest?.subtitleAr || 'Ø§Ù„ØªÙ†Ø²ÙŠÙ„ Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯'}
+                {manifest?.subtitleAr || 'التنزيل الرسمي المعتمد'}
               </p>
             </div>
           </div>
@@ -396,7 +396,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
               onClick={() => fetchManifest(true)}
               disabled={loading}
               className="p-2 rounded-xl bg-white dark:bg-white/10 hover:bg-slate-100 dark:hover:bg-white/20 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-white cursor-pointer disabled:opacity-50"
-              title="Ø§Ù„ØªØ­Ù‚Ù‚ Ø§Ù„Ø¢Ù† Ù…Ù† Ø£Ø­Ø¯Ø« Ø¥ØµØ¯Ø§Ø±"
+              title="التحقق الآن من أحدث إصدار"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -404,7 +404,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-2 rounded-xl bg-white dark:bg-white/10 hover:bg-rose-50 dark:hover:bg-white/20 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-white cursor-pointer"
-              aria-label="Ø¥ØºÙ„Ø§Ù‚"
+              aria-label="إغلاق"
             >
               <X className="w-4 h-4" />
             </button>
@@ -415,12 +415,12 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
           {/* Mandatory Confirmation Prompt */}
           <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700/60 text-xs sm:text-sm font-black text-amber-950 dark:text-amber-200 leading-relaxed">
-            ÙŠØªÙˆÙØ± Ø¥ØµØ¯Ø§Ø± Ø£Ø­Ø¯Ø« Ù…Ù† ØªØ·Ø¨ÙŠÙ‚ {friendlyName}. Ù‡Ù„ ØªØ±ÙŠØ¯ ØªÙ†Ø²ÙŠÙ„Ù‡ Ø§Ù„Ø¢Ù†ØŸ
+            يتوفر إصدار أحدث من تطبيق {friendlyName}. هل تريد تنزيله الآن؟
           </div>
 
           {loading ? (
             <div className="py-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
-              Ø¬Ø§Ø±Ù Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø£Ø­Ø¯Ø« Ø¥ØµØ¯Ø§Ø± Ù…ØªØ§Ø­ ÙÙŠ GitHub Releases...
+              جارٍ التحقق من أحدث إصدار متاح في GitHub Releases...
             </div>
           ) : fetchError ? (
             <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
@@ -430,7 +430,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                 onClick={() => fetchManifest(true)}
                 className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-black cursor-pointer shrink-0"
               >
-                Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©
+                إعادة المحاولة
               </button>
             </div>
           ) : manifest ? (
@@ -440,20 +440,20 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
                   <div className="text-[10px] text-slate-500 font-bold flex items-center gap-1">
                     <FileCheck2 className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>Ø§Ù„Ø¥ØµØ¯Ø§Ø±</span>
+                    <span>الإصدار</span>
                   </div>
                   <div className="font-black text-sm text-indigo-700 dark:text-indigo-300 mt-0.5 font-mono" dir="ltr">
                     v{manifest.version}
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5 truncate">
-                    {manifest.latestReleaseTag || (githubSynced ? 'GitHub Synced' : 'Ù…Ø­Ù„ÙŠ')}
+                    {manifest.latestReleaseTag || (githubSynced ? 'GitHub Synced' : 'محلي')}
                   </div>
                 </div>
 
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
                   <div className="text-[10px] text-slate-500 font-bold flex items-center gap-1">
                     <HardDrive className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Ø­Ø¬Ù… Ø§Ù„Ù…Ù„Ù</span>
+                    <span>حجم الملف</span>
                   </div>
                   <div className="font-black text-xs text-slate-900 dark:text-white mt-1">
                     {formatFileSize(manifest.sizeBytes)}
@@ -466,13 +466,13 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                 <div className="col-span-2 sm:col-span-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
                   <div className="text-[10px] text-slate-500 font-bold flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                    <span>ØªØ§Ø±ÙŠØ® Ø§Ù„Ù†Ø´Ø±</span>
+                    <span>تاريخ النشر</span>
                   </div>
                   <div className="font-bold text-[11px] text-slate-800 dark:text-slate-100 mt-1">
                     {formatReleaseDate(manifest.releasedAt)}
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    Ø§Ø®ØªØµØ§Ø±: {manifest.shortcutName || friendlyName}
+                    اختصار: {manifest.shortcutName || friendlyName}
                   </div>
                 </div>
               </div>
@@ -480,7 +480,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
               {/* Release Notes / Description */}
               {Array.isArray(manifest.notesAr) && manifest.notesAr.length > 0 && (
                 <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                  <div className="text-xs font-black text-slate-800 dark:text-slate-100">ØªÙØ§ØµÙŠÙ„ Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ ÙˆØ§Ù„Ø¥ØµØ¯Ø§Ø±:</div>
+                  <div className="text-xs font-black text-slate-800 dark:text-slate-100">تفاصيل التطبيق والإصدار:</div>
                   <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                     {manifest.notesAr.map((note, idx) => (
                       <li key={idx} className="flex items-start gap-1.5">
@@ -497,9 +497,9 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                 <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
-                    <div className="font-black">Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª (.exe) ØºÙŠØ± Ù…Ù†Ø´ÙˆØ± Ø¨Ø¹Ø¯ Ø¹Ù„Ù‰ GitHub Releases</div>
+                    <div className="font-black">ملف التثبيت (.exe) غير منشور بعد على GitHub Releases</div>
                     <p className="text-[11px] leading-relaxed">
-                      Ø¨Ù…Ø¬Ø±Ø¯ ØªØ´ØºÙŠÙ„ <strong>GitHub Actions (Build & Release All 3 Official Nagah Windows Apps)</strong> Ø³ÙŠØ¸Ù‡Ø± Ù…Ù„Ù <code>{manifest.fileName}</code> ÙˆØ­Ø¬Ù…Ù‡ ÙˆØ¨ØµÙ…Ø© SHA-256 Ø§Ù„Ø­Ù‚ÙŠÙ‚ÙŠØ© Ù‡Ù†Ø§ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹.
+                      بمجرد تشغيل <strong>GitHub Actions (Build & Release All 3 Official Nagah Windows Apps)</strong> سيظهر ملف <code>{manifest.fileName}</code> وحجمه وبصمة SHA-256 الحقيقية هنا تلقائياً.
                     </p>
                   </div>
                 </div>
@@ -510,7 +510,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                 <div className="flex items-center justify-between text-[11px] font-black text-slate-600 dark:text-slate-300">
                   <span className="flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Ø¨ØµÙ…Ø© Ø§Ù„ØªØ­Ù‚Ù‚ (SHA-256):</span>
+                    <span>بصمة التحقق (SHA-256):</span>
                   </span>
                   {hasRealHash && (
                     <button
@@ -519,12 +519,12 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                       className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       {copiedSha ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedSha ? 'ØªÙ… Ø§Ù„Ù†Ø³Ø®' : 'Ù†Ø³Ø®'}</span>
+                      <span>{copiedSha ? 'تم النسخ' : 'نسخ'}</span>
                     </button>
                   )}
                 </div>
                 <div className="font-mono text-[10px] break-all text-slate-700 dark:text-emerald-300 select-all" dir="ltr">
-                  {hasRealHash ? manifest.sha256 : 'PENDING_CI_RELEASE_SHA256 â€” Ù„Ù… ÙŠÙØµØ¯Ø± Ø¨Ø¹Ø¯'}
+                  {hasRealHash ? manifest.sha256 : 'PENDING_CI_RELEASE_SHA256 — لم يُصدر بعد'}
                 </div>
               </div>
 
@@ -532,7 +532,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
               {(isDownloading || downloadPct > 0) && (
                 <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-800 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-black text-indigo-900 dark:text-indigo-200">
-                    <span>{isDownloading ? 'Ø¬Ø§Ø±ÙŠ ØªÙ†Ø²ÙŠÙ„ Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª...' : 'Ø­Ø§Ù„Ø© Ø§Ù„ØªÙ†Ø²ÙŠÙ„'}</span>
+                    <span>{isDownloading ? 'جاري تنزيل ملف التثبيت...' : 'حالة التنزيل'}</span>
                     <span className="font-mono tabular-nums">{downloadPct}%</span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-indigo-200/70 dark:bg-slate-800 overflow-hidden">
@@ -559,7 +559,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                       onClick={handleStartDownload}
                       className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-black cursor-pointer shrink-0"
                     >
-                      Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©
+                      إعادة المحاولة
                     </button>
                   )}
                 </div>
@@ -580,7 +580,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                   className="flex-1 min-w-[120px] py-3 px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors shadow-sm"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Ø­ÙØ¸ (Save)</span>
+                  <span>حفظ (Save)</span>
                 </button>
 
                 <button
@@ -590,18 +590,18 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                   className="flex-1 min-w-[130px] py-3 px-4 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors shadow-sm"
                 >
                   <HardDrive className={`w-4 h-4 ${isDownloading ? 'animate-pulse' : ''}`} />
-                  <span>{isDownloading ? `Ø¬Ø§Ø±Ù (${downloadPct}%)` : 'Ø­ÙØ¸ Ø¨Ø§Ø³Ù… (Save As)'}</span>
+                  <span>{isDownloading ? `جارٍ (${downloadPct}%)` : 'حفظ باسم (Save As)'}</span>
                 </button>
 
                 <a
                   href={manifest.releasePageUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="ÙØªØ­ ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª Ø§Ù„Ø±Ø³Ù…ÙŠØ© Ø¹Ù„Ù‰ GitHub Releases"
+                  title="فتح صفحة الإصدارات الرسمية على GitHub Releases"
                   className="py-3 px-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs flex items-center gap-1.5"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>ØµÙØ­Ø© Ø§Ù„Ø¥ØµØ¯Ø§Ø±Ø§Øª (GitHub)</span>
+                  <span>صفحة الإصدارات (GitHub)</span>
                 </a>
 
                 <button
@@ -609,7 +609,7 @@ export const AppDownloadPopupModal: React.FC<AppDownloadPopupModalProps> = ({
                   onClick={onClose}
                   className="py-3 px-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
                 >
-                  Ø¥Ù„ØºØ§Ø¡ (Cancel)
+                  إلغاء (Cancel)
                 </button>
               </div>
             </>

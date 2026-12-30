@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
 import { PublicInteractiveExamView } from './PublicInteractiveExamView';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
@@ -231,7 +231,7 @@ const computeRemainingSessionInfo = (
       end.setHours(endParts[0], Number.isNaN(endParts[1]) ? 0 : endParts[1], 0, 0);
       const diff = end.getTime() - nowMs;
       if (diff <= 0 && lectureWindow.hasEndedToday) {
-        return { text: 'Ø§Ù†ØªÙ‡Øª Ø§Ù„Ø­ØµØ©', isUrgent: true, isWarning: true, progressPct: 100 };
+        return { text: 'انتهت الحصة', isUrgent: true, isWarning: true, progressPct: 100 };
       }
       if (diff > 0 && diff <= 6 * 60 * 60 * 1000) {
         targetMs = end.getTime();
@@ -289,10 +289,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [motivationIndex, setMotivationIndex] = useState<number>(0);
 
   const MOTIVATIONAL_PHRASES = [
-    'ÙƒÙ„ Ø®Ø·ÙˆØ© Ø¨Ø±Ù…Ø¬ÙŠØ© ØªØªØ¹Ù„Ù…Ù‡Ø§ Ø§Ù„ÙŠÙˆÙ… ØªØ¨Ù†ÙŠ Ù…Ø³ØªÙ‚Ø¨Ù„Ùƒ Ø§Ù„Ø±Ù‚Ù…ÙŠ ØºØ¯Ø§Ù‹ â€” Ø£Ù‡Ù„Ø§Ù‹ Ø¨Ùƒ ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ ðŸš€',
-    'Ø§Ù„ØªØ¬Ø±Ø¨Ø© ÙˆØ§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù‡Ù…Ø§ Ø·Ø±ÙŠÙ‚ Ø§Ù„Ø¥ØªÙ‚Ø§Ù† Ø§Ù„Ø­Ù‚ÙŠÙ‚ÙŠ â€” Ø§Ø¨Ø¯Ø£ Ø¬Ù„Ø³ØªÙƒ Ø¨Ø­Ù…Ø§Ø³ ÙˆØ«Ù‚Ø© âœ¨',
-    'ÙƒÙ„ Ù…Ø´Ø±ÙˆØ¹ ØµØºÙŠØ± ØªÙ†Ø¬Ø²Ù‡ Ø§Ù„ÙŠÙˆÙ… Ù‡Ùˆ Ø¨Ø¯Ø§ÙŠØ© Ù„Ø¥Ø¨Ø¯Ø§Ø¹ ÙƒØ¨ÙŠØ± ÙÙŠ Ù…Ø³ÙŠØ±ØªÙƒ Ø§Ù„ØªÙ‚Ù†ÙŠØ© ðŸ’¡',
-    'Ø§Ù†Ø¶Ø¨Ø§Ø·Ùƒ ÙÙŠ Ø§Ù„Ø­Ø¶ÙˆØ± ÙˆØ§Ù„ØªØ±ÙƒÙŠØ² ÙŠØµÙ†Ø¹ Ø§Ù„ÙØ§Ø±Ù‚ â€” Ù†ØªÙ…Ù†Ù‰ Ù„Ùƒ Ø­ØµØ© Ù…Ù…ØªØ¹Ø© ÙˆÙ…Ø«Ù…Ø±Ø© ðŸ†'
+    'كل خطوة برمجية تتعلمها اليوم تبني مستقبلك الرقمي غداً — أهلاً بك في النجاح 🚀',
+    'التجربة والمحاولة هما طريق الإتقان الحقيقي — ابدأ جلستك بحماس وثقة ✨',
+    'كل مشروع صغير تنجزه اليوم هو بداية لإبداع كبير في مسيرتك التقنية 💡',
+    'انضباطك في الحضور والتركيز يصنع الفارق — نتمنى لك حصة ممتعة ومثمرة 🏆'
   ];
 
   useEffect(() => {
@@ -397,13 +397,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    // Ensure manifest points to standalone Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ PWA
+    // Ensure manifest points to standalone معمل النجاح PWA
     try {
       const manifestEl = document.querySelector('link[rel="manifest"]');
       if (manifestEl && !String(manifestEl.getAttribute('href') || '').includes('manifest-kiosk.json')) {
         manifestEl.setAttribute('href', '/manifest-kiosk.json?v=4');
       }
-      document.title = 'Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ â€” Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª';
+      document.title = 'معمل النجاح — النجاح للتدريب والاستشارات';
     } catch {}
     // Fetch configurable secret tap count & trainer-portal opt-in toggle from public settings
     fetch('/api/settings')
@@ -472,7 +472,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     };
   }, [openLabSetupModal]);
 
-  // Top header logo: 5 quick taps returns to the main homepage (/) â€” blocked when locked inside installed Lab PWA
+  // Top header logo: 5 quick taps returns to the main homepage (/) — blocked when locked inside installed Lab PWA
   const handleLabTopLogoHomeTap = () => {
     if (isLockedToPwaScope('lab')) return;
     topLogoTapCountRef.current += 1;
@@ -507,7 +507,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const handleVerifyLabSetupPin = async () => {
     const raw = normalizeSecretDigits(labSetupPin);
     if (!raw) {
-      setLabSetupPinErr('Ø£Ø¯Ø®Ù„ Ø§Ù„Ø±Ù‚Ù… Ø§Ù„Ø³Ø±ÙŠ');
+      setLabSetupPinErr('أدخل الرقم السري');
       return;
     }
     setLabSetupBusy(true);
@@ -541,10 +541,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           .catch(() => {});
       } else {
         const data = await resp.json().catch(() => ({}));
-        setLabSetupPinErr(data?.error || 'Ø§Ù„Ø±Ù‚Ù… Ø§Ù„Ø³Ø±ÙŠ ØºÙŠØ± ØµØ­ÙŠØ­');
+        setLabSetupPinErr(data?.error || 'الرقم السري غير صحيح');
       }
     } catch {
-      setLabSetupPinErr('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø³ÙŠØ±ÙØ± Ù„Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø§Ù„Ø´ÙØ±Ø© Ø§Ù„Ø³Ø±ÙŠØ©ØŒ Ø­Ø§ÙˆÙ„ Ù…Ø±Ø© Ø£Ø®Ø±Ù‰');
+      setLabSetupPinErr('تعذر الاتصال بالسيرفر للتحقق من الشفرة السرية، حاول مرة أخرى');
     } finally {
       setLabSetupBusy(false);
     }
@@ -562,7 +562,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const handleDownloadLabStudentBat = () => {
     const baseUrl = getEffectiveLabBaseUrl();
     if (!/^https?:\/\/[a-zA-Z0-9._:-]+/i.test(baseUrl)) {
-      setLabBatNotice('Ø§ÙƒØªØ¨ Ø±Ø§Ø¨Ø· Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø­Ù„ÙŠ Ø¨Ø´ÙƒÙ„ ØµØ­ÙŠØ­ Ù…Ø«Ù„: http://192.168.1.21:3000');
+      setLabBatNotice('اكتب رابط السيرفر المحلي بشكل صحيح مثل: http://192.168.1.21:3000');
       return;
     }
     if (labInstallMode === 'lan' && labTargetLanBase.trim()) {
@@ -580,9 +580,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
-      setLabBatNotice(`ØªÙ… ØªÙ†Ø²ÙŠÙ„ Ù…Ù„Ù Ø§Ù„ØªØ«Ø¨ÙŠØª Ù…Ø±Ø¨ÙˆØ·Ø§Ù‹ Ø¨Ù€: ${kioskUrl} â€” Ø´ØºÙ‘Ù„Ù‡ Ù…Ù† Ø§Ù„ØªÙ†Ø²ÙŠÙ„Ø§Øª Ù…Ø¨Ø§Ø´Ø±Ø© (ÙˆÙ„Ø§ ØªØ±Ø³Ù„Ù‡ Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨ Ø­ØªÙ‰ Ù„Ø§ ÙŠØ­Ø¬Ø¨Ù‡).`);
+      setLabBatNotice(`تم تنزيل ملف التثبيت مربوطاً بـ: ${kioskUrl} — شغّله من التنزيلات مباشرة (ولا ترسله عبر واتساب حتى لا يحجبه).`);
     } catch {
-      setLabBatNotice('ØªØ¹Ø°Ø± Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ù…Ù„Ù Ù…Ù† Ø§Ù„Ù…ØªØµÙØ­ØŒ Ø¬Ø±Ù‘Ø¨ ØªØ«Ø¨ÙŠØª PWA Ø£Ùˆ Ø§Ø®ØªØµØ§Ø± .url');
+      setLabBatNotice('تعذر إنشاء الملف من المتصفح، جرّب تثبيت PWA أو اختصار .url');
     }
   };
 
@@ -615,7 +615,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(blobUrl);
-    setLabBatNotice(`ØªÙ… ØªÙ†Ø²ÙŠÙ„ Ø§Ø®ØªØµØ§Ø± Ø³Ø·Ø­ Ø§Ù„Ù…ÙƒØªØ¨ Ù„Ù„Ø±Ø§Ø¨Ø·: ${labUrl}`);
+    setLabBatNotice(`تم تنزيل اختصار سطح المكتب للرابط: ${labUrl}`);
   };
 
   const handleCopyLabDirectUrl = async () => {
@@ -656,12 +656,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setPushedFile(null);
         setViewerFile(null);
         await clearAllBooksFromStudentCache().catch(() => {});
-        setLabAdminNotice('ØªÙ… Ø­Ø°Ù Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù…Ù„ÙØ§Øª Ø§Ù„Ù…Ø±Ø³Ù„Ø© Ù†Ù‡Ø§Ø¦ÙŠØ§Ù‹ Ù…Ù† Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª ÙˆÙƒÙ„ Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ âœ…');
+        setLabAdminNotice('تم حذف جميع الملفات المرسلة نهائياً من قاعدة البيانات وكل أجهزة الطلاب ✅');
       } else {
-        setLabAdminNotice(data?.error || 'ØªØ¹Ø°Ø± Ø­Ø°Ù Ø§Ù„Ù…Ù„ÙØ§Øª');
+        setLabAdminNotice(data?.error || 'تعذر حذف الملفات');
       }
     } catch {
-      setLabAdminNotice('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø³ÙŠØ±ÙØ±');
+      setLabAdminNotice('تعذر الاتصال بالسيرفر');
     } finally {
       setLabAdminDeleting(false);
     }
@@ -682,16 +682,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <LogoUpdateProgressRing size={40} strokeWidth={2.5}>
-                <img src="/icon-192.png?v=3" alt="Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­" className="w-8 h-8 rounded-full shadow-xs" />
+                <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-8 h-8 rounded-full shadow-xs" />
               </LogoUpdateProgressRing>
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                  {labSetupUnlocked ? 'ØªØ«Ø¨ÙŠØª ÙˆØ§Ø®ØªØµØ§Ø± Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­' : 'Ø¥Ø¯Ø§Ø±Ø© ÙˆØªØ«Ø¨ÙŠØª Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­'}
+                  {labSetupUnlocked ? 'تثبيت واختصار معمل النجاح' : 'إدارة وتثبيت معمل النجاح'}
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {labSetupUnlocked
-                    ? 'Ø§Ø®ØªØ± Ø·Ø±ÙŠÙ‚Ø© Ø§Ù„ØªØ«Ø¨ÙŠØª â€” Ø§Ø®ØªØµØ§Ø± Ø³Ø·Ø­ Ø§Ù„Ù…ÙƒØªØ¨ ÙˆØªØ«Ø¨ÙŠØª Ø¯Ø§Ø¦Ù… Ø¨Ø´Ø±ÙŠØ· Ø§Ù„Ù…Ù‡Ø§Ù…'
-                    : 'Ø£Ø¯Ø®Ù„ Ø´ÙØ±Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ø³Ø±ÙŠØ© Ù„Ù„Ù…ØªØ§Ø¨Ø¹Ø©'}
+                    ? 'اختر طريقة التثبيت — اختصار سطح المكتب وتثبيت دائم بشريط المهام'
+                    : 'أدخل شفرة الإدارة السرية للمتابعة'}
                 </p>
               </div>
             </div>
@@ -699,7 +699,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               type="button"
               onClick={() => setShowInstallHintModal(false)}
               className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-              aria-label="Ø¥ØºÙ„Ø§Ù‚"
+              aria-label="إغلاق"
             >
               <X className="w-4 h-4" />
             </button>
@@ -723,7 +723,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       handleVerifyLabSetupPin();
                     }
                   }}
-                  placeholder="â€¢â€¢â€¢â€¢"
+                  placeholder="••••"
                   className="w-full pr-9 pl-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-center font-black text-lg tracking-[0.4em] text-slate-900 dark:text-white [-webkit-text-security:disc] focus:outline-none focus:border-amber-500"
                 />
               </div>
@@ -736,7 +736,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 onClick={handleVerifyLabSetupPin}
                 className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer disabled:opacity-60"
               >
-                {labSetupBusy ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ­Ù‚Ù‚...' : 'ÙØªØ­ Ø®ÙŠØ§Ø±Ø§Øª Ø§Ù„ØªØ«Ø¨ÙŠØª'}
+                {labSetupBusy ? 'جاري التحقق...' : 'فتح خيارات التثبيت'}
               </button>
             </div>
           ) : (
@@ -753,7 +753,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                         : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    Ù…Ø­Ù„ÙŠ LAN (0 ÙƒÙˆØªØ§)
+                    محلي LAN (0 كوتا)
                   </button>
                   <button
                     type="button"
@@ -764,13 +764,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                         : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    Ø³Ø­Ø§Ø¨ÙŠ Cloud
+                    سحابي Cloud
                   </button>
                 </div>
                 {labInstallMode === 'lan' && (
                   <div className="space-y-1">
                     <label className="block text-[10px] font-bold text-slate-500">
-                      Ø±Ø§Ø¨Ø· Ø¬Ù‡Ø§Ø² Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø­Ù„ÙŠ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„ (ÙŠØ¸Ù‡Ø± ÙÙŠ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø§Ù„Ù†Ø¬Ø§Ø­):
+                      رابط جهاز السيرفر المحلي بالمعمل (يظهر في إعدادات برنامج النجاح):
                     </label>
                     <input
                       type="text"
@@ -798,10 +798,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <Download className="w-5 h-5 text-indigo-600 dark:text-indigo-300 shrink-0" />
                 <div>
                   <div className="font-black text-indigo-950 dark:text-indigo-200">
-                    ØªÙ†Ø²ÙŠÙ„ ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„ÙˆÙŠÙ†Ø¯ÙˆØ² Ø§Ù„Ø±Ø³Ù…ÙŠ (Ù†Ø¬Ø§Ø­ Ù„Ø§Ø¨ .exe)
+                    تنزيل تطبيق الويندوز الرسمي (نجاح لاب .exe)
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    ØªÙ†Ø²ÙŠÙ„ Ù…Ø¨Ø§Ø´Ø± Ù„Ø£Ø­Ø¯Ø« Ø¥ØµØ¯Ø§Ø± Ù…Ù† GitHub Releases Ù…Ø¹ Ø§Ù„ØªØ­Ù‚Ù‚ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ SHA-256
+                    تنزيل مباشر لأحدث إصدار من GitHub Releases مع التحقق التلقائي SHA-256
                   </div>
                 </div>
               </button>
@@ -813,9 +813,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               >
                 <Monitor className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
                 <div>
-                  <div className="font-black text-sky-900 dark:text-sky-300">ØªÙ†Ø²ÙŠÙ„ ÙˆØªØ«Ø¨ÙŠØª Ø§Ù„Ù…Ø¹Ù…Ù„ Ù„Ù„ÙˆÙŠÙ†Ø¯ÙˆØ² (.bat)</div>
+                  <div className="font-black text-sky-900 dark:text-sky-300">تنزيل وتثبيت المعمل للويندوز (.bat)</div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    ÙŠÙÙ†Ø´Ø£ Ù…Ø¨Ø§Ø´Ø±Ø© Ù…Ù† Ø§Ù„Ù…ØªØµÙØ­ Ù…Ø±Ø¨ÙˆØ·Ø§Ù‹ Ø¨Ù€ {labInstallMode === 'lan' ? 'Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø­Ù„ÙŠ LAN (0 ÙƒÙˆØªØ§)' : 'Cloud'} ÙˆÙŠØ«Ø¨Ù‘Øª Ø£ÙŠÙ‚ÙˆÙ†Ø© Ø§Ù„Ù†Ø¬Ø§Ø­
+                    يُنشأ مباشرة من المتصفح مربوطاً بـ {labInstallMode === 'lan' ? 'السيرفر المحلي LAN (0 كوتا)' : 'Cloud'} ويثبّت أيقونة النجاح
                   </div>
                 </div>
               </button>
@@ -834,17 +834,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <Download className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <div>
                   <div className="font-black text-amber-900 dark:text-amber-300">
-                    {isStandaloneApp ? 'ØªØ·Ø¨ÙŠÙ‚ Â«Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­Â» Ù…Ø«Ø¨Ù‘Øª Ø¨Ø§Ù„ÙØ¹Ù„' : 'ØªØ«Ø¨ÙŠØª ØªØ·Ø¨ÙŠÙ‚ Â«Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­Â» ÙÙ‚Ø· (PWA)'}
+                    {isStandaloneApp ? 'تطبيق «معمل النجاح» مثبّت بالفعل' : 'تثبيت تطبيق «معمل النجاح» فقط (PWA)'}
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    ÙŠØ«Ø¨Ù‘Øª ÙˆØ§Ø¬Ù‡Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ ÙÙ‚Ø· Ø¨ØµÙ„Ø§Ø­ÙŠØ§Øª Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ­Ø¯Ù‡ â€” Ø¨Ø¯ÙˆÙ† Ø¨Ø§Ù‚ÙŠ Ø£Ù‚Ø³Ø§Ù… Ø§Ù„Ù…Ù†ØµØ©
+                    يثبّت واجهة المعمل فقط بصلاحيات المعمل وحده — بدون باقي أقسام المنصة
                   </div>
                 </div>
               </button>
 
               {showPwaGuideTip && (
                 <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] leading-relaxed">
-                  Ù…Ù† Ø§Ù„Ù…ØªØµÙØ­ (Edge / Chrome): Ø§Ø¶ØºØ· Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© (â‹¯) â† <strong>Ø§Ù„ØªØ·Ø¨ÙŠÙ‚Ø§Øª (Apps)</strong> â† <strong>ØªØ«Ø¨ÙŠØª Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ ÙƒØªØ·Ø¨ÙŠÙ‚</strong>.
+                  من المتصفح (Edge / Chrome): اضغط القائمة (⋯) ← <strong>التطبيقات (Apps)</strong> ← <strong>تثبيت معمل النجاح كتطبيق</strong>.
                 </div>
               )}
 
@@ -855,9 +855,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               >
                 <Link2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <div>
-                  <div className="font-black text-emerald-900 dark:text-emerald-300">ØªØ«Ø¨ÙŠØª Ø§Ø®ØªØµØ§Ø± Ø±Ø§Ø¨Ø· Ø¹Ù„Ù‰ Ø³Ø·Ø­ Ø§Ù„Ù…ÙƒØªØ¨ (.url)</div>
+                  <div className="font-black text-emerald-900 dark:text-emerald-300">تثبيت اختصار رابط على سطح المكتب (.url)</div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    ÙŠÙ†Ø²Ù‘Ù„ Ø§Ø®ØªØµØ§Ø±Ø§Ù‹ Ù…Ø¨Ø§Ø´Ø±Ø§Ù‹ Ù„Ù„Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ø®ØªØ§Ø± Ø¨Ø£ÙŠÙ‚ÙˆÙ†Ø© Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø¯Ø§Ø¦Ø±ÙŠØ©
+                    ينزّل اختصاراً مباشراً للرابط المختار بأيقونة النجاح الدائرية
                   </div>
                 </div>
               </button>
@@ -868,11 +868,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 {labUrlCopied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                <span className="truncate">{labUrlCopied ? 'ØªÙ… Ù†Ø³Ø® Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ø¹Ù…Ù„!' : `Ù†Ø³Ø® Ø§Ù„Ø±Ø§Ø¨Ø·: ${getEffectiveLabBaseUrl()}/lab`}</span>
+                <span className="truncate">{labUrlCopied ? 'تم نسخ رابط المعمل!' : `نسخ الرابط: ${getEffectiveLabBaseUrl()}/lab`}</span>
               </button>
 
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed text-center px-1">
-                ØªÙ†Ø¨ÙŠÙ‡: Ù„Ø§ ØªØ±Ø³Ù„ Ù…Ù„Ù .bat Ø¹Ø¨Ø± ÙˆØ§ØªØ³Ø§Ø¨ Ù„Ø£Ù† Ø§Ù„ØªØ·Ø¨ÙŠÙ‚Ø§Øª ØªØ­Ø¬Ø¨Ù‡ Ø¨Ø±Ø³Ø§Ù„Ø© Â«Ù„Ø§ ÙŠÙ…ÙƒÙ† ÙØªØ­Ù‡Â». Ø§ÙØªØ­ Ù‡Ø°Ø§ Ø§Ù„Ø±Ø§Ø¨Ø· Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ø¶ØºØ· Ø§Ù„Ù†Ù‚Ø·Ø© Ø§Ù„ØµØºÙŠØ±Ø© Ø£Ø³ÙÙ„ Ø§Ù„Ø´Ø§Ø´Ø©.
+                تنبيه: لا ترسل ملف .bat عبر واتساب لأن التطبيقات تحجبه برسالة «لا يمكن فتحه». افتح هذا الرابط على جهاز المعمل واضغط النقطة الصغيرة أسفل الشاشة.
               </p>
 
               <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1.5">
@@ -883,7 +883,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   className="w-full py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 font-black flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
                 >
                   <Trash2 className="w-4 h-4" />
-                  <span>{labAdminDeleting ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ù…Ø³Ø­...' : 'Ù…Ø³Ø­ ÙƒÙ„ Ø§Ù„Ù…Ù„ÙØ§Øª Ø§Ù„Ù…Ø±Ø³Ù„Ø© Ù†Ù‡Ø§Ø¦ÙŠØ§Ù‹ (Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª ÙˆØ§Ù„Ø·Ù„Ø§Ø¨)'}</span>
+                  <span>{labAdminDeleting ? 'جاري المسح...' : 'مسح كل الملفات المرسلة نهائياً (قاعدة البيانات والطلاب)'}</span>
                 </button>
                 {labAdminNotice && (
                   <p className="text-[11px] font-bold text-center text-emerald-700 dark:text-emerald-300">
@@ -1078,7 +1078,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       setNagahHootState(null);
       setNagahHootTimer(null);
       setIsNagahHootOpen(false);
-      setTrainerReplyToast('ØªÙ… Ø¥Ø®Ø±Ø§Ø¬Ùƒ Ù…Ù† Ù…Ø³Ø§Ø¨Ù‚Ø© Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨');
+      setTrainerReplyToast('تم إخراجك من مسابقة نجاح هوت بواسطة المدرب');
       setTimeout(() => setTrainerReplyToast(''), 6000);
       return;
     }
@@ -1432,7 +1432,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         return;
       }
       const code = String(currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '').trim();
-      const name = String(currentTrainee?.fullName || currentTrainee?.name || code || 'Ù…ØªØ¯Ø±Ø¨').trim();
+      const name = String(currentTrainee?.fullName || currentTrainee?.name || code || 'متدرب').trim();
       const photo = getResolvedTraineePhoto(currentTrainee) || null;
       const stars = Number(currentTrainee?.points ?? currentTrainee?.totalPoints ?? currentTrainee?.stars ?? 0) || 0;
       const rank = currentTrainee?.rank ? Number(currentTrainee.rank) : null;
@@ -1622,7 +1622,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
   const activeStudentCode = currentTrainee?.code || currentTrainee?.studentCode || currentTrainee?.id || '';
   activeStudentCodeRef.current = String(activeStudentCode || '');
-  const studentDisplayName = currentTrainee?.fullName || currentTrainee?.name || 'Ù…ØªØ¯Ø±Ø¨';
+  const studentDisplayName = currentTrainee?.fullName || currentTrainee?.name || 'متدرب';
   const studentEnglishName = useMemo(() => {
     const explicit = String(
       currentTrainee?.englishTraineeName ||
@@ -1770,8 +1770,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       lastAutoOpenedExamKeyRef.current = '';
       setDirectPushNotice(
         replacedByExamId
-          ? 'ðŸ”„ ØªÙ… Ø¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø³Ø§Ø¨Ù‚ Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ â€” Ø¬Ø§Ø±Ù ÙØªØ­ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø¬Ø¯ÙŠØ¯...'
-          : 'ðŸ›‘ ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø­Ø§Ù„ÙŠ ÙˆØ¥ØºÙ„Ø§Ù‚Ù‡ Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨'
+          ? '🔄 تم إغلاق الاختبار السابق بواسطة المدرب — جارٍ فتح الاختبار الجديد...'
+          : '🛑 تم إلغاء الاختبار الحالي وإغلاقه بواسطة المدرب'
       );
       window.setTimeout(() => setDirectPushNotice(''), 6000);
     }
@@ -1831,7 +1831,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     ) {
       lastAutoOpenedExamKeyRef.current = dedupeKey;
       playKioskSoundOnce(`exam:${dedupeKey}`, 'star', 60000);
-      setDirectPushNotice(`ðŸ“ Ø¨Ø¯Ø£ Ø§Ù„Ø¢Ù† Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ù…Ø¹Ù…Ù„: ${act.title || 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ'}`);
+      setDirectPushNotice(`📝 بدأ الآن اختبار المعمل: ${act.title || 'اختبار تفاعلي'}`);
       window.setTimeout(() => setDirectPushNotice(''), 6000);
       openLabExam(String(act.examId));
     }
@@ -1889,9 +1889,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     const starsAdded = Math.max(1, Math.round(points / 5));
     setBalloonCelebration({
       isActive: true,
-      pointsBadge: `+${points} Ù†Ù‚Ø·Ø© â­`,
-      title: 'Ø£Ø­Ø³Ù†Øª ÙŠØ§ Ø¨Ø·Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­! ðŸ‘',
-      subtitle: `${reason || 'ØªÙØ§Ø¹Ù„ ÙˆØªÙ…ÙŠØ² ÙÙŠ Ø§Ù„Ø­ØµØ©'} (${'â­'.repeat(Math.min(5, starsAdded))})`,
+      pointsBadge: `+${points} نقطة ⭐`,
+      title: 'أحسنت يا بطل النجاح! 👏',
+      subtitle: `${reason || 'تفاعل وتميز في الحصة'} (${'⭐'.repeat(Math.min(5, starsAdded))})`,
       durationMs: 4200
     });
     playKioskSoundOnce(`points:${points}:${Math.floor(Date.now() / 3000)}`, 'cheer', 2500);
@@ -1937,7 +1937,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         if (res.status === 403) {
           const errJson = await res.json().catch(() => null);
           if (errJson?.firewallBlocked) {
-            setLoginError(errJson.error || 'Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ Ù…Ù‚ÙŠØ¯ Ø­Ø§Ù„ÙŠØ§Ù‹ Ø¹Ù„Ù‰ Ø§Ù„Ù…ØµØ±Ø­ Ù„Ù‡Ù… ÙÙ‚Ø·.');
+            setLoginError(errJson.error || 'الدخول السحابي مقيد حالياً على المصرح لهم فقط.');
           }
         }
         setKioskConnectionStatus('reconnecting');
@@ -2011,7 +2011,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         if (isClientInActiveAssessment()) {
           applyServerSessionNotice({
             action: 'overtime_exam',
-            message: 'Ø§Ù†ØªÙ‡Ù‰ ÙˆÙ‚Øª Ø­ØµØªÙƒ Ø§Ù„Ø£ØµÙ„ÙŠØŒ Ù„ÙƒÙ† Ø§Ù„Ù…Ø¹Ù…Ù„ Ø³ÙŠØ¸Ù„ Ù…ÙØªÙˆØ­Ø§Ù‹ Ù„Ùƒ Ù„Ø­ÙŠÙ† Ø¥Ù†Ù‡Ø§Ø¡ ÙˆØªØ³Ù„ÙŠÙ… Ø§Ø®ØªØ¨Ø§Ø±Ùƒ Ø¨Ø£Ù…Ø§Ù†.'
+            message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
           });
         } else {
           clientLoggedInAtRef.current = 0;
@@ -2203,9 +2203,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           lastAwardTimestampRef.current = Number(award.timestamp || Date.now());
           const pts = Number(award.points || 0);
           if (pts !== 0) {
-            setPointsAwardBanner({ points: pts, reason: award.reason || 'ØªÙ…ÙŠØ² ÙˆØªÙØ§Ø¹Ù„ ÙÙŠ Ø§Ù„Ø­ØµØ©' });
+            setPointsAwardBanner({ points: pts, reason: award.reason || 'تميز وتفاعل في الحصة' });
             if (pts > 0) {
-              triggerPointsBalloons(pts, award.reason || 'ØªÙ…ÙŠØ² ÙˆØªÙØ§Ø¹Ù„ ÙÙŠ Ø§Ù„Ø­ØµØ©');
+              triggerPointsBalloons(pts, award.reason || 'تميز وتفاعل في الحصة');
               playKioskSoundOnce(`star-award:${award.timestamp}`, 'star', 30000);
             }
             if (!json.studentPoints) {
@@ -2238,7 +2238,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             .reverse()
             .find((m: any) => m?.fromRole === 'trainer' && m?.id && !prevIds.has(m.id));
           if (newestTrainer && prev.length > 0) {
-            setTrainerReplyToast(`ðŸ’¬ Ø±Ø¯ Ø§Ù„Ù…Ø¯Ø±Ø¨: ${newestTrainer.text}`);
+            setTrainerReplyToast(`💬 رد المدرب: ${newestTrainer.text}`);
             setTimeout(() => setTrainerReplyToast(''), 6000);
             playKioskSoundOnce(`msg:${newestTrainer.id}`, 'star', 60000);
           }
@@ -2295,7 +2295,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
   const handleJoinExternalActivity = useCallback(async (activity: any) => {
     const code = String(activeStudentCode || currentTrainee?.code || currentTrainee?.studentCode || '').trim();
-    const name = String(studentDisplayName || currentTrainee?.fullName || currentTrainee?.name || code || 'Ù…ØªØ¯Ø±Ø¨').trim();
+    const name = String(studentDisplayName || currentTrainee?.fullName || currentTrainee?.name || code || 'متدرب').trim();
     if (!code || !activity) return;
     const key = String(activity.id || activity.gamePin || 'active');
     setJoinedActivityMap((prev) => ({ ...prev, [key]: true }));
@@ -2319,11 +2319,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const handleReportActivityResult = useCallback(async (activity: any) => {
     const key = String(activity?.id || activity?.gamePin || 'active');
     const code = String(activeStudentCode || currentTrainee?.code || currentTrainee?.studentCode || '').trim();
-    const name = String(studentDisplayName || currentTrainee?.fullName || currentTrainee?.name || code || 'Ù…ØªØ¯Ø±Ø¨').trim();
+    const name = String(studentDisplayName || currentTrainee?.fullName || currentTrainee?.name || code || 'متدرب').trim();
     const scoreVal = (resultScoreMap[key] || '').trim();
     const rankVal = (resultRankMap[key] || '').trim();
     if (!code || (!scoreVal && !rankVal)) {
-      setWallToast('Ø£Ø¯Ø®Ù„ Ù†Ù‚Ø§Ø·Ùƒ Ø£Ùˆ Ù…Ø±ÙƒØ²Ùƒ Ø£ÙˆÙ„Ø§Ù‹ Ø«Ù… Ø§Ø¶ØºØ· Ø­ÙØ¸');
+      setWallToast('أدخل نقاطك أو مركزك أولاً ثم اضغط حفظ');
       setTimeout(() => setWallToast(''), 3000);
       return;
     }
@@ -2346,16 +2346,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setActiveExternalActivity(json.activity);
         }
         setJoinedActivityMap((prev) => ({ ...prev, [key]: true }));
-        setWallToast('ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ù†ØªÙŠØ¬ØªÙƒ ÙˆØªØ­Ø¯ÙŠØ« Ù…Ù†Ø´ÙˆØ± Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ Ø¨Ù†Ø¬Ø§Ø­');
+        setWallToast('تم تسجيل نتيجتك وتحديث منشور النجاح بوك بنجاح');
         setTimeout(() => setWallToast(''), 3500);
         fetchLabAssignments();
         setWallRefreshSignal((v) => v + 1);
       } else {
-        setWallToast(json?.error || 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø§Ù„Ù†ØªÙŠØ¬Ø© Ø­Ø§Ù„ÙŠØ§Ù‹');
+        setWallToast(json?.error || 'تعذر حفظ النتيجة حالياً');
         setTimeout(() => setWallToast(''), 3500);
       }
     } catch {
-      setWallToast('Ø­Ø¯Ø« Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø³ÙŠØ±ÙØ±');
+      setWallToast('حدث خطأ أثناء الاتصال بالسيرفر');
       setTimeout(() => setWallToast(''), 3500);
     } finally {
       setSavingResultMap((prev) => ({ ...prev, [key]: false }));
@@ -2436,7 +2436,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         } else if (event === 'lab:hand_status' && data) {
           setHandRaised(Boolean(data.raised));
           if (data.acked && data.reply) {
-            setTrainerReplyToast(`ðŸ’¬ Ø±Ø¯ Ø§Ù„Ù…Ø¯Ø±Ø¨: ${data.reply}`);
+            setTrainerReplyToast(`💬 رد المدرب: ${data.reply}`);
             setTimeout(() => setTrainerReplyToast(''), 5000);
             playKioskSoundOnce(`hand_ack:${data.reply}`, 'star', 30000);
           }
@@ -2444,11 +2444,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== data.id), data].slice(-30));
         } else if (event === 'lab:trainer_reply' && data?.id) {
           setLabHelpMessages((prev) => [...prev.filter((m) => m.id !== data.id), data].slice(-30));
-          setTrainerReplyToast(`ðŸ’¬ Ø±Ø¯ Ø§Ù„Ù…Ø¯Ø±Ø¨: ${data.text}`);
+          setTrainerReplyToast(`💬 رد المدرب: ${data.text}`);
           setTimeout(() => setTrainerReplyToast(''), 6000);
           playKioskSoundOnce(`msg:${data.id}`, 'star', 60000);
         } else if (event === 'lab:request_screen_share') {
-          setScreenShareRequestedBy(String(data?.trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨'));
+          setScreenShareRequestedBy(String(data?.trainerName || 'المدرب'));
           playKioskSoundOnce('screen_share_req', 'star', 15000);
         } else if (event === 'lab:browse_control' && data) {
           applyBrowseControl(data);
@@ -2471,7 +2471,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setIsNagahHootOpen(false);
           nagahHootDismissedRoomRef.current = '';
           setNagahHootDismissedRoomId('');
-          setTrainerReplyToast('ØªÙ… Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø© ÙˆØ§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„Ø´Ø§Ø´Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©');
+          setTrainerReplyToast('تم إنهاء المسابقة والعودة للشاشة الرئيسية');
           setTimeout(() => setTrainerReplyToast(''), 4000);
         } else if (event === 'nagahhoot:kicked') {
           const rId = String(data?.roomId || lastNagahHootAppliedRef.current.roomId || '');
@@ -2481,7 +2481,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setNagahHootState(null);
           setNagahHootTimer(null);
           setIsNagahHootOpen(false);
-          setTrainerReplyToast('ØªÙ… Ø¥Ø®Ø±Ø§Ø¬Ùƒ Ù…Ù† Ù…Ø³Ø§Ø¨Ù‚Ø© Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨');
+          setTrainerReplyToast('تم إخراجك من مسابقة نجاح هوت بواسطة المدرب');
           setTimeout(() => setTrainerReplyToast(''), 6000);
         } else if (event === 'nagahhoot:tick' && typeof data?.timerSeconds === 'number') {
           if (data.stage && data.stage !== nhSyncMetaRef.current.stage) return;
@@ -2490,7 +2490,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setNagahHootTimer(data.timerSeconds);
         } else if (event === 'nagahhoot:targeted_quiz' && data) {
           setTargetedQuiz(data as TargetedQuizPayload);
-          setTrainerReplyToast(`ðŸ“ ÙˆØµÙ„ Ø§Ø®ØªØ¨Ø§Ø± Ù…Ø®ØµØµ Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨: ${data?.title || 'Ø§Ø®ØªØ¨Ø§Ø± Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª'}`);
+          setTrainerReplyToast(`📝 وصل اختبار مخصص من المدرب: ${data?.title || 'اختبار نجاح هوت'}`);
           setTimeout(() => setTrainerReplyToast(''), 6000);
           playKioskSoundOnce(`targeted_quiz:${data?.id || Date.now()}`, 'star', 30000);
         } else if (event === 'lab:screen_state') {
@@ -2570,7 +2570,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   ...(prev || {}),
                   isSharing: true,
                   sourceType: prev?.sourceType || 'screen',
-                  title: prev?.title || 'Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© (ÙÙŠØ¯ÙŠÙˆ Ø­ÙŠ)',
+                  title: prev?.title || 'شاشة المدرب المباشرة (فيديو حي)',
                   updatedAt: Date.now()
                 }));
               }
@@ -2609,12 +2609,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setStudentSpotlight((prev) => ({
             active: true,
             studentCode: String(data.studentCode || prev?.studentCode || ''),
-            studentName: String(data.studentName || prev?.studentName || 'Ø·Ø§Ù„Ø¨'),
+            studentName: String(data.studentName || prev?.studentName || 'طالب'),
             latestFrame: String(data.frame)
           }));
         } else if (event === 'whisper:incoming' && data) {
           if (data.active) {
-            setWhisperIncoming({ active: true, trainerName: String(data.trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨') });
+            setWhisperIncoming({ active: true, trainerName: String(data.trainerName || 'المدرب') });
           } else {
             setWhisperIncoming(null);
             setWhisperAudioStream(null);
@@ -2635,7 +2635,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               const stream = ev.streams?.[0];
               if (stream) {
                 setWhisperAudioStream(stream);
-                setWhisperIncoming((prev) => prev || { active: true, trainerName: 'Ø§Ù„Ù…Ø¯Ø±Ø¨' });
+                setWhisperIncoming((prev) => prev || { active: true, trainerName: 'المدرب' });
               }
             };
             pc.onicecandidate = (ev) => {
@@ -2663,8 +2663,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         } else if (event === 'revision:cheer_burst' && data) {
           const burst = {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            fromStudentName: String(data.fromStudentName || 'Ø¨Ø·Ù„'),
-            emoji: String(data.emoji || 'ðŸ‘'),
+            fromStudentName: String(data.fromStudentName || 'بطل'),
+            emoji: String(data.emoji || '👏'),
             giftPoints: Number(data.giftPoints) || 0
           };
           setRevisionCheerBursts((prev) => [burst, ...prev].slice(0, 6));
@@ -2712,7 +2712,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         } else if (event === 'lab:hourly_reset') {
           const isManual = Boolean(data?.manualReset);
           const isGroupSwitch = Boolean(data?.groupSwitch);
-          // NEVER kick students out automatically on hourly boundaries â€” only when the trainer explicitly clicks Ø¥Ù†Ù‡Ø§Ø¡ / ØªÙØ±ÙŠØº Ø§Ù„Ù…Ø¹Ù…Ù„!
+          // NEVER kick students out automatically on hourly boundaries — only when the trainer explicitly clicks إنهاء / تفريغ المعمل!
           if (!isManual && !isGroupSwitch) {
             return;
           }
@@ -2750,8 +2750,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             (updId && (updId === myIdUpper || updId === myUpper || updId === myAltCode));
           if (isForMe) {
             playKioskSoundOnce(`grade:${data.score}:${data.totalMarks}`, 'star', 30000);
-            const bonusText = Number(data.bonusMarks) > 0 ? ` (Ø¨Ù‡Ø§ +${data.bonusMarks} Ø¨ÙˆÙ†Øµ âœ¨)` : '';
-            setGradeUpdatedNotice(`âœ¨ Ø±Ø§Ø¬Ø¹ Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØ±Ù‚Ø© Ø¥Ø¬Ø§Ø¨ØªÙƒ ÙˆØ­Ø¯Ù‘Ø« Ø¯Ø±Ø¬ØªÙƒ Ø¥Ù„Ù‰ ${data.score}/${data.totalMarks} (${data.percentage}%)${bonusText}`);
+            const bonusText = Number(data.bonusMarks) > 0 ? ` (بها +${data.bonusMarks} بونص ✨)` : '';
+            setGradeUpdatedNotice(`✨ راجع المدرب ورقة إجابتك وحدّث درجتك إلى ${data.score}/${data.totalMarks} (${data.percentage}%)${bonusText}`);
             window.setTimeout(() => setGradeUpdatedNotice(''), 10000);
           }
         } else if (event === 'lab:file_push') {
@@ -2820,9 +2820,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           const stars = Math.max(1, Math.floor(pts / 10));
           setBalloonCelebration({
             isActive: true,
-            pointsBadge: `â­ Ø±ØµÙŠØ¯Ùƒ Ø§Ù„Ø¢Ù† ${pts} Ù†Ù‚Ø·Ø© (${stars} Ù†Ø¬Ù…Ø©)`,
-            title: 'ðŸ‘ Ø£Ø­Ø³Ù†ØªÙ… ÙŠØ§ Ø£Ø¨Ø·Ø§Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­! Ø§Ù†ØªÙ‡Øª Ø§Ù„Ø­ØµØ© Ø¨ØªÙÙˆÙ‚ ðŸŽ‰',
-            subtitle: data?.message || 'Ø´ÙƒØ±Ø§Ù‹ Ù„ØªÙØ§Ø¹Ù„Ùƒ Ø§Ù„Ø±Ø§Ø¦Ø¹ Ø§Ù„ÙŠÙˆÙ… â€” Ù†Ù†ØªØ¸Ø±Ùƒ Ø§Ù„Ø­ØµØ© Ø§Ù„Ù‚Ø§Ø¯Ù…Ø© Ø¨Ù…Ø²ÙŠØ¯ Ù…Ù† Ø§Ù„Ù†Ø¬ÙˆÙ…!',
+            pointsBadge: `⭐ رصيدك الآن ${pts} نقطة (${stars} نجمة)`,
+            title: '👏 أحسنتم يا أبطال النجاح! انتهت الحصة بتفوق 🎉',
+            subtitle: data?.message || 'شكراً لتفاعلك الرائع اليوم — ننتظرك الحصة القادمة بمزيد من النجوم!',
             durationMs: 6500
           });
           playKioskSoundOnce('session_ended_celebration', 'cheer', 60000);
@@ -2856,7 +2856,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             (pushId && (pushId === myIdUpper || pushId === myUpper || pushId === myAltCode));
           if (isForMe) {
             playKioskSoundOnce(`exam_push:${data.examId}`, 'star', 30000);
-            setDirectPushNotice(`ðŸ“© ÙˆØµÙ„Ùƒ Ø¨Ø« Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø¢Ù†: ${data.title || 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ'} â€” Ø§Ø¶ØºØ· Ù„Ø¨Ø¯Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±!`);
+            setDirectPushNotice(`📩 وصلك بث الاختبار الآن: ${data.title || 'اختبار تفاعلي'} — اضغط لبدء الاختبار!`);
             setTimeout(() => setDirectPushNotice(''), 9000);
             fetchKioskPulse();
           }
@@ -2892,8 +2892,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             });
 
             if (isFreshEvent && pts !== 0) {
-              setPointsAwardBanner({ points: pts, reason: data?.reason || 'Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙˆØªÙØ§Ø¹Ù„ Ù…ØªÙ…ÙŠØ²' });
-              if (pts > 0) triggerPointsBalloons(pts, data?.reason || 'Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙˆØªÙØ§Ø¹Ù„ Ù…ØªÙ…ÙŠØ²');
+              setPointsAwardBanner({ points: pts, reason: data?.reason || 'إجابة صحيحة وتفاعل متميز' });
+              if (pts > 0) triggerPointsBalloons(pts, data?.reason || 'إجابة صحيحة وتفاعل متميز');
               setTimeout(() => setPointsAwardBanner(null), 5000);
             }
           }
@@ -3039,7 +3039,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         if (isClientInActiveAssessment()) {
           applyServerSessionNotice({
             action: 'overtime_exam',
-            message: 'Ø§Ù†ØªÙ‡Ù‰ ÙˆÙ‚Øª Ø­ØµØªÙƒ Ø§Ù„Ø£ØµÙ„ÙŠØŒ Ù„ÙƒÙ† Ø§Ù„Ù…Ø¹Ù…Ù„ Ø³ÙŠØ¸Ù„ Ù…ÙØªÙˆØ­Ø§Ù‹ Ù„Ùƒ Ù„Ø­ÙŠÙ† Ø¥Ù†Ù‡Ø§Ø¡ ÙˆØªØ³Ù„ÙŠÙ… Ø§Ø®ØªØ¨Ø§Ø±Ùƒ Ø¨Ø£Ù…Ø§Ù†.'
+            message: 'انتهى وقت حصتك الأصلي، لكن المعمل سيظل مفتوحاً لك لحين إنهاء وتسليم اختبارك بأمان.'
           });
           return;
         }
@@ -3135,12 +3135,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     e?.preventDefault();
     const rawSource = overrideCode !== undefined ? overrideCode : studentCodeInput;
     const code = String(rawSource || '')
-      .replace(/[Ù -Ù©]/g, (d) => String('Ù Ù¡Ù¢Ù£Ù¤Ù¥Ù¦Ù§Ù¨Ù©'.indexOf(d)))
-      .replace(/[Û°-Û¹]/g, (d) => String('Û°Û±Û²Û³Û´ÛµÛ¶Û·Û¸Û¹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
     if (!code || isLoggingIn) return;
     if (tempPromptMeta && (!visitorNameInput.trim() || !visitorPhoneInput.trim())) {
-      setLoginError('ÙŠØ±Ø¬Ù‰ ÙƒØªØ§Ø¨Ø© Ø§Ù„Ø§Ø³Ù… ÙˆØ±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ù„Ø¥ØªÙ…Ø§Ù… ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø­Ø¶ÙˆØ±');
+      setLoginError('يرجى كتابة الاسم ورقم الهاتف لإتمام تسجيل الحضور');
       return;
     }
     setIsLoggingIn(true);
@@ -3182,7 +3182,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         return;
       }
       if (!res.ok || !data.success) {
-        setLoginError(data.error || 'ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ ØºÙŠØ± ØµØ­ÙŠØ­. ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ£ÙƒØ¯ Ù…Ù† Ø§Ù„ÙƒÙˆØ¯ Ø§Ù„Ù…ÙƒØªÙˆØ¨ ÙÙŠ Ø§Ù„ÙƒØ§Ø±Ù†ÙŠÙ‡.');
+        setLoginError(data.error || 'كود الطالب غير صحيح. يرجى التأكد من الكود المكتوب في الكارنيه.');
         return;
       }
 
@@ -3205,7 +3205,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       if (data.dailyQuota && typeof data.dailyQuota === 'object') {
         setDailyQuota(data.dailyQuota);
       }
-      // NEVER persist student credentials into localStorage on shared lab PCs â€” sessionStorage only while logged in
+      // NEVER persist student credentials into localStorage on shared lab PCs — sessionStorage only while logged in
       try {
         localStorage.removeItem('nagah_student_portal_token');
         localStorage.removeItem('student_session_code');
@@ -3236,7 +3236,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         fetchKioskPulseRef.current(loginCode);
       }, 50);
     } catch {
-      setLoginError('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ù†Ø¸Ø§Ù…ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø±Ø© Ø£Ø®Ø±Ù‰.');
+      setLoginError('تعذر الاتصال بالنظام، يرجى المحاولة مرة أخرى.');
     } finally {
       setIsLoggingIn(false);
     }
@@ -3470,23 +3470,23 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             <LogoUpdateProgressRing size={86} strokeWidth={4} showTopBanner={true}>
               <img
                 src="/icon-192.png?v=3"
-                alt="Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª"
+                alt="النجاح للتدريب والاستشارات"
                 className="w-16 h-16 rounded-full object-cover shadow-lg ring-2 ring-amber-400/70"
                 draggable={false}
               />
             </LogoUpdateProgressRing>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-black">
               <Lock className="w-3.5 h-3.5" />
-              <span>ÙˆØ¶Ø¹ Ø§Ù„ØªØ±ÙƒÙŠØ² ÙˆØ§Ù„Ø´Ø±Ø­ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±</span>
+              <span>وضع التركيز والشرح المباشر</span>
             </div>
           </div>
 
           <div className="space-y-2">
             <h2 className="text-2xl sm:text-3xl font-black text-white">
-              Ø§Ù†ØªØ¸Ø± ÙˆØªØ§Ø¨Ø¹ Ø§Ù„Ø´Ø±Ø­
+              انتظر وتابع الشرح
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              ØªØ³ØªÙ…Ø± ØªØ·Ø¨ÙŠÙ‚Ø§ØªÙƒ ÙˆÙ…Ø´Ø§Ø±ÙŠØ¹Ùƒ Ø§Ù„Ù…ÙØªÙˆØ­Ø© ÙÙŠ Ø§Ù„Ø¹Ù…Ù„ Ø¨Ø§Ù„Ø®Ù„ÙÙŠØ© Ø¨Ø£Ù…Ø§Ù† ÙˆÙ„Ù† ÙŠÙØºÙ„Ù‚ Ø£ÙŠ Ù…Ù„Ù â€” Ø±ÙƒÙ‘Ø² Ø§Ù„Ø¢Ù† Ù…Ø¹ Ø´Ø±Ø­ Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø§Ø´Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©.
+              تستمر تطبيقاتك ومشاريعك المفتوحة في العمل بالخلفية بأمان ولن يُغلق أي ملف — ركّز الآن مع شرح المدرب على الشاشة الرئيسية.
             </p>
           </div>
 
@@ -3497,7 +3497,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   {lockedStudentPhoto ? (
                     <img src={lockedStudentPhoto} alt={lockedStudentName} onError={handleTraineePhotoError} className="w-full h-full object-cover" />
                   ) : (
-                    <span className="font-black text-amber-300">{String(lockedStudentName || 'Ø·')[0]}</span>
+                    <span className="font-black text-amber-300">{String(lockedStudentName || 'ط')[0]}</span>
                   )}
                 </div>
                 <div className="min-w-0">
@@ -3506,7 +3506,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 </div>
               </div>
               <div className="flex items-center gap-2 text-xs font-black shrink-0">
-                <span className="px-2 py-1 rounded-xl bg-amber-500/20 text-amber-300">â­ {lockedStars}</span>
+                <span className="px-2 py-1 rounded-xl bg-amber-500/20 text-amber-300">⭐ {lockedStars}</span>
                 {studentRank && (
                   <span className="px-2 py-1 rounded-xl bg-indigo-500/20 text-indigo-200">#{studentRank.rank}/{studentRank.totalPeers}</span>
                 )}
@@ -3520,7 +3520,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             className="w-full py-2.5 px-4 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors border border-white/15"
           >
             <RefreshCw className="w-4 h-4" />
-            <span>ØªØ­Ø¯ÙŠØ« Ø­Ø§Ù„Ø© Ø§Ù„Ù…Ø¹Ù…Ù„</span>
+            <span>تحديث حالة المعمل</span>
           </button>
           {onBack && (
             <button
@@ -3529,7 +3529,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               className="w-full py-2.5 px-4 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <ArrowRight className="w-4 h-4" />
-              <span>Ø§Ù„Ø±Ø¬ÙˆØ¹ Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</span>
+              <span>الرجوع للصفحة الرئيسية</span>
             </button>
           )}
         </div>
@@ -3577,16 +3577,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               wsConnRef.current?.send('student:help_message', {
                 studentCode: lockedStudentCode,
                 studentName: lockedStudentName,
-                text: 'Ø£Ø­ØªØ§Ø¬ Ù…Ø³Ø§Ø¹Ø¯Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨'
+                text: 'أحتاج مساعدة من المدرب'
               });
-              setTrainerReplyToast('ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø© Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¨Ù†Ø¬Ø§Ø­');
+              setTrainerReplyToast('تم إرسال طلب المساعدة للمدرب بنجاح');
               window.setTimeout(() => setTrainerReplyToast(''), 3500);
             }}
             onOpenNotifications={() => {
               setTrainerReplyToast(
                 labHelpMessages.length > 0
-                  ? `Ø¢Ø®Ø± Ø±Ø³Ø§Ù„Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨: ${labHelpMessages[labHelpMessages.length - 1]?.text}`
-                  : 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¥Ø´Ø¹Ø§Ø±Ø§Øª Ø¬Ø¯ÙŠØ¯Ø© Ø­Ø§Ù„ÙŠØ§Ù‹'
+                  ? `آخر رسالة من المدرب: ${labHelpMessages[labHelpMessages.length - 1]?.text}`
+                  : 'لا توجد إشعارات جديدة حالياً'
               );
               window.setTimeout(() => setTrainerReplyToast(''), 4000);
             }}
@@ -3594,7 +3594,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               if (sharedFilesHistory[0]) {
                 openFileItem(sharedFilesHistory[0]);
               } else {
-                setTrainerReplyToast('Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…Ù„ÙØ§Øª Ù…Ø±Ø³Ù„Ø© Ø¨Ø¹Ø¯ ÙÙŠ Ù‡Ø°Ù‡ Ø§Ù„Ø¬Ù„Ø³Ø©');
+                setTrainerReplyToast('لا توجد ملفات مرسلة بعد في هذه الجلسة');
                 window.setTimeout(() => setTrainerReplyToast(''), 3500);
               }
             }}
@@ -3628,10 +3628,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           setSelectedTrainerId(json.accounts[0].id);
         }
       } else {
-        setTrainerPortalError(json?.error || 'ØªØ¹Ø°Ø± ØªØ­Ù…ÙŠÙ„ Ø­Ø³Ø§Ø¨Ø§Øª Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† Ø£Ùˆ Ø£Ù† Ø§Ù„Ù…ÙŠØ²Ø© ØºÙŠØ± Ù…ÙØ¹Ù„Ø©');
+        setTrainerPortalError(json?.error || 'تعذر تحميل حسابات المدربين أو أن الميزة غير مفعلة');
       }
     } catch {
-      setTrainerPortalError('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù„ØªØ­Ù…ÙŠÙ„ Ø­Ø³Ø§Ø¨Ø§Øª Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ†');
+      setTrainerPortalError('تعذر الاتصال بالخادم لتحميل حسابات المدربين');
     } finally {
       setTrainerPortalLoading(false);
     }
@@ -3640,11 +3640,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const handleTrainerPortalLoginSubmit = async () => {
     const chosen = trainerPreviewAccounts.find((a) => a.id === selectedTrainerId) || trainerPreviewAccounts[0];
     if (!chosen) {
-      setTrainerPortalError('ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± Ø­Ø³Ø§Ø¨ Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø£ÙˆÙ„Ø§Ù‹');
+      setTrainerPortalError('يرجى اختيار حساب المدرب أولاً');
       return;
     }
     if (!trainerPortalPassword.trim()) {
-      setTrainerPortalError('ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±');
+      setTrainerPortalError('يرجى إدخال كلمة المرور');
       return;
     }
     setTrainerPortalLoading(true);
@@ -3670,10 +3670,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setShowTrainerPortalLogin(false);
         setTrainerPortalPassword('');
       } else {
-        setTrainerPortalError(json?.error || 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ØºÙŠØ± ØµØ­ÙŠØ­Ø© Ø£Ùˆ ØªØ¹Ø°Ø± Ø§Ù„ÙØªØ­');
+        setTrainerPortalError(json?.error || 'كلمة المرور غير صحيحة أو تعذر الفتح');
       }
     } catch {
-      setTrainerPortalError('ØªØ¹Ø°Ø± Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø§Ù„Ù…Ø¯Ø±Ø¨');
+      setTrainerPortalError('تعذر التحقق من كلمة مرور المدرب');
     } finally {
       setTrainerPortalLoading(false);
     }
@@ -3703,19 +3703,19 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               <LogoUpdateProgressRing size={40} strokeWidth={2.5} showTopBanner={true}>
                 <img
                   src="/icon-192.png?v=3"
-                  alt="Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª"
+                  alt="النجاح للتدريب والاستشارات"
                   onClick={handleLabTopLogoHomeTap}
                   className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs select-none cursor-pointer"
                   draggable={false}
                 />
               </LogoUpdateProgressRing>
               <span className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
-                Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ â€” Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª
+                معمل النجاح — النجاح للتدريب والاستشارات
               </span>
             </div>
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <span className="hidden md:inline text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                {wsConnected ? 'Ù…ØªØµÙ„ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„ Ù„Ø­Ø¸ÙŠØ§Ù‹' : 'Ø¨ÙˆØ§Ø¨Ø© Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„'}
+                {wsConnected ? 'متصل بالمعمل لحظياً' : 'بوابة أجهزة المعمل'}
               </span>
               <ThemeQuickSwitcher />
             </div>
@@ -3729,7 +3729,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <LogoUpdateProgressRing size={76} strokeWidth={3}>
                   <img
                     src="/icon-192.png?v=3"
-                    alt="Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª"
+                    alt="النجاح للتدريب والاستشارات"
                     onClick={handleLabLogoSecretTap}
                     className="w-16 h-16 rounded-full object-cover shadow-md ring-2 ring-amber-400/70 select-none cursor-pointer"
                     draggable={false}
@@ -3737,10 +3737,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 </LogoUpdateProgressRing>
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-                ØªØ³Ø¬ÙŠÙ„ Ø­Ø¶ÙˆØ± Ø§Ù„Ù…Ø¹Ù…Ù„
+                تسجيل حضور المعمل
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Ø£Ø¯Ø®Ù„ Ø§Ù„ÙƒÙˆØ¯ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ
+                أدخل الكود أو رقم الهاتف
               </p>
               <div className="mt-2 px-3 py-2 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/50 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 transition-all">
                 {MOTIVATIONAL_PHRASES[motivationIndex]}
@@ -3761,7 +3761,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 data-bwignore="true"
                 data-form-type="other"
                 autoFocus
-                placeholder="Ù…Ø«Ø§Ù„: C055 Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ"
+                placeholder="مثال: C055 أو رقم الهاتف"
                 value={studentCodeInput}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -3783,14 +3783,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800 text-right space-y-2.5">
                   <div className="text-xs font-black text-sky-900 dark:text-sky-200">
                     {tempPromptMeta.groupName
-                      ? `Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©: ${tempPromptMeta.groupName}`
-                      : 'Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª â€” Ø§ÙƒØªØ¨ Ø§Ø³Ù…Ùƒ ÙˆØ±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ'}
+                      ? `المجموعة: ${tempPromptMeta.groupName}`
+                      : 'دخول مؤقت — اكتب اسمك ورقم الهاتف'}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       type="text"
                       autoFocus
-                      placeholder="Ø§Ù„Ø§Ø³Ù… Ø¨Ø§Ù„ÙƒØ§Ù…Ù„"
+                      placeholder="الاسم بالكامل"
                       value={visitorNameInput}
                       onChange={(e) => setVisitorNameInput(e.target.value)}
                       className="w-full bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-700 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
@@ -3798,7 +3798,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     <input
                       type="tel"
                       dir="ltr"
-                      placeholder="Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ"
+                      placeholder="رقم الهاتف"
                       value={visitorPhoneInput}
                       onChange={(e) => setVisitorPhoneInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -3819,14 +3819,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       onClick={() => setShowTempVisitorFields((v) => !v)}
                       className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
                     >
-                      {showTempVisitorFields ? 'Ø¥Ø®ÙØ§Ø¡ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø²Ø§Ø¦Ø±' : 'Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª Ù„Ø£ÙˆÙ„ Ù…Ø±Ø©ØŸ Ø¥Ø¶Ø§ÙØ© Ø§Ù„Ø§Ø³Ù… ÙˆØ§Ù„Ù‡Ø§ØªÙ'}
+                      {showTempVisitorFields ? 'إخفاء بيانات الزائر' : 'دخول مؤقت لأول مرة؟ إضافة الاسم والهاتف'}
                     </button>
                   </div>
                   {showTempVisitorFields && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-right">
                       <input
                         type="text"
-                        placeholder="Ø§Ù„Ø§Ø³Ù…"
+                        placeholder="الاسم"
                         value={visitorNameInput}
                         onChange={(e) => setVisitorNameInput(e.target.value)}
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
@@ -3834,7 +3834,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       <input
                         type="tel"
                         dir="ltr"
-                        placeholder="Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ"
+                        placeholder="رقم الهاتف"
                         value={visitorPhoneInput}
                         onChange={(e) => setVisitorPhoneInput(e.target.value)}
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
@@ -3861,10 +3861,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3.5 px-6 rounded-2xl transition-colors disabled:opacity-50 text-sm sm:text-base cursor-pointer shadow-xs"
               >
                 {isLoggingIn
-                  ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ­Ù‚Ù‚...'
+                  ? 'جاري التحقق...'
                   : tempPromptMeta
-                  ? 'ØªØ£ÙƒÙŠØ¯ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø­Ø¶ÙˆØ±'
-                  : 'Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¹Ù…Ù„'}
+                  ? 'تأكيد تسجيل الحضور'
+                  : 'دخول المعمل'}
               </button>
 
               {allowTrainerStudentPortalInLab && (
@@ -3875,13 +3875,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       onClick={handleOpenTrainerPortalLogin}
                       className="w-full py-2.5 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
-                      <span>ðŸŽ“ Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¯Ø±Ø¨ Ù„Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…ØªØ¯Ø±Ø¨</span>
+                      <span>🎓 دخول المدرب لبوابة المتدرب</span>
                     </button>
                   ) : (
                     <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-black text-emerald-900 dark:text-emerald-200">
-                          ðŸŽ“ Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¯Ø±Ø¨ Ù„Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…ØªØ¯Ø±Ø¨
+                          🎓 دخول المدرب لبوابة المتدرب
                         </span>
                         <button
                           type="button"
@@ -3892,7 +3892,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                           }}
                           className="text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
                         >
-                          Ø¥Ù„ØºØ§Ø¡
+                          إلغاء
                         </button>
                       </div>
                       {trainerPreviewAccounts.length > 0 && (
@@ -3910,7 +3910,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                           </select>
                           <div>
                             <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                              ÙƒÙˆØ¯ Ø§Ù„Ù…Ø¯Ø±Ø¨ (ØªÙ„Ù‚Ø§Ø¦ÙŠ)
+                              كود المدرب (تلقائي)
                             </label>
                             <input
                               type="text"
@@ -3926,7 +3926,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       <input
                         type="password"
                         autoComplete="off"
-                        placeholder="Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ù…Ø±ÙˆØ± Ø§Ù„Ù…Ø¯Ø±Ø¨..."
+                        placeholder="أدخل كلمة مرور المدرب..."
                         value={trainerPortalPassword}
                         onChange={(e) => setTrainerPortalPassword(e.target.value)}
                         onKeyDown={(e) => {
@@ -3948,7 +3948,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                         onClick={handleTrainerPortalLoginSubmit}
                         className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs disabled:opacity-50 cursor-pointer"
                       >
-                        {trainerPortalLoading ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ­Ù‚Ù‚...' : 'ÙØªØ­ Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…ØªØ¯Ø±Ø¨'}
+                        {trainerPortalLoading ? 'جاري التحقق...' : 'فتح بوابة المتدرب'}
                       </button>
                     </div>
                   )}
@@ -3967,11 +3967,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         />
 
         <footer className="max-w-[1440px] mx-auto w-full px-6 py-3 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª</span>
+          <span>النجاح للتدريب والاستشارات</span>
           <button
             type="button"
             onClick={openLabSetupModal}
-            aria-label="Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø¹Ù…Ù„"
+            aria-label="إدارة المعمل"
             className="w-2.5 h-2.5 rounded-full bg-slate-400/45 hover:bg-amber-500 transition-colors cursor-pointer shrink-0"
           />
         </footer>
@@ -3980,21 +3980,21 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   }
 
   const currentPoints = Number(currentTrainee.totalPoints ?? currentTrainee.points ?? 0);
-  const studentName = currentTrainee.name || currentTrainee.fullName || 'Ù…ØªØ¯Ø±Ø¨';
+  const studentName = currentTrainee.name || currentTrainee.fullName || 'متدرب';
   const studentCode = currentTrainee.code || currentTrainee.studentCode || currentTrainee.id;
   const studentPhoto = getResolvedTraineePhoto(currentTrainee);
   const attendanceLabel =
     attendanceFeedback?.status === 'present'
       ? attendanceFeedback?.alreadyRecorded
-        ? 'Ù…Ø³Ø¬Ù„ Ø­Ø§Ø¶Ø±'
-        : 'ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø­Ø¶ÙˆØ± (+5)'
+        ? 'مسجل حاضر'
+        : 'تم تسجيل الحضور (+5)'
       : attendanceFeedback?.status === 'not_scheduled'
-      ? 'ØªØ¯Ø±ÙŠØ¨ Ø­Ø±'
-      : 'Ø­Ø³Ø§Ø¨ Ù†Ø´Ø·';
+      ? 'تدريب حر'
+      : 'حساب نشط';
 
   if (revisionArenaState && revisionArenaState.phase && revisionArenaState.phase !== 'idle') {
     const revCode = String(activeStudentCode || currentTrainee?.code || currentTrainee?.id || '').trim();
-    const revName = String(currentTrainee?.fullName || currentTrainee?.name || 'Ù…ØªØ¯Ø±Ø¨');
+    const revName = String(currentTrainee?.fullName || currentTrainee?.name || 'متدرب');
     const revPts = Number(currentTrainee?.totalPoints ?? currentTrainee?.points ?? 0);
     return (
       <StudentRevisionWheelOverlay
@@ -4034,12 +4034,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   if (liveScreenState?.isSharing && (liveScreenFrame || webrtcStream) && !isShareMinimized) {
     const sourceLabel =
       liveScreenState.sourceType === 'whiteboard'
-        ? 'Ø§Ù„Ø³Ø¨ÙˆØ±Ø© Ø§Ù„Ø¨ÙŠØ¶Ø§Ø¡ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©'
+        ? 'السبورة البيضاء المباشرة'
         : liveScreenState.sourceType === 'powerpoint'
-        ? 'Ø¹Ø±Ø¶ Ø¨Ø§ÙˆØ±Ø¨ÙˆÙŠÙ†Øª Ù…Ø¨Ø§Ø´Ø±'
+        ? 'عرض باوربوينت مباشر'
         : liveScreenState.sourceType === 'pdf'
-        ? 'Ø¹Ø±Ø¶ Ù…Ù„Ù PDF Ù…Ø¨Ø§Ø´Ø±'
-        : 'Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©';
+        ? 'عرض ملف PDF مباشر'
+        : 'شاشة المدرب المباشرة';
     const remaining = computeRemainingSessionInfo(lectureWindow, nowTickMs);
     const canStudentAnnotate = Boolean(liveScreenState.allowStudentAnnotations);
 
@@ -4062,11 +4062,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <button
                   type="button"
                   onClick={() => setIsBadgeCollapsed(false)}
-                  title={`${studentName} â€” Ø§Ø¶ØºØ· Ù„Ø¥Ø¸Ù‡Ø§Ø± Ø§Ù„ØªÙØ§ØµÙŠÙ„`}
+                  title={`${studentName} — اضغط لإظهار التفاصيل`}
                   className="relative w-11 h-11 rounded-full bg-white/95 dark:bg-slate-900/95 hover:bg-white border-2 border-indigo-400 shadow-lg flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
                 >
                   <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center text-indigo-700 dark:text-amber-300 font-extrabold text-xs">
-                    <span>{studentName[0] || 'Ø·'}</span>
+                    <span>{studentName[0] || 'ط'}</span>
                     {studentPhoto && (
                       <img
                         src={studentPhoto}
@@ -4103,7 +4103,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       }).catch(() => {});
                     }
                   }}
-                  title={handRaised ? 'Ø¥Ù†Ø²Ø§Ù„ Ø§Ù„ÙŠØ¯' : 'Ø±ÙØ¹ Ø§Ù„ÙŠØ¯ Ù„Ù„Ù…Ø¯Ø±Ø¨'}
+                  title={handRaised ? 'إنزال اليد' : 'رفع اليد للمدرب'}
                   className={`w-10 h-10 rounded-full shadow-lg border flex items-center justify-center cursor-pointer transition-all ${
                     handRaised
                       ? 'bg-amber-400 text-slate-950 border-white animate-bounce'
@@ -4118,7 +4118,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div className="flex items-center gap-2 sm:gap-2.5">
                   <div className="relative w-8 h-8 rounded-full bg-indigo-50 dark:bg-amber-500/20 border border-indigo-200 dark:border-amber-400/50 text-indigo-700 dark:text-amber-300 flex items-center justify-center font-extrabold text-xs shrink-0">
                     <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
-                      <span>{studentName[0] || 'Ø·'}</span>
+                      <span>{studentName[0] || 'ط'}</span>
                       {studentPhoto && (
                         <img
                           src={studentPhoto}
@@ -4129,7 +4129,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       )}
                     </div>
                     <span
-                      title={wsConnected ? 'Ù…ØªØµÙ„ Ù„Ø­Ø¸ÙŠØ§Ù‹ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„' : 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©'}
+                      title={wsConnected ? 'متصل لحظياً بالمعمل' : 'جاري المزامنة'}
                       className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-950 ${
                         wsConnected ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'
                       }`}
@@ -4163,10 +4163,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     className={`flex items-center gap-1 text-[11px] font-bold shrink-0 whitespace-nowrap ${
                       remaining.isUrgent ? 'text-rose-600 dark:text-rose-400' : remaining.isWarning ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'
                     }`}
-                    title="Ø§Ù„ÙˆÙ‚Øª Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ø¹Ù„Ù‰ Ù†Ù‡Ø§ÙŠØ© Ø§Ù„Ø­ØµØ©"
+                    title="الوقت المتبقي على نهاية الحصة"
                   >
                     <Clock className="w-3.5 h-3.5 shrink-0" />
-                    {remaining.text === 'Ø§Ù†ØªÙ‡Øª Ø§Ù„Ø­ØµØ©' ? (
+                    {remaining.text === 'انتهت الحصة' ? (
                       <span>{remaining.text}</span>
                     ) : (
                       <span className="tabular-nums font-mono" dir="ltr">{remaining.text}</span>
@@ -4194,7 +4194,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   <button
                     type="button"
                     onClick={() => setIsBadgeCollapsed(true)}
-                    title="Ø·ÙŠ Ø§Ù„Ø´Ø§Ø±Ø© Ù„Ø¯Ø§Ø¦Ø±Ø© ØµØºÙŠØ±Ø© Ø¨Ø§Ù„Ø²Ø§ÙˆÙŠØ©"
+                    title="طي الشارة لدائرة صغيرة بالزاوية"
                     className="w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
                     <ChevronUp className="w-3.5 h-3.5" />
@@ -4203,7 +4203,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   <button
                     type="button"
                     onClick={toggleShareFullscreen}
-                    title="ØªØµØºÙŠØ± Ø§Ù„Ø´Ø§Ø´Ø©"
+                    title="تصغير الشاشة"
                     className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
                     <Minimize2 className="w-3.5 h-3.5" />
@@ -4228,7 +4228,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 className="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs shadow-xl flex items-center gap-1.5 cursor-pointer animate-pulse"
               >
                 <Zap className="w-3.5 h-3.5 fill-slate-950" />
-                <span>Ø³Ø¤Ø§Ù„ Ù…Ø¨Ø§Ø´Ø± Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨ â€” Ø§Ø¶ØºØ· Ù„Ù„Ø¥Ø¬Ø§Ø¨Ø©</span>
+                <span>سؤال مباشر من المدرب — اضغط للإجابة</span>
               </button>
             )}
           </div>
@@ -4237,7 +4237,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           <div className="h-12 px-3 sm:px-4 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 shadow-xs">
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 text-xs">
               <div className="relative w-7 h-7 rounded-full bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-200 flex items-center justify-center font-black text-[11px] shrink-0">
-                <span>{studentName[0] || 'Ø·'}</span>
+                <span>{studentName[0] || 'ط'}</span>
                 {studentPhoto && (
                   <img
                     src={studentPhoto}
@@ -4254,20 +4254,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               </div>
               <span className="font-black text-slate-900 dark:text-white truncate">{studentName}</span>
               <span className="text-slate-500 dark:text-slate-400 font-semibold tabular-nums shrink-0" dir="ltr">{studentCode}</span>
-              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">Â·</span>
+              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
               <span className="flex items-center gap-1 font-extrabold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
                 <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
                 <span>{currentPoints}</span>
               </span>
-              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">Â·</span>
+              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
               <span
                 className={`flex items-center gap-1 font-bold shrink-0 whitespace-nowrap ${
                   remaining.isUrgent ? 'text-rose-600 dark:text-rose-400' : remaining.isWarning ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'
                 }`}
-                title="Ø§Ù„ÙˆÙ‚Øª Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ø¹Ù„Ù‰ Ù†Ù‡Ø§ÙŠØ© Ø§Ù„Ø­ØµØ©"
+                title="الوقت المتبقي على نهاية الحصة"
               >
                 <Clock className="w-3.5 h-3.5 shrink-0" />
-                {remaining.text === 'Ø§Ù†ØªÙ‡Øª Ø§Ù„Ø­ØµØ©' ? (
+                {remaining.text === 'انتهت الحصة' ? (
                   <span>{remaining.text}</span>
                 ) : (
                   <span className="tabular-nums font-mono" dir="ltr">{remaining.text}</span>
@@ -4288,14 +4288,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     active: next
                   });
                 }}
-                title="Ø¥Ø´Ø§Ø±Ø© ØµØ§Ù…ØªØ© Ù„Ù„Ù…Ø¯Ø±Ø¨ ÙÙ‚Ø· Ø¨Ø£Ù†Ùƒ ØªØ­ØªØ§Ø¬ ØªÙˆØ¶ÙŠØ­ Ù‡Ø°Ù‡ Ø§Ù„Ù†Ù‚Ø·Ø© (Ù„Ø§ ØªØ¸Ù‡Ø± Ù„Ø²Ù…Ù„Ø§Ø¦Ùƒ)"
+                title="إشارة صامتة للمدرب فقط بأنك تحتاج توضيح هذه النقطة (لا تظهر لزملائك)"
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer border ${
                   confusedActive
                     ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
                     : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-200'
                 }`}
               >
-                {confusedActive ? 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„: Ù…Ø´ ÙØ§Ù‡Ù… (ØµØ§Ù…Øª)' : 'Ù…Ø´ ÙØ§Ù‡Ù… Ø§Ù„Ù†Ù‚Ø·Ø© Ø¯ÙŠ'}
+                {confusedActive ? 'تم إرسال: مش فاهم (صامت)' : 'مش فاهم النقطة دي'}
               </button>
 
               <span className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800 text-[11px] font-bold text-indigo-800 dark:text-indigo-200 whitespace-nowrap truncate max-w-[210px]">
@@ -4326,26 +4326,26 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 type="button"
                 onClick={toggleShareFullscreen}
                 className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-xs"
-                title="ØªÙƒØ¨ÙŠØ± Ù„Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø© Ø¨Ø§Ù„ÙƒØ§Ù…Ù„"
+                title="تكبير لملء الشاشة بالكامل"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
-                <span>ØªÙƒØ¨ÙŠØ±</span>
+                <span>تكبير</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsShareMinimized(true)}
                 className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/50 border border-slate-200 dark:border-slate-700 hover:border-rose-300 text-slate-700 dark:text-slate-200 hover:text-rose-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                title="Ø§Ù„Ø¹ÙˆØ¯Ø© Ø§Ù„Ù…Ø¤Ù‚ØªØ© Ù„Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…Ø¹ Ø§Ø³ØªÙ…Ø±Ø§Ø± Ø¥Ù…ÙƒØ§Ù†ÙŠØ© Ø§Ù„Ø±Ø¬ÙˆØ¹ Ù„Ù„Ø¨Ø«"
+                title="العودة المؤقتة لشاشة المعمل مع استمرار إمكانية الرجوع للبث"
               >
                 <Minimize2 className="w-3.5 h-3.5" />
-                <span>Ø¹ÙˆØ¯Ø© Ù„Ù„Ù…Ø¹Ù…Ù„</span>
+                <span>عودة للمعمل</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Bright Borderless Live Presentation Stage â€” ZERO Black Bars! */}
+        {/* Bright Borderless Live Presentation Stage — ZERO Black Bars! */}
         <div
           className={`relative flex-1 min-h-0 bg-slate-100 dark:bg-slate-950 ${
             shareFitMode === 'fit_width' || shareZoom > 100
@@ -4406,7 +4406,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               />
             )}
 
-            {/* Student Annotation Canvas â€” STRICTLY LOCKED (pointer-events-none) unless Trainer enables allowStudentAnnotations */}
+            {/* Student Annotation Canvas — STRICTLY LOCKED (pointer-events-none) unless Trainer enables allowStudentAnnotations */}
             <canvas
               ref={studentAnnoCanvasRef}
               className={`absolute inset-0 w-full h-full z-10 ${
@@ -4530,10 +4530,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       ? 'bg-amber-400 border-amber-500 text-slate-950'
                       : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
-                  title="Ù‚Ù„Ù… Ù„Ù„Ø±Ø³Ù… ÙˆØ§Ù„ØªÙˆØ¶ÙŠØ­ Ø¹Ù„Ù‰ Ø§Ù„Ø¨Ø«"
+                  title="قلم للرسم والتوضيح على البث"
                 >
                   <PenTool className="w-3.5 h-3.5" />
-                  <span>Ù‚Ù„Ù…</span>
+                  <span>قلم</span>
                 </button>
                 <button
                   type="button"
@@ -4546,10 +4546,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       ? 'bg-rose-500 border-rose-600 text-white'
                       : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
-                  title="Ù„ÙŠØ²Ø± Ù„Ù„Ø¥Ø´Ø§Ø±Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø§Ø´Ø©"
+                  title="ليزر للإشارة على الشاشة"
                 >
                   <CircleDot className="w-3.5 h-3.5" />
-                  <span>Ù„ÙŠØ²Ø±</span>
+                  <span>ليزر</span>
                 </button>
                 <button
                   type="button"
@@ -4561,7 +4561,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     delete studentAnnoBySlideRef.current[studentAnnoSlideKeyRef.current];
                   }}
                   className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/50 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 hover:text-rose-600 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                  title="Ù…Ø³Ø­ Ø§Ù„Ø±Ø³Ù…"
+                  title="مسح الرسم"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -4569,7 +4569,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             ) : (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
                 <Lock className="w-3.5 h-3.5 text-slate-400" />
-                <span>ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø´Ø§Ù‡Ø¯Ø© Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©</span>
+                <span>وضع المشاهدة المباشرة</span>
               </span>
             )}
           </div>
@@ -4581,7 +4581,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 type="button"
                 onClick={() => setShareZoom((z) => Math.max(75, z - 25))}
                 className="p-1 hover:bg-white dark:hover:bg-slate-700 rounded text-slate-700 dark:text-slate-200 cursor-pointer"
-                title="ØªØµØºÙŠØ± Ø§Ù„Ø´Ø±ÙŠØ­Ø©"
+                title="تصغير الشريحة"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -4589,7 +4589,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 type="button"
                 onClick={() => { setShareZoom(100); setShareFitMode('fit_screen'); }}
                 className="text-[11px] font-mono font-black px-1.5 min-w-[40px] text-center text-indigo-700 dark:text-amber-300 cursor-pointer tabular-nums"
-                title="Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø­Ø¬Ù… Ø§Ù„Ø·Ø¨ÙŠØ¹ÙŠ 100%"
+                title="إعادة الحجم الطبيعي 100%"
               >
                 {shareZoom}%
               </button>
@@ -4597,7 +4597,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 type="button"
                 onClick={() => setShareZoom((z) => Math.min(300, z + 25))}
                 className="p-1 hover:bg-white dark:hover:bg-slate-700 rounded text-slate-700 dark:text-slate-200 cursor-pointer"
-                title="ØªÙƒØ¨ÙŠØ± Ø§Ù„Ø´Ø±ÙŠØ­Ø©"
+                title="تكبير الشريحة"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
@@ -4611,14 +4611,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   ? 'bg-indigo-600 border-indigo-600 text-white'
                   : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
               }`}
-              title="Ø§Ù„ØªØ¨Ø¯ÙŠÙ„ Ø¨ÙŠÙ† Ø§Ø­ØªÙˆØ§Ø¡ Ø§Ù„Ø¹Ø±Ø¶ ÙˆØ§Ø­ØªÙˆØ§Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©"
+              title="التبديل بين احتواء العرض واحتواء الشاشة"
             >
-              {shareFitMode === 'fit_width' ? 'Ø§Ø­ØªÙˆØ§Ø¡ Ø§Ù„Ø¹Ø±Ø¶' : 'Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©'}
+              {shareFitMode === 'fit_width' ? 'احتواء العرض' : 'ملء الشاشة'}
             </button>
           </div>
         </div>
 
-        {/* Item 6: lightweight floating live-question panel â€” never covers the shared slide/PPT/PDF */}
+        {/* Item 6: lightweight floating live-question panel — never covers the shared slide/PPT/PDF */}
         {!nagahHootState?.isActive && activeQuestion && !activeQuestion.closed && !submittedAnswer && (
           <div className="fixed inset-x-2 bottom-2 sm:inset-x-auto sm:right-3 sm:bottom-3 z-[240] pointer-events-none flex justify-center sm:justify-end" dir="rtl">
             <div className="pointer-events-auto w-full sm:w-[380px] max-h-[68vh] overflow-y-auto bg-white/98 dark:bg-slate-900/98 text-slate-900 dark:text-white border-2 border-amber-300 dark:border-amber-500/50 rounded-2xl p-3.5 sm:p-4 shadow-2xl space-y-3">
@@ -4628,8 +4628,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     <Zap className="w-4 h-4 fill-slate-950" />
                   </div>
                   <div>
-                    <h2 className="text-sm font-black">Ø³Ø¤Ø§Ù„ Ù…Ø¨Ø§Ø´Ø± Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨</h2>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Ø§Ø®ØªØ± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø¯ÙˆÙ† Ù…ØºØ§Ø¯Ø±Ø© Ø§Ù„Ø´Ø±Ø­</p>
+                    <h2 className="text-sm font-black">سؤال مباشر من المدرب</h2>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">اختر الإجابة دون مغادرة الشرح</p>
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold tabular-nums">
@@ -4641,7 +4641,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 {activeQuestion.questionImage && (
                   <img
                     src={activeQuestion.questionImage}
-                    alt="ØªÙˆØ¶ÙŠØ­ Ø§Ù„Ø³Ø¤Ø§Ù„"
+                    alt="توضيح السؤال"
                     className="max-h-32 mx-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white object-contain"
                   />
                 )}
@@ -4651,7 +4651,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   </p>
                 ) : (
                   <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    Ø§Ø®ØªØ± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø© Ù…Ù† Ø§Ù„Ø§Ø®ØªÙŠØ§Ø±Ø§Øª Ø¨Ø§Ù„Ø£Ø³ÙÙ„
+                    اختر الإجابة الصحيحة من الاختيارات بالأسفل
                   </p>
                 )}
               </div>
@@ -4669,7 +4669,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     >
                       {isPicked && (
                         <span
-                          aria-label="Ø§Ø®ØªÙŠØ§Ø±Ùƒ Ø§Ù„Ø­Ø§Ù„ÙŠ"
+                          aria-label="اختيارك الحالي"
                           className="absolute top-1.5 left-1.5 w-1.5 h-1.5 rounded-full bg-white/85 pointer-events-none"
                         />
                       )}
@@ -4682,7 +4682,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 })}
               </div>
               <p className="text-center text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                ÙŠÙ…ÙƒÙ†Ùƒ ØªØºÙŠÙŠØ± Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø¨Ø§Ù„Ø¶ØºØ· Ø¹Ù„Ù‰ Ø®ÙŠØ§Ø± Ø¢Ø®Ø± Ù‚Ø¨Ù„ Ø¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø³Ø¤Ø§Ù„
+                يمكنك تغيير إجابتك بالضغط على خيار آخر قبل إغلاق السؤال
               </p>
             </div>
           </div>
@@ -4693,7 +4693,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   }
 
   // NORMAL LAB VIEW (Shown automatically when trainer is NOT sharing screen):
-  // Fixed top header (with Timer, Check-in, Rank, Help/Hand/Screen, Stars) + Active Broadcasts + Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ right underneath!
+  // Fixed top header (with Timer, Check-in, Rank, Help/Hand/Screen, Stars) + Active Broadcasts + النجاح بوك right underneath!
   const headerRemaining = computeRemainingSessionInfo(lectureWindow, nowTickMs);
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
@@ -4703,7 +4703,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           {/* Student identity */}
           <div className="flex items-center gap-2 min-w-0">
             <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden ring-2 ring-amber-400/70">
-              <span>{studentName[0] || 'Ø·'}</span>
+              <span>{studentName[0] || 'ط'}</span>
               {studentPhoto && (
                 <img
                   src={studentPhoto}
@@ -4726,15 +4726,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <span className="tabular-nums font-bold">{studentCode}</span>
                 {checkInTime && (
                   <>
-                    <span aria-hidden="true">Â·</span>
-                    <span className="text-emerald-700 dark:text-emerald-400 font-bold whitespace-nowrap" title="ÙˆÙ‚Øª ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø­Ø¶ÙˆØ±">
-                      Ø­Ø¶ÙˆØ± {checkInTime}
+                    <span aria-hidden="true">·</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold whitespace-nowrap" title="وقت تسجيل الحضور">
+                      حضور {checkInTime}
                     </span>
                   </>
                 )}
                 {traineeGroup?.name && (
                   <>
-                    <span aria-hidden="true" className="hidden lg:inline">Â·</span>
+                    <span aria-hidden="true" className="hidden lg:inline">·</span>
                     <span className="truncate hidden lg:inline">{traineeGroup.name}</span>
                   </>
                 )}
@@ -4754,16 +4754,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               }`}
               title={
                 dailyQuota && Number.isFinite(dailyQuota.dailyMinutesBudget)
-                  ? `Ø§Ù„ÙˆÙ‚Øª Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ø¹Ù„Ù‰ Ù†Ù‡Ø§ÙŠØ© Ø§Ù„Ø­ØµØ© â€” Ø±ØµÙŠØ¯ Ø§Ù„ÙŠÙˆÙ…: ${dailyQuota.remainingMinutes}/${dailyQuota.dailyMinutesBudget} Ø¯`
-                  : 'Ø§Ù„ÙˆÙ‚Øª Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ø¹Ù„Ù‰ Ù†Ù‡Ø§ÙŠØ© Ø§Ù„Ø­ØµØ©'
+                  ? `الوقت المتبقي على نهاية الحصة — رصيد اليوم: ${dailyQuota.remainingMinutes}/${dailyQuota.dailyMinutesBudget} د`
+                  : 'الوقت المتبقي على نهاية الحصة'
               }
             >
               <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[10px] font-bold opacity-80 hidden lg:inline">Ù…ØªØ¨Ù‚ÙŠ</span>
+              <span className="text-[10px] font-bold opacity-80 hidden lg:inline">متبقي</span>
               <span className="font-mono" dir="ltr">{headerRemaining.text}</span>
               {dailyQuota && Number.isFinite(dailyQuota.dailyMinutesBudget) && (
                 <span className="hidden xl:inline text-[10px] font-bold opacity-80 border-r border-current/25 pr-1.5 mr-0.5 tabular-nums">
-                  {dailyQuota.remainingMinutes} Ø¯
+                  {dailyQuota.remainingMinutes} د
                 </span>
               )}
             </div>
@@ -4771,13 +4771,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             {studentRank && (
               <div
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-l from-amber-500/15 to-yellow-500/10 border border-amber-300/80 dark:border-amber-500/40 text-amber-900 dark:text-amber-200 text-xs font-black"
-                title={`ØªØ±ØªÙŠØ¨Ùƒ Ø§Ù„Ø¢Ù† Ø±Ù‚Ù… ${studentRank.rank} Ù…Ù† ${studentRank.totalPeers} ÙÙŠ ${studentRank.groupName || 'Ù…Ø¬Ù…ÙˆØ¹ØªÙƒ'}`}
+                title={`ترتيبك الآن رقم ${studentRank.rank} من ${studentRank.totalPeers} في ${studentRank.groupName || 'مجموعتك'}`}
               >
                 <span className="w-5 h-5 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center text-[11px] font-black shadow-xs">
                   {studentRank.rank}
                 </span>
                 <span className="hidden xl:inline text-[11px]">
-                  ØªØ±ØªÙŠØ¨Ùƒ #{studentRank.rank}/{studentRank.totalPeers}
+                  ترتيبك #{studentRank.rank}/{studentRank.totalPeers}
                 </span>
                 <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               </div>
@@ -4801,7 +4801,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               }
             />
 
-            <div className="flex items-center gap-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tabular-nums px-2 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30" title="Ù…Ø¬Ù…ÙˆØ¹ Ù†Ø¬ÙˆÙ…Ùƒ ÙˆÙ†Ù‚Ø§Ø·Ùƒ">
+            <div className="flex items-center gap-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tabular-nums px-2 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30" title="مجموع نجومك ونقاطك">
               <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
               <span>{currentPoints}</span>
             </div>
@@ -4809,7 +4809,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               type="button"
               onClick={handleRefreshStats}
               className="hidden sm:flex p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-              title="ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù†Ù‚Ø§Ø· ÙˆØ§Ù„Ø­Ø§Ù„Ø©"
+              title="تحديث النقاط والحالة"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -4817,10 +4817,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               type="button"
               onClick={handleLogout}
               className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              title="ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬"
+              title="تسجيل الخروج"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden lg:inline">Ø®Ø±ÙˆØ¬</span>
+              <span className="hidden lg:inline">خروج</span>
             </button>
           </div>
         </div>
@@ -4843,7 +4843,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             <div className="w-full max-w-[1920px] mx-auto px-2.5 sm:px-5 xl:px-7 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
               <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-300 shrink-0 whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                Ø¨Ø« Ù…Ø¨Ø§Ø´Ø± Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨:
+                بث مباشر من المدرب:
               </span>
 
               {hasScreenShareDock && (
@@ -4852,8 +4852,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   onClick={() => setIsShareMinimized(false)}
                   className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
                 >
-                  <span>ðŸ“º</span>
-                  <span>Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„Ø³Ø¨ÙˆØ±Ø© / Ø§Ù„Ø¨Ø« Ø§Ù„Ù…Ø¨Ø§Ø´Ø±</span>
+                  <span>📺</span>
+                  <span>العودة للسبورة / البث المباشر</span>
                 </button>
               )}
 
@@ -4863,9 +4863,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   onClick={() => setIsNagahHootOpen(true)}
                   className="px-3 py-1 rounded-lg bg-gradient-to-l from-fuchsia-600 to-indigo-600 hover:brightness-110 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
                 >
-                  <span>âš¡</span>
-                  <span>{nagahHootState?.title || 'Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª'}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">Ø§Ø¯Ø®Ù„ Ø§Ù„Ø¢Ù†</span>
+                  <span>⚡</span>
+                  <span>{nagahHootState?.title || 'نجاح هوت'}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">ادخل الآن</span>
                 </button>
               )}
 
@@ -4876,22 +4876,22 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     onClick={() => activeExternalActivity.examId && openLabExam(activeExternalActivity.examId)}
                     className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <span>ðŸ“</span>
-                    <span>{activeExternalActivity.title || 'Ø§Ø®ØªØ¨Ø§Ø± Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ'}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">Ø§Ø¨Ø¯Ø£</span>
+                    <span>📝</span>
+                    <span>{activeExternalActivity.title || 'اختبار إلكتروني'}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">ابدأ</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => {
-                      copyNameWithNotice(studentEnglishName, `ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${studentEnglishName}) ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ â€” Ø§Ù„ØµÙ‚Ù‡ (Ctrl+V) Ø¹Ù†Ø¯ Ø§Ù„Ø¯Ø®ÙˆÙ„!`);
+                      copyNameWithNotice(studentEnglishName, `تم نسخ اسمك الإنجليزي (${studentEnglishName}) تلقائياً — الصقه (Ctrl+V) عند الدخول!`);
                       handleJoinExternalActivity(activeExternalActivity);
                       setIsEmbeddedGameOpen(true);
                     }}
                     className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <span>ðŸŽ®</span>
-                    <span>{activeExternalActivity.title || activeExternalActivity.platform || 'Ù†Ø´Ø§Ø· ØªÙØ§Ø¹Ù„ÙŠ'}</span>
+                    <span>🎮</span>
+                    <span>{activeExternalActivity.title || activeExternalActivity.platform || 'نشاط تفاعلي'}</span>
                     {activeExternalActivity.gamePin && <span className="font-mono">({activeExternalActivity.gamePin})</span>}
                   </button>
                 )
@@ -4904,7 +4904,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Zap className="w-3 h-3 fill-amber-300 text-amber-300" />
-                  <span>Ø³Ø¤Ø§Ù„ Ù…Ø¨Ø§Ø´Ø± Ù…ÙØªÙˆØ­ â€” Ø¬Ø§ÙˆØ¨ Ø§Ù„Ø¢Ù†</span>
+                  <span>سؤال مباشر مفتوح — جاوب الآن</span>
                 </button>
               )}
 
@@ -4915,7 +4915,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <FileText className="w-3.5 h-3.5 text-sky-300" />
-                  <span className="max-w-[160px] truncate">{latestFile.fileName || 'Ù…Ù„Ù Ù…Ø±Ø³Ù„'}</span>
+                  <span className="max-w-[160px] truncate">{latestFile.fileName || 'ملف مرسل'}</span>
                 </button>
               )}
 
@@ -4927,7 +4927,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   className="px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
                   <Link2 className="w-3.5 h-3.5" />
-                  <span className="max-w-[150px] truncate">{latestLink.title || 'Ø±Ø§Ø¨Ø· ØªØ¹Ù„ÙŠÙ…ÙŠ'}</span>
+                  <span className="max-w-[150px] truncate">{latestLink.title || 'رابط تعليمي'}</span>
                 </a>
               )}
             </div>
@@ -4985,13 +4985,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div className="flex items-center gap-2 min-w-0">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span className="truncate">
-                    â³ ÙˆÙ‚Øª Ø¥Ø¶Ø§ÙÙŠ Ù…Ø­Ù…ÙŠ Ù„Ù„Ø§Ø®ØªØ¨Ø§Ø± â€” {sessionNotice.message || 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…ÙØªÙˆØ­ Ù„Ùƒ Ø­ØªÙ‰ ØªÙÙ†Ù‡ÙŠ ÙˆØªÙØ³Ù„Ù‘Ù… Ø§Ø®ØªØ¨Ø§Ø±Ùƒ Ø¨Ø£Ù…Ø§Ù†.'}
+                    ⏳ وقت إضافي محمي للاختبار — {sessionNotice.message || 'المعمل مفتوح لك حتى تُنهي وتُسلّم اختبارك بأمان.'}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setKioskNoticeDismissedStage(noticeStage)}
-                  aria-label="Ø¥ØºÙ„Ø§Ù‚"
+                  aria-label="إغلاق"
                   className="p-1 rounded-lg hover:bg-emerald-200/50 dark:hover:bg-white/10 cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -5006,7 +5006,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div className="flex items-center gap-2 min-w-0">
                   <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span className="truncate">
-                    Ø§Ù†ØªÙ‡Ù‰ ÙˆÙ‚Øª Ø§Ù„Ø­ØµØ© Ø§Ù„Ø£ØµÙ„ÙŠ â€” Ù…Ù‡Ù„Ø© Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ø£Ø¹Ù…Ø§Ù„ ({formatCountdown(graceRem)})
+                    انتهى وقت الحصة الأصلي — مهلة إنهاء الأعمال ({formatCountdown(graceRem)})
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -5016,7 +5016,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   <button
                     type="button"
                     onClick={() => setKioskNoticeDismissedStage(noticeStage)}
-                    aria-label="Ø¥ØºÙ„Ø§Ù‚"
+                    aria-label="إغلاق"
                     className="p-1 rounded-lg hover:bg-amber-200/50 dark:hover:bg-white/10 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -5030,7 +5030,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             <div className="bg-sky-50/95 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-700/50 text-sky-950 dark:text-sky-100 px-3.5 py-2 rounded-xl shadow-xs flex items-center justify-between gap-2 text-xs font-bold">
               <div className="flex items-center gap-2 min-w-0">
                 <Clock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                <span className="truncate">{sessionNotice.message || 'ØªÙ†Ø¨ÙŠÙ‡: Ø§Ù‚ØªØ±Ø¨ Ù…ÙˆØ¹Ø¯ Ø§Ù†ØªÙ‡Ø§Ø¡ Ø§Ù„Ø­ØµØ© Ø®Ù„Ø§Ù„ Ø¯Ù‚Ø§Ø¦Ù‚'}</span>
+                <span className="truncate">{sessionNotice.message || 'تنبيه: اقترب موعد انتهاء الحصة خلال دقائق'}</span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="px-2 py-0.5 rounded-md bg-sky-600 text-white font-mono font-black text-[11px]">
@@ -5039,7 +5039,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <button
                   type="button"
                   onClick={() => setKioskNoticeDismissedStage(noticeStage)}
-                  aria-label="Ø¥ØºÙ„Ø§Ù‚"
+                  aria-label="إغلاق"
                   className="p-1 rounded-lg hover:bg-sky-200/50 dark:hover:bg-white/10 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -5054,12 +5054,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           <div className="bg-amber-500 text-slate-950 px-4 py-2.5 rounded-xl shadow-sm flex items-center justify-between gap-2 font-bold text-xs sm:text-sm">
             <div className="flex items-center gap-2 min-w-0">
               <Star className="w-4 h-4 fill-slate-950 shrink-0" />
-              <span className="truncate">Ø­ØµÙ„Øª Ø¹Ù„Ù‰ +{pointsAwardBanner.points} Ù†Ù‚Ø·Ø© â€” {pointsAwardBanner.reason}</span>
+              <span className="truncate">حصلت على +{pointsAwardBanner.points} نقطة — {pointsAwardBanner.reason}</span>
             </div>
             <button
               type="button"
               onClick={() => setPointsAwardBanner(null)}
-              aria-label="Ø¥ØºÙ„Ø§Ù‚"
+              aria-label="إغلاق"
               className="p-1 rounded-lg hover:bg-black/15 cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
@@ -5077,7 +5077,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             <button
               type="button"
               onClick={() => setCopiedNotice('')}
-              aria-label="Ø¥ØºÙ„Ø§Ù‚"
+              aria-label="إغلاق"
               className="p-1 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
@@ -5089,11 +5089,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-fuchsia-600 text-white px-5 py-4 rounded-2xl shadow-xl border-2 border-amber-300/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center text-3xl shrink-0 animate-bounce">
-                âš¡
+                ⚡
               </div>
               <div>
-                <div className="text-xs font-black text-amber-200">Ù…Ø³Ø§Ø¨Ù‚Ø© Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© â€” Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯!</div>
-                <div className="text-base sm:text-lg font-black">{nagahHootState.title || 'ØªØ­Ø¯ÙŠ Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª'}</div>
+                <div className="text-xs font-black text-amber-200">مسابقة نجاح هوت المباشرة — بدون كود!</div>
+                <div className="text-base sm:text-lg font-black">{nagahHootState.title || 'تحدي نجاح هوت'}</div>
               </div>
             </div>
             <button
@@ -5101,7 +5101,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               onClick={() => setIsNagahHootOpen(true)}
               className="px-6 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg cursor-pointer whitespace-nowrap"
             >
-              ðŸŽ® Ø§Ø¯Ø®Ù„ ÙˆØ§Ù„Ø¹Ø¨ Ø§Ù„Ø¢Ù† Ø¨Ø´Ø®ØµÙŠØªÙƒ!
+              🎮 ادخل والعب الآن بشخصيتك!
             </button>
           </div>
         )}
@@ -5118,7 +5118,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 }}
                 className="px-3.5 py-1.5 rounded-xl bg-slate-950 text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap"
               >
-                Ø§Ø¨Ø¯Ø£ Ø§Ù„Ø¢Ù†
+                ابدأ الآن
               </button>
             )}
           </div>
@@ -5133,16 +5133,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className={`text-xs font-semibold ${isMakeup ? 'text-amber-300' : 'text-emerald-300'}`}>
-                      {isMakeup ? 'Ø§Ø®ØªØ¨Ø§Ø± ØªØ¹ÙˆÙŠØ¶ÙŠ Ù„Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…ØªØ¨Ù‚ÙŠÙ† / Ø§Ù„ØºØ§Ø¦Ø¨ÙŠÙ†' : 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ Ù…Ø±Ø³Ù„ Ø§Ù„Ø¢Ù†'}
+                      {isMakeup ? 'اختبار تعويضي للطلاب المتبقين / الغائبين' : 'اختبار تفاعلي مرسل الآن'}
                     </p>
                     {isMakeup && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[10px] font-bold">
-                        ÙØ±ØµØ© ØªØ¹ÙˆÙŠØ¶ÙŠØ©
+                        فرصة تعويضية
                       </span>
                     )}
                   </div>
                   <h2 className="text-lg font-bold">
-                    {activeExternalActivity.title || 'Ø§Ø®ØªØ¨Ø§Ø± Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ Ø£Ø·Ù„Ù‚Ù‡ Ø§Ù„Ù…Ø¯Ø±Ø¨'}
+                    {activeExternalActivity.title || 'اختبار إلكتروني أطلقه المدرب'}
                   </h2>
                 </div>
                 <button
@@ -5150,7 +5150,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   onClick={() => activeExternalActivity.examId && openLabExam(activeExternalActivity.examId)}
                   className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  {isMakeup ? 'Ø¨Ø¯Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„ØªØ¹ÙˆÙŠØ¶ÙŠ' : 'Ø¨Ø¯Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø¢Ù†'}
+                  {isMakeup ? 'بدء الاختبار التعويضي' : 'بدء الاختبار الآن'}
                 </button>
               </div>
             );
@@ -5160,29 +5160,29 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-xs font-semibold text-amber-400">
-                      {activeExternalActivity.platform || 'Ù…Ø³Ø§Ø¨Ù‚Ø© ØªÙØ§Ø¹Ù„ÙŠØ© Ù…Ø¨Ø§Ø´Ø±Ø©'}
+                      {activeExternalActivity.platform || 'مسابقة تفاعلية مباشرة'}
                     </p>
                     {activeExternalActivity.mode === 'assignment' && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold">
-                        ØªÙƒÙ„ÙŠÙ Ù…ÙØªÙˆØ­ 3 Ø£ÙŠØ§Ù…
+                        تكليف مفتوح 3 أيام
                       </span>
                     )}
                     {Array.isArray(activeExternalActivity.participants) && activeExternalActivity.participants.length > 0 && (
                       <span className="text-[11px] text-emerald-300 font-semibold">
-                        ({activeExternalActivity.participants.length} Ù…Ø´Ø§Ø±Ùƒ)
+                        ({activeExternalActivity.participants.length} مشارك)
                       </span>
                     )}
                   </div>
                   <h2 className="text-lg font-bold">
-                    {activeExternalActivity.title || 'ØªØ­Ø¯ÙŠ Ø£Ø·Ù„Ù‚Ù‡ Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ø¢Ù†'}
+                    {activeExternalActivity.title || 'تحدي أطلقه المدرب الآن'}
                   </h2>
                   {activeExternalActivity.gamePin && (
                     <p className="text-xs text-slate-300 tabular-nums">
-                      ÙƒÙˆØ¯ Ø§Ù„Ø§Ù†Ø¶Ù…Ø§Ù…: <strong className="text-amber-400 font-mono text-sm">{activeExternalActivity.gamePin}</strong>
+                      كود الانضمام: <strong className="text-amber-400 font-mono text-sm">{activeExternalActivity.gamePin}</strong>
                     </p>
                   )}
                   <div className="flex items-center gap-2 flex-wrap pt-0.5">
-                    <span className="text-[11px] text-slate-300">Ø§Ø³Ù…Ùƒ Ø¨Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ Ù„Ù„Ø¯Ø®ÙˆÙ„:</span>
+                    <span className="text-[11px] text-slate-300">اسمك بالإنجليزي للدخول:</span>
                     <strong dir="ltr" className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-emerald-300 font-mono text-xs font-black">
                       {studentEnglishName}
                     </strong>
@@ -5191,13 +5191,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       onClick={() =>
                         copyNameWithNotice(
                           studentEnglishName,
-                          `ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${studentEnglishName}) â€” Ø§Ù„ØµÙ‚Ù‡ (Ctrl+V) Ù…Ø¨Ø§Ø´Ø±Ø© ÙÙŠ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø©!`
+                          `تم نسخ اسمك الإنجليزي (${studentEnglishName}) — الصقه (Ctrl+V) مباشرة في المسابقة!`
                         )
                       }
                       className="px-2 py-0.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                     >
                       <Copy className="w-3 h-3" />
-                      <span>Ù†Ø³Ø® Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ</span>
+                      <span>نسخ الاسم الإنجليزي</span>
                     </button>
                   </div>
                 </div>
@@ -5207,14 +5207,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     onClick={() => {
                       copyNameWithNotice(
                         studentEnglishName,
-                        `ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${studentEnglishName}) ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ â€” Ø§Ø¶ØºØ· Ctrl+V Ù„Ù„ØµÙ‚Ù‡ Ø¹Ù†Ø¯ Ø§Ù„Ø¯Ø®ÙˆÙ„!`
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) تلقائياً — اضغط Ctrl+V للصقه عند الدخول!`
                       );
                       handleJoinExternalActivity(activeExternalActivity);
                       setIsEmbeddedGameOpen(true);
                     }}
                     className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl cursor-pointer whitespace-nowrap"
                   >
-                    ÙØªØ­ Ù‡Ù†Ø§
+                    فتح هنا
                   </button>
                   <a
                     href={
@@ -5231,14 +5231,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     onClick={() => {
                       copyNameWithNotice(
                         studentEnglishName,
-                        `ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${studentEnglishName}) ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ â€” Ø§Ø¶ØºØ· Ctrl+V Ù„Ù„ØµÙ‚Ù‡ Ø¹Ù†Ø¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø«Ù… Ø§Ø±Ø¬Ø¹ ÙˆØ³Ø¬Ù„ Ù…Ø±ÙƒØ²Ùƒ ÙˆÙ†Ù‚Ø§Ø·Ùƒ!`
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) تلقائياً — اضغط Ctrl+V للصقه عند الدخول ثم ارجع وسجل مركزك ونقاطك!`
                       );
                       handleJoinExternalActivity(activeExternalActivity);
                     }}
                     className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 whitespace-nowrap shadow-md"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Ø§Ù†Ø³Ø® Ø§Ø³Ù…ÙŠ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ ÙˆØ§ÙØªØ­ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø©</span>
+                    <span>انسخ اسمي الإنجليزي وافتح المسابقة</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -5255,19 +5255,19 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     <div className="text-[11px] text-slate-300">
                       {myEntry?.score !== undefined || myEntry?.rank !== undefined ? (
                         <span className="text-emerald-300 font-bold">
-                          ØªÙ… Ø­ÙØ¸ Ù†ØªÙŠØ¬ØªÙƒ: {myEntry?.rank ? `Ø§Ù„Ù…Ø±ÙƒØ² #${myEntry.rank}` : ''} {myEntry?.score !== undefined ? `â€” ${myEntry.score} Ù†Ù‚Ø·Ø©` : ''}
+                          تم حفظ نتيجتك: {myEntry?.rank ? `المركز #${myEntry.rank}` : ''} {myEntry?.score !== undefined ? `— ${myEntry.score} نقطة` : ''}
                         </span>
                       ) : joinedActivityMap[actKey] ? (
-                        <span className="text-sky-300 font-semibold">ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø§Ù†Ø¶Ù…Ø§Ù…Ùƒ â€” Ø¨Ø¹Ø¯ Ø§Ù„Ø§Ù†ØªÙ‡Ø§Ø¡ Ø£Ø¯Ø®Ù„ Ù†Ù‚Ø§Ø·Ùƒ ÙˆÙ…Ø±ÙƒØ²Ùƒ Ù„ØªØ¸Ù‡Ø± ÙÙŠ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ:</span>
+                        <span className="text-sky-300 font-semibold">تم تسجيل انضمامك — بعد الانتهاء أدخل نقاطك ومركزك لتظهر في النجاح بوك:</span>
                       ) : (
-                        <span>Ø¨Ø¹Ø¯ Ø¥Ù†Ù‡Ø§Ø¡ Ø§Ù„Ù…Ø³Ø§Ø¨Ù‚Ø© Ø£Ø¯Ø®Ù„ Ù†Ù‚Ø§Ø·Ùƒ ÙˆÙ…Ø±ÙƒØ²Ùƒ Ù„ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹:</span>
+                        <span>بعد إنهاء المسابقة أدخل نقاطك ومركزك لتحديث النجاح بوك تلقائياً:</span>
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0 flex-wrap">
                       <input
                         type="number"
                         min={0}
-                        placeholder="Ø§Ù„Ù†Ù‚Ø§Ø·"
+                        placeholder="النقاط"
                         value={resultScoreMap[actKey] ?? ''}
                         onChange={(e) => setResultScoreMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
                         className="w-24 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs text-white text-center font-bold focus:outline-none"
@@ -5275,7 +5275,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       <input
                         type="number"
                         min={1}
-                        placeholder="Ø§Ù„Ù…Ø±ÙƒØ²"
+                        placeholder="المركز"
                         value={resultRankMap[actKey] ?? ''}
                         onChange={(e) => setResultRankMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
                         className="w-20 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs text-white text-center font-bold focus:outline-none"
@@ -5286,7 +5286,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                         onClick={() => handleReportActivityResult(activeExternalActivity)}
                         className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
                       >
-                        {savingResultMap[actKey] ? 'Ø¬Ø§Ø±ÙŠ Ø§Ù„Ø­ÙØ¸...' : 'Ø­ÙØ¸ Ù†ØªÙŠØ¬ØªÙŠ'}
+                        {savingResultMap[actKey] ? 'جاري الحفظ...' : 'حفظ نتيجتي'}
                       </button>
                     </div>
                   </div>
@@ -5303,14 +5303,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           );
           if (extraAssignments.length === 0) return null;
           return (
-            <section aria-label="Ø§Ù„ØªÙƒÙ„ÙŠÙØ§Øª Ø§Ù„Ù…ÙØªÙˆØ­Ø©" className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4 space-y-3">
+            <section aria-label="التكليفات المفتوحة" className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
                   <Clock className="w-4 h-4 text-amber-500" />
-                  <span>Ø§Ù„ØªÙƒÙ„ÙŠÙØ§Øª Ø§Ù„Ù…ÙØªÙˆØ­Ø© (3 Ø£ÙŠØ§Ù…)</span>
+                  <span>التكليفات المفتوحة (3 أيام)</span>
                 </h2>
                 <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                  Ù…ØªØ§Ø­Ø© Ù…Ù† Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„Ù…Ù†Ø²Ù„
+                  متاحة من المعمل والمنزل
                 </span>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -5335,12 +5335,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                            {assignment.title || `ØªÙƒÙ„ÙŠÙ ${assignment.platform}`}
+                            {assignment.title || `تكليف ${assignment.platform}`}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             {assignment.platform}
-                            {assignment.gamePin ? ` â€” ÙƒÙˆØ¯: ${assignment.gamePin}` : ''}
-                            {hoursLeft ? ` â€” Ù…ØªØ¨Ù‚ÙŠ ${hoursLeft} Ø³Ø§Ø¹Ø©` : ''}
+                            {assignment.gamePin ? ` — كود: ${assignment.gamePin}` : ''}
+                            {hoursLeft ? ` — متبقي ${hoursLeft} ساعة` : ''}
                           </p>
                         </div>
                         <a
@@ -5348,12 +5348,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={() => {
-                            copyNameWithNotice(studentEnglishName, `ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${studentEnglishName})`);
+                            copyNameWithNotice(studentEnglishName, `تم نسخ اسمك الإنجليزي (${studentEnglishName})`);
                             handleJoinExternalActivity(assignment);
                           }}
                           className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1"
                         >
-                          <span>Ø§Ù†Ø¶Ù…Ø§Ù…</span>
+                          <span>انضمام</span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       </div>
@@ -5362,7 +5362,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                           <input
                             type="number"
                             min={0}
-                            placeholder="Ø§Ù„Ù†Ù‚Ø§Ø·"
+                            placeholder="النقاط"
                             value={resultScoreMap[actKey] ?? ''}
                             onChange={(e) => setResultScoreMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
                             className="w-20 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900 dark:text-white text-center"
@@ -5370,7 +5370,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                           <input
                             type="number"
                             min={1}
-                            placeholder="Ø§Ù„Ù…Ø±ÙƒØ²"
+                            placeholder="المركز"
                             value={resultRankMap[actKey] ?? ''}
                             onChange={(e) => setResultRankMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
                             className="w-16 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900 dark:text-white text-center"
@@ -5381,11 +5381,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                             onClick={() => handleReportActivityResult(assignment)}
                             className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
                           >
-                            {savingResultMap[actKey] ? '...' : 'Ø­ÙØ¸ Ø§Ù„Ù†ØªÙŠØ¬Ø©'}
+                            {savingResultMap[actKey] ? '...' : 'حفظ النتيجة'}
                           </button>
                           {(myEntry?.score !== undefined || myEntry?.rank !== undefined) && (
                             <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                              Ù…Ø­ÙÙˆØ¸: {myEntry?.rank ? `#${myEntry.rank} ` : ''}{myEntry?.score !== undefined ? `${myEntry.score} Ù†` : ''}
+                              محفوظ: {myEntry?.rank ? `#${myEntry.rank} ` : ''}{myEntry?.score !== undefined ? `${myEntry.score} ن` : ''}
                             </span>
                           )}
                         </div>
@@ -5398,18 +5398,18 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           );
         })()}
 
-        {/* Active Live Quick Question (ØªØ­Ø¯ÙŠ Ø§Ù„Ø­ØµØ© Ø§Ù„Ù…Ø¨Ø§Ø´Ø±) */}
+        {/* Active Live Quick Question (تحدي الحصة المباشر) */}
         {!nagahHootState?.isActive && activeQuestion && (
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2">
                 <Zap className="w-5 h-5 text-amber-500 fill-amber-500" />
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  ØªØ­Ø¯ÙŠ Ø§Ù„Ø­ØµØ© Ø§Ù„Ù…Ø¨Ø§Ø´Ø±
+                  تحدي الحصة المباشر
                 </h2>
               </div>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                {activeQuestion.closed ? 'Ø§Ù„ØªØµÙˆÙŠØª Ù…ØºÙ„Ù‚' : 'Ø§Ø®ØªØ± Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø§Ù„Ø¢Ù†'}
+                {activeQuestion.closed ? 'التصويت مغلق' : 'اختر إجابتك الآن'}
               </span>
             </div>
 
@@ -5417,7 +5417,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               {activeQuestion.questionImage && (
                 <img
                   src={activeQuestion.questionImage}
-                  alt="ØµÙˆØ±Ø© Ø§Ù„Ø³Ø¤Ø§Ù„"
+                  alt="صورة السؤال"
                   className="max-h-60 mx-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white object-contain"
                 />
               )}
@@ -5427,7 +5427,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 </p>
               ) : !activeQuestion.questionImage ? (
                 <p className="text-base font-bold text-slate-800 dark:text-slate-200">
-                  ØªØ§Ø¨Ø¹ Ø³Ø¤Ø§Ù„ Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØ§Ø®ØªØ± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø© Ù…Ù† Ø§Ù„Ø£Ø³ÙÙ„
+                  تابع سؤال المدرب واختر الإجابة الصحيحة من الأسفل
                 </p>
               ) : null}
             </div>
@@ -5465,13 +5465,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   >
                     {!isRevealed && isSelected && (
                       <span
-                        aria-label="Ø§Ø®ØªÙŠØ§Ø±Ùƒ Ø§Ù„Ø­Ø§Ù„ÙŠ"
+                        aria-label="اختيارك الحالي"
                         className="absolute top-1.5 left-1.5 w-1.5 h-1.5 rounded-full bg-white/85 pointer-events-none"
                       />
                     )}
                     {isRevealed && isSelected && <Check className="w-4 h-4" />}
                     <span>{opt.label}</span>
-                    {isRevealed && isCorrectOption && <span className="text-xs opacity-90">(ØµØ­ÙŠØ­Ø©)</span>}
+                    {isRevealed && isCorrectOption && <span className="text-xs opacity-90">(صحيحة)</span>}
                   </button>
                 );
               })}
@@ -5480,19 +5480,19 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             {submittedAnswer && (
               <div className="p-2.5 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-xl text-center text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                 {activeQuestion.revealed
-                  ? 'ØªÙ… ÙƒØ´Ù Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø© ÙˆØªØ­Ø¯ÙŠØ« Ø§Ù„Ù†Ù‚Ø§Ø·.'
-                  : 'ØªÙ… Ø­ÙØ¸ Ø§Ø®ØªÙŠØ§Ø±Ùƒ Ù…Ø¤Ù‚ØªØ§Ù‹ â€” ÙŠÙ…ÙƒÙ†Ùƒ ØªØºÙŠÙŠØ±Ù‡ Ù‚Ø¨Ù„ Ø¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø³Ø¤Ø§Ù„.'}
+                  ? 'تم كشف الإجابة الصحيحة وتحديث النقاط.'
+                  : 'تم حفظ اختيارك مؤقتاً — يمكنك تغييره قبل إغلاق السؤال.'}
               </div>
             )}
           </section>
         )}
 
-        {/* Idle 3-card row removed so Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ & Podium appear directly under the fixed top bar; active broadcasts appear above automatically when pushed by trainer */}
+        {/* Idle 3-card row removed so النجاح بوك & Podium appear directly under the fixed top bar; active broadcasts appear above automatically when pushed by trainer */}
 
         {/* Pushed Files (PDF / PowerPoint / Images) & Links */}
         {(pushedFile || pushedUrl?.url || sharedFilesHistory.length > 0 || sharedLinksHistory.length > 0) && (
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Ø§Ù„Ù…Ù„ÙØ§Øª ÙˆØ§Ù„Ø±ÙˆØ§Ø¨Ø· Ø§Ù„Ù…Ø±Ø³Ù„Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨</h2>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">الملفات والروابط المرسلة من المدرب</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {sharedFilesHistory.map((f, idx) => (
                 <div key={f.id || idx} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -5501,7 +5501,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{f.fileName}</p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {isPowerPointFile(f) ? 'Ù…Ù„Ù PowerPoint' : isImageFile(f) ? 'ØµÙˆØ±Ø©' : 'Ù…Ù„Ù PDF'}
+                        {isPowerPointFile(f) ? 'ملف PowerPoint' : isImageFile(f) ? 'صورة' : 'ملف PDF'}
                       </p>
                     </div>
                   </div>
@@ -5512,13 +5512,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {isPowerPointFile(f) ? <Download className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
-                      <span>{isPowerPointFile(f) ? 'ØªØ­Ù…ÙŠÙ„' : 'ÙØªØ­'}</span>
+                      <span>{isPowerPointFile(f) ? 'تحميل' : 'فتح'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleRemoteFileDeleted(f.id, f.fileName)}
-                      title="Ø­Ø°Ù Ø§Ù„Ù…Ù„Ù Ù…Ù† Ø¬Ù‡Ø§Ø²ÙŠ"
-                      aria-label="Ø­Ø°Ù Ø§Ù„Ù…Ù„Ù Ù…Ù† Ø¬Ù‡Ø§Ø²ÙŠ"
+                      title="حذف الملف من جهازي"
+                      aria-label="حذف الملف من جهازي"
                       className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 cursor-pointer transition-colors shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -5531,7 +5531,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Link2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{lnk.title || 'Ø±Ø§Ø¨Ø· ØªØ¹Ù„ÙŠÙ…ÙŠ'}</p>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{lnk.title || 'رابط تعليمي'}</p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">{lnk.url}</p>
                     </div>
                   </div>
@@ -5541,7 +5541,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     rel="noopener noreferrer"
                     className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap shrink-0"
                   >
-                    ÙØªØ­
+                    فتح
                   </a>
                 </div>
               ))}
@@ -5549,8 +5549,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           </section>
         )}
 
-        {/* Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ â€” Podium + Rankings directly under fixed header (compact Kiosk layout without green cover banner) */}
-        <section aria-label="Ø§Ù„Ù†Ø¬Ø§Ø­ Ø¨ÙˆÙƒ" className="space-y-2">
+        {/* النجاح بوك — Podium + Rankings directly under fixed header (compact Kiosk layout without green cover banner) */}
+        <section aria-label="النجاح بوك" className="space-y-2">
           {wallToast && (
             <div className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
               {wallToast}
@@ -5599,16 +5599,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
                   <h3 className="text-white font-bold text-sm truncate">
-                    {activeExternalActivity.title || 'Ù…Ø³Ø§Ø¨Ù‚Ø© ØªÙØ§Ø¹Ù„ÙŠØ©'}
+                    {activeExternalActivity.title || 'مسابقة تفاعلية'}
                   </h3>
                   <div className="flex items-center gap-3 flex-wrap text-xs text-slate-400">
                     {activeExternalActivity.gamePin && (
                       <span className="tabular-nums">
-                        ÙƒÙˆØ¯ Ø§Ù„Ø§Ù†Ø¶Ù…Ø§Ù…: <strong className="text-amber-400 font-mono">{activeExternalActivity.gamePin}</strong>
+                        كود الانضمام: <strong className="text-amber-400 font-mono">{activeExternalActivity.gamePin}</strong>
                       </span>
                     )}
                     <span>
-                      Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ: <strong dir="ltr" className="text-emerald-300 font-mono">{studentEnglishName}</strong>
+                      اسمك الإنجليزي: <strong dir="ltr" className="text-emerald-300 font-mono">{studentEnglishName}</strong>
                     </span>
                   </div>
                 </div>
@@ -5618,13 +5618,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     onClick={() =>
                       copyNameWithNotice(
                         studentEnglishName,
-                        `ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${studentEnglishName}) â€” Ø§Ø¶ØºØ· Ctrl+V Ù„Ù„ØµÙ‚Ù‡ Ù…Ø¨Ø§Ø´Ø±Ø©!`
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) — اضغط Ctrl+V للصقه مباشرة!`
                       )
                     }
                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Ù†Ø³Ø® Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ</span>
+                    <span>نسخ الاسم الإنجليزي</span>
                   </button>
                   <a
                     href={resolvedExternalUrl}
@@ -5633,12 +5633,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     onClick={() =>
                       copyNameWithNotice(
                         studentEnglishName,
-                        `ØªÙ… Ù†Ø³Ø® Ø§Ø³Ù…Ùƒ Ø§Ù„Ø¥Ù†Ø¬Ù„ÙŠØ²ÙŠ (${studentEnglishName}) â€” Ø§Ù„ØµÙ‚Ù‡ Ø¹Ù†Ø¯ Ø§Ù„Ø¯Ø®ÙˆÙ„!`
+                        `تم نسخ اسمك الإنجليزي (${studentEnglishName}) — الصقه عند الدخول!`
                       )
                     }
                     className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
                   >
-                    <span>Ù†Ø§ÙØ°Ø© ÙƒØ§Ù…Ù„Ø©</span>
+                    <span>نافذة كاملة</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                   <button
@@ -5667,7 +5667,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       {showCelebration && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 pointer-events-none z-50 bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 px-5 py-2.5 rounded-xl font-bold text-sm shadow-lg flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" />
-          <span>ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø¨Ù†Ø¬Ø§Ø­</span>
+          <span>تم تسجيل إجابتك بنجاح</span>
         </div>
       )}
 
@@ -5691,15 +5691,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                     <span>
                       {sessionNotice.action === 'overtime_exam'
-                        ? 'â³ Ø§Ù†ØªÙ‡Ù‰ ÙˆÙ‚Øª Ø§Ù„Ø­ØµØ© Ø§Ù„Ø£ØµÙ„ÙŠ â€” Ù„Ø§ ØªÙ‚Ù„Ù‚ØŒ Ø§Ø®ØªØ¨Ø§Ø±Ùƒ Ù…Ø­Ù…ÙŠ ÙˆØ³ÙŠØ¸Ù„ Ù…ÙØªÙˆØ­Ø§Ù‹ Ù„Ùƒ Ø­ØªÙ‰ ØªØ¶ØºØ· ØªØ³Ù„ÙŠÙ…'
-                        : 'â° Ø§Ù‚ØªØ±Ø¨ Ù…ÙˆØ¹Ø¯ Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„ØªØ§Ù„ÙŠØ© â€” Ù„Ø§ ØªÙ‚Ù„Ù‚ØŒ Ø§Ø®ØªØ¨Ø§Ø±Ùƒ Ù…Ø­Ù…ÙŠ ÙˆÙ„Ù† ÙŠÙØºÙ„Ù‚ Ù‚Ø¨Ù„ Ø§Ù„ØªØ³Ù„ÙŠÙ…'}
+                        ? '⏳ انتهى وقت الحصة الأصلي — لا تقلق، اختبارك محمي وسيظل مفتوحاً لك حتى تضغط تسليم'
+                        : '⏰ اقترب موعد المجموعة التالية — لا تقلق، اختبارك محمي ولن يُغلق قبل التسليم'}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setExamOverlayNoticeDismissed(true)}
                     className="p-1 rounded-lg hover:bg-white/10 cursor-pointer shrink-0"
-                    title="Ø¥Ø®ÙØ§Ø¡ Ø§Ù„ØªÙ†Ø¨ÙŠÙ‡"
+                    title="إخفاء التنبيه"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -5735,7 +5735,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         </div>
       )}
 
-      {/* Inline Viewer for Pushed PDF / Image / PowerPoint File â€” HTTP/Blob URL so Chrome/Edge ALWAYS render PDFs */}
+      {/* Inline Viewer for Pushed PDF / Image / PowerPoint File — HTTP/Blob URL so Chrome/Edge ALWAYS render PDFs */}
       {viewerFile && (() => {
         const isImg = isImageFile(viewerFile);
         const isPpt = isPowerPointFile(viewerFile);
@@ -5791,11 +5791,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                 <div className="min-w-0">
                   <span className="text-xs sm:text-sm font-bold truncate block">{viewerFile.fileName}</span>
                   <span className="text-[10px] font-bold flex items-center gap-1.5 flex-wrap">
-                    <span className="text-emerald-300">âœ“ Ù…Ø­ÙÙˆØ¸ Ù…Ø­Ù„ÙŠØ§Ù‹ Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø²Ùƒ</span>
+                    <span className="text-emerald-300">✓ محفوظ محلياً على جهازك</span>
                     {isTrainerControlled ? (
-                      <span className="text-amber-300">Â· ðŸ”’ Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙŠØªØ­ÙƒÙ… Ø¨Ø§Ù„ØªØµÙØ­ Ø§Ù„Ø¢Ù†</span>
+                      <span className="text-amber-300">· 🔒 المدرب يتحكم بالتصفح الآن</span>
                     ) : (
-                      <span className="text-sky-300">Â· ðŸ”“ ØªØµÙØ­ Ø­Ø± â€” Ù…Ø±Ù‘Ø± ÙˆØ§Ù‚Ù„Ø¨ Ø§Ù„ØµÙØ­Ø§Øª ÙˆØ­Ù„ Ø¨Ø§Ù„Ù…Ù„Ø²Ù…Ø©</span>
+                      <span className="text-sky-300">· 🔓 تصفح حر — مرّر واقلب الصفحات وحل بالملزمة</span>
                     )}
                   </span>
                 </div>
@@ -5809,19 +5809,19 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       disabled={isTrainerControlled || viewerPage <= 1}
                       onClick={() => setViewerPage((p) => Math.max(1, p - 1))}
                       className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
-                      title="Ø§Ù„ØµÙØ­Ø© Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© (Ø³Ù‡Ù… ÙŠÙ…ÙŠÙ†)"
+                      title="الصفحة السابقة (سهم يمين)"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     <span className="text-[11px] font-mono px-1.5 min-w-[44px] text-center">
-                      Øµ {viewerPage}
+                      ص {viewerPage}
                     </span>
                     <button
                       type="button"
                       disabled={isTrainerControlled}
                       onClick={() => setViewerPage((p) => p + 1)}
                       className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
-                      title="Ø§Ù„ØµÙØ­Ø© Ø§Ù„ØªØ§Ù„ÙŠØ© (Ø³Ù‡Ù… ÙŠØ³Ø§Ø±)"
+                      title="الصفحة التالية (سهم يسار)"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
@@ -5840,9 +5840,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 ${
                       viewerFitMode === 'fit_width' ? 'bg-sky-500 text-slate-950' : 'text-slate-200 hover:text-white'
                     }`}
-                    title="Ø§Ø­ØªÙˆØ§Ø¡ Ø§Ù„Ù…Ù„Ù Ø¨Ø¹Ø±Ø¶ Ø§Ù„Ø´Ø§Ø´Ø© Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ Ù…Ø¹ Ø§Ù„ØªÙ…Ø±ÙŠØ± Ù„Ø£Ø¹Ù„Ù‰ ÙˆØ£Ø³ÙÙ„"
+                    title="احتواء الملف بعرض الشاشة بالكامل مع التمرير لأعلى وأسفل"
                   >
-                    Ø§Ø­ØªÙˆØ§Ø¡ Ø§Ù„Ø¹Ø±Ø¶
+                    احتواء العرض
                   </button>
                   <button
                     type="button"
@@ -5854,9 +5854,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 ${
                       viewerFitMode === 'fit_screen' ? 'bg-sky-500 text-slate-950' : 'text-slate-200 hover:text-white'
                     }`}
-                    title="Ø§Ø­ØªÙˆØ§Ø¡ Ø§Ù„ØµÙØ­Ø© ÙƒØ§Ù…Ù„Ø© Ø¯Ø§Ø®Ù„ Ø§Ù„Ø´Ø§Ø´Ø©"
+                    title="احتواء الصفحة كاملة داخل الشاشة"
                   >
-                    Ø§Ø­ØªÙˆØ§Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©
+                    احتواء الشاشة
                   </button>
                 </div>
 
@@ -5867,7 +5867,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     disabled={isTrainerControlled}
                     onClick={() => setViewerZoom(z => Math.max(50, z - 25))}
                     className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
-                    title="ØªØµØºÙŠØ±"
+                    title="تصغير"
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
                   </button>
@@ -5877,7 +5877,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     disabled={isTrainerControlled}
                     onClick={() => setViewerZoom(z => Math.min(250, z + 25))}
                     className="p-1 rounded-lg hover:bg-white/15 cursor-pointer disabled:opacity-40"
-                    title="ØªÙƒØ¨ÙŠØ±"
+                    title="تكبير"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                   </button>
@@ -5894,10 +5894,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                         ? 'bg-amber-400 text-slate-950 font-black shadow'
                         : 'bg-white/10 hover:bg-white/20 text-white'
                     }`}
-                    title={isViewerAnnotating ? 'Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ù‚Ù„Ù… ÙˆØ§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØªÙ…Ø±ÙŠØ±' : 'Ø§ÙØªØ­ Ø§Ù„Ù‚Ù„Ù… Ù„Ù„Ø­Ù„ ÙˆØ§Ù„ÙƒØªØ§Ø¨Ø© Ø¹Ù„Ù‰ Ø§Ù„Ù…Ù„Ø²Ù…Ø©'}
+                    title={isViewerAnnotating ? 'إيقاف القلم والعودة للتمرير' : 'افتح القلم للحل والكتابة على الملزمة'}
                   >
                     <PenTool className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{isViewerAnnotating ? 'Ø¥ÙŠÙ‚Ø§Ù Ø§Ù„Ù‚Ù„Ù…' : 'Ù‚Ù„Ù… Ù„Ù„Ø­Ù„'}</span>
+                    <span className="hidden sm:inline">{isViewerAnnotating ? 'إيقاف القلم' : 'قلم للحل'}</span>
                   </button>
                 )}
 
@@ -5923,10 +5923,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   type="button"
                   onClick={toggleViewerFullscreen}
                   className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  title={isViewerFullscreen ? 'Ø¥Ù†Ù‡Ø§Ø¡ Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©' : 'Ø¹Ø±Ø¶ Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©'}
+                  title={isViewerFullscreen ? 'إنهاء ملء الشاشة' : 'عرض ملء الشاشة'}
                 >
                   {isViewerFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                  <span className="hidden sm:inline">{isViewerFullscreen ? 'ØªØµØºÙŠØ±' : 'Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©'}</span>
+                  <span className="hidden sm:inline">{isViewerFullscreen ? 'تصغير' : 'ملء الشاشة'}</span>
                 </button>
 
                 {safeNonDataSrc && !isImg && !isPpt && (
@@ -5935,10 +5935,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold flex items-center gap-1"
-                    title="ÙØªØ­ Ø§Ù„Ù…Ù„Ù ÙÙŠ Ù†Ø§ÙØ°Ø© Ù…Ø³ØªÙ‚Ù„Ø©"
+                    title="فتح الملف في نافذة مستقلة"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">ÙØªØ­ Ø¨Ù†Ø§ÙØ°Ø©</span>
+                    <span className="hidden sm:inline">فتح بنافذة</span>
                   </a>
                 )}
 
@@ -5949,7 +5949,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold flex items-center gap-1"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">ØªØ­Ù…ÙŠÙ„</span>
+                    <span className="hidden sm:inline">تحميل</span>
                   </a>
                 )}
 
@@ -5962,7 +5962,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     setViewerFile(null);
                   }}
                   className="p-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 cursor-pointer"
-                  title="Ø¥ØºÙ„Ø§Ù‚"
+                  title="إغلاق"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -6008,7 +6008,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   <FileText className="w-16 h-16 text-amber-400" />
                   <h3 className="text-lg font-black">{viewerFile.fileName}</h3>
                   <p className="text-xs sm:text-sm text-slate-300 max-w-md">
-                    Ù…Ù„Ù Ø¹Ø±Ø¶ ØªÙ‚Ø¯ÙŠÙ…ÙŠ (PowerPoint). ÙŠÙ…ÙƒÙ†Ùƒ Ø¹Ø±Ø¶Ù‡ ÙÙŠ Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø© Ù…Ø¹ Ø¨Ù‚Ø§Ø¡ Ø²Ø± Ø±ÙØ¹ Ø§Ù„ÙŠØ¯ ÙˆØ·Ù„Ø¨ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø© Ø¸Ø§Ù‡Ø±Ø§Ù‹ Ù„Ùƒ Ø¯Ø§Ø¦Ù…Ø§Ù‹ØŒ Ø£Ùˆ ØªØ­Ù…ÙŠÙ„Ù‡ Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø²Ùƒ.
+                    ملف عرض تقديمي (PowerPoint). يمكنك عرضه في ملء الشاشة مع بقاء زر رفع اليد وطلب المساعدة ظاهراً لك دائماً، أو تحميله على جهازك.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-3">
                     <button
@@ -6017,7 +6017,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       className="px-5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm flex items-center gap-2 shadow-lg cursor-pointer"
                     >
                       {isViewerFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                      <span>{isViewerFullscreen ? 'Ø¥Ù†Ù‡Ø§Ø¡ Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©' : 'Ø¹Ø±Ø¶ Ù…Ù„Ø¡ Ø§Ù„Ø´Ø§Ø´Ø©'}</span>
+                      <span>{isViewerFullscreen ? 'إنهاء ملء الشاشة' : 'عرض ملء الشاشة'}</span>
                     </button>
                     <button
                       type="button"
@@ -6029,7 +6029,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                       }`}
                     >
                       <Hand className="w-4 h-4" />
-                      <span>{handRaised ? 'ØªÙ… Ø±ÙØ¹ Ø§Ù„ÙŠØ¯ Ù„Ù„Ù…Ø¯Ø±Ø¨ âœ“' : 'Ø±ÙØ¹ Ø§Ù„ÙŠØ¯ Ù„Ù„Ù…Ø¯Ø±Ø¨'}</span>
+                      <span>{handRaised ? 'تم رفع اليد للمدرب ✓' : 'رفع اليد للمدرب'}</span>
                     </button>
                     {rawSrc && (
                       <a
@@ -6038,7 +6038,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                         className="px-5 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm flex items-center gap-2 shadow-lg"
                       >
                         <Download className="w-5 h-5" />
-                        <span>ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø¹Ø±Ø¶ Ø§Ù„ØªÙ‚Ø¯ÙŠÙ…ÙŠ</span>
+                        <span>تحميل العرض التقديمي</span>
                       </a>
                     )}
                   </div>
@@ -6086,20 +6086,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                     ? 'bg-amber-400 text-slate-950 border-white animate-pulse'
                     : 'bg-slate-900/90 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border-amber-400/60'
                 }`}
-                title={handRaised ? 'Ø§Ø¶ØºØ· Ù„Ø¥Ù†Ø²Ø§Ù„ Ø§Ù„ÙŠØ¯' : 'Ø§Ø±ÙØ¹ ÙŠØ¯Ùƒ Ù„Ù„Ù…Ø¯Ø±Ø¨'}
+                title={handRaised ? 'اضغط لإنزال اليد' : 'ارفع يدك للمدرب'}
               >
                 <Hand className="w-4 h-4" />
-                <span>{handRaised ? 'ØªÙ… Ø±ÙØ¹ Ø§Ù„ÙŠØ¯ âœ“' : 'Ø±ÙØ¹ Ø§Ù„ÙŠØ¯'}</span>
+                <span>{handRaised ? 'تم رفع اليد ✓' : 'رفع اليد'}</span>
               </button>
               {!isPpt && !isTrainerControlled && !isViewerAnnotating && (
                 <button
                   type="button"
                   onClick={() => setIsViewerAnnotating(true)}
                   className="px-3.5 py-2 rounded-full shadow-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 border border-sky-200/70 text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                  title="Ø§ÙØªØ­ Ø§Ù„Ù‚Ù„Ù… Ù„Ù„Ø­Ù„ Ø¹Ù„Ù‰ Ø§Ù„Ù…Ù„Ø²Ù…Ø©"
+                  title="افتح القلم للحل على الملزمة"
                 >
                   <PenTool className="w-4 h-4" />
-                  <span>Ù‚Ù„Ù… Ù„Ù„Ø­Ù„</span>
+                  <span>قلم للحل</span>
                 </button>
               )}
             </div>
@@ -6154,13 +6154,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
                   setActiveWheel(null);
                 }}
                 className="absolute top-3 left-3 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
-                aria-label="Ø¥ØºÙ„Ø§Ù‚ Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸"
+                aria-label="إغلاق عجلة الحظ"
               >
                 <X className="w-4 h-4" />
               </button>
               <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
                 <Trophy className="w-5 h-5 text-amber-500" />
-                <span>{activeWheel.title || 'Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©'}</span>
+                <span>{activeWheel.title || 'عجلة الحظ المباشرة'}</span>
               </div>
               <div className="relative w-[290px] h-[290px] sm:w-[340px] sm:h-[340px] flex items-center justify-center">
                 <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1 z-10 w-0 h-0 border-l-[12px] border-r-[12px] border-t-[24px] border-l-transparent border-r-transparent border-t-amber-500 drop-shadow-md" />
@@ -6208,12 +6208,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               </div>
               {isWinner ? (
                 <div className="w-full rounded-2xl bg-gradient-to-l from-amber-500/20 via-yellow-400/20 to-orange-500/20 border border-amber-400/60 px-4 py-3">
-                  <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">ÙˆÙ‚Ø¹ Ø§Ù„Ø§Ø®ØªÙŠØ§Ø± Ø¹Ù„Ù‰ Ø§Ù„Ø¨Ø·Ù„</div>
+                  <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">وقع الاختيار على البطل</div>
                   <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-0.5">{activeWheel.winnerLabel}</div>
                 </div>
               ) : (
                 <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                  {isSpin ? 'Ø¬Ø§Ø±Ù ØªØ¯ÙˆÙŠØ± Ø§Ù„Ø¹Ø¬Ù„Ø© Ø§Ù„Ø¢Ù†... Ø¨Ø§Ù„ØªÙˆÙÙŠÙ‚ Ù„Ù„Ø¬Ù…ÙŠØ¹!' : 'Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¬Ø§Ù‡Ø² Ù„ØªØ¯ÙˆÙŠØ± Ø¹Ø¬Ù„Ø© Ø§Ù„Ø­Ø¸ Ø§Ù„Ø¢Ù†!'}
+                  {isSpin ? 'جارٍ تدوير العجلة الآن... بالتوفيق للجميع!' : 'المدرب جاهز لتدوير عجلة الحظ الآن!'}
                 </div>
               )}
             </div>
@@ -6326,20 +6326,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           wsConnRef.current?.send('student:help_message', {
             studentCode: String(studentCode),
             studentName,
-            text: 'Ø£Ø­ØªØ§Ø¬ Ù…Ø³Ø§Ø¹Ø¯Ø© ÙÙ†ÙŠØ© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø²ÙŠ'
+            text: 'أحتاج مساعدة فنية من المدرب على جهازي'
           });
-          setWallToast('ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨ Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø© Ù„Ù„Ù…Ø¯Ø±Ø¨ Ø¨Ù†Ø¬Ø§Ø­');
+          setWallToast('تم إرسال طلب المساعدة للمدرب بنجاح');
           window.setTimeout(() => setWallToast(''), 3500);
         }}
         onOpenMessageTrainer={() => {
-          const el = document.querySelector('header button[aria-label*="Ù…Ø±Ø§Ø³Ù„Ø©"], header button[title*="Ù…Ø³Ø§Ø¹Ø¯Ø©"]') as HTMLButtonElement | null;
+          const el = document.querySelector('header button[aria-label*="مراسلة"], header button[title*="مساعدة"]') as HTMLButtonElement | null;
           el?.click();
         }}
         onOpenNotifications={() => {
           setWallToast(
             labHelpMessages.length > 0
-              ? `Ø¢Ø®Ø± Ø±Ø³Ø§Ù„Ø© Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨: ${labHelpMessages[labHelpMessages.length - 1]?.text}`
-              : 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¥Ø´Ø¹Ø§Ø±Ø§Øª Ø¬Ø¯ÙŠØ¯Ø© Ø­Ø§Ù„ÙŠØ§Ù‹'
+              ? `آخر رسالة من المدرب: ${labHelpMessages[labHelpMessages.length - 1]?.text}`
+              : 'لا توجد إشعارات جديدة حالياً'
           );
           window.setTimeout(() => setWallToast(''), 4000);
         }}
@@ -6347,7 +6347,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           if (sharedFilesHistory[0]) {
             openFileItem(sharedFilesHistory[0]);
           } else {
-            setWallToast('Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…Ù„ÙØ§Øª Ù…Ø±Ø³Ù„Ø© Ø¨Ø¹Ø¯ ÙÙŠ Ù‡Ø°Ù‡ Ø§Ù„Ø¬Ù„Ø³Ø©');
+            setWallToast('لا توجد ملفات مرسلة بعد في هذه الجلسة');
             window.setTimeout(() => setWallToast(''), 3500);
           }
         }}
@@ -6381,8 +6381,8 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           dir="rtl"
           className="fixed bottom-4 left-4 z-[260] px-4 py-2 rounded-2xl bg-emerald-600 text-white shadow-2xl border border-emerald-300/60 flex items-center gap-2 text-xs font-black animate-pulse"
         >
-          <span>ðŸŽ§</span>
-          <span>{whisperIncoming.trainerName} ÙŠÙ‡Ù…Ø³ Ù„Ùƒ ØµÙˆØªÙŠØ§Ù‹ Ø§Ù„Ø¢Ù†</span>
+          <span>🎧</span>
+          <span>{whisperIncoming.trainerName} يهمس لك صوتياً الآن</span>
         </div>
       )}
 
@@ -6399,14 +6399,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             active: next
           });
         }}
-        title="Ø¥Ø´Ø§Ø±Ø© ØµØ§Ù…ØªØ© Ù„Ù„Ù…Ø¯Ø±Ø¨ ÙÙ‚Ø· (Ù„Ø§ ÙŠØ±Ø§Ù‡Ø§ Ø²Ù…Ù„Ø§Ø¤Ùƒ) Ø¥Ø°Ø§ ÙƒÙ†Øª ØªØ­ØªØ§Ø¬ Ø¥Ø¹Ø§Ø¯Ø© Ø´Ø±Ø­ Ø§Ù„Ù†Ù‚Ø·Ø© Ø§Ù„Ø­Ø§Ù„ÙŠØ©"
+        title="إشارة صامتة للمدرب فقط (لا يراها زملاؤك) إذا كنت تحتاج إعادة شرح النقطة الحالية"
         className={`fixed bottom-4 right-4 z-[170] px-3 py-1.5 rounded-xl text-[11px] font-black shadow-lg border transition-all cursor-pointer ${
           confusedActive
             ? 'bg-rose-600 text-white border-rose-300 animate-pulse'
             : 'bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-rose-400'
         }`}
       >
-        {confusedActive ? 'ØªÙ… Ø¥Ø¹Ù„Ø§Ù… Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø¨ØµÙ…Øª âœ“' : 'Ù…Ø´ ÙØ§Ù‡Ù… Ø§Ù„Ù†Ù‚Ø·Ø© Ø¯ÙŠ'}
+        {confusedActive ? 'تم إعلام المدرب بصمت ✓' : 'مش فاهم النقطة دي'}
       </button>
 
       {/* Student Spotlight Mirror Fullscreen Showcase (When Trainer Mirrors a Star Student's Screen to the Class) */}
@@ -6416,11 +6416,11 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           <div className="fixed inset-0 z-[225] bg-slate-950/95 flex flex-col" dir="rtl">
             <div className="px-4 py-2.5 bg-gradient-to-l from-amber-500 via-orange-500 to-amber-500 text-slate-950 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 font-black text-xs sm:text-sm">
-                <span>â­</span>
-                <span>Ø´Ø§Ø´Ø© Ø²Ù…ÙŠÙ„ÙƒÙ… Ø§Ù„Ù…Ø¨Ø¯Ø¹ Â«{studentSpotlight.studentName}Â» â€” ÙŠØ´Ø±Ø­ Ø­Ù„Ù‡ Ù„Ù„ÙØµÙ„ Ø§Ù„Ø¢Ù†!</span>
+                <span>⭐</span>
+                <span>شاشة زميلكم المبدع «{studentSpotlight.studentName}» — يشرح حله للفصل الآن!</span>
               </div>
               <span className="px-2 py-0.5 rounded-md bg-slate-950 text-amber-300 text-[10px] font-black">
-                Ø¹Ø±Ø¶ Ù…Ø¨Ø§Ø´Ø±
+                عرض مباشر
               </span>
             </div>
             <div className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden">
@@ -6466,20 +6466,20 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
 
       <footer className="w-full px-4 sm:px-6 py-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-2">
-          <span>Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª</span>
+          <span>النجاح للتدريب والاستشارات</span>
           <button
             type="button"
             onClick={openLabSetupModal}
-            aria-label="Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø¹Ù…Ù„"
+            aria-label="إدارة المعمل"
             className="w-2.5 h-2.5 rounded-full bg-slate-400/45 hover:bg-amber-500 transition-colors cursor-pointer shrink-0"
           />
         </div>
         <span>
           {wsConnected
-            ? 'Ù…ØªØµÙ„ Ù„Ø­Ø¸ÙŠØ§Ù‹ Ø¨Ø§Ù„Ù…Ø¹Ù…Ù„'
+            ? 'متصل لحظياً بالمعمل'
             : kioskConnectionStatus === 'reconnecting'
-            ? 'Ø¬Ø§Ø±ÙŠ Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø§ØªØµØ§Ù„...'
-            : 'Ù…Ø²Ø§Ù…Ù†Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ©'}
+            ? 'جاري إعادة الاتصال...'
+            : 'مزامنة تلقائية'}
         </span>
       </footer>
     </div>

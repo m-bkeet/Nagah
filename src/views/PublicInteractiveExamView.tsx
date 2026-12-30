@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Clock,
   Award,
@@ -105,7 +105,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   initialStudentCode,
   onBack
 }) => {
-  // Theme state: defaults to Light Mode (Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù†Ù‡Ø§Ø±ÙŠ Ø§Ù„Ù…Ø±ÙŠØ­)
+  // Theme state: defaults to Light Mode (الوضع النهاري المريح)
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('nagah_exam_theme') === 'dark';
   });
@@ -161,7 +161,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     return typeof localStorage !== 'undefined' ? localStorage.getItem('student_session_code') || '' : '';
   });
   const [studentNameInput, setStudentNameInput] = useState<string>(() => {
-    if (isPreviewMode) return 'Ù…Ø¹Ø§ÙŠÙ†Ø© ØªØ¬Ø±ÙŠØ¨ÙŠØ©';
+    if (isPreviewMode) return 'معاينة تجريبية';
     return '';
   });
   const [matchedStudent, setMatchedStudent] = useState<any>(null);
@@ -296,7 +296,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [submitErrorBanner, setSubmitErrorBanner] = useState<string>('');
   const handleSubmitExamRef = useRef<(forceSubmit?: boolean) => void>(() => {});
 
-  // Anti-cheat lockdown listener â€” notifies trainer LIVE via zero-quota WebSocket
+  // Anti-cheat lockdown listener — notifies trainer LIVE via zero-quota WebSocket
   useEffect(() => {
     if (phase !== 'testing' || isPreviewMode) return;
     const handleVisibilityChange = () => {
@@ -326,137 +326,137 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     }, 4500);
   };
 
-  const [lobbyGradeFilter, setLobbyGradeFilter] = useState<'all' | 'Ø±Ø§Ø¨Ø¹' | 'Ø®Ø§Ù…Ø³' | 'Ø³Ø§Ø¯Ø³' | 'Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ' | 'Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§'>('all');
+  const [lobbyGradeFilter, setLobbyGradeFilter] = useState<'all' | 'رابع' | 'خامس' | 'سادس' | 'أولى إعدادي' | 'بكالوريا'>('all');
 
   // Default rich public exams curriculum
   const availablePublicExams = [
     {
       id: 'g4_official_paper_15m',
-      title: 'Grade 4 ICT (2026/2027) â€” Official 15-Mark Exam Paper (Units 1 & 2)',
-      courseName: 'ICT Grade 4 â€” Languages (12 Official Lessons)',
-      gradeKey: 'Ø±Ø§Ø¨Ø¹',
+      title: 'Grade 4 ICT (2026/2027) — Official 15-Mark Exam Paper (Units 1 & 2)',
+      courseName: 'ICT Grade 4 — Languages (12 Official Lessons)',
+      gradeKey: 'رابع',
       language: 'en' as const,
       durationMinutes: 15,
       totalMarks: 15,
       passingMarks: 8,
-      icon: 'ðŸ“„',
-      badge: 'Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ â€¢ 15 Ø¯Ø±Ø¬Ø©',
+      icon: '📄',
+      badge: 'الصف الرابع • 15 درجة',
       strict15: true,
       paperStyle: 'nagah_official' as const,
-      description: 'ÙˆØ±Ù‚Ø© Ø§Ù…ØªØ­Ø§Ù† ÙƒØ§Ù…Ù„Ø© Ø¨Ù†ÙØ³ Ù‚Ø§Ù„Ø¨ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø±Ø³Ù…ÙŠ: 4 Ø§Ø®ØªØ± + 4 ØµØ­/Ø®Ø·Ø£ + 4 Ø£ÙƒÙ…Ù„ Ø¨Ø¨Ù†Ùƒ ÙƒÙ„Ù…Ø§Øª + 3 Ø£Ø¬Ø¨ = 15 Ø¯Ø±Ø¬Ø©ØŒ Ù‚Ø§Ø¨Ù„Ø© Ù„Ù„Ø­Ù„ ÙˆØ§Ù„ØªØµØ­ÙŠØ­ Ø§Ù„ÙÙˆØ±ÙŠ ÙˆØ§Ù„Ø·Ø¨Ø§Ø¹Ø© PDF.'
+      description: 'ورقة امتحان كاملة بنفس قالب النجاح الرسمي: 4 اختر + 4 صح/خطأ + 4 أكمل ببنك كلمات + 3 أجب = 15 درجة، قابلة للحل والتصحيح الفوري والطباعة PDF.'
     },
     {
       id: 'g5_official_paper_15m',
-      title: 'Grade 5 ICT (2026/2027) â€” Official 15-Mark Exam Paper (Units 1 & 2)',
-      courseName: 'ICT Grade 5 â€” Languages (Term 1 Final Review)',
-      gradeKey: 'Ø®Ø§Ù…Ø³',
+      title: 'Grade 5 ICT (2026/2027) — Official 15-Mark Exam Paper (Units 1 & 2)',
+      courseName: 'ICT Grade 5 — Languages (Term 1 Final Review)',
+      gradeKey: 'خامس',
       language: 'en' as const,
       durationMinutes: 15,
       totalMarks: 15,
       passingMarks: 8,
-      icon: 'ðŸ“',
-      badge: 'Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ â€¢ 15 Ø¯Ø±Ø¬Ø©',
+      icon: '📝',
+      badge: 'الصف الخامس • 15 درجة',
       strict15: true,
       paperStyle: 'nagah_official' as const,
-      description: 'ÙˆØ±Ù‚Ø© Ø§Ù…ØªØ­Ø§Ù† Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ Ù„ØºØ§Øª Ø§Ù„Ø±Ø³Ù…ÙŠØ© (15 Ø¯Ø±Ø¬Ø©) Ø¨Ù†Ø¸Ø§Ù… Ø§Ù„Ø£Ù†Ù…Ø§Ø· Ø§Ù„Ø£Ø±Ø¨Ø¹Ø© Ù…Ø¹ Ø¨Ù†Ùƒ ÙƒÙ„Ù…Ø§Øª ÙˆÙ…Ù„Ø®Øµ ØªØµØ­ÙŠØ­ ÙÙˆØ±ÙŠ.'
+      description: 'ورقة امتحان الصف الخامس الابتدائي لغات الرسمية (15 درجة) بنظام الأنماط الأربعة مع بنك كلمات وملخص تصحيح فوري.'
     },
     {
       id: 'g6_official_paper_15m',
-      title: 'Grade 6 ICT (2026/2027) â€” Official 15-Mark Exam Paper (Units 1 & 2)',
-      courseName: 'ICT Grade 6 â€” Languages (Term 1 Final Review)',
-      gradeKey: 'Ø³Ø§Ø¯Ø³',
+      title: 'Grade 6 ICT (2026/2027) — Official 15-Mark Exam Paper (Units 1 & 2)',
+      courseName: 'ICT Grade 6 — Languages (Term 1 Final Review)',
+      gradeKey: 'سادس',
       language: 'en' as const,
       durationMinutes: 15,
       totalMarks: 15,
       passingMarks: 8,
-      icon: 'ðŸ“˜',
-      badge: 'Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ â€¢ 15 Ø¯Ø±Ø¬Ø©',
+      icon: '📘',
+      badge: 'الصف السادس • 15 درجة',
       strict15: true,
       paperStyle: 'nagah_official' as const,
-      description: 'ÙˆØ±Ù‚Ø© Ø§Ù…ØªØ­Ø§Ù† Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ Ù„ØºØ§Øª Ø§Ù„Ø±Ø³Ù…ÙŠØ© (15 Ø¯Ø±Ø¬Ø©) Ø´Ø§Ù…Ù„Ø© Ø£Ø³Ø¦Ù„Ø© Ø§Ù„ÙÙ‡Ù… ÙˆØ§Ù„ØªØ·Ø¨ÙŠÙ‚ Ù…Ø¹ ØªØµØ­ÙŠØ­ ÙÙˆØ±ÙŠ ÙˆØ·Ø¨Ø§Ø¹Ø© PDF.'
+      description: 'ورقة امتحان الصف السادس الابتدائي لغات الرسمية (15 درجة) شاملة أسئلة الفهم والتطبيق مع تصحيح فوري وطباعة PDF.'
     },
     {
       id: 'prep1_official_paper_15m',
-      title: '1st Prep ICT (2026/2027) â€” Official 15-Mark Model Exam (Lessons 1â€“10)',
-      courseName: 'ICT Prep 1 â€” Languages (Term 1 Final Review)',
-      gradeKey: 'Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ',
+      title: '1st Prep ICT (2026/2027) — Official 15-Mark Model Exam (Lessons 1–10)',
+      courseName: 'ICT Prep 1 — Languages (Term 1 Final Review)',
+      gradeKey: 'أولى إعدادي',
       language: 'en' as const,
       durationMinutes: 20,
       totalMarks: 15,
       passingMarks: 8,
-      icon: 'ðŸ“‹',
-      badge: 'ÙˆØ±Ù‚Ø© 15 Ø¯Ø±Ø¬Ø© â€¢ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ',
+      icon: '📋',
+      badge: 'ورقة 15 درجة • إعدادي',
       strict15: true,
       paperStyle: 'review_violet' as const,
-      description: 'Ù†Ù…ÙˆØ°Ø¬ Ù…Ø±Ø§Ø¬Ø¹Ø© Ù„ÙŠÙ„Ø© Ø§Ù„Ø§Ù…ØªØ­Ø§Ù† Ù„Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (10 Ø¯Ø±ÙˆØ³ Ø±Ø³Ù…ÙŠØ©) Ø¨Ù†ÙØ³ Ø§Ù„Ù‚Ø§Ù„Ø¨ Ø§Ù„Ø¨Ù†ÙØ³Ø¬ÙŠ Ù„Ù„Ù…Ø°ÙƒØ±Ø©ØŒ Ù…Ø¹ ØªØµØ­ÙŠØ­ Ø¢Ù„ÙŠ ÙˆØ·Ø¨Ø§Ø¹Ø© ÙØ§Ø±ØºØ© Ø£Ùˆ Ù…ØµØ­Ø­Ø©.'
+      description: 'نموذج مراجعة ليلة الامتحان للصف الأول الإعدادي (10 دروس رسمية) بنفس القالب البنفسجي للمذكرة، مع تصحيح آلي وطباعة فارغة أو مصححة.'
     },
     {
       id: 'sec2_quick_review_2026',
-      title: '2nd Sec Baccalaureate Languages â€” 10-Min Quick Review (Part 1)',
+      title: '2nd Sec Baccalaureate Languages — 10-Min Quick Review (Part 1)',
       courseName: 'Programming & AI (Languages 2026/2027)',
-      gradeKey: 'Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§',
+      gradeKey: 'بكالوريا',
       language: 'en' as const,
       durationMinutes: 10,
       totalMarks: 60,
       passingMarks: 36,
-      icon: 'ðŸš€',
-      badge: 'Ù¢ Ø«Ø§Ù†ÙˆÙŠ Ù„ØºØ§Øª (Ù¡Ù  Ø¯Ù‚Ø§Ø¦Ù‚)',
-      description: 'Ø§Ø®ØªØ¨Ø§Ø± Ù…Ø±Ø§Ø¬Ø¹Ø© Ø³Ø±ÙŠØ¹ Ù„Ù…Ø¯Ø© 10 Ø¯Ù‚Ø§Ø¦Ù‚ ÙŠØ´Ù…Ù„ Ø§Ù„Ø£Ù†Ù…Ø§Ø· Ø§Ù„Ø£Ø±Ø¨Ø¹Ø© (Choose / True & False / Complete / Answer) Ù…Ø¹ ØªØµØ­ÙŠØ­ Ø¨Ø§Ù„ÙƒÙ„Ù…Ø§Øª Ø§Ù„Ù…ÙØªØ§Ø­ÙŠØ©.'
+      icon: '🚀',
+      badge: '٢ ثانوي لغات (١٠ دقائق)',
+      description: 'اختبار مراجعة سريع لمدة 10 دقائق يشمل الأنماط الأربعة (Choose / True & False / Complete / Answer) مع تصحيح بالكلمات المفتاحية.'
     },
     {
       id: 'ict_g6_2026',
-      title: 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ÙˆØ§Ù„Ø§ØªØµØ§Ù„Ø§Øª - Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ',
-      courseName: 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ÙˆØ§Ù„Ø§ØªØµØ§Ù„Ø§Øª ICT',
-      gradeKey: 'Ø³Ø§Ø¯Ø³',
+      title: 'اختبار تكنولوجيا المعلومات والاتصالات - الصف السادس الابتدائي',
+      courseName: 'تكنولوجيا المعلومات والاتصالات ICT',
+      gradeKey: 'سادس',
       language: 'ar' as const,
       durationMinutes: 30,
       totalMarks: 100,
       passingMarks: 60,
-      icon: 'ðŸ’»',
-      badge: 'Ø§Ù„Ù…Ù†Ù‡Ø¬ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ 2026',
+      icon: '💻',
+      badge: 'المنهج المعتمد 2026',
       paperStyle: 'nagah_official' as const,
-      description: 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ Ø´Ø§Ù…Ù„ ÙŠØºØ·ÙŠ Ù…Ù‡Ø§Ø±Ø§Øª Ø§Ù„Ø­ÙˆØ³Ø¨Ø© Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ©ØŒ Ø£Ø¯ÙˆØ§Øª Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ ÙˆØ§Ù„Ø£Ù…Ù† Ø§Ù„Ø±Ù‚Ù…ÙŠ.'
+      description: 'اختبار تفاعلي شامل يغطي مهارات الحوسبة السحابية، أدوات الذكاء الاصطناعي والأمن الرقمي.'
     },
     {
       id: 'ict_g5_2026',
-      title: 'Ø§Ø®ØªØ¨Ø§Ø± Ù…Ù‡Ø§Ø±Ø§Øª Ø§Ù„Ø­Ø§Ø³Ø¨ ÙˆØ§Ù„Ø¥Ù†ØªØ±Ù†Øª - Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ',
-      courseName: 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ÙˆØ§Ù„Ø§ØªØµØ§Ù„Ø§Øª ICT',
-      gradeKey: 'Ø®Ø§Ù…Ø³',
+      title: 'اختبار مهارات الحاسب والإنترنت - الصف الخامس الابتدائي',
+      courseName: 'تكنولوجيا المعلومات والاتصالات ICT',
+      gradeKey: 'خامس',
       language: 'ar' as const,
       durationMinutes: 30,
       totalMarks: 100,
       passingMarks: 60,
-      icon: 'ðŸŒ',
-      badge: 'ØªÙ‚ÙŠÙŠÙ… Ù…Ù‡Ø§Ø±Ø§Øª',
+      icon: '🌐',
+      badge: 'تقييم مهارات',
       paperStyle: 'nagah_official' as const,
-      description: 'ØªÙ‚ÙŠÙŠÙ… Ø´Ø§Ù…Ù„ Ø¹Ù„Ù‰ Ø£Ø¯ÙˆØ§Øª Ù…Ø¹Ø§Ù„Ø¬Ø© Ø§Ù„ÙƒÙ„Ù…Ø§ØªØŒ Ø§Ù„Ø¬Ø¯Ø§ÙˆÙ„ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ©ØŒ ÙˆØ§Ù„Ø¨Ø­Ø« Ø§Ù„Ø¢Ù…Ù† Ø¹Ù„Ù‰ Ø´Ø¨ÙƒØ© Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª.'
+      description: 'تقييم شامل على أدوات معالجة الكلمات، الجداول الإلكترونية، والبحث الآمن على شبكة الإنترنت.'
     },
     {
       id: 'ict_g4_2026',
-      title: 'Ø§Ø®ØªØ¨Ø§Ø± Ø£Ø³Ø§Ø³ÙŠØ§Øª Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆØ§Ù„ØªØ·Ø¨ÙŠÙ‚Ø§Øª - Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ',
-      courseName: 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ÙˆØ§Ù„Ø§ØªØµØ§Ù„Ø§Øª ICT',
-      gradeKey: 'Ø±Ø§Ø¨Ø¹',
+      title: 'اختبار أساسيات التكنولوجيا والتطبيقات - الصف الرابع الابتدائي',
+      courseName: 'تكنولوجيا المعلومات والاتصالات ICT',
+      gradeKey: 'رابع',
       language: 'ar' as const,
       durationMinutes: 25,
       totalMarks: 100,
       passingMarks: 60,
-      icon: 'ðŸ–¥ï¸',
-      badge: 'ØªØ­Ø¯ÙŠ Ø§Ù„Ø·Ù„Ø§Ø¨',
+      icon: '🖥️',
+      badge: 'تحدي الطلاب',
       paperStyle: 'nagah_official' as const,
-      description: 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ Ù…Ù…ØªØ¹ ÙÙŠ Ù…ÙƒÙˆÙ†Ø§Øª Ø§Ù„Ø­Ø§Ø³ÙˆØ¨ ÙˆÙˆØ­Ø¯Ø§Øª Ø§Ù„Ø¥Ø¯Ø®Ø§Ù„ ÙˆØ§Ù„Ø¥Ø®Ø±Ø§Ø¬ ÙˆÙ…Ù‡Ø§Ø±Ø§Øª Ø§Ù„Ø±Ø³Ø§Ù… ÙˆØ§Ù„ØªÙ†Ø³ÙŠÙ‚.'
+      description: 'اختبار تفاعلي ممتع في مكونات الحاسوب ووحدات الإدخال والإخراج ومهارات الرسام والتنسيق.'
     },
     {
       id: 'general_tech_quiz',
-      title: 'Ù…Ø³Ø§Ø¨Ù‚Ø© Ø§Ù„ØªØ­Ø¯ÙŠ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ© ÙÙŠ ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø³ØªÙ‚Ø¨Ù„ ÙˆØ§Ù„Ø¨Ø±Ù…Ø¬Ø©',
-      courseName: 'Ø§Ù„Ù…Ù‡Ø§Ø±Ø§Øª Ø§Ù„Ø±Ù‚Ù…ÙŠØ© Ø§Ù„Ù…ØªÙ‚Ø¯Ù…Ø©',
-      gradeKey: 'Ø³Ø§Ø¯Ø³',
+      title: 'مسابقة التحدي التفاعلية في تكنولوجيا المستقبل والبرمجة',
+      courseName: 'المهارات الرقمية المتقدمة',
+      gradeKey: 'سادس',
       language: 'ar' as const,
       durationMinutes: 20,
       totalMarks: 50,
       passingMarks: 30,
-      icon: 'âš¡',
-      badge: 'ØªØ­Ø¯ÙŠ Ù…Ø¨Ø§Ø´Ø±',
-      description: 'Ù…Ø³Ø§Ø¨Ù‚Ø© Ø­ÙŠØ© Ù„Ù„Ù…ØªØ¯Ø±Ø¨ÙŠÙ† Ù„Ù‚ÙŠØ§Ø³ Ø³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø¯ÙŠÙ‡Ø© ÙˆØ§Ù„Ù…Ù‡Ø§Ø±Ø§Øª Ø§Ù„ØªÙ‚Ù†ÙŠØ© Ù…Ø¹ Ø¥ØµØ¯Ø§Ø± Ø´Ù‡Ø§Ø¯Ø© ÙÙˆØ±ÙŠØ©.'
+      icon: '⚡',
+      badge: 'تحدي مباشر',
+      description: 'مسابقة حية للمتدربين لقياس سرعة البديهة والمهارات التقنية مع إصدار شهادة فورية.'
     }
   ];
 
@@ -488,13 +488,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       title: exam.title,
       courseName: exam.courseName,
       gradeLabel:
-        exam.gradeKey === 'Ø±Ø§Ø¨Ø¹'
+        exam.gradeKey === 'رابع'
           ? '4'
-          : exam.gradeKey === 'Ø®Ø§Ù…Ø³'
+          : exam.gradeKey === 'خامس'
           ? '5'
-          : exam.gradeKey === 'Ø³Ø§Ø¯Ø³'
+          : exam.gradeKey === 'سادس'
           ? '6'
-          : exam.gradeKey === 'Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ'
+          : exam.gradeKey === 'أولى إعدادي'
           ? 'Prep 1'
           : exam.gradeKey,
       durationMinutes: exam.durationMinutes,
@@ -507,7 +507,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       instructions:
         exam.language === 'en'
           ? 'Answer all 4 question types (Choose, True/False, Complete, Answer). Short essays are graded by Answer Keys regardless of grammar phrasing.'
-          : 'ÙŠØ±Ø¬Ù‰ Ù‚Ø±Ø§Ø¡Ø© ÙƒÙ„ Ø³Ø¤Ø§Ù„ Ø¨Ø¹Ù†Ø§ÙŠØ© ÙˆØ§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø© Ù‚Ø¨Ù„ Ø§Ù†ØªÙ‡Ø§Ø¡ Ø§Ù„ÙˆÙ‚Øª.'
+          : 'يرجى قراءة كل سؤال بعناية واختيار الإجابة الصحيحة قبل انتهاء الوقت.'
     };
     const sanitizedClientQs = loadedQuestions.map((q: any) => {
       if (isPreviewMode) return q;
@@ -596,32 +596,32 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           if (!loadedQuestions || loadedQuestions.length === 0) {
             const tRaw = [res.exam.title, res.exam.gradeLabel, res.exam.grade, res.exam.courseName, res.exam.groupName].filter(Boolean).join(' ');
             const tLower = tRaw.toLowerCase();
-            const isSec2 = /sec\s*2|2nd\s*sec|Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§|Ø¨ÙƒÙ„ÙˆØ±ÙŠØ§|Ø«Ø§Ù†ÙŠ\s*Ø«Ø§Ù†ÙˆÙŠ|ØªØ§Ù†ÙŠØ©\s*Ø«Ø§Ù†ÙˆÙŠ|s2/.test(tLower);
-            const isSec1 = /sec\s*1|1st\s*sec|Ø£ÙˆÙ„\s*Ø«Ø§Ù†ÙˆÙŠ|Ø§ÙˆÙ„Ù‰\s*Ø«Ø§Ù†ÙˆÙŠ|Ø£ÙˆÙ„Ù‰\s*Ø«Ø§Ù†ÙˆÙŠ|s1|qureo/.test(tLower);
-            const isLang = isSec2 || isSec1 || tLower.includes('lang') || tLower.includes('Ù„ØºØ§Øª') || tLower.includes('english');
-            const isPrep3 = /prep\s*3|3rd\s*prep|Ø«Ø§Ù„Ø«\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù„ØªØ©\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p3/.test(tLower);
-            const isPrep2 = /prep\s*2|2nd\s*prep|Ø«Ø§Ù†ÙŠ\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|ØªØ§Ù†ÙŠØ©\s*[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|p2/.test(tLower);
-            const isPrep = isPrep3 || isPrep2 || /prep\s*1|1st\s*prep|[Ø¥Ø§]Ø¹Ø¯Ø§Ø¯ÙŠ|prep/.test(tLower);
-            const isG6 = /grade\s*6|primary\s*6|ict\s*-?\s*6|\bg6\b|Ø³Ø§Ø¯Ø³|Ø³Ø§ØªØ©/.test(tLower);
-            const isG5 = /grade\s*5|primary\s*5|ict\s*-?\s*5|\bg5\b|Ø®Ø§Ù…Ø³|Ø®Ø§Ù…Ø³Ø©/.test(tLower);
-            const isG4 = /grade\s*4|primary\s*4|ict\s*-?\s*4|\bg4\b|Ø±Ø§Ø¨Ø¹|Ø±Ø§Ø¨Ø¹Ø©/.test(tLower);
+            const isSec2 = /sec\s*2|2nd\s*sec|بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|s2/.test(tLower);
+            const isSec1 = /sec\s*1|1st\s*sec|أول\s*ثانوي|اولى\s*ثانوي|أولى\s*ثانوي|s1|qureo/.test(tLower);
+            const isLang = isSec2 || isSec1 || tLower.includes('lang') || tLower.includes('لغات') || tLower.includes('english');
+            const isPrep3 = /prep\s*3|3rd\s*prep|ثالث\s*[إا]عدادي|تالتة\s*[إا]عدادي|p3/.test(tLower);
+            const isPrep2 = /prep\s*2|2nd\s*prep|ثاني\s*[إا]عدادي|تانية\s*[إا]عدادي|p2/.test(tLower);
+            const isPrep = isPrep3 || isPrep2 || /prep\s*1|1st\s*prep|[إا]عدادي|prep/.test(tLower);
+            const isG6 = /grade\s*6|primary\s*6|ict\s*-?\s*6|\bg6\b|سادس|ساتة/.test(tLower);
+            const isG5 = /grade\s*5|primary\s*5|ict\s*-?\s*5|\bg5\b|خامس|خامسة/.test(tLower);
+            const isG4 = /grade\s*4|primary\s*4|ict\s*-?\s*4|\bg4\b|رابع|رابعة/.test(tLower);
             const gradeKey = isSec2
-              ? 'Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§'
+              ? 'بكالوريا'
               : isSec1
-              ? 'Ø£ÙˆÙ„Ù‰ Ø«Ø§Ù†ÙˆÙŠ'
+              ? 'أولى ثانوي'
               : isPrep3
-              ? 'Ø«Ø§Ù„Ø« Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ'
+              ? 'ثالث إعدادي'
               : isPrep2
-              ? 'Ø«Ø§Ù†ÙŠ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ'
+              ? 'ثاني إعدادي'
               : isPrep
-              ? 'Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ'
+              ? 'أولى إعدادي'
               : isG6
-              ? 'Ø³Ø§Ø¯Ø³'
+              ? 'سادس'
               : isG5
-              ? 'Ø®Ø§Ù…Ø³'
+              ? 'خامس'
               : isG4
-              ? 'Ø±Ø§Ø¨Ø¹'
-              : 'Ø³Ø§Ø¯Ø³';
+              ? 'رابع'
+              : 'سادس';
             loadedQuestions = getCurriculumExamQuestions(gradeKey, isLang ? 'en' : 'ar', examId);
           }
 
@@ -665,7 +665,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           if (matched) {
             handleSelectLobbyExam(matched);
           } else {
-            setErrorMessage((res as any)?.error || `Ø¹Ø°Ø±Ø§Ù‹ØŒ Ù„Ù… ÙŠØªÙ… Ø§Ù„Ø¹Ø«ÙˆØ± Ø¹Ù„Ù‰ Ø§Ø®ØªØ¨Ø§Ø± Ø¨Ù‡Ø°Ø§ Ø§Ù„ÙƒÙˆØ¯ (${examId}). ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ£ÙƒØ¯ Ù…Ù† Ø§Ù„Ø±Ø§Ø¨Ø· Ø£Ùˆ Ø§Ø®ØªÙŠØ§Ø± Ø§Ø®ØªØ¨Ø§Ø± Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø©.`);
+            setErrorMessage((res as any)?.error || `عذراً، لم يتم العثور على اختبار بهذا الكود (${examId}). يرجى التأكد من الرابط أو اختيار اختبار من القائمة.`);
             setPhase('error');
           }
         }
@@ -679,7 +679,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         if (matched) {
           handleSelectLobbyExam(matched);
         } else {
-          setErrorMessage('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù… Ù„ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±. ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ø§ØªØµØ§Ù„ Ø§Ù„Ø¥Ù†ØªØ±Ù†Øª ÙˆØ§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø¬Ø¯Ø¯Ø§Ù‹.');
+          setErrorMessage('تعذر الاتصال بالخادم لتحميل الاختبار. يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.');
           setPhase('error');
         }
       }
@@ -722,13 +722,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     code: '',
     name: '',
     id: '',
-    title: 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ'
+    title: 'اختبار تفاعلي'
   });
   liveExamStudentRef.current = {
     code: String(studentCodeInput || matchedStudent?.code || '').trim(),
     name: String(matchedStudent?.fullName || studentNameInput || '').trim(),
     id: String(matchedStudent?.id || '').trim(),
-    title: String(examData?.title || 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ')
+    title: String(examData?.title || 'اختبار تفاعلي')
   };
 
   // Real-time zero-quota LAN WebSocket for live timer updates (+5m / -2m) & progress sync
@@ -755,8 +755,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             isAdd: deltaMin > 0,
             text:
               deltaMin > 0
-                ? `â±ï¸ Ø£Ø¶Ø§Ù Ø§Ù„Ù…Ø¯Ø±Ø¨ +${deltaMin} ${deltaMin === 1 ? 'Ø¯Ù‚ÙŠÙ‚Ø©' : 'Ø¯Ù‚Ø§Ø¦Ù‚'} Ø¥Ø¶Ø§ÙÙŠØ© Ù„Ù„Ø§Ø®ØªØ¨Ø§Ø±!`
-                : `â±ï¸ ØªÙ… ØªÙ‚Ù„ÙŠÙ„ ÙˆÙ‚Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø¨Ù…Ù‚Ø¯Ø§Ø± ${Math.abs(deltaMin)} ${Math.abs(deltaMin) === 1 ? 'Ø¯Ù‚ÙŠÙ‚Ø©' : 'Ø¯Ù‚Ø§Ø¦Ù‚'}`
+                ? `⏱️ أضاف المدرب +${deltaMin} ${deltaMin === 1 ? 'دقيقة' : 'دقائق'} إضافية للاختبار!`
+                : `⏱️ تم تقليل وقت الاختبار بمقدار ${Math.abs(deltaMin)} ${Math.abs(deltaMin) === 1 ? 'دقيقة' : 'دقائق'}`
           });
           window.setTimeout(() => setTimeNoticeBanner(null), 5500);
         } else if (event === 'lab:exam_grade_updated' && data) {
@@ -819,7 +819,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             examId,
             examTitle: liveExamStudentRef.current.title,
             traineeCode: liveExamStudentRef.current.code,
-            traineeName: liveExamStudentRef.current.name || 'Ø·Ø§Ù„Ø¨',
+            traineeName: liveExamStudentRef.current.name || 'طالب',
             savedAt: new Date().toISOString(),
             result: {
               score: data.score,
@@ -850,7 +850,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             try { audioService.playChime(); } catch {}
             setTimeNoticeBanner({
               isAdd: true,
-              text: `ðŸ’¡ Ø£Ø±Ø³Ù„ Ø§Ù„Ù…Ø¯Ø±Ø¨ ØªÙˆØ¶ÙŠØ­Ø§Ù‹ Ù„Ù„Ø³Ø¤Ø§Ù„ ${data.questionNumber ? `#${data.questionNumber}` : ''}: "${data.hintText || 'Ø§Ø¶ØºØ· Ø¹Ù„Ù‰ Ø²Ø± Ø§Ù„ØªÙˆØ¶ÙŠØ­ Ù„Ù…Ø´Ø§Ù‡Ø¯Ø© Ù…ÙØªØ§Ø­ Ø§Ù„Ø­Ù„'}"`
+              text: `💡 أرسل المدرب توضيحاً للسؤال ${data.questionNumber ? `#${data.questionNumber}` : ''}: "${data.hintText || 'اضغط على زر التوضيح لمشاهدة مفتاح الحل'}"`
             });
             window.setTimeout(() => setTimeNoticeBanner(null), 8000);
           }
@@ -908,7 +908,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               }
               setStartTime(Number(draft.startTime) || Date.now());
               setPhase('testing');
-              showExamToast('ØªÙ… Ø§Ø³ØªØ±Ø¬Ø§Ø¹ Ø¥Ø¬Ø§Ø¨Ø§ØªÙƒ ÙˆÙˆÙ‚ØªÙƒ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ù…Ù† Ø¢Ø®Ø± Ù†Ù‚Ø·Ø© ØªÙˆÙ‚ÙØª Ø¹Ù†Ø¯Ù‡Ø§ âœ…', 'success');
+              showExamToast('تم استرجاع إجاباتك ووقتك تلقائياً من آخر نقطة توقفت عندها ✅', 'success');
             }
           }
         }
@@ -939,7 +939,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         }
         setStartTime(Number(srv.startedAt) || Date.now());
         setPhase('testing');
-        showExamToast(`ØªÙ… Ø§Ø³ØªØ¹Ø§Ø¯Ø© ${srvAnsweredCount} Ø¥Ø¬Ø§Ø¨Ø© Ù…Ù† Ø§Ù„Ø®Ø§Ø¯Ù… ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ (Ø­ØªÙ‰ Ø¨Ø¹Ø¯ Ø§Ù†Ù‚Ø·Ø§Ø¹ Ø§Ù„Ø§ØªØµØ§Ù„/Ø§Ù„ØªØ­Ø¯ÙŠØ«) âœ…`, 'success');
+        showExamToast(`تم استعادة ${srvAnsweredCount} إجابة من الخادم تلقائياً (حتى بعد انقطاع الاتصال/التحديث) ✅`, 'success');
       })
       .catch(() => {});
   }, [isPreviewMode, examId, draftStorageKey, questions.length, phase, studentCodeInput, matchedStudent?.code]);
@@ -1059,7 +1059,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     const name = (matchedStudent?.fullName || studentNameInput).trim();
 
     if (!code && !name && !isPreviewMode) {
-      showExamToast('ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø§Ø³Ù…Ùƒ Ù„Ù„Ø¨Ø¯Ø¡ ÙÙŠ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±.', 'warning');
+      showExamToast('يرجى إدخال كود الطالب أو اسمك للبدء في الاختبار.', 'warning');
       return;
     }
 
@@ -1118,7 +1118,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     if (!q) return;
     const rawAns = String(answerOverride ?? studentAnswers[q.id] ?? '').trim();
     if (!rawAns) {
-      showExamToast('Ø§Ø®ØªØ± Ø£Ùˆ Ø§ÙƒØªØ¨ Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø£ÙˆÙ„Ø§Ù‹ Ù„Ø¹Ø±Ø¶ Ø§Ù„ØªØµØ­ÙŠØ­ ÙˆØ§Ù„Ø´Ø±Ø­.', 'warning');
+      showExamToast('اختر أو اكتب إجابتك أولاً لعرض التصحيح والشرح.', 'warning');
       return;
     }
     const canonicalAns = mapAnswersToServerCanonical({ [q.id]: rawAns }, questions)[q.id] || rawAns;
@@ -1196,7 +1196,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     flushCurrentQuestionTiming();
     const timeSpent = Math.max(1, Math.round((Date.now() - startTime) / 1000));
     const canonicalAnswers = mapAnswersToServerCanonical(studentAnswers, questions);
-    const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?ØŸ]+/g, '');
+    const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
     const answersByIndex: Record<string, string> = {};
     const answersByText: Record<string, string> = {};
     const selectedOptionIndices: Record<string, number> = {};
@@ -1275,16 +1275,16 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           questionId: q.id,
           questionNumber: idx + 1,
           questionText: q.questionText,
-          studentAnswer: (studentAnswers[q.id] || '').trim() || 'Ù„Ù… ØªØªÙ… Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©',
+          studentAnswer: (studentAnswers[q.id] || '').trim() || 'لم تتم الإجابة',
           correctAnswer: correctAns,
           keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
           isCorrect: evalRes.isCorrect,
           marksEarned: evalRes.marksEarned,
           marksTotal: qMarks,
           explanation: !correctAns
-            ? 'ØªØ¹Ø°Ø± Ø§Ø³ØªØ±Ø¬Ø§Ø¹ Ù†Ù…ÙˆØ°Ø¬ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ù„Ù‡Ø°Ø§ Ø§Ù„Ø³Ø¤Ø§Ù„ Ù…Ù† Ø§Ù„Ø³ÙŠØ±ÙØ± Ø­Ø§Ù„ÙŠØ§Ù‹ â€” ÙŠØ±Ø¬Ù‰ Ø¥Ø¹Ø§Ø¯Ø© ÙØªØ­ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ.'
+            ? 'تعذر استرجاع نموذج الإجابة لهذا السؤال من السيرفر حالياً — يرجى إعادة فتح المعاينة على السيرفر الرئيسي.'
             : evalRes.feedback
-            ? `${q.explanation ? q.explanation + ' â€” ' : ''}${evalRes.feedback}`
+            ? `${q.explanation ? q.explanation + ' — ' : ''}${evalRes.feedback}`
             : (q.explanation || '')
         };
       });
@@ -1295,12 +1295,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       const avgSec = Math.round((timeSpent / Math.max(questions.length, 1)) * 10) / 10;
       const speedRating =
         avgSec <= 22 && percentage >= 75
-          ? 'ÙØ§Ø¦Ù‚ Ø§Ù„Ø³Ø±Ø¹Ø© ÙˆØ§Ù„ØªØ±ÙƒÙŠØ²'
+          ? 'فائق السرعة والتركيز'
           : avgSec <= 45
-          ? 'Ø³Ø±ÙŠØ¹ ÙˆÙ…ØªØ²Ù†'
+          ? 'سريع ومتزن'
           : avgSec <= 85
-          ? 'Ù…ØªØ£Ù†ÙŠ ÙˆÙ…Ù†Ø¸Ù…'
-          : 'ÙŠØ­ØªØ§Ø¬ Ù…Ø²ÙŠØ¯Ø§Ù‹ Ù…Ù† Ø§Ù„ØªØ¯Ø±ÙŠØ¨ Ø¹Ù„Ù‰ Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„ÙˆÙ‚Øª';
+          ? 'متأني ومنظم'
+          : 'يحتاج مزيداً من التدريب على إدارة الوقت';
 
       const mockRes = {
         success: true,
@@ -1308,8 +1308,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         totalMarks,
         percentage,
         passed,
-        rating: percentage >= 90 ? 'Ù…Ù…ØªØ§Ø²' : percentage >= 80 ? 'Ø¬ÙŠØ¯ Ø¬Ø¯Ø§Ù‹' : percentage >= 65 ? 'Ø¬ÙŠØ¯' : passed ? 'Ù…Ù‚Ø¨ÙˆÙ„' : 'ÙŠØ­ØªØ§Ø¬ Ù…ØªØ§Ø¨Ø¹Ø©',
-        traineeName: 'Ù…Ø¹Ø§ÙŠÙ†Ø© ØªØ¬Ø±ÙŠØ¨ÙŠØ© (Ø§Ù„Ù…Ø¹Ù„Ù…)',
+        rating: percentage >= 90 ? 'ممتاز' : percentage >= 80 ? 'جيد جداً' : percentage >= 65 ? 'جيد' : passed ? 'مقبول' : 'يحتاج متابعة',
+        traineeName: 'معاينة تجريبية (المعلم)',
         traineeCode: 'DEMO-PREVIEW',
         answerReview: review,
         behavioralReport: {
@@ -1321,9 +1321,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           correctCount: review.filter((r) => r.isCorrect).length,
           wrongCount: review.filter((r) => !r.isCorrect).length,
           focusWarnings: 0,
-          focusDiscipline: 'Ø§Ù„ØªØ²Ø§Ù… ÙƒØ§Ù…Ù„ ÙˆØªØ±ÙƒÙŠØ² Ù…Ù…ØªØ§Ø² Ø¯Ø§Ø®Ù„ Ø´Ø§Ø´Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± âœ…',
-          strengths: ['Ù…Ø¹Ø§ÙŠÙ†Ø© Ø³Ø±ÙŠØ¹Ø© Ù„Ù„Ù†Ø¸Ø§Ù…', 'Ø§Ø³ØªÙŠØ¹Ø§Ø¨ ÙˆØ§Ø¶Ø­ Ù„Ù„Ø£Ø³Ø¦Ù„Ø©'],
-          improvements: ['Ø§Ù„Ø§Ø³ØªÙ…Ø±Ø§Ø± ÙÙŠ Ø§Ù„ØªØ­Ø¯ÙŠ ÙˆØ§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ù…Ø³ØªÙ…Ø±Ø©']
+          focusDiscipline: 'التزام كامل وتركيز ممتاز داخل شاشة الاختبار ✅',
+          strengths: ['معاينة سريعة للنظام', 'استيعاب واضح للأسئلة'],
+          improvements: ['الاستمرار في التحدي والمراجعة المستمرة']
         }
       };
 
@@ -1370,9 +1370,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         const list = Array.isArray(existing) ? existing : [];
         const backupEntry = {
           examId,
-          examTitle: examData?.title || 'Ø§Ø®ØªØ¨Ø§Ø± ØªÙØ§Ø¹Ù„ÙŠ',
+          examTitle: examData?.title || 'اختبار تفاعلي',
           traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
-          traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'Ø·Ø§Ù„Ø¨',
+          traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
           savedAt: new Date().toISOString(),
           result: resultPayload
         };
@@ -1393,7 +1393,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     // Real student submission to API + Instant Local Sealed Grading (<50ms zero-latency offline/LAN resilience)
     const submitPayload = {
       traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
-      traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'Ø·Ø§Ù„Ø¨',
+      traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
       answers: canonicalAnswers,
       rawAnswers: studentAnswers,
       answersByIndex,
@@ -1482,7 +1482,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             priority: 'high',
             studentCode: submitPayload.traineeCode || undefined
           });
-          showExamToast('âœ… ØªÙ… ØªØµØ­ÙŠØ­ Ø§Ø®ØªØ¨Ø§Ø±Ùƒ ÙˆØ­ÙØ¸ Ø§Ù„Ø¯Ø±Ø¬Ø© Ù…Ø­Ù„ÙŠØ§Ù‹ ÙÙˆØ±Ø§Ù‹ â€” Ø³ÙŠØªÙ… Ø±ÙØ¹Ù‡Ø§ Ù„Ù„Ø³Ø­Ø§Ø¨Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹!', 'info');
+          showExamToast('✅ تم تصحيح اختبارك وحفظ الدرجة محلياً فوراً — سيتم رفعها للسحابة تلقائياً!', 'info');
         });
       return;
     }
@@ -1504,7 +1504,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           revArr.length > 0 &&
           revArr.every((rv: any) => !String(rv?.correctAnswer || '').trim() && !Array.isArray(rv?.keywords));
         if (looksMissingKeys) {
-          const msg = 'ØªØ¹Ø°Ø± Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ù…ÙØªØ§Ø­ Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø­Ø§Ù„ÙŠØ§Ù‹ â€” Ù„Ù… ØªÙØ³Ø¬Ù„ Ø§Ù„Ø¯Ø±Ø¬Ø© ØµÙØ±. Ø§Ø¶ØºØ· Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø¥Ø±Ø³Ø§Ù„.';
+          const msg = 'تعذر التحقق من مفتاح إجابة الاختبار حالياً — لم تُسجل الدرجة صفر. اضغط إعادة الإرسال.';
           setSubmitErrorBanner(msg);
           showExamToast(msg, 'error');
           setPhase('testing');
@@ -1534,14 +1534,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           } catch (e) {}
         }
       } else {
-        const errMsg = res?.error || 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ù†ØªÙŠØ¬Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ù…Ù† Ø§Ù„Ø®Ø§Ø¯Ù…ØŒ Ø§Ø¶ØºØ· Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©.';
+        const errMsg = res?.error || 'تعذر حفظ نتيجة الاختبار من الخادم، اضغط إعادة المحاولة.';
         setSubmitErrorBanner(errMsg);
         showExamToast(errMsg, 'error');
         setPhase('testing');
       }
     } catch (err: any) {
       console.error('Error submitting exam:', err);
-      const errMsg = err?.message || 'ÙØ´Ù„ Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø¬Ø§Ø¨Ø§Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø¨Ø³Ø¨Ø¨ Ø§ØªØµØ§Ù„ Ø§Ù„Ø´Ø¨ÙƒØ© â€” Ø¥Ø¬Ø§Ø¨Ø§ØªÙƒ Ù…Ø­ÙÙˆØ¸Ø©ØŒ Ø§Ø¶ØºØ· Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø¥Ø±Ø³Ø§Ù„.';
+      const errMsg = err?.message || 'فشل إرسال إجابات الاختبار بسبب اتصال الشبكة — إجاباتك محفوظة، اضغط إعادة الإرسال.';
       setSubmitErrorBanner(errMsg);
       showExamToast(errMsg, 'error');
       setPhase('testing');
@@ -1568,16 +1568,16 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   // Share result safely (no window.open)
   const handleShareResult = async () => {
     if (!submissionResult) return;
-    const text = `ðŸ† Ù†ØªÙŠØ¬Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠ\nðŸ‘¤ Ø§Ù„Ø·Ø§Ù„Ø¨: ${submissionResult.traineeName}\nðŸ“ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±: ${examData?.title}\nðŸŽ¯ Ø§Ù„Ø¯Ø±Ø¬Ø©: ${submissionResult.score} Ù…Ù† ${submissionResult.totalMarks} (${submissionResult.percentage}%)\nðŸŽ–ï¸ Ø§Ù„ØªÙ‚Ø¯ÙŠØ±: ${submissionResult.rating}\nÙ…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª`;
+    const text = `🏆 نتيجة الاختبار التفاعلي\n👤 الطالب: ${submissionResult.traineeName}\n📝 الاختبار: ${examData?.title}\n🎯 الدرجة: ${submissionResult.score} من ${submissionResult.totalMarks} (${submissionResult.percentage}%)\n🎖️ التقدير: ${submissionResult.rating}\nمركز النجاح للتدريب والاستشارات`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: examData?.title || 'Ù†ØªÙŠØ¬Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±', text });
+        await navigator.share({ title: examData?.title || 'نتيجة الاختبار', text });
         return;
       }
     } catch {}
     try {
       await navigator.clipboard.writeText(text);
-      showExamToast('ØªÙ… Ù†Ø³Ø® Ù…Ù„Ø®Øµ Ù†ØªÙŠØ¬ØªÙƒ Ù„Ù„Ø­Ø§ÙØ¸Ø© Ù„Ù…Ø´Ø§Ø±ÙƒØªÙ‡Ø§ Ù…Ø¹ ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± Ø£Ùˆ Ø§Ù„Ù…Ø¯Ø±Ø¨! ðŸ“‹', 'success');
+      showExamToast('تم نسخ ملخص نتيجتك للحافظة لمشاركتها مع ولي الأمر أو المدرب! 📋', 'success');
     } catch {
       const link = document.createElement('a');
       link.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
@@ -1617,8 +1617,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         type="button"
         onClick={handleClose}
         className="fixed top-3 left-3 sm:top-4 sm:left-4 z-[100] w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-slate-800/90 hover:bg-slate-900 text-white flex items-center justify-center shadow-2xl border border-white/20 transition-transform active:scale-90 cursor-pointer"
-        title="Ø¥ØºÙ„Ø§Ù‚ ÙˆØ§Ù„Ø¹ÙˆØ¯Ø© (X)"
-        aria-label="Ø¥ØºÙ„Ø§Ù‚"
+        title="إغلاق والعودة (X)"
+        aria-label="إغلاق"
       >
         <X className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
       </button>
@@ -1673,10 +1673,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             </div>
             <div>
               <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                Ù…Ù†ØµØ© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ© ÙˆØ§Ù„ØªØ­Ø¯ÙŠØ§Øª
+                منصة الاختبارات الإلكترونية والتحديات
               </h1>
               <p className={`text-[11px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª
+                مركز النجاح للتدريب والاستشارات
               </p>
             </div>
           </div>
@@ -1690,10 +1690,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 ? 'bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-750'
                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-sm'
             }`}
-            title="ØªØ¨Ø¯ÙŠÙ„ Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù†Ù‡Ø§Ø±ÙŠ / Ø§Ù„Ù„ÙŠÙ„ÙŠ"
+            title="تبديل الوضع النهاري / الليلي"
           >
             {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
-            <span className="hidden sm:inline">{isDarkMode ? 'Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù†Ù‡Ø§Ø±ÙŠ' : 'Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù„ÙŠÙ„ÙŠ'}</span>
+            <span className="hidden sm:inline">{isDarkMode ? 'الوضع النهاري' : 'الوضع الليلي'}</span>
           </button>
         </div>
 
@@ -1704,7 +1704,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               <HelpCircle className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
               <input
                 type="text"
-                placeholder="Ù„Ø¯ÙŠÙƒ ÙƒÙˆØ¯ Ø§Ø®ØªØ¨Ø§Ø± Ø®Ø§Øµ (Exam PIN Ø£Ùˆ ÙƒÙˆØ¯ Ø§Ù„Ù…Ø¹Ù„Ù…)ØŸ Ø§ÙƒØªØ¨Ù‡ Ù‡Ù†Ø§..."
+                placeholder="لديك كود اختبار خاص (Exam PIN أو كود المعلم)؟ اكتبه هنا..."
                 value={pinSearchInput}
                 onChange={(e) => setPinSearchInput(e.target.value)}
                 className={`w-full pr-10 pl-4 py-2.5 rounded-xl border text-xs font-bold transition-all ${inputClasses}`}
@@ -1714,7 +1714,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               type="submit"
               className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             >
-              <span>ÙØªØ­ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø¨Ø§Ù„ÙƒÙˆØ¯</span>
+              <span>فتح الاختبار بالكود</span>
               <ArrowRight className="w-3.5 h-3.5 rotate-180" />
             </button>
           </form>
@@ -1724,21 +1724,21 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         <div className="max-w-4xl w-full space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <span>ðŸ“š Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª Ø§Ù„Ù…ØªØ§Ø­Ø© ÙˆØ§Ù„ØªØ­Ø¯ÙŠØ§Øª Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©</span>
+              <span>📚 الاختبارات المتاحة والتحديات التفاعلية</span>
             </h2>
             <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold">
-              ØªÙØ§Ø¹Ù„ÙŠ Ù…Ø¹ Ø§Ù„ØªØµØ­ÙŠØ­ Ø§Ù„ÙÙˆØ±ÙŠ
+              تفاعلي مع التصحيح الفوري
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 px-1">
             {[
-              { id: 'all' as const, label: 'Ø§Ù„ÙƒÙ„' },
-              { id: 'Ø±Ø§Ø¨Ø¹' as const, label: 'Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹' },
-              { id: 'Ø®Ø§Ù…Ø³' as const, label: 'Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³' },
-              { id: 'Ø³Ø§Ø¯Ø³' as const, label: 'Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³' },
-              { id: 'Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ' as const, label: 'Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ' },
-              { id: 'Ø¨ÙƒØ§Ù„ÙˆØ±ÙŠØ§' as const, label: 'Ø§Ù„Ù…ØªÙ‚Ø¯Ù… ÙˆØ§Ù„Ù„ØºØ§Øª' }
+              { id: 'all' as const, label: 'الكل' },
+              { id: 'رابع' as const, label: 'الصف الرابع' },
+              { id: 'خامس' as const, label: 'الصف الخامس' },
+              { id: 'سادس' as const, label: 'الصف السادس' },
+              { id: 'أولى إعدادي' as const, label: 'أولى إعدادي' },
+              { id: 'بكالوريا' as const, label: 'المتقدم واللغات' }
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1788,11 +1788,11 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
                     <span className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-blue-500" />
-                      <span>{exam.durationMinutes} Ø¯Ù‚ÙŠÙ‚Ø©</span>
+                      <span>{exam.durationMinutes} دقيقة</span>
                     </span>
                     <span className="flex items-center gap-1">
                       <Award className="w-3.5 h-3.5 text-amber-500" />
-                      <span>{exam.totalMarks} Ø¯Ø±Ø¬Ø© (Ø§Ù„Ù†Ø¬Ø§Ø­ {exam.passingMarks})</span>
+                      <span>{exam.totalMarks} درجة (النجاح {exam.passingMarks})</span>
                     </span>
                   </div>
 
@@ -1801,7 +1801,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     onClick={() => handleSelectLobbyExam(exam)}
                     className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs shadow-md active:scale-98 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <span>Ø¨Ø¯Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø¢Ù†</span>
+                    <span>بدء الاختبار الآن</span>
                     <ArrowRight className="w-3.5 h-3.5 rotate-180" />
                   </button>
                 </div>
@@ -1821,9 +1821,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       <div className={`min-h-screen ${containerClasses} flex flex-col items-center justify-center p-4 transition-colors relative`}>
         {renderTopCloseButton()}
         <div className="w-14 h-14 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-4" />
-        <h2 className="text-lg font-bold">Ø¬Ø§Ø±ÙŠ ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±...</h2>
+        <h2 className="text-lg font-bold">جاري تحميل الاختبار...</h2>
         <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} mt-1`}>
-          ÙŠØªÙ… ØªØ¬Ù‡ÙŠØ² Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆØ§Ù„Ø®ÙŠØ§Ø±Ø§Øª Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø©
+          يتم تجهيز الأسئلة والخيارات المعتمدة
         </p>
       </div>
     );
@@ -1839,14 +1839,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         <div className="w-16 h-16 rounded-full bg-red-100 dark:bg-red-950/80 border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 flex items-center justify-center mb-4">
           <AlertCircle className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold mb-2">Ø¹Ø°Ø±Ø§Ù‹ØŒ ØªØ¹Ø°Ø± ÙØªØ­ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</h2>
+        <h2 className="text-xl font-bold mb-2">عذراً، تعذر فتح الاختبار</h2>
         <p className={`text-sm ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} max-w-md mb-6`}>{errorMessage}</p>
         <button
           type="button"
           onClick={handleClose}
           className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition-colors cursor-pointer"
         >
-          Ø§Ù„Ø¹ÙˆØ¯Ø©
+          العودة
         </button>
       </div>
     );
@@ -1866,7 +1866,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           {isPreviewMode ? (
             <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500 text-slate-950 font-bold rounded-full text-xs shadow-sm">
               <Eye className="w-3.5 h-3.5" />
-              <span>Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ù…Ø¹Ù„Ù…</span>
+              <span>معاينة المعلم</span>
             </div>
           ) : (
             <div />
@@ -1881,10 +1881,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 ? 'bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-750'
                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-sm'
             }`}
-            title="ØªØ¨Ø¯ÙŠÙ„ Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù†Ù‡Ø§Ø±ÙŠ / Ø§Ù„Ù„ÙŠÙ„ÙŠ"
+            title="تبديل الوضع النهاري / الليلي"
           >
             {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
-            <span>{isDarkMode ? 'Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù†Ù‡Ø§Ø±ÙŠ' : 'Ø§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù„ÙŠÙ„ÙŠ'}</span>
+            <span>{isDarkMode ? 'الوضع النهاري' : 'الوضع الليلي'}</span>
           </button>
         </div>
 
@@ -1895,13 +1895,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           <div className="text-center space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 rounded-full text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>Ù…Ø±ÙƒØ² Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª</span>
+              <span>مركز النجاح للتدريب والاستشارات</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black leading-snug">
               {localizedExam.title || examData?.title}
             </h1>
             <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-              {localizedExam.subtitle || examData?.courseName} {examData?.groupName ? `â€¢ ${examData?.groupName}` : ''}
+              {localizedExam.subtitle || examData?.courseName} {examData?.groupName ? `• ${examData?.groupName}` : ''}
             </p>
           </div>
 
@@ -1909,20 +1909,20 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           <div className="grid grid-cols-3 gap-2.5 text-center">
             <div className={`${subCardClasses} p-3 rounded-2xl border`}>
               <Clock className="w-4 h-4 text-blue-500 mx-auto mb-1" />
-              <span className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block`}>Ø§Ù„Ù…Ø¯Ø©</span>
-              <span className="text-xs font-bold">{examData?.durationMinutes || 30} Ø¯Ù‚ÙŠÙ‚Ø©</span>
+              <span className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block`}>المدة</span>
+              <span className="text-xs font-bold">{examData?.durationMinutes || 30} دقيقة</span>
             </div>
 
             <div className={`${subCardClasses} p-3 rounded-2xl border`}>
               <HelpCircle className="w-4 h-4 text-purple-500 mx-auto mb-1" />
-              <span className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block`}>Ø§Ù„Ø£Ø³Ø¦Ù„Ø©</span>
-              <span className="text-xs font-bold">{questions.length} Ø³Ø¤Ø§Ù„</span>
+              <span className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block`}>الأسئلة</span>
+              <span className="text-xs font-bold">{questions.length} سؤال</span>
             </div>
 
             <div className={`${subCardClasses} p-3 rounded-2xl border`}>
               <Award className="w-4 h-4 text-amber-500 mx-auto mb-1" />
-              <span className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block`}>Ø§Ù„Ø¯Ø±Ø¬Ø©</span>
-              <span className="text-xs font-bold">{examData?.totalMarks || 100} Ø¯Ø±Ø¬Ø©</span>
+              <span className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block`}>الدرجة</span>
+              <span className="text-xs font-bold">{examData?.totalMarks || 100} درجة</span>
             </div>
           </div>
 
@@ -1934,9 +1934,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           }`}>
             <p className="font-bold mb-1 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-blue-500" />
-              <span>ØªØ¹Ù„ÙŠÙ…Ø§Øª Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±:</span>
+              <span>تعليمات الاختبار:</span>
             </p>
-            <p>{localizedExam.instructions || examData?.instructions || 'ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø¹Ù† Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆØ§Ù„Ø§Ù„ØªØ²Ø§Ù… Ø¨Ø§Ù„ÙˆÙ‚Øª Ø§Ù„Ù…Ø­Ø¯Ø¯.'}</p>
+            <p>{localizedExam.instructions || examData?.instructions || 'يرجى الإجابة عن جميع الأسئلة والالتزام بالوقت المحدد.'}</p>
           </div>
 
           {/* Student Identification / Preview Guidance */}
@@ -1944,13 +1944,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             {!isPreviewMode ? (
               <div>
                 <label className="block text-xs font-bold mb-1.5 flex items-center justify-between">
-                  <span>ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ:</span>
-                  {isLookingUp && <span className="text-blue-500 text-[10px] animate-pulse">Ø¬Ø§Ø±ÙŠ Ø§Ù„ØªØ­Ù‚Ù‚...</span>}
+                  <span>كود الطالب أو رقم الهاتف:</span>
+                  {isLookingUp && <span className="text-blue-500 text-[10px] animate-pulse">جاري التحقق...</span>}
                 </label>
                 <div className="relative">
                   <input
                     type="text"
-                    placeholder="Ø£Ø¯Ø®Ù„ ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ..."
+                    placeholder="أدخل كود الطالب أو رقم الهاتف..."
                     value={studentCodeInput}
                     onChange={e => setStudentCodeInput(e.target.value)}
                     className={`w-full p-3.5 ${inputClasses} border rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500`}
@@ -1971,10 +1971,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               }`}>
                 <p className="font-bold flex items-center gap-1.5">
                   <Eye className="w-4 h-4 text-amber-500" />
-                  <span>Ù…Ø¹Ø§ÙŠÙ†Ø© ÙƒØ·Ø§Ù„Ø¨:</span>
+                  <span>معاينة كطالب:</span>
                 </p>
                 <p className={`text-[11px] leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
-                  Ø£Ù†Øª Ø§Ù„Ø¢Ù† ÙÙŠ ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ù„Ù„Ù…Ø¹Ù„Ù…. ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ø®ØªØ¨Ø§Ø± Ø­Ù„ Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆØ±Ø¤ÙŠØ© ÙƒÙŠÙÙŠØ© Ø¸Ù‡ÙˆØ± Ø´Ø§Ø´Ø§Øª Ø§Ù„Ø·Ø§Ù„Ø¨ ÙˆØ§Ù„ØªØµØ­ÙŠØ­ Ø¯ÙˆÙ† ØªØ³Ø¬ÙŠÙ„ Ø£ÙŠ Ø¯Ø±Ø¬Ø§Øª ÙÙŠ Ø§Ù„ÙƒØ´ÙˆÙØ§Øª Ø§Ù„Ø±Ø³Ù…ÙŠØ©.
+                  أنت الآن في وضع المعاينة التجريبية للمعلم. يمكنك اختبار حل الأسئلة ورؤية كيفية ظهور شاشات الطالب والتصحيح دون تسجيل أي درجات في الكشوفات الرسمية.
                 </p>
               </div>
             )}
@@ -1992,10 +1992,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             >
               <span>
                 {questions.length === 0
-                  ? 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£Ø³Ø¦Ù„Ø© Ù…ØªØ§Ø­Ø© Ø­Ø§Ù„ÙŠØ§Ù‹'
+                  ? 'لا توجد أسئلة متاحة حالياً'
                   : isPreviewMode
-                  ? 'Ø¨Ø¯Ø¡ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© ÙƒØ·Ø§Ù„Ø¨ ðŸš€'
-                  : 'Ø¨Ø¯Ø¡ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ø¢Ù† ðŸš€'}
+                  ? 'بدء المعاينة كطالب 🚀'
+                  : 'بدء الاختبار الآن 🚀'}
               </span>
             </button>
           </div>
@@ -2037,7 +2037,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     : String(examData?.gradeLabel || examData?.grade || matchedStudent?.grade || '').trim();
   const resolvedGradeKey = explicitDetectedGrade
     ? explicitDetectedGrade.enLabel
-    : resolvedGradeCandidates.join(' â€¢ ');
+    : resolvedGradeCandidates.join(' • ');
 
   // Shared Word Bank extracted from localized exam metadata + all Complete questions' options
   const resolvedWordBank = (() => {
@@ -2053,7 +2053,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     return bag
       .map(w => String(w || '').trim())
       .filter(w => {
-        if (!w || w === 'â€”' || w === '-' || w.length > 55) return false;
+        if (!w || w === '—' || w === '-' || w.length > 55) return false;
         const k = w.toLowerCase();
         if (seen.has(k)) return false;
         seen.add(k);
@@ -2061,7 +2061,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       });
   })();
 
-  // Exact paper order (Choose â†’ T/F â†’ Complete â†’ Answer) so side circles match the paper 1:1
+  // Exact paper order (Choose → T/F → Complete → Answer) so side circles match the paper 1:1
   const paperSectionsForNav = buildStandard15MarkPaper(displayQuestions, {
     strict15: Boolean(examData?.strict15),
     extraWordBank: resolvedWordBank
@@ -2078,12 +2078,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
   const qTypeLabel =
     currentQ?.questionType === 'true_false'
-      ? currentQIsEn ? 'True & False' : 'ØµØ­ Ø£Ù… Ø®Ø·Ø£'
+      ? currentQIsEn ? 'True & False' : 'صح أم خطأ'
       : currentQ?.questionType === 'mcq'
-      ? currentQIsEn ? 'Choose the correct answer' : 'Ø§Ø®ØªØ± Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø©'
+      ? currentQIsEn ? 'Choose the correct answer' : 'اختر الإجابة الصحيحة'
       : isCompletePaperQuestion(currentQ || {})
-      ? currentQIsEn ? 'Complete the sentence' : 'Ø£ÙƒÙ…Ù„ Ø§Ù„ÙØ±Ø§Øº'
-      : currentQIsEn ? 'Answer the question' : 'Ø£Ø¬Ø¨ Ø¹Ù† Ø§Ù„Ø³Ø¤Ø§Ù„';
+      ? currentQIsEn ? 'Complete the sentence' : 'أكمل الفراغ'
+      : currentQIsEn ? 'Answer the question' : 'أجب عن السؤال';
 
   const tfOptions: string[] =
     currentQ?.questionType === 'true_false'
@@ -2091,13 +2091,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
         ? currentQ.options
         : currentQIsEn
         ? ['True', 'False']
-        : ['ØµØ­', 'Ø®Ø·Ø£']
+        : ['صح', 'خطأ']
       : [];
 
   if (phase === 'testing' && currentQ) {
     return (
       <div className={`min-h-screen w-full ${containerClasses} flex flex-col transition-colors dir-rtl relative`}>
-        <ExamPrivacyOverlay enabled={privacyModeEnabled} studentLabel={matchedStudent?.fullName || studentNameInput || 'Ø·Ø§Ù„Ø¨'} />
+        <ExamPrivacyOverlay enabled={privacyModeEnabled} studentLabel={matchedStudent?.fullName || studentNameInput || 'طالب'} />
         {/* Top Fixed Header with integrated X Close button */}
         <header className={`sticky top-0 z-40 ${headerClasses} backdrop-blur-md border-b px-3 sm:px-4 py-2.5 sm:py-3 shadow-xs`}>
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
@@ -2106,17 +2106,17 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 <h2 className="font-bold text-xs sm:text-sm truncate max-w-[160px] sm:max-w-md">{localizedExam.title || examData?.title}</h2>
                 {isPreviewMode && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 shrink-0">
-                    Ù…Ø¹Ø§ÙŠÙ†Ø©
+                    معاينة
                   </span>
                 )}
                 {shuffleActiveBadge && (
                   <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-400/30 shrink-0">
-                    ðŸ”€ Ù†Ù…ÙˆØ°Ø¬ Ø¹Ø´ÙˆØ§Ø¦ÙŠ Ø¢Ù…Ù†
+                    🔀 نموذج عشوائي آمن
                   </span>
                 )}
               </div>
               <p className={`text-[10px] sm:text-[11px] truncate ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                {matchedStudent?.fullName || studentNameInput || 'Ø·Ø§Ù„Ø¨'}
+                {matchedStudent?.fullName || studentNameInput || 'طالب'}
               </p>
             </div>
 
@@ -2132,12 +2132,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     ? 'bg-slate-800 border-slate-700 text-purple-300 hover:bg-slate-700'
                     : 'bg-white border-purple-200 text-purple-700 hover:bg-purple-50'
                 }`}
-                title="ØªÙØ¹ÙŠÙ„ ÙˆØ¶Ø¹ Ø§Ù„Ø®ØµÙˆØµÙŠØ© Ù„Ù…Ù†Ø¹ Ø±Ø¤ÙŠØ© Ø´Ø§Ø´Ø© Ø§Ù„Ø¬Ø§Ø± Ø£Ø«Ù†Ø§Ø¡ Ø§Ù„Ø§Ù…ØªØ­Ø§Ù†"
+                title="تفعيل وضع الخصوصية لمنع رؤية شاشة الجار أثناء الامتحان"
               >
-                <span>{privacyModeEnabled ? 'ðŸ”’ ÙˆØ¶Ø¹ Ø§Ù„Ø®ØµÙˆØµÙŠØ©' : 'ðŸ›¡ï¸ Ø®ØµÙˆØµÙŠØ©'}</span>
+                <span>{privacyModeEnabled ? '🔒 وضع الخصوصية' : '🛡️ خصوصية'}</span>
               </button>
 
-              {/* Full Bilingual Exam Language Switcher (EN | Ø¹Ø±Ø¨ÙŠ) */}
+              {/* Full Bilingual Exam Language Switcher (EN | عربي) */}
               <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800 p-0.5 nagah-no-print">
                 <button
                   type="button"
@@ -2159,7 +2159,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
                   }`}
                 >
-                  Ø¹Ø±Ø¨ÙŠ
+                  عربي
                 </button>
               </div>
 
@@ -2174,9 +2174,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
                     : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
                 }`}
-                title="Ø§Ù„ØªØ¨Ø¯ÙŠÙ„ Ø¨ÙŠÙ† Ø¹Ø±Ø¶ ÙˆØ±Ù‚Ø© Ø§Ù„Ø§Ù…ØªØ­Ø§Ù† Ø§Ù„ÙƒØ§Ù…Ù„Ø© Ø£Ùˆ Ø³Ø¤Ø§Ù„ Ø¨Ø³Ø¤Ø§Ù„"
+                title="التبديل بين عرض ورقة الامتحان الكاملة أو سؤال بسؤال"
               >
-                {examViewMode === 'paper' ? 'Ø³Ø¤Ø§Ù„ Ø¨Ø³Ø¤Ø§Ù„' : 'ÙˆØ±Ù‚Ø© ÙƒØ§Ù…Ù„Ø©'}
+                {examViewMode === 'paper' ? 'سؤال بسؤال' : 'ورقة كاملة'}
               </button>
 
               {/* Countdown Clock */}
@@ -2193,12 +2193,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
               {/* Zoom Controls Bar */}
               <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 sm:px-2 py-1 text-[11px] font-bold">
-                <span className="hidden sm:inline text-slate-500 ml-1">ØªÙƒØ¨ÙŠØ±:</span>
+                <span className="hidden sm:inline text-slate-500 ml-1">تكبير:</span>
                 <button
                   type="button"
                   onClick={() => setExamZoomScale(prev => Math.max(0.75, +(prev - 0.15).toFixed(2)))}
                   className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer"
-                  title="ØªØµØºÙŠØ± (-)"
+                  title="تصغير (-)"
                 >
                   -
                 </button>
@@ -2206,7 +2206,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   type="button"
                   onClick={() => setExamZoomScale(1.0)}
                   className="font-mono px-1 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
-                  title="Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø¶Ø¨Ø· Ø¥Ù„Ù‰ 100%"
+                  title="إعادة الضبط إلى 100%"
                 >
                   {Math.round(examZoomScale * 100)}%
                 </button>
@@ -2214,7 +2214,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   type="button"
                   onClick={() => setExamZoomScale(prev => Math.min(1.8, +(prev + 0.15).toFixed(2)))}
                   className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer"
-                  title="ØªÙƒØ¨ÙŠØ± (+)"
+                  title="تكبير (+)"
                 >
                   +
                 </button>
@@ -2227,7 +2227,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 className={`p-1.5 sm:p-2 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
                   isDarkMode ? 'bg-slate-800 border-slate-700 text-amber-300' : 'bg-slate-100 border-slate-200 text-slate-700'
                 }`}
-                title="ØªØ¨Ø¯ÙŠÙ„ Ø§Ù„ÙˆØ¶Ø¹"
+                title="تبديل الوضع"
               >
                 {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -2237,8 +2237,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 type="button"
                 onClick={handleClose}
                 className="p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white flex items-center justify-center transition-all cursor-pointer shadow-sm border border-slate-700/60"
-                title="Ø¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙˆØ§Ù„Ø¹ÙˆØ¯Ø© (X)"
-                aria-label="Ø¥ØºÙ„Ø§Ù‚"
+                title="إغلاق الاختبار والعودة (X)"
+                aria-label="إغلاق"
               >
                 <X className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
               </button>
@@ -2262,23 +2262,23 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 <AlertCircle className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                âš ï¸ ØªÙ†Ø¨ÙŠÙ‡ Ù…ÙƒØ§ÙØ­ Ø§Ù„ØºØ´ (Anti-Cheat Lockdown)
+                ⚠️ تنبيه مكافح الغش (Anti-Cheat Lockdown)
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                ØªÙ… Ø±ØµØ¯ Ù…ØºØ§Ø¯Ø±ØªÙƒ Ù„Ù†Ø§ÙØ°Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø£Ùˆ Ù…Ø­Ø§ÙˆÙ„Ø© ÙØªØ­ Ù†Ø§ÙØ°Ø© Ø£Ø®Ø±Ù‰! ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ù‡Ø°Ø§ Ø§Ù„ØªÙ†Ø¨ÙŠÙ‡ (Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ø±Ù‚Ù… {cheatWarningsCount}) ÙˆØ¥Ø¨Ù„Ø§Øº Ø§Ù„Ù…Ø¯Ø±Ø¨. ØªÙ‚Ø¯Ù…Ùƒ ÙˆØ¥Ø¬Ø§Ø¨Ø§ØªÙƒ Ù…Ø­ÙÙˆØ¸Ø©ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø§Ù„ØªØ²Ø§Ù… Ø¨Ø§Ù„Ø¨Ù‚Ø§Ø¡ Ø¯Ø§Ø®Ù„ Ø´Ø§Ø´Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±.
+                تم رصد مغادرتك لنافذة الاختبار أو محاولة فتح نافذة أخرى! تم تسجيل هذا التنبيه (المحاولة رقم {cheatWarningsCount}) وإبلاغ المدرب. تقدمك وإجاباتك محفوظة، يرجى الالتزام بالبقاء داخل شاشة الاختبار.
               </p>
               <button
                 type="button"
                 onClick={() => setShowCheatWarningModal(false)}
                 className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-2xl shadow-lg cursor-pointer"
               >
-                ÙÙ‡Ù…ØªØŒ Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„ÙÙˆØ±ÙŠ
+                فهمت، العودة للاختبار الفوري
               </button>
             </div>
           </div>
         )}
 
-        {/* Zoom Scale Wrapper â€” avoid nested overflow-auto inside outer modal scroller */}
+        {/* Zoom Scale Wrapper — avoid nested overflow-auto inside outer modal scroller */}
         <div className="w-full overflow-x-clip">
         <div className="w-full" style={{ zoom: examZoomScale }}>
         {/* Question Area */}
@@ -2289,10 +2289,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               <div className="flex items-center justify-between text-xs font-bold">
                 <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
                   <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>Ø®Ø±ÙŠØ·Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ({paperAnsweredCount}/{paperNavList.length} ØªÙ… Ø­Ù„Ù‡Ø§)</span>
+                  <span>خريطة الأسئلة ({paperAnsweredCount}/{paperNavList.length} تم حلها)</span>
                 </span>
                 <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold">
-                  Ù…ØªØ¨Ù‚ÙŠ: {paperNavList.length - paperAnsweredCount}
+                  متبقي: {paperNavList.length - paperAnsweredCount}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
@@ -2313,7 +2313,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                           ? 'bg-slate-800 text-slate-300 border border-slate-700'
                           : 'bg-slate-100 text-slate-700 border border-slate-300'
                       }`}
-                      title={`Ø§Ù†ØªÙ‚Ø§Ù„ Ù„Ù„Ø³Ø¤Ø§Ù„ Ø±Ù‚Ù… ${idx + 1}`}
+                      title={`انتقال للسؤال رقم ${idx + 1}`}
                     >
                       {idx + 1}
                       {isAnswered && (
@@ -2335,9 +2335,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                       <AlertCircle className="w-6 h-6" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-black text-slate-900 dark:text-white">ØªÙ†Ø¨ÙŠÙ‡ Ù‚Ø¨Ù„ ØªØ³Ù„ÙŠÙ… Ø§Ù„ÙˆØ±Ù‚Ø©</h4>
+                      <h4 className="text-sm font-black text-slate-900 dark:text-white">تنبيه قبل تسليم الورقة</h4>
                       <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                        Ù„Ø¯ÙŠÙƒ <strong className="text-amber-600 dark:text-amber-400">{Math.max(1, paperNavList.length - paperAnsweredCount)}</strong> Ø³Ø¤Ø§Ù„ Ù„Ù… ØªÙØ¬Ø¨ Ø¹Ù„ÙŠÙ‡ Ø¨Ø¹Ø¯. Ù‡Ù„ ØªØ±ÙŠØ¯ Ø§Ù„ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø¢Ù† Ø£Ù… Ø§Ù„Ø±Ø¬ÙˆØ¹ Ù„Ù…Ø±Ø§Ø¬Ø¹ØªÙ‡Ø§ØŸ
+                        لديك <strong className="text-amber-600 dark:text-amber-400">{Math.max(1, paperNavList.length - paperAnsweredCount)}</strong> سؤال لم تُجب عليه بعد. هل تريد التسليم الآن أم الرجوع لمراجعتها؟
                       </p>
                     </div>
                   </div>
@@ -2347,14 +2347,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                       onClick={() => setConfirmUnansweredOpen(false)}
                       className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
                     >
-                      Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ù…ØªØ¨Ù‚ÙŠØ©
+                      مراجعة الأسئلة المتبقية
                     </button>
                     <button
                       type="button"
                       onClick={() => handleSubmitExam(true)}
                       className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-md"
                     >
-                      ØªØ£ÙƒÙŠØ¯ Ø§Ù„ØªØ³Ù„ÙŠÙ… ÙˆØ§Ù„ØªØµØ­ÙŠØ­ Ø§Ù„Ø¢Ù†
+                      تأكيد التسليم والتصحيح الآن
                     </button>
                   </div>
                 </div>
@@ -2372,7 +2372,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   onClick={() => handleSubmitExam(true)}
                   className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
                 >
-                  Ø¥Ø¹Ø§Ø¯Ø© Ù…Ø­Ø§ÙˆÙ„Ø© Ø§Ù„ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø¢Ù†
+                  إعادة محاولة التسليم الآن
                 </button>
               </div>
             )}
@@ -2401,7 +2401,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   isSubmitted={false}
                   isPreviewMode={isPreviewMode}
                   strict15Marks={Boolean(examData?.strict15)}
-                  defaultStyle={examData?.paperStyle || (/prep|Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ø¹Ø¯Ø§Ø¯ÙŠ/i.test(resolvedGradeKey) ? 'review_violet' : 'nagah_official')}
+                  defaultStyle={examData?.paperStyle || (/prep|إعدادي|اعدادي/i.test(resolvedGradeKey) ? 'review_violet' : 'nagah_official')}
                   openExplanationsOverride={externalOpenExplanations}
                   onToggleExplanation={(qId) => setExternalOpenExplanations(prev => ({ ...prev, [qId]: !prev[qId] }))}
                 />
@@ -2416,8 +2416,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         <LayoutGrid className="w-4 h-4" />
                       </div>
                       <div>
-                        <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">Ø®Ø±ÙŠØ·Ø© Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</h4>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Ø§Ø¶ØºØ· Ø¹Ù„Ù‰ Ø±Ù‚Ù… Ø§Ù„Ø³Ø¤Ø§Ù„ Ù„Ù„Ø§Ù†ØªÙ‚Ø§Ù„ Ø¥Ù„ÙŠÙ‡</p>
+                        <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">خريطة أسئلة الاختبار</h4>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">اضغط على رقم السؤال للانتقال إليه</p>
                       </div>
                     </div>
                     <span className="text-xs font-mono font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2 py-1 rounded-xl">
@@ -2451,10 +2451,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     <div className="flex items-center justify-between text-[11px] font-bold">
                       <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        ØªÙ… Ø§Ù„Ø­Ù„: {paperAnsweredCount}
+                        تم الحل: {paperAnsweredCount}
                       </span>
                       <span className="text-amber-600 dark:text-amber-400 font-bold">
-                        Ù…ØªØ¨Ù‚ÙŠ: {paperNavList.length - paperAnsweredCount}
+                        متبقي: {paperNavList.length - paperAnsweredCount}
                       </span>
                     </div>
                     <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
@@ -2469,11 +2469,11 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   <div className="flex items-center justify-between text-[10px] pt-1 text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800/80">
                     <div className="flex items-center gap-1">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-                      <span>ØªÙ… Ø§Ù„Ø­Ù„</span>
+                      <span>تم الحل</span>
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700 inline-block" />
-                      <span>Ù„Ù… ÙŠÙØ­Ù„ Ø¨Ø¹Ø¯</span>
+                      <span>لم يُحل بعد</span>
                     </div>
                   </div>
 
@@ -2496,7 +2496,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                               ? 'bg-slate-800 text-slate-300 border border-slate-700 hover:border-blue-400 hover:text-white'
                               : 'bg-slate-100 text-slate-700 border border-slate-300 hover:border-blue-500 hover:bg-blue-50'
                           }`}
-                          title={isAnswered ? `Ø§Ù„Ø³Ø¤Ø§Ù„ ${idx + 1} (ØªÙ…Øª Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©)` : `Ø§Ù„Ø³Ø¤Ø§Ù„ ${idx + 1} (Ù„Ù… ÙŠÙØ¬Ø¨ Ø¨Ø¹Ø¯)`}
+                          title={isAnswered ? `السؤال ${idx + 1} (تمت الإجابة)` : `السؤال ${idx + 1} (لم يُجب بعد)`}
                         >
                           <span>{idx + 1}</span>
                           {isAnswered && (
@@ -2517,7 +2517,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                       className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      <span>ØªØ³Ù„ÙŠÙ… Ø§Ù„ÙˆØ±Ù‚Ø© ({paperAnsweredCount}/{paperNavList.length})</span>
+                      <span>تسليم الورقة ({paperAnsweredCount}/{paperNavList.length})</span>
                     </button>
                   </div>
                 </div>
@@ -2531,10 +2531,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             <div className="flex items-center justify-between text-xs font-bold">
               <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Ù„ÙˆØ­Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ({answeredCount}/{questions.length} ØªÙ… Ø­Ù„Ù‡Ø§)</span>
+                <span>لوحة الأسئلة ({answeredCount}/{questions.length} تم حلها)</span>
               </span>
               <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold">
-                Ù…ØªØ¨Ù‚ÙŠ: {questions.length - answeredCount}
+                متبقي: {questions.length - answeredCount}
               </span>
             </div>
             {/* Horizontal scrollable question pills */}
@@ -2557,10 +2557,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
                     }`}
-                    title={`Ø§Ù„Ø³Ø¤Ø§Ù„ Ø±Ù‚Ù… ${idx + 1}: ${isAnswered ? 'ØªÙ…Øª Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©' : 'Ù„Ù… ÙŠÙØ¬Ø¨ Ø¨Ø¹Ø¯'}`}
+                    title={`السؤال رقم ${idx + 1}: ${isAnswered ? 'تمت الإجابة' : 'لم يُجب بعد'}`}
                   >
                     <span>{idx + 1}</span>
-                    {isAnswered && !isCurrent && <span className="text-[9px] -mr-0.5">âœ“</span>}
+                    {isAnswered && !isCurrent && <span className="text-[9px] -mr-0.5">✓</span>}
                   </button>
                 );
               })}
@@ -2578,9 +2578,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         <AlertCircle className="w-6 h-6" />
                       </div>
                       <div>
-                        <h4 className="text-sm font-black text-slate-900 dark:text-white">ØªÙ†Ø¨ÙŠÙ‡ Ù‚Ø¨Ù„ ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</h4>
+                        <h4 className="text-sm font-black text-slate-900 dark:text-white">تنبيه قبل تسليم الاختبار</h4>
                         <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                          Ù„Ø¯ÙŠÙƒ <strong className="text-amber-600 dark:text-amber-400">{Math.max(1, questions.length - answeredCount)}</strong> Ø³Ø¤Ø§Ù„ Ù„Ù… ØªÙØ¬Ø¨ Ø¹Ù„ÙŠÙ‡ Ø¨Ø¹Ø¯. Ù‡Ù„ ØªØ±ÙŠØ¯ Ø§Ù„ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø¢Ù†ØŸ
+                          لديك <strong className="text-amber-600 dark:text-amber-400">{Math.max(1, questions.length - answeredCount)}</strong> سؤال لم تُجب عليه بعد. هل تريد التسليم الآن؟
                         </p>
                       </div>
                     </div>
@@ -2590,14 +2590,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         onClick={() => setConfirmUnansweredOpen(false)}
                         className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
                       >
-                        Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø©
+                        مراجعة الأسئلة
                       </button>
                       <button
                         type="button"
                         onClick={() => handleSubmitExam(true)}
                         className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-md"
                       >
-                        ØªØ£ÙƒÙŠØ¯ Ø§Ù„ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø¢Ù†
+                        تأكيد التسليم الآن
                       </button>
                     </div>
                   </div>
@@ -2615,7 +2615,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     onClick={() => handleSubmitExam(true)}
                     className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
                   >
-                    Ø¥Ø¹Ø§Ø¯Ø© Ù…Ø­Ø§ÙˆÙ„Ø© Ø§Ù„ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø¢Ù†
+                    إعادة محاولة التسليم الآن
                   </button>
                 </div>
               )}
@@ -2628,13 +2628,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2">
                         <span
-                          title={sourceLabel ? `Ø§Ù„Ù…ØµØ¯Ø±: ${sourceLabel}` : undefined}
+                          title={sourceLabel ? `المصدر: ${sourceLabel}` : undefined}
                           className="group/qnum relative px-3 py-1 bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold rounded-xl text-xs tabular-nums cursor-help inline-flex items-center gap-1"
                         >
-                          <span>Ø§Ù„Ø³Ø¤Ø§Ù„ {currentIndex + 1} Ù…Ù† {questions.length}</span>
+                          <span>السؤال {currentIndex + 1} من {questions.length}</span>
                           {sourceLabel && (
                             <span className="pointer-events-none opacity-0 group-hover/qnum:opacity-100 transition-opacity absolute bottom-full right-0 mb-1.5 z-50 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-amber-200 text-[11px] font-bold shadow-lg border border-amber-400/40">
-                              ðŸ“š Ø§Ù„Ù…ØµØ¯Ø±: {sourceLabel}
+                              📚 المصدر: {sourceLabel}
                             </span>
                           )}
                         </span>
@@ -2654,14 +2654,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                               tabIndex={0}
                               onClick={() => setUserExplanationsOpen(prev => ({ ...prev, [currentQ.id]: !prev[currentQ.id] }))}
                               className="group/tr relative px-2.5 py-1 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700/60 font-black rounded-xl text-[11px] cursor-help inline-flex items-center gap-1 select-none"
-                              title="Ù…Ø±Ù‘Ø± Ø§Ù„Ù…Ø§ÙˆØ³ Ù„Ù„ØªØ±Ø¬Ù…Ø© Ø§Ù„Ø¹Ø±Ø¨ÙŠØ© Ø§Ù„ÙÙˆØ±ÙŠØ© (Ø¨Ø¯ÙˆÙ† Ø¥Ù†ØªØ±Ù†Øª)"
+                              title="مرّر الماوس للترجمة العربية الفورية (بدون إنترنت)"
                             >
-                              <span>ØªØ±Ø¬Ù…Ø© Ø³Ø±ÙŠØ¹Ø©</span>
+                              <span>ترجمة سريعة</span>
                               <span
                                 dir="rtl"
                                 className="pointer-events-none opacity-0 group-hover/tr:opacity-100 group-focus/tr:opacity-100 transition-opacity absolute top-full right-0 mt-2 z-50 w-72 sm:w-96 p-3 rounded-xl bg-slate-900 text-white text-xs font-bold leading-relaxed shadow-2xl border border-amber-400/50 text-right"
                               >
-                                <span className="block text-[10px] font-black text-amber-300 mb-1">Ø§Ù„ØªØ±Ø¬Ù…Ø© Ø§Ù„Ø¹Ø±Ø¨ÙŠØ© Ø§Ù„ÙÙˆØ±ÙŠØ© (Ø¨Ø¯ÙˆÙ† Ø¥Ù†ØªØ±Ù†Øª):</span>
+                                <span className="block text-[10px] font-black text-amber-300 mb-1">الترجمة العربية الفورية (بدون إنترنت):</span>
                                 {prebakedAr}
                               </span>
                             </span>
@@ -2669,7 +2669,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         })()}
                       </div>
                       <span className={`text-xs font-bold tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
-                        {currentQ.marks || 10} Ø¯Ø±Ø¬Ø§Øª
+                        {currentQ.marks || 10} درجات
                       </span>
                     </div>
 
@@ -2690,8 +2690,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     <HelpCircle className="w-3.5 h-3.5" />
                     <span>
                       {userExplanationsOpen[currentQ.id]
-                        ? 'Ø¥Ø®ÙØ§Ø¡ Ø§Ù„ØªØ±Ø¬Ù…Ø© ÙˆØ§Ù„Ø´Ø±Ø­ Ø§Ù„ÙƒØ§Ù…Ù„ ðŸ’¡'
-                        : 'ØªØ±Ø¬Ù…Ø© ÙˆØ´Ø±Ø­ Ø§Ù„Ø³Ø¤Ø§Ù„ Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ Ù…Ø¹ ØªÙ„ÙˆÙŠÙ† Ø§Ù„ÙƒÙ„Ù…Ø§Øª Ø§Ù„Ù…ÙØªØ§Ø­ÙŠØ© ðŸ’¡'}
+                        ? 'إخفاء الترجمة والشرح الكامل 💡'
+                        : 'ترجمة وشرح السؤال بالكامل مع تلوين الكلمات المفتاحية 💡'}
                     </span>
                   </button>
 
@@ -2711,7 +2711,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="grid grid-cols-2 gap-3 pt-2 sm:pt-4">
                     {tfOptions.map((opt, optIdx) => {
                       const isSelected = studentAnswers[currentQ.id] === opt;
-                      const isTrueChoice = ['true', 'ØµØ­', 'ØµÙˆØ§Ø¨'].includes(opt.toLowerCase());
+                      const isTrueChoice = ['true', 'صح', 'صواب'].includes(opt.toLowerCase());
                       return (
                         <button
                           type="button"
@@ -2727,7 +2727,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                               : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
                           }`}
                         >
-                          <span className="text-lg">{isTrueChoice ? 'âœ“' : 'âœ—'}</span>
+                          <span className="text-lg">{isTrueChoice ? '✓' : '✗'}</span>
                           <span>{renderHighlightedQuestionText(opt, currentQ.keywords, { hoverOnly: true })}</span>
                         </button>
                       );
@@ -2802,8 +2802,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         <div className={`space-y-2 p-3.5 rounded-2xl border-2 border-dashed ${isDarkMode ? 'border-blue-700 bg-blue-950/30' : 'border-blue-300 bg-blue-50/70'}`}>
                           <p className={`text-[11px] sm:text-xs font-extrabold ${isDarkMode ? 'text-blue-300' : 'text-blue-800'}`}>
                             {currentQIsEn
-                              ? 'ðŸ§© Word Bank (Drag & drop into the box below or tap):'
-                              : 'ðŸ§© Ø¨Ù†Ùƒ Ø§Ù„ÙƒÙ„Ù…Ø§Øª (Ø§Ø³Ø­Ø¨ Ø§Ù„ÙƒÙ„Ù…Ø© ÙˆØ£ÙÙ„ØªÙ‡Ø§ ÙÙŠ Ø§Ù„Ù…Ø±Ø¨Ø¹ Ø¨Ø§Ù„Ø£Ø³ÙÙ„ Ø£Ùˆ Ø§Ø¶ØºØ· Ø¹Ù„ÙŠÙ‡Ø§):'}
+                              ? '🧩 Word Bank (Drag & drop into the box below or tap):'
+                              : '🧩 بنك الكلمات (اسحب الكلمة وأفلتها في المربع بالأسفل أو اضغط عليها):'}
                           </p>
                           <div className="flex flex-wrap gap-2">
                             {stepWordBank.map((word: string, wIdx: number) => {
@@ -2860,8 +2860,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                           onDrop={handleStepDrop}
                           placeholder={
                             draggingStepWord
-                              ? currentQIsEn ? 'Drop word right here!' : 'Ø£ÙÙ„Øª Ø§Ù„ÙƒÙ„Ù…Ø© Ù‡Ù†Ø§!'
-                              : currentQIsEn ? 'Drag word here or type the missing word(s)...' : 'Ø§Ø³Ø­Ø¨ Ø§Ù„ÙƒÙ„Ù…Ø© Ù‡Ù†Ø§ Ø£Ùˆ Ø§ÙƒØªØ¨ Ø§Ù„ÙƒÙ„Ù…Ø© Ø§Ù„Ù†Ø§Ù‚ØµØ©...'
+                              ? currentQIsEn ? 'Drop word right here!' : 'أفلت الكلمة هنا!'
+                              : currentQIsEn ? 'Drag word here or type the missing word(s)...' : 'اسحب الكلمة هنا أو اكتب الكلمة الناقصة...'
                           }
                           value={currentVal}
                           onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
@@ -2872,9 +2872,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                             type="button"
                             onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: '' }))}
                             className="mx-2 w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-700 hover:bg-rose-500 hover:text-white text-slate-700 dark:text-slate-200 text-xs font-black flex items-center justify-center shrink-0 cursor-pointer"
-                            title={currentQIsEn ? 'Clear' : 'Ù…Ø³Ø­'}
+                            title={currentQIsEn ? 'Clear' : 'مسح'}
                           >
-                            Ã—
+                            ×
                           </button>
                         )}
                       </div>
@@ -2888,7 +2888,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     <textarea
                       rows={4}
                       dir={currentQIsEn ? 'ltr' : 'rtl'}
-                      placeholder={currentQIsEn ? 'Write your answer clearly here...' : 'Ø§ÙƒØªØ¨ Ø¥Ø¬Ø§Ø¨ØªÙƒ Ù‡Ù†Ø§ Ø¨ÙˆØ¶ÙˆØ­...'}
+                      placeholder={currentQIsEn ? 'Write your answer clearly here...' : 'اكتب إجابتك هنا بوضوح...'}
                       value={studentAnswers[currentQ.id] || ''}
                       onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
                       className={`w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border text-xs sm:text-sm font-medium ${inputClasses} focus:outline-none focus:ring-2 focus:ring-blue-500`}
@@ -2906,15 +2906,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-black text-xs sm:text-sm flex items-center gap-1.5">
-                        {practiceCheckMap[currentQ.id].isCorrect ? 'âœ… Ø£Ø­Ø³Ù†Øª! Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø©' : 'âŒ Ø¥Ø¬Ø§Ø¨Ø© ØºÙŠØ± Ø¯Ù‚ÙŠÙ‚Ø©'}
+                        {practiceCheckMap[currentQ.id].isCorrect ? '✅ أحسنت! إجابة صحيحة' : '❌ إجابة غير دقيقة'}
                       </span>
                       <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-white/80 dark:bg-slate-900">
-                        ÙˆØ¶Ø¹ Ø§Ù„ØªØ¯Ø±ÙŠØ¨ Ø§Ù„ÙÙˆØ±ÙŠ
+                        وضع التدريب الفوري
                       </span>
                     </div>
                     {!practiceCheckMap[currentQ.id].isCorrect && practiceCheckMap[currentQ.id].correctAnswer && (
                       <div className="text-xs font-bold bg-white/90 dark:bg-slate-900/90 p-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200">
-                        âœ“ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„ØµØ­ÙŠØ­Ø©: {practiceCheckMap[currentQ.id].correctAnswer}
+                        ✓ الإجابة الصحيحة: {practiceCheckMap[currentQ.id].correctAnswer}
                       </div>
                     )}
                     <SmartQuestionTranslationBox
@@ -2953,7 +2953,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   }`}
                 >
                   <ArrowRight className="w-4 h-4" />
-                  <span>Ø§Ù„Ø³Ø§Ø¨Ù‚</span>
+                  <span>السابق</span>
                 </button>
 
                 {isPracticeMode && String(studentAnswers[currentQ.id] || '').trim().length > 0 && !practiceCheckMap[currentQ.id] && (
@@ -2963,7 +2963,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>ØªØ­Ù‚Ù‚ Ù…Ù† Ø¥Ø¬Ø§Ø¨ØªÙŠ ÙˆØ§Ø¹Ø±Ø¶ Ø§Ù„Ø´Ø±Ø­ ðŸ’¡</span>
+                    <span>تحقق من إجابتي واعرض الشرح 💡</span>
                   </button>
                 )}
 
@@ -2980,7 +2980,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     className="px-5 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
                   >
                     <Send className="w-4 h-4" />
-                    <span>ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙˆØ¥Ù†Ù‡Ø§Ø¡ ðŸ</span>
+                    <span>تسليم الاختبار وإنهاء 🏁</span>
                   </button>
                 ) : (
                   <button
@@ -2997,7 +2997,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     }}
                     className="px-5 sm:px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-md shadow-blue-500/20 active:scale-95 transition-all cursor-pointer"
                   >
-                    <span>Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„ØªØ§Ù„ÙŠ</span>
+                    <span>السؤال التالي</span>
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                 )}
@@ -3014,8 +3014,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                       <LayoutGrid className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">Ø®Ø±ÙŠØ·Ø© Ø£Ø³Ø¦Ù„Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±</h4>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Ø§Ù†Ù‚Ø± Ø¹Ù„Ù‰ Ø£ÙŠ Ø±Ù‚Ù… Ù„Ù„Ø§Ù†ØªÙ‚Ø§Ù„ Ù„Ù‡ Ù…Ø¨Ø§Ø´Ø±Ø©</p>
+                      <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">خريطة أسئلة الاختبار</h4>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">انقر على أي رقم للانتقال له مباشرة</p>
                     </div>
                   </div>
                   <span className="text-xs font-mono font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1 rounded-xl">
@@ -3028,10 +3028,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   <div className="flex items-center justify-between text-[11px] font-bold">
                     <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      ØªÙ… Ø§Ù„Ø­Ù„: {answeredCount} Ø³Ø¤Ø§Ù„
+                      تم الحل: {answeredCount} سؤال
                     </span>
                     <span className="text-amber-600 dark:text-amber-400 font-bold">
-                      Ù…ØªØ¨Ù‚ÙŠ: {questions.length - answeredCount}
+                      متبقي: {questions.length - answeredCount}
                     </span>
                   </div>
                   <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
@@ -3046,15 +3046,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 <div className="flex items-center justify-between text-[10px] pt-1 text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800/80">
                   <div className="flex items-center gap-1">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-                    <span>ØªÙ…Øª Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©</span>
+                    <span>تمت الإجابة</span>
                   </div>
                   <div className="flex items-center gap-1">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-300 inline-block" />
-                    <span>Ø§Ù„Ø³Ø¤Ø§Ù„ Ø§Ù„Ø­Ø§Ù„ÙŠ</span>
+                    <span>السؤال الحالي</span>
                   </div>
                   <div className="flex items-center gap-1">
                     <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700 inline-block" />
-                    <span>Ù„Ù… ÙŠÙØ¬Ø¨ Ø¨Ø¹Ø¯</span>
+                    <span>لم يُجب بعد</span>
                   </div>
                 </div>
 
@@ -3080,7 +3080,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                             ? 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-500 hover:text-slate-200'
                             : 'bg-slate-100 text-slate-600 border border-slate-200 hover:border-slate-300 hover:text-slate-900'
                         }`}
-                        title={`Ø§Ù†ØªÙ‚Ø§Ù„ Ù„Ù„Ø³Ø¤Ø§Ù„ Ø±Ù‚Ù… ${idx + 1}`}
+                        title={`انتقال للسؤال رقم ${idx + 1}`}
                       >
                         <span>{idx + 1}</span>
                         {isAnswered && !isCurrent && (
@@ -3099,7 +3099,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>ØªØ³Ù„ÙŠÙ… ÙˆØ±Ù‚Ø© Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± ({answeredCount}/{questions.length})</span>
+                    <span>تسليم ورقة الاختبار ({answeredCount}/{questions.length})</span>
                   </button>
                 </div>
               </div>
@@ -3121,9 +3121,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       <div className={`min-h-screen ${containerClasses} flex flex-col items-center justify-center p-4 transition-colors relative`}>
         {renderTopCloseButton()}
         <div className="w-14 h-14 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4" />
-        <h2 className="text-lg font-bold">Ø¬Ø§Ø±ÙŠ ØªØ³Ù„ÙŠÙ… ÙˆØªØµØ­ÙŠØ­ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±...</h2>
+        <h2 className="text-lg font-bold">جاري تسليم وتصحيح الاختبار...</h2>
         <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} mt-1`}>
-          ÙŠØªÙ… Ø§Ø­ØªØ³Ø§Ø¨ Ø§Ù„Ø¯Ø±Ø¬Ø§Øª ÙˆØ¥Ø¹Ø¯Ø§Ø¯ ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ø£Ø¯Ø§Ø¡
+          يتم احتساب الدرجات وإعداد تقرير الأداء
         </p>
       </div>
     );
@@ -3140,12 +3140,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
         {/* Zoom Controls Bar for Results */}
         <div className="fixed top-3 left-16 sm:top-4 sm:left-16 z-[95] flex items-center gap-1 bg-slate-900/90 text-white border border-slate-700 rounded-xl px-1.5 sm:px-2 py-1 text-[11px] font-bold shadow-xl backdrop-blur-md">
-          <span className="hidden sm:inline text-slate-400 ml-1">ØªÙƒØ¨ÙŠØ±:</span>
+          <span className="hidden sm:inline text-slate-400 ml-1">تكبير:</span>
           <button
             type="button"
             onClick={() => setExamZoomScale(prev => Math.max(0.75, +(prev - 0.15).toFixed(2)))}
             className="px-1.5 py-0.5 rounded bg-slate-800 text-white hover:bg-slate-700 cursor-pointer"
-            title="ØªØµØºÙŠØ± (-)"
+            title="تصغير (-)"
           >
             -
           </button>
@@ -3153,7 +3153,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             type="button"
             onClick={() => setExamZoomScale(1.0)}
             className="font-mono px-1 hover:text-amber-300 cursor-pointer"
-            title="Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø¶Ø¨Ø· Ø¥Ù„Ù‰ 100%"
+            title="إعادة الضبط إلى 100%"
           >
             {Math.round(examZoomScale * 100)}%
           </button>
@@ -3161,7 +3161,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             type="button"
             onClick={() => setExamZoomScale(prev => Math.min(1.8, +(prev + 0.15).toFixed(2)))}
             className="px-1.5 py-0.5 rounded bg-slate-800 text-white hover:bg-slate-700 cursor-pointer"
-            title="ØªÙƒØ¨ÙŠØ± (+)"
+            title="تكبير (+)"
           >
             +
           </button>
@@ -3187,13 +3187,13 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
             <div>
               <span className="text-xs text-blue-500 font-bold uppercase tracking-wider block">
-                Ù†ØªÙŠØ¬Ø© Ø§Ù„ØªÙ‚ÙŠÙŠÙ…
+                نتيجة التقييم
               </span>
               <h2 className="text-2xl font-black mt-1">
-                {submissionResult.passed ? 'Ù…Ø¨Ø§Ø±Ùƒ Ø§Ù„Ù†Ø¬Ø§Ø­ ÙˆØ§Ù„ØªÙÙˆÙ‚! ðŸŽ‰' : 'ØªÙ… ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±'}
+                {submissionResult.passed ? 'مبارك النجاح والتفوق! 🎉' : 'تم تسليم الاختبار'}
               </h2>
               <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} mt-0.5`}>
-                Ø§Ù„Ù…ØªØ¯Ø±Ø¨: <span className="font-bold">{submissionResult.traineeName}</span> â€¢ ÙƒÙˆØ¯: {submissionResult.traineeCode}
+                المتدرب: <span className="font-bold">{submissionResult.traineeName}</span> • كود: {submissionResult.traineeCode}
               </p>
             </div>
           </div>
@@ -3201,23 +3201,23 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           {/* Score Showcase with Harmonious Colors */}
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className={`${subCardClasses} p-4 rounded-2xl border`}>
-              <span className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block mb-1`}>Ø§Ù„Ø¯Ø±Ø¬Ø© Ø§Ù„Ù…Ø­Ù‚Ù‚Ø©</span>
+              <span className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block mb-1`}>الدرجة المحققة</span>
               <p className="text-xl sm:text-2xl font-black text-emerald-500">
                 {submissionResult.score} / {submissionResult.totalMarks}
               </p>
             </div>
 
             <div className={`${subCardClasses} p-4 rounded-2xl border`}>
-              <span className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block mb-1`}>Ø§Ù„Ù†Ø³Ø¨Ø©</span>
+              <span className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block mb-1`}>النسبة</span>
               <p className="text-xl sm:text-2xl font-black text-blue-500">
                 {submissionResult.percentage}%
               </p>
             </div>
 
             <div className={`${subCardClasses} p-4 rounded-2xl border`}>
-              <span className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block mb-1`}>Ø§Ù„ØªÙ‚Ø¯ÙŠØ±</span>
+              <span className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'} block mb-1`}>التقدير</span>
               <p className={`text-lg sm:text-xl font-black ${submissionResult.passed ? 'text-amber-500' : 'text-slate-400'}`}>
-                {submissionResult.passed ? submissionResult.rating : 'ÙŠØ­ØªØ§Ø¬ Ù…ØªØ§Ø¨Ø¹Ø©'}
+                {submissionResult.passed ? submissionResult.rating : 'يحتاج متابعة'}
               </p>
             </div>
           </div>
@@ -3233,7 +3233,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               }`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-black text-sm flex items-center gap-1.5">
-                    <span>âš¡ ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ø£Ø¯Ø§Ø¡ ÙˆØ³Ø±Ø¹Ø© Ø§Ù„Ø¨Ø¯ÙŠÙ‡Ø© ÙˆØ§Ù„ØªØ±ÙƒÙŠØ²</span>
+                    <span>⚡ تقرير الأداء وسرعة البديهة والتركيز</span>
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white font-black text-[11px]">
                     {br.speedRating}
@@ -3241,15 +3241,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80">
-                    <span className="text-[10px] text-slate-500 block">Ù…ØªÙˆØ³Ø· Ø²Ù…Ù† Ø§Ù„Ø³Ø¤Ø§Ù„</span>
-                    <strong className="font-mono text-indigo-600 dark:text-indigo-300">{br.avgSecondsPerQuestion} Ø«</strong>
+                    <span className="text-[10px] text-slate-500 block">متوسط زمن السؤال</span>
+                    <strong className="font-mono text-indigo-600 dark:text-indigo-300">{br.avgSecondsPerQuestion} ث</strong>
                   </div>
                   <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80">
-                    <span className="text-[10px] text-slate-500 block">Ù…Ø¤Ø´Ø± Ø§Ù„Ø¨Ø¯ÙŠÙ‡Ø©</span>
+                    <span className="text-[10px] text-slate-500 block">مؤشر البديهة</span>
                     <strong className="font-mono text-emerald-600 dark:text-emerald-300">{br.intuitionScore}/100</strong>
                   </div>
                   <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80">
-                    <span className="text-[10px] text-slate-500 block">ØªÙ†Ø¨ÙŠÙ‡Ø§Øª Ø§Ù„ØªØ±ÙƒÙŠØ²</span>
+                    <span className="text-[10px] text-slate-500 block">تنبيهات التركيز</span>
                     <strong className="font-mono text-amber-600 dark:text-amber-300">{br.focusWarnings}</strong>
                   </div>
                 </div>
@@ -3268,7 +3268,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 : 'bg-emerald-50 border-emerald-200 text-emerald-800'
             }`}>
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
-              <span>ØªÙ… Ø±ØµØ¯ Ø¯Ø±Ø¬Ø§ØªÙƒ ÙÙŠ Ø³Ø¬Ù„ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± Ø¨Ù†Ø¬Ø§Ø­.</span>
+              <span>تم رصد درجاتك في سجل الاختبار بنجاح.</span>
             </div>
           ) : (
             <div className={`p-3.5 rounded-2xl text-xs space-y-1 border ${
@@ -3278,10 +3278,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             }`}>
               <p className="font-bold flex items-center gap-1.5 text-amber-500">
                 <RotateCcw className="w-4 h-4" />
-                <span>Ø¥Ø´Ø¹Ø§Ø± Ø§Ù„Ù†ØªÙŠØ¬Ø©:</span>
+                <span>إشعار النتيجة:</span>
               </p>
               <p className="text-[11px] leading-relaxed">
-                Ù„Ù… ÙŠØªÙ… Ø§Ø¬ØªÙŠØ§Ø² Ø¯Ø±Ø¬Ø© Ø§Ù„Ù†Ø¬Ø§Ø­ ÙÙŠ Ù‡Ø°Ù‡ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©. ÙŠÙ…ÙƒÙ†Ùƒ Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø£Ø³Ø¦Ù„Ø© ÙˆØ§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ© Ø£Ø¯Ù†Ø§Ù‡ Ù„ØªØ¹Ø²ÙŠØ² Ø§Ù„Ù…Ù‡Ø§Ø±Ø§Øª.
+                لم يتم اجتياز درجة النجاح في هذه المحاولة. يمكنك مراجعة الأسئلة والإجابات النموذجية أدناه لتعزيز المهارات.
               </p>
             </div>
           )}
@@ -3295,7 +3295,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 className="py-2.5 px-5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„ØªØ¬Ø±Ø¨Ø© (Ù…Ø¹Ø§ÙŠÙ†Ø©) ðŸ”„</span>
+                <span>إعادة التجربة (معاينة) 🔄</span>
               </button>
             )}
 
@@ -3306,7 +3306,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
               >
                 <Share2 className="w-4 h-4" />
-                <span>Ù…Ø´Ø§Ø±ÙƒØ© Ø§Ù„Ù†ØªÙŠØ¬Ø© ðŸ’¬</span>
+                <span>مشاركة النتيجة 💬</span>
               </button>
             )}
 
@@ -3320,7 +3320,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               }`}
             >
               <Printer className="w-4 h-4" />
-              <span>Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„Ù†ØªÙŠØ¬Ø© ðŸ–¨ï¸</span>
+              <span>طباعة النتيجة 🖨️</span>
             </button>
 
             <button
@@ -3329,7 +3329,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               className="py-2.5 px-5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              <span>{showGradedPaperModal ? 'Ø¥Ø®ÙØ§Ø¡ ÙˆØ±Ù‚Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù…ØµØ­Ø­Ø©' : 'Ø¹Ø±Ø¶ ÙˆØ·Ø¨Ø§Ø¹Ø© Ø§Ù„ÙˆØ±Ù‚Ø© Ø§Ù„Ù…ØµØ­Ø­Ø©'}</span>
+              <span>{showGradedPaperModal ? 'إخفاء ورقة الإجابة المصححة' : 'عرض وطباعة الورقة المصححة'}</span>
             </button>
 
             <button
@@ -3341,7 +3341,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   : 'bg-slate-900 text-white hover:bg-slate-800'
               }`}
             >
-              <span>Ø¥ØºÙ„Ø§Ù‚</span>
+              <span>إغلاق</span>
             </button>
           </div>
 
@@ -3386,7 +3386,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   matchedStudent?.groupName,
                   examData?.groupName,
                   examData?.courseName
-                ].filter(Boolean).join(' â€¢ ')}
+                ].filter(Boolean).join(' • ')}
                 groupName={matchedStudent?.groupName || examData?.groupName || ''}
                 extraWordBank={Array.isArray(localizedExam.wordBank) ? localizedExam.wordBank : Array.isArray(examData?.wordBank) ? examData.wordBank : undefined}
                 defaultLanguage={examLang}
@@ -3402,7 +3402,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 isPreviewMode={isPreviewMode}
                 readOnly={true}
                 strict15Marks={Boolean(examData?.strict15)}
-                defaultStyle={examData?.paperStyle || (/prep|Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø§Ø¹Ø¯Ø§Ø¯ÙŠ/i.test(`${examData?.title || ''} ${examData?.courseName || ''} ${matchedStudent?.grade || ''}`) ? 'review_violet' : 'nagah_official')}
+                defaultStyle={examData?.paperStyle || (/prep|إعدادي|اعدادي/i.test(`${examData?.title || ''} ${examData?.courseName || ''} ${matchedStudent?.grade || ''}`) ? 'review_violet' : 'nagah_official')}
                 scoreOverride={{
                   score: submissionResult.score,
                   totalMarks: submissionResult.totalMarks,
@@ -3420,8 +3420,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           {(submissionResult.updatedByTrainer || Number(submissionResult.bonusMarks) > 0) && (
             <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-400/70 text-amber-900 dark:text-amber-200 text-xs font-black flex flex-wrap items-center justify-between gap-2">
               <span>
-                âœ¨ ØªÙ… ØªØ­Ø¯ÙŠØ« Ø¯Ø±Ø¬ØªÙƒ ÙˆÙ…Ø±Ø§Ø¬Ø¹Ø© Ø¥Ø¬Ø§Ø¨Ø§ØªÙƒ Ù…Ù† Ø§Ù„Ù…Ø¯Ø±Ø¨
-                {Number(submissionResult.bonusMarks) > 0 ? ` (Ø¨Ù‡Ø§ +${submissionResult.bonusMarks} Ø¯Ø±Ø¬Ø© Ø¨ÙˆÙ†Øµ / ØªÙ‚Ø¯ÙŠØ±ÙŠØ©! ðŸŽ)` : ''}
+                ✨ تم تحديث درجتك ومراجعة إجاباتك من المدرب
+                {Number(submissionResult.bonusMarks) > 0 ? ` (بها +${submissionResult.bonusMarks} درجة بونص / تقديرية! 🎁)` : ''}
               </span>
               {submissionResult.bonusNote && (
                 <span className="text-[11px] bg-white/80 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-amber-300 dark:border-amber-600">
@@ -3435,7 +3435,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           {submissionResult.answerReview && submissionResult.answerReview.length > 0 && (
             <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
               <h4 className={`text-xs font-bold uppercase tracking-wider ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø§Øª Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ© ({submissionResult.answerReview.length} Ø³Ø¤Ø§Ù„):
+                مراجعة الإجابات النموذجية ({submissionResult.answerReview.length} سؤال):
               </h4>
 
               <div className="space-y-3 pr-1">
@@ -3472,19 +3472,19 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         <div className="flex items-center gap-2 min-w-0">
                           {isCorrect ? (
                             <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
-                              âœ“
+                              ✓
                             </span>
                           ) : isPartial ? (
                             <span className="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
-                              Â½
+                              ½
                             </span>
                           ) : (
                             <span className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
-                              âœ—
+                              ✗
                             </span>
                           )}
                           <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100">
-                            Ø§Ù„Ø³Ø¤Ø§Ù„ {rev.questionNumber || (rIdx + 1)}: {rev.questionText}
+                            السؤال {rev.questionNumber || (rIdx + 1)}: {rev.questionText}
                           </span>
                         </div>
 
@@ -3492,16 +3492,16 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                           {isCorrect ? (
                             <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 font-black text-[11px] flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>Ø¥Ø¬Ø§Ø¨Ø© ØµØ­ÙŠØ­Ø© ÙˆÙ…Ù…ØªØ§Ø²Ø© âœ“</span>
+                              <span>إجابة صحيحة وممتازة ✓</span>
                             </span>
                           ) : isPartial ? (
                             <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-black text-[11px]">
-                              Ø¯Ø±Ø¬Ø© Ù…Ø¹ØªÙ…Ø¯Ø© Ù…Ù† Ø§Ù„Ù…Ø¹Ù„Ù… âœ“
+                              درجة معتمدة من المعلم ✓
                             </span>
                           ) : (
                             <span className="px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700 font-black text-[11px] flex items-center gap-1">
                               <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                              <span>Ø¥Ø¬Ø§Ø¨Ø© ØºÙŠØ± Ø¯Ù‚ÙŠÙ‚Ø© âœ—</span>
+                              <span>إجابة غير دقيقة ✗</span>
                             </span>
                           )}
 
@@ -3512,7 +3512,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                               ? 'bg-amber-500 text-white'
                               : 'bg-rose-600 text-white'
                           }`}>
-                            {mEarned} / {mTotal} Ø¯Ø±Ø¬Ø©
+                            {mEarned} / {mTotal} درجة
                           </span>
                         </div>
                       </div>
@@ -3522,15 +3522,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border-2 border-emerald-300 dark:border-emerald-700/80 shadow-xs flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block mb-0.5">
-                              Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø§Ù„Ù…Ø³Ø¬Ù„Ø©:
+                              إجابتك المسجلة:
                             </span>
                             <p className="font-black text-xs sm:text-sm text-emerald-800 dark:text-emerald-200">
-                              {rev.studentAnswer || '(ØªÙ… Ø§Ø¹ØªÙ…Ø§Ø¯ Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø¨Ù†Ø¬Ø§Ø­)'}
+                              {rev.studentAnswer || '(تم اعتماد الإجابة بنجاح)'}
                             </p>
                           </div>
                           <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-black flex items-center gap-1 shrink-0">
-                            <span>ØµØ­ÙŠØ­Ø© 100%</span>
-                            <span>âœ“</span>
+                            <span>صحيحة 100%</span>
+                            <span>✓</span>
                           </span>
                         </div>
                       ) : (
@@ -3538,22 +3538,22 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                           {/* Wrong student answer box in red */}
                           <div className="p-3 rounded-xl bg-rose-100/70 dark:bg-rose-950/60 border-2 border-rose-300 dark:border-rose-800 space-y-1">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400">Ø¥Ø¬Ø§Ø¨ØªÙƒ Ø§Ù„ØªÙŠ ÙƒØªØ¨ØªÙ‡Ø§:</span>
-                              <span className="text-rose-600 font-black text-xs">âœ—</span>
+                              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400">إجابتك التي كتبتها:</span>
+                              <span className="text-rose-600 font-black text-xs">✗</span>
                             </div>
                             <p className="font-black text-xs text-rose-900 dark:text-rose-200">
-                              {rev.studentAnswer || '(Ù„Ù… ØªØªÙ… Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø©)'}
+                              {rev.studentAnswer || '(لم تتم الإجابة)'}
                             </p>
                           </div>
 
                           {/* Green Model Correct Answer box with Check */}
                           <div className="p-3 rounded-xl bg-emerald-100/80 dark:bg-emerald-950/60 border-2 border-emerald-500 dark:border-emerald-600 space-y-1 shadow-xs">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">Ø§Ù„Ø¥Ø¬Ø§Ø¨Ø© Ø§Ù„Ù†Ù…ÙˆØ°Ø¬ÙŠØ© Ø§Ù„ØµØ­ÙŠØ­Ø©:</span>
-                              <span className="text-emerald-600 dark:text-emerald-400 font-black text-xs">âœ“</span>
+                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">الإجابة النموذجية الصحيحة:</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-black text-xs">✓</span>
                             </div>
                             <p className="font-black text-xs text-emerald-950 dark:text-emerald-100">
-                              {rev.correctAnswer || (Array.isArray(rev.keywords) ? rev.keywords.join(' / ') : 'â€”')}
+                              {rev.correctAnswer || (Array.isArray(rev.keywords) ? rev.keywords.join(' / ') : '—')}
                             </p>
                           </div>
                         </div>
@@ -3564,19 +3564,19 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                         <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
                           {expAr && (
                             <div className="p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[11px] text-indigo-950 dark:text-indigo-200">
-                              <span className="font-black text-indigo-700 dark:text-indigo-300 ml-1">ðŸ’¡ Ø§Ù„ØªÙˆØ¶ÙŠØ­ Ø¨Ø§Ù„Ø¹Ø±Ø¨ÙŠ:</span>
+                              <span className="font-black text-indigo-700 dark:text-indigo-300 ml-1">💡 التوضيح بالعربي:</span>
                               <span>{expAr}</span>
                             </div>
                           )}
                           {expEn && (
                             <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-800 dark:text-slate-200" dir="ltr">
-                              <span className="font-black text-slate-600 dark:text-slate-400 mr-1">ðŸŒ In English:</span>
+                              <span className="font-black text-slate-600 dark:text-slate-400 mr-1">🌐 In English:</span>
                               <span>{expEn}</span>
                             </div>
                           )}
                           {!expAr && !expEn && generalExp && (
                             <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-[11px] text-slate-700 dark:text-slate-300">
-                              <span className="font-black text-indigo-600 ml-1">ðŸ’¡ Ø§Ù„Ø´Ø±Ø­ ÙˆØ§Ù„ØªÙˆØ¶ÙŠØ­:</span>
+                              <span className="font-black text-indigo-600 ml-1">💡 الشرح والتوضيح:</span>
                               <span>{generalExp}</span>
                             </div>
                           )}
@@ -3585,7 +3585,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
                       {rev.trainerNote && (
                         <div className="text-[11px] p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold">
-                          <span>âœï¸ Ù…Ù„Ø§Ø­Ø¸Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨: </span>
+                          <span>✏️ ملاحظة المدرب: </span>
                           <span>{rev.trainerNote}</span>
                         </div>
                       )}
