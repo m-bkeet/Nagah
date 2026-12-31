@@ -362,8 +362,12 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const [useRealPhoto, setUseRealPhoto] = useState<boolean>(false);
   const [nickname, setNickname] = useState<string>(() => {
     const presetName = (presetStudent?.realName || '').trim();
-    if (presetName) return presetName.split(' ').slice(0, 2).join(' ');
+    if (presetName) return presetName.split(/\s+/).slice(0, 2).join(' ');
+    const presetCode = (presetStudent?.traineeCode || '').trim().toUpperCase();
     try {
+      if (presetCode) {
+        return localStorage.getItem(`${STORAGE_NICK_KEY}_${presetCode}`) || '';
+      }
       return localStorage.getItem(STORAGE_NICK_KEY) || '';
     } catch {
       return '';
@@ -373,6 +377,18 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const [hasConfirmedJoin, setHasConfirmedJoin] = useState<boolean>(
     Boolean(presetStudent?.traineeCode || presetStudent?.realName)
   );
+
+  // Strictly re-sync player identity on shared lab PCs whenever logged-in student changes
+  useEffect(() => {
+    const presetCode = (presetStudent?.traineeCode || '').trim();
+    const presetName = (presetStudent?.realName || '').trim();
+    if (!presetCode && !presetName) return;
+    if (presetCode) setManualCode(presetCode);
+    if (presetName) {
+      setNickname(presetName.split(/\s+/).slice(0, 2).join(' '));
+    }
+    setHasConfirmedJoin(true);
+  }, [presetStudent?.traineeCode, presetStudent?.realName, presetStudent?.traineeId]);
   const [showAvatarPicker, setShowAvatarPicker] = useState<boolean>(false);
   const [showTranslation, setShowTranslation] = useState<boolean>(false);
   const [autoExplainMap, setAutoExplainMap] = useState<Record<string, { translationAr?: string; explanationAr?: string; loading?: boolean }>>({});
@@ -769,7 +785,14 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
       localStorage.setItem(STORAGE_AVATAR_KEY, nextAvatar);
       localStorage.setItem(STORAGE_HAT_KEY, nextHat);
       localStorage.setItem(STORAGE_FRAME_KEY, nextFrame);
-      if (nextNick.trim()) localStorage.setItem(STORAGE_NICK_KEY, nextNick.trim());
+      const codeUpper = (presetStudent?.traineeCode || '').trim().toUpperCase();
+      if (nextNick.trim()) {
+        if (codeUpper) {
+          localStorage.setItem(`${STORAGE_NICK_KEY}_${codeUpper}`, nextNick.trim());
+        } else {
+          localStorage.setItem(STORAGE_NICK_KEY, nextNick.trim());
+        }
+      }
     } catch {}
   };
 

@@ -512,6 +512,14 @@ async function startServer() {
   }
 
   const server = http.createServer(app);
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.on("connection", (socket) => {
+    try {
+      socket.setNoDelay(true);
+      socket.setKeepAlive(true, 15_000);
+    } catch {}
+  });
   initLabWebSocket(server);
 
   server.on("error", (err: any) => {

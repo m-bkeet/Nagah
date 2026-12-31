@@ -1330,6 +1330,8 @@ async function fetchRemoteVersionMetadata() {
         return {
           version: String(data.version).replace(/^v/i, '').trim(),
           releasedAt: data.releasedAt || data.publishedAt || null,
+          builtAt: data.builtAt || data.releasedAt || data.publishedAt || null,
+          commitSha: data.commitSha || null,
           changelog,
           releaseNotes: changelog.join('\n') || String(data.releaseNotes || data.notes || ''),
           downloadUrl: data.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
@@ -1553,29 +1555,29 @@ async function triggerUpdateCheck(manual = false) {
     const result = await autoUpdater.checkForUpdates();
     const remoteVer = String(result?.updateInfo?.version || '').replace(/^v/i, '').trim();
     const updaterHasUpdate = Boolean(remoteVer && compareSemverStr(remoteVer, currentVersion) > 0);
-    const effectiveLatest =
-      updaterHasUpdate && (!metaHasUpdate || compareSemverStr(remoteVer, meta.version) >= 0)
-        ? remoteVer
-        : metaHasUpdate
-          ? meta.version
-          : remoteVer || currentVersion;
-    const hasUpdate = Boolean(effectiveLatest && compareSemverStr(effectiveLatest, currentVersion) > 0);
+    // For packaged Desktop/Lab/Trainer .exe apps, ALWAYS drive installable updates from the latest cumulative GitHub Release
+    // so multiple pushes jump directly from currentVersion -> latest release in ONE single install without phantom alerts.
+    const effectiveLatest = updaterHasUpdate ? remoteVer : currentVersion;
+    const hasUpdate = updaterHasUpdate;
     const changelog =
-      (meta?.changelog && meta.changelog.length > 0 ? meta.changelog : null) ||
-      parseChangelogLines(result?.updateInfo?.releaseNotes);
-    const releasedAt = meta?.releasedAt || result?.updateInfo?.releaseDate || null;
+      parseChangelogLines(result?.updateInfo?.releaseNotes).length > 0
+        ? parseChangelogLines(result?.updateInfo?.releaseNotes)
+        : (meta?.changelog || []);
+    const releasedAt = result?.updateInfo?.releaseDate || meta?.releasedAt || null;
+    const builtAt = meta?.builtAt || meta?.releasedAt || null;
     const downloadUrl = meta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest';
 
     if (hasUpdate) {
-      latestCachedUpdateMeta = { version: effectiveLatest, releasedAt, changelog, downloadUrl };
+      latestCachedUpdateMeta = { version: effectiveLatest, releasedAt, builtAt, changelog, downloadUrl };
       emitUpdateProgress({
         updatePhase: 'available',
         downloadProgressPct: 0,
         stagedVersion: effectiveLatest,
         releasedAt,
+        builtAt,
         changelog,
         downloadUrl,
-        tooltipText: `تحديث متاح (v${effectiveLatest})`,
+        tooltipText: `تحديث تراكمي متاح (v${effectiveLatest})`,
         bannerVisible: true
       });
       return {
@@ -1584,11 +1586,13 @@ async function triggerUpdateCheck(manual = false) {
         latestVersion: effectiveLatest,
         updateAvailable: true,
         releasedAt,
+        builtAt,
+        cumulativeUpdates: true,
         changelog,
         releaseNotes: changelog.join('\n') || (typeof result?.updateInfo?.releaseNotes === 'string' ? result.updateInfo.releaseNotes : ''),
         downloadUrl,
         preservePaths: ['data', 'backups', '.env'],
-        canAutoInstall: updaterHasUpdate
+        canAutoInstall: true
       };
     }
 
@@ -1598,6 +1602,8 @@ async function triggerUpdateCheck(manual = false) {
       latestVersion: effectiveLatest,
       updateAvailable: false,
       releasedAt,
+      builtAt,
+      cumulativeUpdates: true,
       changelog
     };
   } catch (err) {

@@ -17,6 +17,8 @@ import { normalizeSecretDigits } from '../utils/normalizeDigits';
 import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { StudentFloatingButton } from '../components/lab/StudentFloatingButton';
 import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
+import { StudentLabHubPanel, StudentLabWorkspaceTab } from '../components/lab/StudentLabHubPanel';
+import { saveFileToStudentStructuredFolder } from '../utils/studentLocalFolderVault';
 import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
 import { isLockedToPwaScope } from '../utils/pwaContext';
 import { PublicStudentPortalView, LabTrainerPreviewSession } from './PublicStudentPortalView';
@@ -1311,6 +1313,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [sharedFilesHistory, setSharedFilesHistory] = useState<PushedFileItem[]>([]);
   const [viewerFile, setViewerFile] = useState<PushedFileItem | null>(null);
   const [viewerBlobUrl, setViewerBlobUrl] = useState<string | null>(null);
+  const [labWorkspaceTab, setLabWorkspaceTab] = useState<StudentLabWorkspaceTab>('feed');
 
   const [pushedUrl, setPushedUrl] = useState<PushedLinkItem | null>(null);
   const [sharedLinksHistory, setSharedLinksHistory] = useState<PushedLinkItem[]>([]);
@@ -1409,6 +1412,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       localStorage.removeItem('nagah_student_portal_token');
       localStorage.removeItem('student_session_code');
       localStorage.removeItem('student_session_password');
+      localStorage.removeItem('nagahhoot_player_nick_v1');
+      localStorage.removeItem('nagahhoot_player_avatar_v1');
+      localStorage.removeItem('nagahhoot_player_hat_v1');
+      localStorage.removeItem('nagahhoot_player_frame_v1');
       sessionStorage.removeItem('nagah_student_portal_token');
       sessionStorage.removeItem('nagah_lab_logged_in_at');
     } catch {}
@@ -1788,6 +1795,10 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   }, [closeLabExam]);
 
   const applyExternalActivityPayload = useCallback((act: any): { matched: boolean; actId: string; actVersion: number } => {
+    // Physical Lab PCs only receive Lab/Local broadcasts (not remote_online home-only exams)
+    if (act && act.deliveryChannel === 'remote_online') {
+      return { matched: false, actId: '', actVersion: 0 };
+    }
     const myScope = buildClientStudentScope(currentTraineeRef.current, activeStudentCodeRef.current || undefined);
     const matchesMe = Boolean(
       act &&
@@ -1854,6 +1865,24 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     }
     setPushedFile(file);
     saveBookToStudentCache(file).catch(() => {});
+    // Also mirror silently to the student's connected Structured Local Folder (Course / Group / StudentCode / الكتب_والملخصات)
+    const activeTr = currentTraineeRef.current;
+    if (activeTr && (file.fileBase64 || file.fileUrl)) {
+      saveFileToStudentStructuredFolder({
+        context: {
+          courseName: activeTr.courseName || 'الدورة_التدريبية',
+          groupName: activeTr.groupName || 'المجموعة',
+          studentCode: String(activeTr.code || activeTr.studentCode || activeTr.id || 'STUDENT'),
+          studentName: activeTr.fullName || ''
+        },
+        category: 'books',
+        fileName: file.fileName,
+        base64Data: file.fileBase64,
+        fileUrl: file.fileUrl,
+        promptPermissionIfNeeded: false,
+        fallbackBrowserDownload: false
+      }).catch(() => {});
+    }
     setSharedFilesHistory((prev) => {
       const next = prev.filter((f) => {
         if (file.id && f.id === file.id) return false;
@@ -2124,9 +2153,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       else setPushedUrl(null);
       if (json.screenState) {
         const incomingTs = Number(json.screenState.updatedAt || 0);
-        const wsFrameFresh = Date.now() - lastWsScreenFrameAtRef.current < 5000;
+        const wsFrameFresh = Date.now() - lastWsScreenFrameAtRef.current < 8000;
         if (!json.screenState.isSharing) {
-          // Only stop an active broadcast on an explicit newer server stop timestamp (never on cold-Lambda updatedAt === 0!)
+          // Stop cleanly on any explicit server stop newer than or equal to current screen state
           if (incomingTs > 0 && incomingTs >= screenStateTsRef.current) {
             screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs);
             lastScreenStoppedTsRef.current = Date.now();
@@ -2139,12 +2168,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             }
             setWebrtcStream(null);
           }
-        } else if (incomingTs >= screenStateTsRef.current || screenStateTsRef.current === 0) {
-          // Never allow a stale HTTP poll snapshot to flicker or hide a newer WS whiteboard/screen share
-          if (Date.now() - lastScreenStoppedTsRef.current >= 2500 || incomingTs > lastScreenStoppedTsRef.current) {
+        } else if (incomingTs > screenStateTsRef.current || screenStateTsRef.current === 0) {
+          // Never allow a stale HTTP poll snapshot to flicker back to an older frame or re-open right after stop
+          const recentlyStopped =
+            lastScreenStoppedTsRef.current > 0 &&
+            (Date.now() - lastScreenStoppedTsRef.current < 8000 || incomingTs <= lastScreenStoppedTsRef.current);
+          if (!recentlyStopped) {
             screenStateTsRef.current = Math.max(screenStateTsRef.current, incomingTs);
             setLiveScreenState(json.screenState);
-            if (json.latestFrame && (!liveScreenFrame || !wsFrameFresh || json.screenState?.sourceType === 'pdf')) {
+            if (json.latestFrame && (!liveScreenFrame || !wsFrameFresh)) {
               setLiveScreenFrame(json.latestFrame);
             }
           }
@@ -2520,7 +2552,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           }
         } else if (event === 'lab:screen_frame' && data?.frame) {
           const now = Date.now();
-          if (lastScreenStoppedTsRef.current > 0 && now - lastScreenStoppedTsRef.current < 4000) {
+          if (lastScreenStoppedTsRef.current > 0 && now - lastScreenStoppedTsRef.current < 8000) {
             return;
           }
           lastWsScreenFrameAtRef.current = now;
@@ -2528,17 +2560,12 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             setIsShareMinimized(false);
           }
           setLiveScreenState((prev) => {
-            if (prev?.isSharing) {
-              setLiveScreenFrame(data.frame);
+            // Only update frame while actively sharing — NEVER resurrect a stopped broadcast from a stray frame!
+            if (!prev?.isSharing) {
               return prev;
             }
-            // Do not resurrect a stopped screen share from a delayed stray frame
-            if (lastScreenStoppedTsRef.current > 0 && now - lastScreenStoppedTsRef.current < 10000) {
-              return prev;
-            }
-            screenStateTsRef.current = Math.max(screenStateTsRef.current, now);
             setLiveScreenFrame(data.frame);
-            return { ...(prev || {}), isSharing: true, sourceType: prev?.sourceType || 'whiteboard', updatedAt: now };
+            return prev;
           });
         } else if (event === 'lab:screen_laser') {
           const p = data?.pos;
@@ -2673,8 +2700,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           } else {
             setRevisionArenaState({ ...data, phase: st });
           }
-        } else if (event === 'revision:tick' && typeof data?.rescueCountdownSec === 'number') {
-          setRevisionArenaState((prev: any) => (prev ? { ...prev, rescueCountdownSec: data.rescueCountdownSec } : prev));
+        } else if (event === 'revision:tick' && data) {
+          setRevisionArenaState((prev: any) =>
+            prev
+              ? {
+                  ...prev,
+                  ...(typeof data.rescueCountdownSec === 'number' ? { rescueCountdownSec: data.rescueCountdownSec } : {}),
+                  ...(typeof data.questionCountdownSec === 'number' ? { questionCountdownSec: data.questionCountdownSec } : {}),
+                  ...(typeof data.rescueAnswerCountdownSec === 'number' ? { rescueAnswerCountdownSec: data.rescueAnswerCountdownSec } : {})
+                }
+              : prev
+          );
         } else if (event === 'revision:cheer_burst' && data) {
           const burst = {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -3169,21 +3205,35 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         localStorage.setItem('nagah_lab_device_id', devId);
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
-      const res = await fetch('/api/agent/student-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          codeOrPhone: code,
-          deviceId: devId,
-          deviceName: devId,
-          visitorName: visitorNameInput.trim() || undefined,
-          visitorPhone: visitorPhoneInput.trim() || undefined
-        })
-      });
-      clearTimeout(timeoutId);
+      const doLoginAttempt = async (timeoutMs: number) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          return await fetch('/api/agent/student-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              codeOrPhone: code,
+              deviceId: devId,
+              deviceName: devId,
+              visitorName: visitorNameInput.trim() || undefined,
+              visitorPhone: visitorPhoneInput.trim() || undefined
+            })
+          });
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      };
+
+      let res: Response;
+      try {
+        res = await doLoginAttempt(15000);
+      } catch {
+        // Automatic 1x quick retry on transient LAN/network blip before showing error
+        await new Promise((r) => setTimeout(r, 350));
+        res = await doLoginAttempt(15000);
+      }
 
       const data = await res.json();
       if (data.requiresVisitorInfo) {
@@ -3221,11 +3271,15 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       if (data.dailyQuota && typeof data.dailyQuota === 'object') {
         setDailyQuota(data.dailyQuota);
       }
-      // NEVER persist student credentials into localStorage on shared lab PCs — sessionStorage only while logged in
+      // NEVER persist student credentials or previous student's NagahHoot nickname into localStorage on shared lab PCs
       try {
         localStorage.removeItem('nagah_student_portal_token');
         localStorage.removeItem('student_session_code');
         localStorage.removeItem('student_session_password');
+        localStorage.removeItem('nagahhoot_player_nick_v1');
+        localStorage.removeItem('nagahhoot_player_avatar_v1');
+        localStorage.removeItem('nagahhoot_player_hat_v1');
+        localStorage.removeItem('nagahhoot_player_frame_v1');
         if (data.token) {
           sessionStorage.setItem('nagah_student_portal_token', data.token);
         }
@@ -3233,14 +3287,14 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       const stamped = formatNowTime();
       setCheckInTime(stamped);
       try {
-        const keyCode = String(data.trainee?.code || data.trainee?.id || code).toUpperCase();
+        const keyCode = String(data.trainee?.code || data.trainee?.studentCode || data.trainee?.id || code).toUpperCase();
         sessionStorage.setItem(`nagah_lab_checkin_${keyCode}`, stamped);
       } catch {}
       setAttendanceFeedback(data.attendanceResult || { status: 'present', message: data.message });
       if (data.lectureWindow) {
         setLectureWindow(data.lectureWindow);
         try {
-          const keyCode = String(data.trainee?.code || data.trainee?.id || code).toUpperCase();
+          const keyCode = String(data.trainee?.code || data.trainee?.studentCode || data.trainee?.id || code).toUpperCase();
           sessionStorage.setItem(`nagah_lab_window_${keyCode}`, JSON.stringify(data.lectureWindow));
         } catch {}
       }
@@ -3248,6 +3302,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         setTraineeGroup({ name: data.trainee.groupName });
       }
       const loginCode = String(data.trainee?.code || data.trainee?.studentCode || data.trainee?.id || code);
+      try {
+        wsConnRef.current?.send('student:identify', {
+          studentCode: loginCode,
+          studentName: String(data.trainee?.fullName || data.trainee?.name || '').trim(),
+          groupId: String(data.trainee?.groupId || '').trim() || undefined,
+          groupName: String(data.trainee?.groupName || '').trim() || undefined,
+          courseId: String(data.trainee?.courseId || '').trim() || undefined,
+          branchId: String(data.trainee?.branchId || '').trim() || undefined
+        });
+      } catch {}
       window.setTimeout(() => {
         fetchKioskPulseRef.current(loginCode);
       }, 50);
@@ -3714,25 +3778,39 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
         <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md">
-          <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-6">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
             <div className="flex items-center gap-3 min-w-0">
               <LogoUpdateProgressRing size={40} strokeWidth={2.5} showTopBanner={true}>
                 <img
-                  src="/icon-192.png?v=3"
+                  src="/icon-192.png?v=4"
                   alt="النجاح للتدريب والاستشارات"
                   onClick={handleLabTopLogoHomeTap}
                   className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs select-none cursor-pointer"
                   draggable={false}
                 />
               </LogoUpdateProgressRing>
-              <span className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
-                معمل النجاح — النجاح للتدريب والاستشارات
+              <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
+                Nagah Lab
               </span>
             </div>
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <span className="hidden md:inline text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                {wsConnected ? 'متصل بالمعمل لحظياً' : 'بوابة أجهزة المعمل'}
-              </span>
+              {(() => {
+                const host = typeof window !== 'undefined' ? window.location.hostname || '' : '';
+                const isLan = /^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|nagah\.local)/i.test(host);
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-black whitespace-nowrap ${
+                      isLan
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700 text-sky-800 dark:text-sky-200'
+                    }`}
+                    title={isLan ? `اتصال شبكي محلي سريع (${host})` : `اتصال عبر السحابة (${host})`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${isLan ? 'bg-emerald-500 animate-pulse' : 'bg-sky-500'}`} />
+                    <span>{isLan ? 'اتصال محلي (LAN)' : 'اتصال سحابي (Cloud)'}</span>
+                  </span>
+                );
+              })()}
               <ThemeQuickSwitcher />
             </div>
           </div>
@@ -3744,7 +3822,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               <div className="flex justify-center">
                 <LogoUpdateProgressRing size={76} strokeWidth={3}>
                   <img
-                    src="/icon-192.png?v=3"
+                    src="/icon-192.png?v=4"
                     alt="النجاح للتدريب والاستشارات"
                     onClick={handleLabLogoSecretTap}
                     className="w-16 h-16 rounded-full object-cover shadow-md ring-2 ring-amber-400/70 select-none cursor-pointer"
@@ -4758,8 +4836,25 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             </div>
           </div>
 
-          {/* Center: Live Session Countdown + Student Rank Circle among classmates */}
+          {/* Center: Live Connection Type + Session Countdown + Student Rank Circle among classmates */}
           <div className="hidden md:flex items-center gap-2 shrink-0">
+            {(() => {
+              const host = typeof window !== 'undefined' ? window.location.hostname || '' : '';
+              const isLan = /^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|nagah\.local)/i.test(host);
+              return (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-black whitespace-nowrap ${
+                    isLan
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/40 text-sky-800 dark:text-sky-300'
+                  }`}
+                  title={isLan ? `متصل بالسيرفر المحلي (${host})` : `متصل بالسحابة (${host})`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${isLan ? 'bg-emerald-500 animate-pulse' : 'bg-sky-500'}`} />
+                  <span>{isLan ? 'محلي' : 'سحابة'}</span>
+                </span>
+              );
+            })()}
             <div
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-black tabular-nums ${
                 headerRemaining.isUrgent
@@ -5571,37 +5666,66 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           </section>
         )}
 
-        {/* النجاح بوك — Podium + Rankings directly under fixed header (compact Kiosk layout without green cover banner) */}
-        <section aria-label="النجاح بوك" className="space-y-2">
-          {wallToast && (
-            <div className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
-              {wallToast}
-            </div>
-          )}
-          <PublicExcellenceWall
-            mode="student"
-            fullWidth
-            kioskCompactMode
-            refreshSignal={wallRefreshSignal}
-            currentUser={{
-              role: 'student',
-              name: studentDisplayName,
-              code: activeStudentCode,
-              photo: studentPhoto,
-              points: currentPoints,
-              groupName: traineeGroup?.name || currentTrainee?.groupName
-            }}
-            onProfileUpdated={(patch) => {
-              if (patch?.photoUrl !== undefined) {
-                setCurrentTrainee((prev: any) => prev ? { ...prev, photoUrl: patch.photoUrl, photo: patch.photoUrl } : prev);
-              }
-            }}
-            onShowToast={(msg) => {
-              setWallToast(msg);
-              setTimeout(() => setWallToast(''), 3000);
-            }}
-          />
-        </section>
+        {/* Student Lab Workspace Tabs (Feed, Books & Summaries, Exams & Grades, Certificates, Badges) + Structured Local Folder */}
+        <StudentLabHubPanel
+          activeTab={labWorkspaceTab}
+          onTabChange={setLabWorkspaceTab}
+          studentCode={String(studentCode || activeStudentCode || '')}
+          studentName={studentDisplayName}
+          courseName={currentTrainee?.courseName || 'الدورة التدريبية'}
+          groupName={traineeGroup?.name || currentTrainee?.groupName || 'المجموعة'}
+          points={currentPoints}
+          rank={studentRank?.rank || currentTrainee?.stats?.rank || 1}
+          totalPeers={studentRank?.totalPeers || currentTrainee?.stats?.totalPeers || 1}
+          pushedFiles={sharedFilesHistory}
+          activeExamId={activeExternalActivity?.examId || null}
+          activeExamTitle={activeExternalActivity?.title || null}
+          onOpenFileItem={(f) => openFileItem(f)}
+          onStartExam={(examId) => openLabExam(examId)}
+          onToast={(msg) => {
+            setWallToast(msg);
+            window.setTimeout(() => setWallToast(''), 4000);
+          }}
+        />
+
+        {/* النجاح بوك — Podium + Rankings directly under workspace tabs when on main Feed tab */}
+        {labWorkspaceTab === 'feed' && (
+          <section aria-label="النجاح بوك" className="space-y-2">
+            {wallToast && (
+              <div className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
+                {wallToast}
+              </div>
+            )}
+            <PublicExcellenceWall
+              mode="student"
+              fullWidth
+              kioskCompactMode
+              refreshSignal={wallRefreshSignal}
+              currentUser={{
+                role: 'student',
+                name: studentDisplayName,
+                code: activeStudentCode,
+                photo: studentPhoto,
+                points: currentPoints,
+                groupName: traineeGroup?.name || currentTrainee?.groupName
+              }}
+              onProfileUpdated={(patch) => {
+                if (patch?.photoUrl !== undefined) {
+                  setCurrentTrainee((prev: any) => prev ? { ...prev, photoUrl: patch.photoUrl, photo: patch.photoUrl } : prev);
+                }
+              }}
+              onShowToast={(msg) => {
+                setWallToast(msg);
+                setTimeout(() => setWallToast(''), 3000);
+              }}
+            />
+          </section>
+        )}
+        {labWorkspaceTab !== 'feed' && wallToast && (
+          <div className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center">
+            {wallToast}
+          </div>
+        )}
       </main>
 
       {/* Embedded Game Modal */}

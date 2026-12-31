@@ -95,10 +95,16 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   const [availableUpdate, setAvailableUpdate] = useState<{
     version: string;
     releasedAt?: string | null;
+    builtAt?: string | null;
+    commitSha?: string | null;
     changelog?: string[];
     releaseNotes?: string;
     downloadUrl?: string;
   } | null>(null);
+  const [buildMeta, setBuildMeta] = useState<{
+    version: string;
+    builtAt?: string | null;
+  }>({ version: '1.4.1', builtAt: null });
 
   useEffect(() => {
     const unsub = offlineSyncQueue.subscribe((summary) => setOutboxSummary(summary));
@@ -135,35 +141,47 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
 
     const timer = window.setTimeout(async () => {
       try {
+        // Always read lightweight static /version.json to display exact push date/time
+        let manifest: any = null;
+        try {
+          const resp = await fetch(`/version.json?ts=${Date.now()}`, { cache: 'no-store' });
+          if (resp.ok && !cancelled) {
+            manifest = await resp.json().catch(() => null);
+            const manifestVer = String(manifest?.version || '1.4.1').replace(/^v/i, '').trim();
+            const builtAt = manifest?.builtAt || manifest?.releasedAt || null;
+            setBuildMeta({ version: manifestVer || '1.4.1', builtAt });
+          }
+        } catch {}
+
         if (desktopBridge && typeof desktopBridge.checkForUpdatesSilent === 'function') {
           const res = await desktopBridge.checkForUpdatesSilent();
           if (!cancelled && res?.updateAvailable && res?.latestVersion) {
             setAvailableUpdate({
               version: String(res.latestVersion).replace(/^v/i, ''),
               releasedAt: res.releasedAt || null,
+              builtAt: res.builtAt || manifest?.builtAt || manifest?.releasedAt || null,
+              commitSha: manifest?.commitSha || null,
               changelog: Array.isArray(res.changelog) ? res.changelog : undefined,
               releaseNotes: res.releaseNotes,
               downloadUrl: res.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
             });
-            return;
           }
+          return;
         }
-        // Fallback lightweight check against static /version.json
-        const localVer =
-          desktopBridge && typeof desktopBridge.getAppVersion === 'function'
-            ? String((await desktopBridge.getAppVersion().catch(() => '1.4.1')) || '1.4.1').replace(/^v/i, '')
-            : '1.4.1';
-        const resp = await fetch(`/version.json?ts=${Date.now()}`, { cache: 'no-store' });
-        if (!resp.ok || cancelled) return;
-        const manifest = await resp.json().catch(() => null);
-        const latestVer = String(manifest?.version || '').replace(/^v/i, '').trim();
-        if (!cancelled && latestVer && compareVer(latestVer, localVer) > 0) {
-          setAvailableUpdate({
-            version: latestVer,
-            releasedAt: manifest?.releasedAt || null,
-            changelog: Array.isArray(manifest?.changelog) ? manifest.changelog : undefined,
-            downloadUrl: manifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
-          });
+
+        if (manifest && !cancelled) {
+          const latestVer = String(manifest?.version || '').replace(/^v/i, '').trim();
+          const builtAt = manifest?.builtAt || manifest?.releasedAt || null;
+          if (latestVer && compareVer(latestVer, '1.4.1') > 0) {
+            setAvailableUpdate({
+              version: latestVer,
+              releasedAt: manifest?.releasedAt || builtAt,
+              builtAt,
+              commitSha: manifest?.commitSha || null,
+              changelog: Array.isArray(manifest?.changelog) ? manifest.changelog : undefined,
+              downloadUrl: manifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+            });
+          }
         }
       } catch {}
     }, 4500);
@@ -1417,12 +1435,19 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                   className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
                   title="التحقق من التحديثات وتطبيق الديسكتوب"
                 >
-                  <div className="flex items-center gap-2">
-                    <RefreshCw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span>التحقق من التحديثات (تحديث المنصة)</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <RefreshCw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <div className="text-right min-w-0">
+                      <div className="truncate">التحقق من التحديثات (تحديث المنصة)</div>
+                      {buildMeta.builtAt && (
+                        <div className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                          آخر رفع: {new Date(buildMeta.builtAt).toLocaleString('ar-EG', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    v1.4.0
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 shrink-0">
+                    v{buildMeta.version}
                   </span>
                 </button>
 

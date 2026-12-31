@@ -627,7 +627,7 @@ const AppContent: React.FC = () => {
         {printData?.isOpen && <PrintModal />}
         <PwaUpdateToast />
         <LocalVaultConsentModal />
-        <RemoteUpdatePromptBanner />
+        {isTrainerStandalone && <RemoteUpdatePromptBanner />}
       </Suspense>
     );
   }

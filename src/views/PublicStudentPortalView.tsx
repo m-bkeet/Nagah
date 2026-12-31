@@ -613,8 +613,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           const hydrationPending = Boolean(json?.hydrationPending);
           if (!hydrationPending && json && 'externalActivity' in json) {
             const ext = json.externalActivity;
+            const allowedForRemotePortal =
+              !ext?.examId ||
+              ext?.mode === 'assignment' ||
+              ext?.deliveryChannel === 'remote_online' ||
+              ext?.deliveryChannel === 'both';
             if (
               isLoggedIn &&
+              allowedForRemotePortal &&
               isStudentBroadcastFresh(ext, labIsOpen) &&
               doesBroadcastTargetMatchStudent(ext, studentScopeMemo)
             ) {
@@ -622,7 +628,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               setActiveExternalBroadcast(ext);
             } else {
               extNullStreakRef.current += 1;
-              if (extNullStreakRef.current >= 2 || !isLoggedIn) {
+              if (extNullStreakRef.current >= 2 || !isLoggedIn || !allowedForRemotePortal) {
                 setActiveExternalBroadcast(null);
               }
             }
@@ -1338,11 +1344,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           if (data?.nagahhootState) applyNagahHootState(data.nagahhootState);
           const labIsOpen = data?.labStatus?.isOpen;
           if ('externalActivity' in (data || {})) {
+            const ext = data.externalActivity;
+            const allowedForRemotePortal =
+              !ext?.examId ||
+              ext?.mode === 'assignment' ||
+              ext?.deliveryChannel === 'remote_online' ||
+              ext?.deliveryChannel === 'both';
             const myScope = buildClientStudentScope(student);
             setActiveExternalBroadcast(
-              isStudentBroadcastFresh(data.externalActivity, labIsOpen) &&
-              doesBroadcastTargetMatchStudent(data.externalActivity, myScope)
-                ? data.externalActivity
+              allowedForRemotePortal &&
+              isStudentBroadcastFresh(ext, labIsOpen) &&
+              doesBroadcastTargetMatchStudent(ext, myScope)
+                ? ext
                 : null
             );
           }
@@ -1352,9 +1365,16 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           return;
         }
         if (event === 'lab:external_activity') {
+          const allowedForRemotePortal =
+            !data?.examId ||
+            data?.mode === 'assignment' ||
+            data?.deliveryChannel === 'remote_online' ||
+            data?.deliveryChannel === 'both';
           const myScope = buildClientStudentScope(student);
           setActiveExternalBroadcast(
-            isStudentBroadcastFresh(data) && doesBroadcastTargetMatchStudent(data, myScope)
+            allowedForRemotePortal &&
+            isStudentBroadcastFresh(data) &&
+            doesBroadcastTargetMatchStudent(data, myScope)
               ? data
               : null
           );
@@ -3047,14 +3067,18 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px] flex items-center gap-1 shadow-sm">
                             <span className="w-2 h-2 rounded-full bg-slate-950 animate-ping" />
-                            اختبار معمل مباشر الآن
+                            {(activeExternalBroadcast as any).deliveryChannel === 'remote_online'
+                              ? '🔔 إشعار اختبار مباشر عن بُعد الآن'
+                              : activeExternalBroadcast.mode === 'assignment'
+                              ? '📌 اختبار منزلي متاح للحل'
+                              : 'اختبار مباشر الآن'}
                           </span>
                           <span className="text-[11px] bg-white/15 text-emerald-100 px-2 py-0.5 rounded-md font-bold">
                             نماذج عشوائية مؤمّنة ضد الغش
                           </span>
                         </div>
                         <h3 className="text-base sm:text-lg font-black text-white mt-1">
-                          {activeExternalBroadcast.title || 'اختبار تفاعلي مرسل من المعلم على المعمل'}
+                          {activeExternalBroadcast.title || 'اختبار تفاعلي مرسل من المدرب عن بُعد'}
                         </h3>
                       </div>
                     </div>

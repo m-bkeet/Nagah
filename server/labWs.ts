@@ -155,6 +155,9 @@ export interface FinalRevisionRoomState {
   rescuePoints: number;
   rescueCountdownSec: number;
   rescueEndsAt: number;
+  rescueAnswerDurationSec?: number;
+  rescueAnswerCountdownSec?: number;
+  rescueAnswerEndsAt?: number;
   autoFlow?: boolean;
   questionDurationSec?: number;
   questionCountdownSec?: number;
@@ -186,6 +189,9 @@ let revisionRoom: FinalRevisionRoomState = {
   rescuePoints: 5,
   rescueCountdownSec: 0,
   rescueEndsAt: 0,
+  rescueAnswerDurationSec: 0,
+  rescueAnswerCountdownSec: 0,
+  rescueAnswerEndsAt: 0,
   autoFlow: false,
   questionDurationSec: 0,
   questionCountdownSec: 0,
@@ -339,7 +345,7 @@ function normalizeQuestionPayload(raw: any): FinalRevisionQuestionPayload | null
 }
 
 function sanitizeRevisionStateForRole(role: 'trainer' | 'student') {
-  // Deterministically transition question_spotlight timeout -> rescue_countdown on serverless polls
+  // Deterministically transition question_spotlight timeout -> immediate rescue_open on serverless polls
   if (
     revisionRoom.isActive &&
     (revisionRoom.stage === 'question_spotlight' || revisionRoom.stage === 'spotlight_question') &&
@@ -347,15 +353,20 @@ function sanitizeRevisionStateForRole(role: 'trainer' | 'student') {
     revisionRoom.questionEndsAt > 0
   ) {
     const remQ = Math.ceil((revisionRoom.questionEndsAt - Date.now()) / 1000);
-    if (remQ <= 0 && revisionRoom.autoFlow && revisionRoom.question) {
+    if (remQ <= 0 && revisionRoom.question) {
       clearRevisionCountdownTimer();
       revisionRoom.questionCountdownSec = 0;
       revisionRoom.questionEndsAt = 0;
-      revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
-      revisionRoom.stage = 'rescue_countdown';
-      const thinkSec = Math.max(3, Math.min(15, Number(revisionRoom.question.thinkingSeconds || 4)));
-      revisionRoom.rescueCountdownSec = thinkSec;
-      revisionRoom.rescueEndsAt = Date.now() + thinkSec * 1000;
+      revisionRoom.rescuePoints = getHalfRescuePoints(revisionRoom.spotlightPoints);
+      const rescueSec = Math.max(10, Math.min(25, Math.round((Number(revisionRoom.questionDurationSec || 20)) * 0.7)));
+      revisionRoom.stage = 'rescue_open';
+      revisionRoom.rescueCountdownSec = 0;
+      revisionRoom.rescueEndsAt = 0;
+      revisionRoom.rescueAnswerDurationSec = rescueSec;
+      revisionRoom.rescueAnswerCountdownSec = rescueSec;
+      revisionRoom.rescueAnswerEndsAt = Date.now() + rescueSec * 1000;
+      revisionRoom.rescueAnswers = {};
+      revisionRoom.helpersAwarded = false;
     } else {
       revisionRoom.questionCountdownSec = Math.max(0, remQ);
     }
@@ -369,10 +380,33 @@ function sanitizeRevisionStateForRole(role: 'trainer' | 'student') {
     Date.now() >= revisionRoom.rescueEndsAt
   ) {
     clearRevisionCountdownTimer();
+    const rescueSec = Math.max(10, Math.min(25, Math.round((Number(revisionRoom.questionDurationSec || 20)) * 0.7)));
     revisionRoom.stage = 'rescue_open';
     revisionRoom.rescueCountdownSec = 0;
+    revisionRoom.rescueEndsAt = 0;
+    revisionRoom.rescueAnswerDurationSec = rescueSec;
+    revisionRoom.rescueAnswerCountdownSec = rescueSec;
+    revisionRoom.rescueAnswerEndsAt = Date.now() + rescueSec * 1000;
   } else if (revisionRoom.stage === 'rescue_countdown' && revisionRoom.rescueEndsAt > 0) {
     revisionRoom.rescueCountdownSec = Math.max(0, Math.ceil((revisionRoom.rescueEndsAt - Date.now()) / 1000));
+  }
+
+  // Deterministically transition rescue_open timeout -> round_summary on serverless polls
+  if (
+    revisionRoom.isActive &&
+    revisionRoom.stage === 'rescue_open' &&
+    revisionRoom.rescueAnswerEndsAt &&
+    revisionRoom.rescueAnswerEndsAt > 0
+  ) {
+    const remR = Math.ceil((revisionRoom.rescueAnswerEndsAt - Date.now()) / 1000);
+    if (remR <= 0) {
+      clearRevisionCountdownTimer();
+      revisionRoom.stage = 'round_summary';
+      revisionRoom.rescueAnswerCountdownSec = 0;
+      revisionRoom.rescueAnswerEndsAt = 0;
+    } else {
+      revisionRoom.rescueAnswerCountdownSec = Math.max(0, remR);
+    }
   }
 
   const phase = normalizeRevisionPhase(revisionRoom.stage);
@@ -485,9 +519,12 @@ export function setRevisionStateFromCloud(remote: any, fallbackUpdatedAt = 0) {
     spotlightStudent: normalizedSpot,
     question: remote.question ? normalizeQuestionPayload(remote.question) : null,
     spotlightPoints: Number(remote.spotlightPoints || 10),
-    rescuePoints: Number(remote.rescuePoints || 5),
+    rescuePoints: Number(remote.rescuePoints || getHalfRescuePoints(remote.spotlightPoints)),
     rescueCountdownSec: Number(remote.rescueCountdownSec || 0),
     rescueEndsAt: Number(remote.rescueEndsAt || 0),
+    rescueAnswerDurationSec: Number(remote.rescueAnswerDurationSec || 0),
+    rescueAnswerCountdownSec: Number(remote.rescueAnswerCountdownSec || 0),
+    rescueAnswerEndsAt: Number(remote.rescueAnswerEndsAt || 0),
     autoFlow: Boolean(remote.autoFlow),
     questionDurationSec: Number(remote.questionDurationSec || 0),
     questionCountdownSec: Number(remote.questionCountdownSec || 0),
@@ -517,11 +554,10 @@ function broadcastRevisionState(preserveTs?: number) {
   });
 }
 
-function getRescuePointsForQuestionType(qType?: string): number {
-  const t = String(qType || '').trim().toLowerCase();
-  if (t === 'true_false' || t === 'tf') return 1;
-  if (t === 'complete' || t === 'fill_blanks' || t === 'fill_blank' || t === 'short_answer') return 7;
-  return 5;
+// Peer rescue ALWAYS awards strictly HALF of the question's spotlight points (e.g. 10 -> 5, 20 -> 10)
+function getHalfRescuePoints(spotlightPoints?: number): number {
+  const base = Math.max(2, Math.min(100, Number(spotlightPoints) || 10));
+  return Math.max(1, Math.round(base / 2));
 }
 
 function startRevisionQuestionCountdown(seconds: number) {
@@ -540,9 +576,9 @@ function startRevisionQuestionCountdown(seconds: number) {
     if (rem <= 0) {
       clearRevisionCountdownTimer();
       revisionRoom.questionEndsAt = 0;
-      if (revisionRoom.autoFlow && revisionRoom.question) {
-        revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
-        startRevisionRescueCountdown(revisionRoom.question.thinkingSeconds || 4);
+      if (revisionRoom.question) {
+        // Spotlight timed out (0 points) -> transfer immediately to classmates for half points!
+        openRevisionRescueImmediately();
       } else {
         broadcastRevisionState();
       }
@@ -552,27 +588,36 @@ function startRevisionQuestionCountdown(seconds: number) {
   }, 1000);
 }
 
-function startRevisionRescueCountdown(seconds: number) {
+function openRevisionRescueImmediately(customDurationSec?: number) {
   clearRevisionCountdownTimer();
-  const clamped = Math.max(3, Math.min(15, Math.round(seconds || 3)));
-  revisionRoom.stage = 'rescue_countdown';
-  revisionRoom.rescueCountdownSec = clamped;
-  revisionRoom.rescueEndsAt = Date.now() + clamped * 1000;
+  const baseQ = Number(revisionRoom.questionDurationSec || 20);
+  const rescueSec = Math.max(10, Math.min(25, Math.round(customDurationSec || baseQ * 0.7)));
+  revisionRoom.rescuePoints = getHalfRescuePoints(revisionRoom.spotlightPoints);
+  revisionRoom.stage = 'rescue_open';
+  revisionRoom.rescueCountdownSec = 0;
+  revisionRoom.rescueEndsAt = 0;
+  revisionRoom.rescueAnswerDurationSec = rescueSec;
+  revisionRoom.rescueAnswerCountdownSec = rescueSec;
+  revisionRoom.rescueAnswerEndsAt = Date.now() + rescueSec * 1000;
   revisionRoom.rescueAnswers = {};
   revisionRoom.helpersAwarded = false;
   broadcastRevisionState();
+
   revisionCountdownTimer = setInterval(() => {
-    const rem = Math.max(0, Math.ceil((revisionRoom.rescueEndsAt - Date.now()) / 1000));
-    revisionRoom.rescueCountdownSec = rem;
+    if (!revisionRoom.isActive || revisionRoom.stage !== 'rescue_open') {
+      clearRevisionCountdownTimer();
+      return;
+    }
+    const rem = Math.max(0, Math.ceil(((revisionRoom.rescueAnswerEndsAt || 0) - Date.now()) / 1000));
+    revisionRoom.rescueAnswerCountdownSec = rem;
     if (rem <= 0) {
       clearRevisionCountdownTimer();
-      if (revisionRoom.isActive && revisionRoom.stage === 'rescue_countdown') {
-        revisionRoom.stage = 'rescue_open';
-        revisionRoom.rescueCountdownSec = 0;
-        broadcastRevisionState();
-      }
+      revisionRoom.stage = 'round_summary';
+      revisionRoom.rescueAnswerCountdownSec = 0;
+      revisionRoom.rescueAnswerEndsAt = 0;
+      broadcastRevisionState();
     } else {
-      broadcastLabEvent('revision:tick', { rescueCountdownSec: rem, stage: revisionRoom.stage });
+      broadcastLabEvent('revision:tick', { rescueAnswerCountdownSec: rem, stage: revisionRoom.stage });
     }
   }, 1000);
 }
@@ -720,6 +765,13 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
     }
     revisionRoom.question = normalizedQ;
     revisionRoom.stage = 'question_spotlight';
+    revisionRoom.spotlightPoints = Math.max(2, Math.min(100, Number(data.spotlightPoints) || revisionRoom.spotlightPoints || 10));
+    revisionRoom.rescuePoints = getHalfRescuePoints(revisionRoom.spotlightPoints);
+    revisionRoom.rescueCountdownSec = 0;
+    revisionRoom.rescueEndsAt = 0;
+    revisionRoom.rescueAnswerDurationSec = 0;
+    revisionRoom.rescueAnswerCountdownSec = 0;
+    revisionRoom.rescueAnswerEndsAt = 0;
     revisionRoom.spotlightAnswer = null;
     revisionRoom.rescueAnswers = {};
     revisionRoom.cheers = [];
@@ -795,15 +847,7 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
 
   if (event === 'revision:force_rescue') {
     if (revisionRoom.isActive && revisionRoom.question) {
-      if (revisionRoom.stage === 'rescue_countdown' || Boolean(data.immediate)) {
-        clearRevisionCountdownTimer();
-        revisionRoom.stage = 'rescue_open';
-        revisionRoom.rescueCountdownSec = 0;
-        revisionRoom.updatedAt = Date.now();
-        broadcastRevisionState();
-      } else {
-        startRevisionRescueCountdown(Number(data.thinkingSeconds) || revisionRoom.question.thinkingSeconds || 5);
-      }
+      openRevisionRescueImmediately(Number(data.rescueDurationSec) || undefined);
     }
     return sanitizeRevisionStateForRole('trainer');
   }
@@ -828,6 +872,12 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
       revisionRoom.spotlightAnswer = null;
       revisionRoom.rescueAnswers = {};
       revisionRoom.cheers = [];
+      revisionRoom.questionCountdownSec = 0;
+      revisionRoom.questionEndsAt = 0;
+      revisionRoom.rescueCountdownSec = 0;
+      revisionRoom.rescueEndsAt = 0;
+      revisionRoom.rescueAnswerCountdownSec = 0;
+      revisionRoom.rescueAnswerEndsAt = 0;
       revisionRoom.helpersAwarded = Boolean(data.helpersAwarded ?? revisionRoom.helpersAwarded);
       broadcastRevisionState();
     }
@@ -991,24 +1041,21 @@ export function applyRevisionStudentAction(
       revisionRoom.stage = 'spotlight_correct';
       broadcastRevisionState();
     } else {
-      // Wrong answer: show sad face + 3-second "ÙÙƒÙ‘Ø±!" countdown, then auto-unlock choices for classmates with type-based rescue points (1/5/7)
-      revisionRoom.rescuePoints = getRescuePointsForQuestionType(revisionRoom.question.type);
-      startRevisionRescueCountdown(revisionRoom.question.thinkingSeconds || 4);
+      // Wrong answer: chosen student earns ZERO points (never +5!) -> IMMEDIATELY open question for classmates at exact HALF points!
+      openRevisionRescueImmediately();
     }
     return sanitizeRevisionStateForRole('student');
   }
 
   if (event === 'revision:peer_answer') {
-    // Allow peer answer if rescue_open OR rescue countdown already elapsed
+    // Allow peer answer if rescue_open OR legacy rescue_countdown already elapsed
     if (
       revisionRoom.isActive &&
       revisionRoom.stage === 'rescue_countdown' &&
       revisionRoom.rescueEndsAt > 0 &&
       Date.now() >= revisionRoom.rescueEndsAt
     ) {
-      clearRevisionCountdownTimer();
-      revisionRoom.stage = 'rescue_open';
-      revisionRoom.rescueCountdownSec = 0;
+      openRevisionRescueImmediately();
     }
     if (!revisionRoom.isActive || normalizeRevisionPhase(revisionRoom.stage) !== 'rescue_open' || !revisionRoom.question) {
       return sanitizeRevisionStateForRole('student');
@@ -1016,7 +1063,13 @@ export function applyRevisionStudentAction(
     const senderCode = String(data.studentCode || fallback?.studentCode || '').trim().toUpperCase();
     const senderName = String(data.studentName || fallback?.studentName || senderCode).trim().slice(0, 60);
     const spotlightCode = String(revisionRoom.spotlightStudent?.code || '').trim().toUpperCase();
-    if (!senderCode || (spotlightCode && senderCode === spotlightCode)) {
+    const spotlightName = String(revisionRoom.spotlightStudent?.name || '').trim().toLowerCase();
+    // STRICT GUARD: The student who answered wrong can NEVER submit a peer-rescue answer or get half-points!
+    if (
+      !senderCode ||
+      (spotlightCode && senderCode === spotlightCode) ||
+      (spotlightName && senderName.toLowerCase() === spotlightName)
+    ) {
       return sanitizeRevisionStateForRole('student');
     }
     if (revisionRoom.rescueAnswers[senderCode]) {
@@ -1042,6 +1095,16 @@ export function applyRevisionStudentAction(
       isCorrect,
       ts: Date.now()
     };
+    // If all other classmates in the wheel have answered, speed up transition to round_summary (2s remaining)
+    const eligiblePeers = Math.max(0, revisionRoom.wheelStudents.length - 1);
+    const answeredPeers = Object.keys(revisionRoom.rescueAnswers).length;
+    if (eligiblePeers > 0 && answeredPeers >= eligiblePeers && revisionRoom.rescueAnswerEndsAt) {
+      const quickEnd = Date.now() + 2000;
+      if (revisionRoom.rescueAnswerEndsAt > quickEnd) {
+        revisionRoom.rescueAnswerEndsAt = quickEnd;
+        revisionRoom.rescueAnswerCountdownSec = 2;
+      }
+    }
     broadcastRevisionState();
     return sanitizeRevisionStateForRole('student');
   }
@@ -3641,20 +3704,33 @@ export function handleNagahHootPlayerJoin(
   if (!playerKey) return null;
 
   const isBrandNew = !existing;
+  const enrichedJoin = rawCode ? studentContextProvider?.(rawCode) : null;
+  const authFullName = enrichedJoin?.studentName ? String(enrichedJoin.studentName).trim() : '';
+  const clientRealName = d.realName ? String(d.realName).trim() : '';
+  const clientNick = d.nickname ? String(d.nickname).trim() : '';
+  // Guard against shared-PC stale nicknames from a previous student:
+  // If DB has an authoritative name for this studentCode and clientRealName is missing or mismatched, force authoritative name!
+  const authShortName = authFullName ? authFullName.split(/\s+/).slice(0, 2).join(' ') : '';
+  const safeNickname = authFullName
+    ? (clientRealName && clientRealName === authFullName && clientNick
+        ? clientNick
+        : authShortName)
+    : (clientNick || clientRealName || existing?.nickname || fallbackMeta?.studentName || 'بطل النجاح');
+
   nagahHootRoom.players[playerKey] = {
     id: playerKey,
-    nickname: String(d.nickname || d.realName || existing?.nickname || fallbackMeta?.studentName || 'Ø¨Ø·Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­').trim().slice(0, 36),
-    avatar: String(d.avatar || existing?.avatar || 'ðŸš€').slice(0, 10),
+    nickname: String(safeNickname).trim().slice(0, 36),
+    avatar: String(d.avatar || existing?.avatar || '🚀').slice(0, 10),
     hat: d.hat !== undefined ? String(d.hat || '').slice(0, 10) : (existing?.hat || ''),
     useRealPhoto: d.useRealPhoto !== undefined ? Boolean(d.useRealPhoto) : Boolean(existing?.useRealPhoto),
-    realName: d.realName ? String(d.realName).slice(0, 60) : existing?.realName,
+    realName: (authFullName || clientRealName || existing?.realName || '').slice(0, 60) || undefined,
     realPhotoUrl: d.realPhotoUrl && /^(https?:\/\/|\/|data:image\/)/i.test(String(d.realPhotoUrl))
       ? String(d.realPhotoUrl)
       : existing?.realPhotoUrl,
-    traineeId: rawTraineeId || existing?.traineeId,
-    traineeCode: rawCode || existing?.traineeCode,
-    groupId: d.groupId ? String(d.groupId) : existing?.groupId,
-    groupName: d.groupName ? String(d.groupName) : existing?.groupName,
+    traineeId: enrichedJoin?.traineeId || rawTraineeId || existing?.traineeId,
+    traineeCode: enrichedJoin?.studentCode || rawCode || existing?.traineeCode,
+    groupId: enrichedJoin?.groupId || (d.groupId ? String(d.groupId) : existing?.groupId),
+    groupName: enrichedJoin?.groupName || (d.groupName ? String(d.groupName) : existing?.groupName),
     score: existing ? existing.score : 0,
     streak: existing ? existing.streak : 0,
     maxStreak: existing ? (existing.maxStreak || 0) : 0,
@@ -5263,9 +5339,20 @@ export function initLabWebSocket(server: HttpServer) {
       }
 
       if (msg.event === 'student:identify') {
+        const prevCode = String(meta.studentCode || '').trim().toUpperCase();
         const nextCode = String(msg.data?.studentCode || '').trim().toUpperCase();
         const nextName = String(msg.data?.studentName || '').trim();
         const nextBranch = String(msg.data?.branchId || '').trim();
+        // When a different student sits at the same shared Lab PC, wipe stale metadata immediately
+        if (nextCode && prevCode && prevCode !== nextCode) {
+          meta.traineeId = undefined;
+          meta.studentName = undefined;
+          meta.groupId = undefined;
+          meta.groupName = undefined;
+          meta.courseId = undefined;
+          meta.gradeKey = undefined;
+        }
+        let authStudentName = '';
         if (nextCode) {
           meta.studentCode = nextCode;
           evictDuplicateStudentSockets(nextCode, meta);
@@ -5277,13 +5364,21 @@ export function initLabWebSocket(server: HttpServer) {
             meta.groupName = enriched.groupName;
             meta.courseId = enriched.courseId;
             meta.gradeKey = enriched.gradeKey;
+            if (enriched.studentName) {
+              authStudentName = String(enriched.studentName).trim();
+            }
           }
         }
-        if (msg.data?.groupId) meta.groupId = String(msg.data.groupId).trim();
-        if (msg.data?.groupName) meta.groupName = String(msg.data.groupName).trim();
-        if (msg.data?.courseId) meta.courseId = String(msg.data.courseId).trim();
-        if (msg.data?.gradeKey) meta.gradeKey = normalizeBroadcastGradeKey(String(msg.data.gradeKey)) || String(msg.data.gradeKey);
-        if (nextName) meta.studentName = nextName;
+        if (msg.data?.groupId && !meta.groupId) meta.groupId = String(msg.data.groupId).trim();
+        if (msg.data?.groupName && !meta.groupName) meta.groupName = String(msg.data.groupName).trim();
+        if (msg.data?.courseId && !meta.courseId) meta.courseId = String(msg.data.courseId).trim();
+        if (msg.data?.gradeKey && !meta.gradeKey) meta.gradeKey = normalizeBroadcastGradeKey(String(msg.data.gradeKey)) || String(msg.data.gradeKey);
+        // Authoritative DB studentName ALWAYS wins over any stale client-cached name on shared Lab PCs
+        if (authStudentName) {
+          meta.studentName = authStudentName;
+        } else if (nextName) {
+          meta.studentName = nextName;
+        }
         if (nextBranch && nextBranch !== 'all') meta.branchId = nextBranch;
         if (meta.role === 'student' && meta.studentCode) {
           try {

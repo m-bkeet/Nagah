@@ -502,6 +502,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const inlineAutosaveTimerRef = useRef<any>(null);
   const [practiceModeBroadcast, setPracticeModeBroadcast] = useState<boolean>(false);
   const [showLiveAnswersMatrix, setShowLiveAnswersMatrix] = useState<boolean>(true);
+  const [examBroadcastChannel, setExamBroadcastChannel] = useState<'lab_local' | 'remote_online'>('lab_local');
+  const [examMonitorChannel, setExamMonitorChannel] = useState<'lab_local' | 'remote_online'>('lab_local');
   const [liveMonitorLastSync, setLiveMonitorLastSync] = useState<string>('');
   const [isRefreshingLiveMonitor, setIsRefreshingLiveMonitor] = useState<boolean>(false);
   const [isAdjustingExamTime, setIsAdjustingExamTime] = useState<boolean>(false);
@@ -3194,10 +3196,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     });
 
-    // 3. Students actively solving / opening this exam right now (from live LAN progress map)
-    Object.values(liveExamProgressMap).forEach((p) => {
+    // 3. Students actively solving / opening this exam right now — strictly separated between Physical Lab vs Remote Online!
+    Object.values(liveExamProgressMap).forEach((p: any) => {
       if (!p || !p.studentCode) return;
       if (p.examId && String(p.examId) !== String(selectedExamObj.id)) return;
+      const isPhysicalLabEntry = p.inLab === true;
+      if (examMonitorChannel === 'lab_local' && !isPhysicalLabEntry) return;
+      if (examMonitorChannel === 'remote_online' && isPhysicalLabEntry) return;
       const codeUpper = String(p.studentCode).trim().toUpperCase();
       const matched = trainees.find(
         (t) =>
@@ -3206,7 +3211,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       );
       if (matched) {
         const gName = groups.find((g) => g.id === (matched.groupId || (matched as any).currentGroupId))?.name;
-        pushExtra({ ...matched, __guestGroupName: gName });
+        pushExtra({ ...matched, __guestGroupName: isPhysicalLabEntry ? gName : `${gName ? `${gName} · ` : ''}عن بُعد (أونلاين)` });
       } else {
         pushExtra({
           id: p.studentId || `lan-${codeUpper}`,
@@ -3217,35 +3222,37 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           branchId: selectedExamObj.branchId || activeBranchId,
           totalPoints: 0,
           status: 'active',
-          __guestGroupName: 'متصل بالمعمل'
+          __guestGroupName: isPhysicalLabEntry ? 'متصل بالمعمل' : 'عن بُعد (أونلاين)'
         } as unknown as Trainee & { __guestGroupName?: string });
       }
     });
 
-    // 4. Students currently connected live on LAN / Lab PCs (even if they're from another group!)
-    liveConnectedStudents.forEach((c) => {
-      const codeUpper = String(c.studentCode || '').trim().toUpperCase();
-      if (!codeUpper) return;
-      const matched = trainees.find(
-        (t) => String(t.code || (t as any).studentCode || '').trim().toUpperCase() === codeUpper
-      );
-      if (matched) {
-        const gName = groups.find((g) => g.id === (matched.groupId || (matched as any).currentGroupId))?.name;
-        pushExtra({ ...matched, __guestGroupName: gName });
-      } else {
-        pushExtra({
-          id: `lan-${codeUpper}`,
-          code: codeUpper,
-          fullName: c.studentName || codeUpper,
-          name: c.studentName || codeUpper,
-          phone: '',
-          branchId: selectedExamObj.branchId || activeBranchId,
-          totalPoints: 0,
-          status: 'active',
-          __guestGroupName: 'متصل من خارج المجموعة'
-        } as unknown as Trainee & { __guestGroupName?: string });
-      }
-    });
+    // 4. Students currently connected live on LAN / Lab PCs (only included in Local Lab monitor channel!)
+    if (examMonitorChannel === 'lab_local') {
+      liveConnectedStudents.forEach((c) => {
+        const codeUpper = String(c.studentCode || '').trim().toUpperCase();
+        if (!codeUpper) return;
+        const matched = trainees.find(
+          (t) => String(t.code || (t as any).studentCode || '').trim().toUpperCase() === codeUpper
+        );
+        if (matched) {
+          const gName = groups.find((g) => g.id === (matched.groupId || (matched as any).currentGroupId))?.name;
+          pushExtra({ ...matched, __guestGroupName: gName });
+        } else {
+          pushExtra({
+            id: `lan-${codeUpper}`,
+            code: codeUpper,
+            fullName: c.studentName || codeUpper,
+            name: c.studentName || codeUpper,
+            phone: '',
+            branchId: selectedExamObj.branchId || activeBranchId,
+            totalPoints: 0,
+            status: 'active',
+            __guestGroupName: 'متصل من خارج المجموعة'
+          } as unknown as Trainee & { __guestGroupName?: string });
+        }
+      });
+    }
 
     devices.forEach((d: any) => {
       if (!d?.isOnline || !d?.currentTraineeCode) return;
@@ -3298,6 +3305,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     liveConnectedStudents,
     devices,
     examRosterScope,
+    examMonitorChannel,
     detectGradeKey
   ]);
 
@@ -3381,7 +3389,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     };
   }, [selectedExamObj, examRosterRows, inlineDraftScores]);
 
-  const handleBroadcastExamToLab = async (examToBroadcast: Exam, options?: { makeupPendingOnly?: boolean }) => {
+  const handleBroadcastExamToLab = async (
+    examToBroadcast: Exam,
+    options?: { makeupPendingOnly?: boolean; deliveryChannel?: 'lab_local' | 'remote_online' }
+  ) => {
+    const channel: 'lab_local' | 'remote_online' = options?.deliveryChannel || examBroadcastChannel;
     try {
       const targetGroupId = effectiveGroup?.id || examToBroadcast.groupId || '';
       const targetGroupObj = targetGroupId ? groups.find((g) => g.id === targetGroupId) || effectiveGroup : undefined;
@@ -3507,6 +3519,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           gradeKey: targetGradeKey || undefined,
           gradeLabel: targetGradeLabel || undefined,
           mode: isMakeup ? 'makeup' : 'live',
+          deliveryChannel: channel,
           practiceMode: usePractice,
           targetStudentIds: isMakeup ? pendingTraineeIds : undefined,
           shuffleQuestions: examToBroadcast.policy?.shuffleQuestions === true,
@@ -3520,19 +3533,22 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         lastLabStateSigRef.current = '';
         lastLiveMonitorSigRef.current = '';
         setActiveBroadcast(data.activity);
+        setExamMonitorChannel(channel);
         setPinnedExamIds((prev) => (prev.includes(examToBroadcast.id) ? prev : [examToBroadcast.id, ...prev]));
         setSelectedExamId(examToBroadcast.id);
         audioService.playFanfare();
         showToast(
-          isMakeup
-            ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للطلاب الغائبين والمتبقين في ${scopeLabel} (${pendingTraineeIds.length} طالب)!`
+          channel === 'remote_online'
+            ? `🌐 تم بث اختبار "${examToBroadcast.title}" عن بُعد عبر الإنترنت لـ ${scopeLabel} وإرسال إشعار للطلاب في المنزل!`
+            : isMakeup
+            ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للمعمل المحلي لـ ${scopeLabel} (${pendingTraineeIds.length} طالب)!`
             : usePractice
-            ? `🎓 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} بوضع التدريب التفاعلي!`
-            : `🚀 تم بث اختبار "${examToBroadcast.title}" لـ ${scopeLabel} (${examToBroadcast.policy?.shuffleQuestions === true || examToBroadcast.policy?.shuffleOptions === true ? 'مع خلط الأسئلة' : 'نموذج موحّد وثابت للجميع'})!`,
+            ? `🎓 تم بث اختبار "${examToBroadcast.title}" للمعمل المحلي لـ ${scopeLabel} بوضع التدريب التفاعلي!`
+            : `🖥️ تم بث اختبار "${examToBroadcast.title}" للمعمل المحلي فقط لـ ${scopeLabel}!`,
           'success'
         );
       } else {
-        showToast(data.error || 'تعذر بث الاختبار للمعمل', 'error');
+        showToast(data.error || 'تعذر بث الاختبار', 'error');
       }
     } catch (err: any) {
       showToast(err?.message || 'فشل الاتصال بالسيرفر أثناء بث الاختبار', 'error');
@@ -4197,12 +4213,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   return (
     <div className="space-y-4 animate-fadeIn pb-16 font-sans dir-rtl text-right w-full max-w-full overflow-x-hidden" dir="rtl">
       
-      {/* FLUID RESPONSIVE 4 | CENTER | 4 HEADER (Zero horizontal scroll on laptop/desktop) */}
+      {/* FLUID SINGLE-ROW 3-ZONE HEADER (All tabs + Final Revision on one crisp row) */}
       <div className="bg-gradient-to-b from-white via-slate-50/70 to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950/90 border border-slate-200/90 dark:border-slate-700/80 border-b-[3px] border-b-indigo-200/90 dark:border-b-indigo-900/80 px-2 py-1.5 rounded-2xl shadow-[0_4px_14px_-6px_rgba(79,70,229,0.16)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.45)] flex flex-col gap-1.5 relative z-30 w-full min-w-0">
-        {/* Desktop & Laptop Comfortable Wrapping Header */}
-        <div className="hidden md:flex flex-wrap items-center justify-between gap-1.5 xl:gap-2 w-full min-w-0 py-0.5">
-          {/* ZONE 1 (RIGHT): Group Selector + Core Navigation Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+        {/* Desktop & Laptop Single-Row Header */}
+        <div className="hidden md:flex flex-nowrap items-center justify-between gap-1.5 w-full min-w-0 py-0.5 overflow-x-auto scrollbar-none">
+          {/* ZONE 1 (RIGHT): Group Selector + Core Navigation Tabs (including Final Revision on same row) */}
+          <div className="flex flex-nowrap items-center gap-1 min-w-0 shrink-0">
             <select
               value={selectedGroupId}
               onChange={(e) => {
@@ -4227,7 +4243,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                 // Keep connected lab students logged in when switching groups — only explicit "تفريغ المعمل / إنهاء" disconnects them.
               }}
-              className="w-[118px] xl:w-[136px] h-7 bg-white dark:bg-slate-950 border border-indigo-200/90 dark:border-slate-700 text-slate-900 dark:text-white text-[10.5px] font-bold rounded-lg px-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 truncate cursor-pointer min-w-0 shrink-0"
+              className="w-[108px] xl:w-[128px] h-7 bg-white dark:bg-slate-950 border border-indigo-200/90 dark:border-slate-700 text-slate-900 dark:text-white text-[10.5px] font-bold rounded-lg px-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 truncate cursor-pointer min-w-0 shrink-0"
               title={
                 scheduleMatch.group
                   ? `المجموعة النشطة: ${scheduleMatch.group.name}${scheduleMatch.matchedTimeRange ? ` (${scheduleMatch.matchedTimeRange})` : ''}`
@@ -4262,7 +4278,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setActiveTab('roster')}
               title={`سجل الحضور (${presentCount} حاضر)`}
-              className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+              className={`h-7 px-1.5 xl:px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'roster'
                   ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
                   : 'bg-white dark:bg-slate-900 text-indigo-900 dark:text-indigo-200 border-indigo-200/80 dark:border-indigo-900/60 hover:bg-indigo-50 dark:hover:bg-indigo-950/60'
@@ -4277,7 +4293,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setActiveTab('studio')}
               title="البث والشاشة المباشرة"
-              className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+              className={`h-7 px-1.5 xl:px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'studio'
                   ? 'bg-orange-600 text-white border-orange-700 shadow-xs'
                   : 'bg-white dark:bg-slate-900 text-orange-900 dark:text-orange-200 border-orange-200/80 dark:border-orange-900/60 hover:bg-orange-50 dark:hover:bg-orange-950/60'
@@ -4291,7 +4307,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setActiveTab('activities')}
               title="الأنشطة والتطبيقات"
-              className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+              className={`h-7 px-1.5 xl:px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'activities'
                   ? 'bg-sky-600 text-white border-sky-700 shadow-xs'
                   : 'bg-white dark:bg-slate-900 text-sky-900 dark:text-sky-200 border-sky-200/80 dark:border-sky-900/60 hover:bg-sky-50 dark:hover:bg-sky-950/60'
@@ -4303,19 +4319,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
             <button
               type="button"
-              onClick={() => handleOpenNagahHoot(null)}
-              title="تحدي نجاح هوت التفاعلي المباشر"
-              className="h-7 px-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white border border-violet-700 active:scale-95 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap shrink-0 shadow-xs"
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
-              <span>نجاح هوت</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveTab('recap')}
               title="ملخصات الحصص"
-              className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+              className={`h-7 px-1.5 xl:px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'recap'
                   ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
                   : 'bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 border-amber-200/80 dark:border-amber-900/60 hover:bg-amber-50 dark:hover:bg-amber-950/60'
@@ -4329,7 +4335,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setActiveTab('exams')}
               title="الاختبارات والتقييمات"
-              className={`h-7 px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+              className={`h-7 px-1.5 xl:px-2 rounded-lg font-bold text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'exams'
                   ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
                   : 'bg-white dark:bg-slate-900 text-rose-900 dark:text-rose-200 border-rose-200/80 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/60'
@@ -4343,7 +4349,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={() => setActiveTab('final_revision')}
               title="وضع المراجعة النهائية (شرائح + مؤقت المحاضرة + عجلة الإنقاذ التفاعلية)"
-              className={`h-7 px-2.5 rounded-lg font-black text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
+              className={`h-7 px-2 rounded-lg font-black text-[10.5px] flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
                 activeTab === 'final_revision'
                   ? 'bg-gradient-to-l from-indigo-600 to-amber-500 text-white border-indigo-700 shadow-xs'
                   : 'bg-gradient-to-l from-amber-50 to-indigo-50 dark:from-amber-950/50 dark:to-indigo-950/60 text-indigo-900 dark:text-amber-200 border-amber-300/80 dark:border-amber-700/60 hover:border-amber-500'
@@ -4355,7 +4361,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           </div>
 
           {/* ZONE 2 (CENTER): Lab Toggle + Quick Interactive Micro-Tools Capsule */}
-          <div className="flex flex-nowrap items-center justify-center gap-1 bg-slate-100/90 dark:bg-slate-800/80 px-1.5 py-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 shrink-0 mx-auto">
+          <div className="flex flex-nowrap items-center justify-center gap-1 bg-slate-100/90 dark:bg-slate-800/80 px-1.5 py-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70 shrink-0">
             {/* Centered Hero Anchor: المعمل مفتوح / افتح المعمل */}
             <button
               type="button"
@@ -4375,6 +4381,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isTrainerLabActive ? 'bg-white animate-pulse' : 'bg-rose-200'}`} />
               <span>{isTrainerLabActive ? 'المعمل مفتوح' : 'افتح المعمل'}</span>
+            </button>
+
+            {/* Quick Tool: تحدي نجاح هوت المباشر */}
+            <button
+              type="button"
+              onClick={() => handleOpenNagahHoot(null)}
+              title="تحدي نجاح هوت التفاعلي المباشر"
+              className="w-6.5 h-6.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-amber-300 border border-violet-700 active:scale-95 flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-2xs"
+            >
+              <Zap className="w-3.5 h-3.5 fill-amber-300" />
             </button>
 
             {/* Quick Tool: عجلة الحظ */}
@@ -4425,14 +4441,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               <Sparkles className="w-3.5 h-3.5" />
             </button>
 
-            {/* Quick Tool: +5 نجوم للحاضرين */}
+            {/* Quick Tool: +5 نجوم للحاضرين (ذهبي مميز) */}
             <button
               type="button"
               onClick={() => handleMassAwardPresent(5)}
               title="+5 نجوم لجميع الطلاب الحاضرين"
-              className="w-6.5 h-6.5 rounded-lg bg-white dark:bg-slate-700/90 text-emerald-600 dark:text-emerald-300 border border-slate-200 dark:border-slate-600 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-emerald-50 dark:hover:bg-slate-600 transition-all shrink-0"
+              className="w-6.5 h-6.5 rounded-lg bg-amber-50 dark:bg-amber-500/20 text-amber-500 dark:text-amber-300 border border-amber-300 dark:border-amber-500/60 active:scale-95 flex items-center justify-center cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-500/30 transition-all shrink-0 shadow-2xs"
             >
-              <Star className="w-3.5 h-3.5 fill-current" />
+              <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
             </button>
 
             {/* Quick Tool: حفل التتويج */}
@@ -4473,7 +4489,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               type="button"
               onClick={handleEndSessionAndCeremony}
               title="إنهاء الحصة ومزامنة السجل دفعة واحدة"
-              className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] border border-emerald-700 active:scale-95 cursor-pointer transition-all whitespace-nowrap shrink-0 flex items-center gap-1 shadow-xs"
+              className="h-7 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] border border-emerald-700 active:scale-95 cursor-pointer transition-all whitespace-nowrap shrink-0 flex items-center gap-1 shadow-xs"
             >
               <CheckCheck className="w-3.5 h-3.5 shrink-0" />
               <span>إنهاء ومزامنة</span>
@@ -7524,9 +7540,43 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                       </form>
                     )}
 
-                    {/* Row 2: Broadcast + Guest + Report + More + Inline LAN Time Controls on ONE crisp row */}
+                    {/* Row 2: Channel Toggle (Local Lab vs Remote Online) + Broadcast + Guest + Report + More + Inline LAN Time Controls */}
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex-nowrap overflow-x-auto no-scrollbar relative">
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {/* Dual Delivery Channel Switcher: Local Lab vs Remote Online */}
+                        <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExamBroadcastChannel('lab_local');
+                              setExamMonitorChannel('lab_local');
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-black transition-all cursor-pointer whitespace-nowrap ${
+                              examBroadcastChannel === 'lab_local'
+                                ? 'bg-indigo-600 text-white shadow-xs'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                            title="بث ومتابعة داخل أجهزة المعمل المحلي فقط"
+                          >
+                            🖥️ المعمل المحلي
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExamBroadcastChannel('remote_online');
+                              setExamMonitorChannel('remote_online');
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-black transition-all cursor-pointer whitespace-nowrap ${
+                              examBroadcastChannel === 'remote_online'
+                                ? 'bg-sky-600 text-white shadow-xs'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                            title="بث عبر الإنترنت للطلاب في المنزل مع إشعار فوري ومتابعة منفصلة"
+                          >
+                            🌐 عن بُعد
+                          </button>
+                        </div>
+
                         {activeBroadcast?.examId === selectedExamObj.id ? (
                           <>
                             <button
@@ -7550,11 +7600,15 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         ) : (
                           <button
                             type="button"
-                            onClick={() => handleBroadcastExamToLab(selectedExamObj)}
-                            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] rounded-xl flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap"
+                            onClick={() => handleBroadcastExamToLab(selectedExamObj, { deliveryChannel: examBroadcastChannel })}
+                            className={`px-3.5 py-1.5 text-white font-black text-[11px] rounded-xl flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap ${
+                              examBroadcastChannel === 'remote_online'
+                                ? 'bg-sky-600 hover:bg-sky-500'
+                                : 'bg-indigo-600 hover:bg-indigo-500'
+                            }`}
                           >
                             <Play className="w-3 h-3 fill-current" />
-                            <span>بث للمعمل</span>
+                            <span>{examBroadcastChannel === 'remote_online' ? 'بث عن بُعد + إشعار' : 'بث للمعمل'}</span>
                           </button>
                         )}
 
@@ -7754,28 +7808,60 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                         </div>
                       </div>
 
-                      {/* Live Per-Question LAN Monitoring Toggle Strip */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 rounded-2xl px-3.5 py-2.5">
-                        <div className="flex items-center gap-2 text-xs font-black text-indigo-900 dark:text-indigo-200">
-                          <Radio className="w-4 h-4 text-emerald-500 animate-pulse" />
-                          <span>مراقبة الأسئلة الحية من المعمل للمنصة (شبكة محلية — 0 كوتة)</span>
-                          {liveMonitorLastSync && (
-                            <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">• آخر نبضة: {liveMonitorLastSync}</span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowLiveAnswersMatrix((v) => !v)}
-                          className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 cursor-pointer border ${
-                            showLiveAnswersMatrix
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-xs'
-                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-                          }`}
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{showLiveAnswersMatrix ? '👁️ إظهار الصح والغلط الحية: مُفعّل' : '👁️ إظهار الإجابات الصحيحة والخاطئة الحية'}</span>
-                        </button>
-                      </div>
+                      {/* Live Per-Question Monitoring Strip with Separate Local Lab vs Remote Online Monitor Tabs */}
+                      {(() => {
+                        const allExamEntries = Object.values(liveExamProgressMap || {}).filter(
+                          (p: any) => p && (!p.examId || String(p.examId) === String(selectedExamObj.id))
+                        );
+                        const labActiveCount = allExamEntries.filter((p: any) => p.inLab === true).length;
+                        const remoteActiveCount = allExamEntries.filter((p: any) => p.inLab !== true).length;
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 rounded-2xl px-3.5 py-2.5">
+                            <div className="flex flex-wrap items-center gap-2 text-xs font-black text-indigo-900 dark:text-indigo-200">
+                              <Radio className="w-4 h-4 text-emerald-500 animate-pulse" />
+                              <div className="inline-flex items-center bg-white dark:bg-slate-900 p-0.5 rounded-xl border border-indigo-200 dark:border-indigo-800">
+                                <button
+                                  type="button"
+                                  onClick={() => setExamMonitorChannel('lab_local')}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                                    examMonitorChannel === 'lab_local'
+                                      ? 'bg-indigo-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 hover:text-indigo-700'
+                                  }`}
+                                >
+                                  🖥️ متابعة المعمل المحلي ({labActiveCount})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExamMonitorChannel('remote_online')}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                                    examMonitorChannel === 'remote_online'
+                                      ? 'bg-sky-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 hover:text-sky-700'
+                                  }`}
+                                >
+                                  🌐 متابعة عن بُعد ({remoteActiveCount})
+                                </button>
+                              </div>
+                              {liveMonitorLastSync && (
+                                <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">• آخر نبضة: {liveMonitorLastSync}</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowLiveAnswersMatrix((v) => !v)}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 cursor-pointer border ${
+                                showLiveAnswersMatrix
+                                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-xs'
+                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                              }`}
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>{showLiveAnswersMatrix ? '👁️ إظهار الصح والغلط الحية: مُفعّل' : '👁️ إظهار الإجابات الصحيحة والخاطئة الحية'}</span>
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Inline Cross-Group Guest Student Adder (0-Quota Local Search across ALL groups!) */}

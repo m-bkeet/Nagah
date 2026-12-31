@@ -1139,7 +1139,18 @@ export const api = {
       body: JSON.stringify(data)
     }),
   getPublicExam: (examId: string) => request<{ success: boolean; exam: any; questions: any[] }>(`/public/exams/${encodeURIComponent(examId)}`),
-  lookupPublicTrainee: (code: string) => request<{ found: boolean; trainee?: any }>(`/public/trainees/lookup?code=${encodeURIComponent(code)}`),
+  lookupPublicTrainee: (code: string, examId?: string) =>
+    request<{
+      found: boolean;
+      trainee?: any;
+      alreadySubmitted?: boolean;
+      existingResult?: any;
+      singleAttemptLocked?: boolean;
+    }>(
+      `/public/trainees/lookup?code=${encodeURIComponent(code)}${
+        examId ? `&examId=${encodeURIComponent(examId)}` : ''
+      }`
+    ),
   checkPublicExamQuestion: (
     examId: string,
     data: { questionId: string; studentAnswer: string; isPreview?: boolean; questionFallback?: any }

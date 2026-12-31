@@ -1761,6 +1761,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     activeTab === 'live_host' &&
     hostStage !== 'lobby';
 
+  const waitingCount = Math.max(0, joinedPlayers.length - responsesCount);
+
   return (
     <div
       ref={studioRootRef}

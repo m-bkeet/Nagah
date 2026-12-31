@@ -1,4 +1,4 @@
-﻿import { api } from './api';
+import { api } from './api';
 
 const DB_NAME = 'NagahCourseVaultDB';
 const DB_VERSION = 1;
@@ -384,7 +384,7 @@ export async function checkRemoteDeltaPromptOnce(): Promise<{
     const dismissedTs = Number(localStorage.getItem(DISMISSED_SYNC_TS_KEY) || 0) || 0;
     const res = await api.checkRemoteSync(since);
     const lastMetaUpdate = Number(res?.lastMetaUpdate || 0);
-    const hasNewer = Boolean(res?.hasChangesSince) && lastMetaUpdate > Math.max(since, dismissedTs);
+    const hasNewer = Boolean(res?.hasChangesSince) && lastMetaUpdate > Math.max(since, dismissedTs) + 15000;
     return {
       hasUpdates: hasNewer,
       lastMetaUpdate,

@@ -4087,6 +4087,15 @@ let lastLabCloudNonUrgentWriteAt = 0;
 let lastLabCloudWrittenHash = '';
 const lastLabCloudWriteByKey: Record<string, number> = {};
 
+export function isServerlessLabRuntime(): boolean {
+  return Boolean(
+    IS_SERVERLESS_STORAGE ||
+      IS_CLOUD_RUN ||
+      process.env.VERCEL ||
+      (typeof globalThis !== 'undefined' && (globalThis as any).__NAGAH_CLOUDFLARE_WORKER__)
+  );
+}
+
 export function shouldSyncLabToCloud(): boolean {
   // Quota protection (Firestore Enterprise bills per KiB): lab live state syncs to the cloud ONLY on
   // serverless (Cloud), Cloud Run, or when hybrid sync is explicitly enabled (NAGAH_HYBRID_SYNC=1).
@@ -4094,7 +4103,7 @@ export function shouldSyncLabToCloud(): boolean {
   if (process.env.NAGAH_HYBRID_SYNC === '0' || process.env.NAGAH_DISABLE_FIRESTORE_SYNC === 'true') {
     return false;
   }
-  return IS_SERVERLESS_STORAGE || IS_CLOUD_RUN || process.env.NAGAH_HYBRID_SYNC === '1';
+  return isServerlessLabRuntime() || process.env.NAGAH_HYBRID_SYNC === '1';
 }
 
 function createEmptyLabCloudState(): LabCloudState {
@@ -4472,9 +4481,38 @@ export function shouldSyncLabPresenceToCloud(): boolean {
   return shouldSyncLabToCloud();
 }
 
+let lanLabPatchChain: Promise<void> = Promise.resolve();
+let lanLabPatchPendingCount = 0;
+
 export async function patchLabCloudState(
   mutator: (state: LabCloudState) => void,
-  opts?: { forceWrite?: boolean; minWriteIntervalMs?: number; throttleKey?: string }
+  opts?: { forceWrite?: boolean; minWriteIntervalMs?: number; throttleKey?: string; blockOnLan?: boolean }
+): Promise<boolean> {
+  if (!shouldSyncLabToCloud()) return false;
+  // On long-lived Local LAN / Desktop servers, NEVER block HTTP responses (student logins, answers, exams)
+  // waiting on slow/weak internet Firestore round-trips — mirror to Cloud asynchronously in the background!
+  if (!isServerlessLabRuntime() && !opts?.blockOnLan) {
+    if (lanLabPatchPendingCount >= 8) {
+      return false;
+    }
+    lanLabPatchPendingCount += 1;
+    lanLabPatchChain = lanLabPatchChain
+      .then(async () => {
+        try {
+          await executePatchLabCloudState(mutator, opts);
+        } catch {}
+      })
+      .finally(() => {
+        lanLabPatchPendingCount = Math.max(0, lanLabPatchPendingCount - 1);
+      });
+    return true;
+  }
+  return executePatchLabCloudState(mutator, opts);
+}
+
+async function executePatchLabCloudState(
+  mutator: (state: LabCloudState) => void,
+  opts?: { forceWrite?: boolean; minWriteIntervalMs?: number; throttleKey?: string; blockOnLan?: boolean }
 ): Promise<boolean> {
   if (!shouldSyncLabToCloud()) return false;
   // Allow explicit forceWrite events AND throttled live student screen frames (screen:*),

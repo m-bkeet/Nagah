@@ -40,9 +40,12 @@ export interface ClientMasterGatewayLease {
   expiresAt: number;
 }
 
+export type ClientLabConnectionMode = 'auto' | 'local' | 'cloud';
+
 export interface ClientPortalControlState {
   portals: ClientPortalFlags;
   permissions: ClientPortalPermissionFlags;
+  labConnectionMode: ClientLabConnectionMode;
   maintenanceMessage: string;
   cloudFirewall?: ClientCloudFirewallConfig;
   masterLease?: ClientMasterGatewayLease | null;
@@ -69,6 +72,7 @@ export const DEFAULT_PORTAL_CONTROL: ClientPortalControlState = {
     allowRegistration: true,
     allowProfileEdit: true
   },
+  labConnectionMode: 'auto',
   maintenanceMessage: 'المنصة في فترة راحة وتحديث مؤقت الآن — سنعود قريباً بإذن الله.',
   cloudFirewall: {
     enabled: false,
@@ -134,6 +138,10 @@ export async function fetchPortalControlApi(includeStaffAuth = false): Promise<C
     return {
       portals: { ...DEFAULT_PORTAL_CONTROL.portals, ...data.portals },
       permissions: { ...DEFAULT_PORTAL_CONTROL.permissions, ...data.permissions },
+      labConnectionMode:
+        data.labConnectionMode === 'local' || data.labConnectionMode === 'cloud'
+          ? data.labConnectionMode
+          : 'auto',
       maintenanceMessage: data.maintenanceMessage || DEFAULT_PORTAL_CONTROL.maintenanceMessage,
       cloudFirewall: data.cloudFirewall
         ? {

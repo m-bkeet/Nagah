@@ -20,57 +20,57 @@ export interface PwaScopeConfig {
 export const PWA_SCOPE_CONFIG: Record<PwaAppScope, PwaScopeConfig> = {
   home: {
     scope: 'home',
-    manifestHref: '/manifest.json?v=4',
+    manifestHref: '/manifest.json?v=5',
     canonicalPath: '/',
     appName: 'النجاح للتدريب والاستشارات',
     shortName: 'النجاح',
-    installLabel: 'تثبيت منصة النجاح',
-    installSubtitle: 'الواجهة الرئيسية والمنصة الكاملة وجميع البوابات'
+    installLabel: 'تثبيت تطبيق النجاح',
+    installSubtitle: 'الواجهة الرئيسية والمنصة الكاملة'
   },
   lab: {
     scope: 'lab',
-    manifestHref: '/manifest-kiosk.json?v=4',
+    manifestHref: '/manifest-kiosk.json?v=5',
     canonicalPath: '/lab',
-    appName: 'معمل النجاح',
-    shortName: 'معمل النجاح',
-    installLabel: 'تثبيت معمل النجاح فقط',
-    installSubtitle: 'بوابة معمل الحاسب للطلاب فقط (بصلاحيات المعمل وحده)'
+    appName: 'Nagah Lab',
+    shortName: 'Nagah Lab',
+    installLabel: 'تثبيت Nagah Lab',
+    installSubtitle: 'بوابة معمل الحاسب للطلاب'
   },
   admin: {
     scope: 'admin',
-    manifestHref: '/manifest-admin.json?v=4',
+    manifestHref: '/manifest-admin.json?v=5',
     canonicalPath: '/admin',
-    appName: 'منصة النجاح - الإدارة',
-    shortName: 'إدارة النجاح',
-    installLabel: 'تثبيت منصة الإدارة',
-    installSubtitle: 'لوحة إدارة منصة النجاح الكاملة'
+    appName: 'Nagah-TC',
+    shortName: 'Nagah-TC',
+    installLabel: 'تثبيت Nagah-TC',
+    installSubtitle: 'لوحة إدارة منصة النجاح'
   },
   trainer: {
     scope: 'trainer',
-    manifestHref: '/manifest-trainer.json?v=4',
+    manifestHref: '/manifest-trainer.json?v=5',
     canonicalPath: '/trainer-portal',
-    appName: 'بوابة المدرب - النجاح',
-    shortName: 'مدرب النجاح',
-    installLabel: 'تثبيت بوابة المدرب',
-    installSubtitle: 'بوابة المدرب والمحاسب فقط بصلاحياتها'
+    appName: 'Nagah Trainer',
+    shortName: 'Nagah Trainer',
+    installLabel: 'تثبيت Nagah Trainer',
+    installSubtitle: 'بوابة المدرب والمحاسب'
   },
   student: {
     scope: 'student',
-    manifestHref: '/manifest-student.json?v=4',
+    manifestHref: '/manifest-student.json?v=5',
     canonicalPath: '/student-portal',
-    appName: 'بوابة الطلاب - النجاح',
-    shortName: 'طالب النجاح',
-    installLabel: 'تثبيت بوابة الطالب',
-    installSubtitle: 'بوابة الطالب فقط بصلاحيات الطالب'
+    appName: 'Nagah Student',
+    shortName: 'Nagah Student',
+    installLabel: 'تثبيت Nagah Student',
+    installSubtitle: 'بوابة الطالب'
   },
   parent: {
     scope: 'parent',
-    manifestHref: '/manifest-parent.json?v=4',
+    manifestHref: '/manifest-parent.json?v=5',
     canonicalPath: '/parent-portal',
-    appName: 'بوابة ولي الأمر - النجاح',
-    shortName: 'ولي الأمر',
-    installLabel: 'تثبيت بوابة ولي الأمر',
-    installSubtitle: 'بوابة ولي الأمر فقط لمتابعة الأبناء'
+    appName: 'Nagah Parent',
+    shortName: 'Nagah Parent',
+    installLabel: 'تثبيت Nagah Parent',
+    installSubtitle: 'بوابة ولي الأمر'
   }
 };
 
@@ -196,8 +196,11 @@ export function syncManifestLinkForScope(scope: PwaAppScope): void {
       next.href = cfg.manifestHref;
       document.head.appendChild(next);
     }
+    document.title = cfg.appName;
     const appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
     if (appTitle) appTitle.setAttribute('content', cfg.shortName);
+    const appNameMeta = document.querySelector('meta[name="application-name"]');
+    if (appNameMeta) appNameMeta.setAttribute('content', cfg.shortName);
   } catch {}
 }
 

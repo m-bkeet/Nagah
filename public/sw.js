@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v25-safe-response';
+const CACHE_NAME = 'nagah-pwa-v26-official-icons';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 // Always hand event.respondWith a real Response object (never undefined/null), preventing "TypeError: Failed to convert value to 'Response'".
@@ -42,18 +42,18 @@ function safeCachePut(requestKey, response) {
 }
 
 const PRECACHE_ASSETS = [
-  '/manifest.json?v=4',
-  '/manifest-kiosk.json?v=4',
-  '/manifest-admin.json?v=4',
-  '/manifest-trainer.json?v=4',
-  '/manifest-student.json?v=4',
-  '/manifest-parent.json?v=4',
+  '/manifest.json?v=5',
+  '/manifest-kiosk.json?v=5',
+  '/manifest-admin.json?v=5',
+  '/manifest-trainer.json?v=5',
+  '/manifest-student.json?v=5',
+  '/manifest-parent.json?v=5',
   '/logo.png',
-  '/icon-192.png?v=3',
-  '/icon-512.png?v=3',
-  '/icon-maskable-192.png?v=3',
-  '/icon-maskable-512.png?v=3',
-  '/favicon.ico?v=3'
+  '/icon-192.png?v=4',
+  '/icon-512.png?v=4',
+  '/icon-maskable-192.png?v=4',
+  '/icon-maskable-512.png?v=4',
+  '/favicon.ico?v=4'
 ];
 
 function isPreviewOrigin() {

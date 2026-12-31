@@ -615,7 +615,10 @@ export const ExamsView: React.FC = () => {
     }
   };
 
-  const handleBroadcastExamToSession = async (examToBroadcast: Exam) => {
+  const handleBroadcastExamToSession = async (
+    examToBroadcast: Exam,
+    deliveryChannel: 'lab_local' | 'remote_online' = 'lab_local'
+  ) => {
     setBroadcastingExamId(examToBroadcast.id);
     try {
       const savedGroupId = getSavedActiveGroupId();
@@ -686,6 +689,7 @@ export const ExamsView: React.FC = () => {
           courseName: targetCourseObj?.name || undefined,
           gradeLabel: targetGradeLabel || undefined,
           mode: 'live',
+          deliveryChannel,
           shuffleQuestions: examToBroadcast.policy?.shuffleQuestions === true,
           shuffleOptions: examToBroadcast.policy?.shuffleOptions === true,
           examSnapshot: {
@@ -711,7 +715,9 @@ export const ExamsView: React.FC = () => {
         setLiveBroadcastExamId(examToBroadcast.id);
         audioService.playFanfare();
         showToast(
-          `🚀 تم بث "${examToBroadcast.title}" مباشرة على شاشات طلاب ${targetGroupObj?.name || targetGradeLabel || 'المعمل'}!`,
+          deliveryChannel === 'remote_online'
+            ? `🌐 تم بث "${examToBroadcast.title}" عن بُعد عبر الإنترنت لطلاب ${targetGroupObj?.name || targetGradeLabel || 'المجموعة'} وإرسال إشعار فوري لهم!`
+            : `🖥️ تم بث "${examToBroadcast.title}" مباشرة على شاشات طلاب ${targetGroupObj?.name || targetGradeLabel || 'المعمل المحلي'}!`,
           'success'
         );
       } else {
@@ -1799,14 +1805,14 @@ export const ExamsView: React.FC = () => {
                       onClick={() =>
                         liveBroadcastExamId === exam.id
                           ? handleStopLiveExamBroadcast()
-                          : handleBroadcastExamToSession(exam)
+                          : handleBroadcastExamToSession(exam, 'lab_local')
                       }
                       className={`px-3 py-1.5 text-white text-xs font-black rounded-lg transition-all flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60 ${
                         liveBroadcastExamId === exam.id
                           ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/25'
                           : 'bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600 hover:brightness-110 shadow-indigo-600/25'
                       }`}
-                      title="بث هذا الاختبار مباشرة على شاشات طلاب الجلسة الحالية الآن"
+                      title="بث هذا الاختبار لأجهزة المعمل المحلي فقط"
                     >
                       <Radio className={`w-3.5 h-3.5 ${liveBroadcastExamId === exam.id ? 'animate-pulse' : ''}`} />
                       <span>
@@ -1814,9 +1820,22 @@ export const ExamsView: React.FC = () => {
                           ? 'جاري البث...'
                           : liveBroadcastExamId === exam.id
                           ? 'إيقاف البث المباشر'
-                          : 'بث للجلسة الآن 📡'}
+                          : 'بث للمعمل 🖥️'}
                       </span>
                     </button>
+
+                    {liveBroadcastExamId !== exam.id && (
+                      <button
+                        type="button"
+                        disabled={broadcastingExamId === exam.id}
+                        onClick={() => handleBroadcastExamToSession(exam, 'remote_online')}
+                        className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-black rounded-lg transition-all flex items-center gap-1.5 shadow-md shadow-sky-600/20 cursor-pointer disabled:opacity-60"
+                        title="بث الاختبار عن بُعد عبر الإنترنت وإرسال إشعار فوري للطلاب في المنزل"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>بث عن بُعد 🌐</span>
+                      </button>
+                    )}
 
                     <button
                       onClick={() => {

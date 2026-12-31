@@ -17,6 +17,8 @@ import {
 export interface DesktopUpdateInfo {
   version: string;
   releasedAt?: string | null;
+  builtAt?: string | null;
+  commitSha?: string | null;
   changelog?: string[];
   releaseNotes?: string;
   downloadUrl?: string;
@@ -84,6 +86,8 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
     type: 'idle' | 'up_to_date' | 'update_available' | 'downloading' | 'installed' | 'error';
     version: string;
     releasedAt?: string | null;
+    builtAt?: string | null;
+    commitSha?: string | null;
     changelog?: string[];
     releaseNotes?: string;
     downloadUrl?: string;
@@ -94,6 +98,8 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
     type: initialUpdateInfo?.version ? 'update_available' : 'idle',
     version: initialUpdateInfo?.version || APP_FALLBACK_VERSION,
     releasedAt: initialUpdateInfo?.releasedAt || null,
+    builtAt: initialUpdateInfo?.builtAt || initialUpdateInfo?.releasedAt || null,
+    commitSha: initialUpdateInfo?.commitSha || null,
     changelog: initialUpdateInfo?.changelog || parseChangelog(initialUpdateInfo?.releaseNotes),
     releaseNotes: initialUpdateInfo?.releaseNotes,
     downloadUrl: initialUpdateInfo?.downloadUrl
@@ -138,6 +144,15 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
     const detectedVersion = await resolveCurrentVersion();
     setCurrentAppVersion(detectedVersion);
     try {
+      // Always fetch lightweight /version.json for exact web/cloud push timestamp + commit short SHA
+      let webManifest: any = null;
+      try {
+        const vRes = await fetch(`/version.json?ts=${Date.now()}`, { cache: 'no-store' });
+        if (vRes.ok) {
+          webManifest = await vRes.json().catch(() => null);
+        }
+      } catch {}
+
       const desktopBridge = (window as any).nagahDesktop;
       if (desktopBridge && typeof desktopBridge.checkForUpdates === 'function') {
         const res = await desktopBridge.checkForUpdates();
@@ -145,55 +160,63 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
         setCurrentAppVersion(currentVer);
         const latestVer = String(res?.latestVersion || currentVer).replace(/^v/i, '');
         const changelog = parseChangelog(res?.changelog || res?.releaseNotes);
+        const builtAt = res?.builtAt || webManifest?.builtAt || webManifest?.releasedAt || res?.releasedAt || null;
+        const commitSha = webManifest?.commitSha || null;
         if (res?.updateAvailable && compareSemver(latestVer, currentVer) > 0) {
           setUpdateStatus({
             type: 'update_available',
             version: latestVer,
-            releasedAt: res.releasedAt || null,
+            releasedAt: res.releasedAt || builtAt,
+            builtAt,
+            commitSha,
             changelog: changelog.length > 0 ? changelog : ['تحسينات في الأداء والاستقرار وحفظ البيانات المحلية بأمان.'],
             releaseNotes: res.releaseNotes,
             downloadUrl: res.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
           });
-          onShowToast?.(`تحديث جديد متاح: v${latestVer}`, 'success');
+          onShowToast?.(`تحديث تراكمي جديد متاح: v${latestVer}`, 'success');
         } else {
           setUpdateStatus({
             type: 'up_to_date',
             version: currentVer,
-            releasedAt: res?.releasedAt || null,
-            changelog
+            releasedAt: res?.releasedAt || builtAt,
+            builtAt,
+            commitSha,
+            changelog: changelog.length > 0 ? changelog : parseChangelog(webManifest?.changelog)
           });
         }
         return;
       }
 
       // 1) Primary lightweight static manifest (/version.json)
-      try {
-        const vRes = await fetch(`/version.json?ts=${Date.now()}`, { cache: 'no-store' });
-        if (vRes.ok) {
-          const manifest = await vRes.json();
-          const latestVer = String(manifest?.version || detectedVersion).replace(/^v/i, '').trim();
-          const changelog = parseChangelog(manifest?.changelog || manifest?.notes);
-          const releaseUrl = manifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest';
-          if (latestVer && compareSemver(latestVer, detectedVersion) > 0) {
-            setUpdateStatus({
-              type: 'update_available',
-              version: latestVer,
-              releasedAt: manifest?.releasedAt || null,
-              changelog,
-              downloadUrl: releaseUrl
-            });
-            onShowToast?.(`تحديث جديد متاح: v${latestVer}`, 'success');
-          } else {
-            setUpdateStatus({
-              type: 'up_to_date',
-              version: detectedVersion,
-              releasedAt: manifest?.releasedAt || null,
-              changelog
-            });
-          }
-          return;
+      if (webManifest) {
+        const latestVer = String(webManifest?.version || detectedVersion).replace(/^v/i, '').trim();
+        const changelog = parseChangelog(webManifest?.changelog || webManifest?.notes);
+        const releaseUrl = webManifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest';
+        const builtAt = webManifest?.builtAt || webManifest?.releasedAt || null;
+        const commitSha = webManifest?.commitSha || null;
+        if (latestVer && compareSemver(latestVer, detectedVersion) > 0) {
+          setUpdateStatus({
+            type: 'update_available',
+            version: latestVer,
+            releasedAt: webManifest?.releasedAt || builtAt,
+            builtAt,
+            commitSha,
+            changelog,
+            downloadUrl: releaseUrl
+          });
+          onShowToast?.(`تحديث جديد متاح: v${latestVer}`, 'success');
+        } else {
+          setUpdateStatus({
+            type: 'up_to_date',
+            version: detectedVersion,
+            releasedAt: webManifest?.releasedAt || builtAt,
+            builtAt,
+            commitSha,
+            changelog
+          });
         }
-      } catch {}
+        return;
+      }
 
       // 2) Secondary fallback: GitHub Releases API
       const res = await fetch('https://api.github.com/repos/m-bkeet/Nagah/releases/latest', {
@@ -397,21 +420,44 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
               </p>
             </div>
           ) : updateStatus.type === 'up_to_date' ? (
-            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-700/60 flex items-start gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-              <div className="space-y-1 flex-1">
-                <h4 className="text-xs font-black text-emerald-900 dark:text-emerald-200">
-                  التطبيق محدّث لأحدث إصدار (v{updateStatus.version})
-                </h4>
-                {formattedReleaseTime && (
-                  <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 flex items-center gap-1">
-                    <Clock className="w-3 h-3 shrink-0" />
-                    <span>تاريخ الإصدار: {formattedReleaseTime}</span>
+            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-700/60 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div className="space-y-1 flex-1 min-w-0">
+                  <h4 className="text-xs font-black text-emerald-900 dark:text-emerald-200">
+                    التطبيق محدّث لأحدث إصدار (v{updateStatus.version})
+                  </h4>
+                  {(formatReleaseDateTime(updateStatus.builtAt || updateStatus.releasedAt)) && (
+                    <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 flex-wrap">
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <span>تاريخ ووقت آخر رفع للمنصة: {formatReleaseDateTime(updateStatus.builtAt || updateStatus.releasedAt)}</span>
+                      {updateStatus.commitSha && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-200/70 dark:bg-emerald-900/60 font-mono text-[10px]" dir="ltr">
+                          #{updateStatus.commitSha}
+                        </span>
+                      )}
+                    </p>
+                  )}
+                  <p className="text-[10.5px] text-emerald-800/80 dark:text-emerald-300/80 leading-relaxed">
+                    التحديثات تراكمية مباشرة: عند صدور أكثر من تحديث متتالي، يقفز التطبيق تلقائياً لأحدث إصدار في خطوة واحدة.
                   </p>
-                )}
+                </div>
               </div>
+              {changelogItems.length > 0 && (
+                <div className="rounded-lg bg-white/80 dark:bg-slate-900/60 border border-emerald-200/70 dark:border-emerald-800/50 p-2.5 space-y-1">
+                  <div className="text-[10.5px] font-black text-slate-700 dark:text-slate-200">أحدث ما تم رفعه في هذا الإصدار:</div>
+                  <ul className="space-y-0.5 pr-1 max-h-28 overflow-y-auto">
+                    {changelogItems.map((item, idx) => (
+                      <li key={idx} className="text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed flex items-start gap-1.5">
+                        <span className="text-emerald-600 dark:text-emerald-400 font-black">•</span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           ) : updateStatus.type === 'update_available' ? (
             <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 space-y-3">
@@ -423,19 +469,28 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
                   </div>
                   <div>
                     <h4 className="text-sm font-black text-amber-950 dark:text-amber-100">
-                      تحديث متاح: <span className="font-mono text-indigo-700 dark:text-amber-300">v{updateStatus.version}</span>
+                      تحديث تراكمي متاح: <span className="font-mono text-indigo-700 dark:text-amber-300">v{updateStatus.version}</span>
                     </h4>
-                    <div className="flex items-center gap-1.5 text-[11px] text-amber-800 dark:text-amber-300/90 mt-0.5">
+                    <div className="flex items-center gap-1.5 text-[11px] text-amber-800 dark:text-amber-300/90 mt-0.5 flex-wrap">
                       <Clock className="w-3 h-3 shrink-0" />
                       <span>
-                        تاريخ ووقت الإصدار: {formattedReleaseTime || 'إصدار حديث'}
+                        تاريخ ووقت آخر رفع: {formattedReleaseTime || formatReleaseDateTime(updateStatus.builtAt) || 'إصدار حديث'}
                       </span>
+                      {updateStatus.commitSha && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-amber-900/60 font-mono text-[10px]" dir="ltr">
+                          #{updateStatus.commitSha}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/70 border border-amber-300/80 dark:border-amber-700 text-[10px] font-mono font-bold text-slate-700 dark:text-amber-200">
                   v{currentAppVersion} ← v{updateStatus.version}
                 </span>
+              </div>
+
+              <div className="px-2.5 py-1.5 rounded-lg bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 text-[10.5px] font-bold text-indigo-900 dark:text-indigo-200">
+                تحديث مباشر في خطوة واحدة: يتخطى جميع الإصدارات الوسيطة ويثبّت أحدث نسخة مباشرة.
               </div>
 
               {/* Changelog List */}

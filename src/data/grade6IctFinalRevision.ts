@@ -1158,13 +1158,16 @@ export function buildInteractiveExamPayloadForModel(
       grade: model.gradeLabel,
       gradeLabel: model.gradeLabel,
       gradeKey: model.gradeKey,
+      isFinalRevision: true,
       instructions: `${model.description} — مرّر الماوس على شارة الترجمة بجانب السؤال لرؤية الترجمة العربية فوراً بدون إنترنت.`,
       policy: {
         shuffleQuestions: false,
         shuffleOptions: false,
         lockdownLabMode: false,
         instantResults: true,
-        issueCertificateOnPass: true
+        issueCertificateOnPass: true,
+        singleAttemptOnly: true,
+        allowRetake: false
       }
     },
     questions: model.questions.map((q) => ({

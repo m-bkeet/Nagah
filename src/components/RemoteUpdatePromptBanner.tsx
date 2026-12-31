@@ -8,19 +8,58 @@ import {
   markRemoteSyncSeenNow
 } from '../services/localCourseVaultService';
 
+function isStudentOrLabKioskRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '');
+  const view = (new URLSearchParams(window.location.search).get('view') || '').toLowerCase().trim();
+  if (
+    path === '/lab' ||
+    path.startsWith('/lab/') ||
+    path === '/kiosk' ||
+    path === '/student-kiosk' ||
+    path === '/student' ||
+    path === '/parent' ||
+    path === '/register' ||
+    path === '/register-trainer'
+  ) {
+    return true;
+  }
+  return [
+    'kiosk',
+    'lab',
+    'lab_kiosk',
+    'student_kiosk',
+    'student',
+    'student_portal',
+    'student-portal',
+    'parent',
+    'parent_portal',
+    'parent-portal',
+    'public_home',
+    'public-home',
+    'public',
+    'register',
+    'register-trainer',
+    'interactive-exam'
+  ].includes(view);
+}
+
 export const RemoteUpdatePromptBanner: React.FC = () => {
   const [pendingOutboxCount, setPendingOutboxCount] = useState(() => getPendingOutboxCountSync());
   const [hasRemoteUpdates, setHasRemoteUpdates] = useState(false);
   const [remoteTimestamp, setRemoteTimestamp] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);
+  const suppressedOnThisRoute = isStudentOrLabKioskRoute();
 
   useEffect(() => {
+    if (suppressedOnThisRoute) return;
+
     const refreshPending = () => setPendingOutboxCount(getPendingOutboxCountSync());
     const hideRemoteBanner = () => setHasRemoteUpdates(false);
     window.addEventListener('nagah_vault_status_changed', refreshPending);
     window.addEventListener('nagah_remote_synced', hideRemoteBanner);
 
-    // One-shot remote delta check strictly outside Center LAN (0 idle loops)
+    // Wait 8s so initial dashboard refreshAll() finishes and stamps markRemoteSyncSeenNow() first
     const timer = setTimeout(() => {
       checkRemoteDeltaPromptOnce()
         .then((res) => {
@@ -30,14 +69,18 @@ export const RemoteUpdatePromptBanner: React.FC = () => {
           }
         })
         .catch(() => {});
-    }, 1500);
+    }, 8000);
 
     return () => {
       clearTimeout(timer);
       window.removeEventListener('nagah_vault_status_changed', refreshPending);
       window.removeEventListener('nagah_remote_synced', hideRemoteBanner);
     };
-  }, []);
+  }, [suppressedOnThisRoute]);
+
+  if (suppressedOnThisRoute) {
+    return null;
+  }
 
   const handleFlushOutboxNow = async () => {
     setIsSyncing(true);
@@ -93,7 +136,7 @@ export const RemoteUpdatePromptBanner: React.FC = () => {
         <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/90 border border-indigo-200 dark:border-indigo-700 text-indigo-900 dark:text-indigo-100 shadow-lg text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <DownloadCloud className="w-4 h-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-            <span className="font-bold truncate">توجد تحديثات جديدة من السنتر</span>
+            <span className="font-bold truncate">تتوفر بيانات أحدث من السنتر</span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <button
@@ -101,7 +144,7 @@ export const RemoteUpdatePromptBanner: React.FC = () => {
               onClick={handleDownloadNow}
               className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer"
             >
-              تحميل الآن
+              تحديث البيانات
             </button>
             <button
               type="button"

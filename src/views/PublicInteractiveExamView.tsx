@@ -152,12 +152,18 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   );
   const displayQuestions = localizedExam.questions;
 
-  // Student identification state
+  const isLabEmbeddedMode = Boolean(
+    initialStudentCode ||
+    (typeof window !== 'undefined' && /^\/lab(\/|$)/i.test(window.location.pathname || ''))
+  );
+
+  // Student identification state (NEVER read previous student's cached localStorage code on shared Lab PCs)
   const [studentCodeInput, setStudentCodeInput] = useState<string>(() => {
     if (isPreviewMode) return 'DEMO-PREVIEW';
     if (initialStudentCode) return initialStudentCode;
     const urlCode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('code') : '';
     if (urlCode) return urlCode;
+    if (isLabEmbeddedMode) return '';
     return typeof localStorage !== 'undefined' ? localStorage.getItem('student_session_code') || '' : '';
   });
   const [studentNameInput, setStudentNameInput] = useState<string>(() => {
@@ -166,6 +172,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   });
   const [matchedStudent, setMatchedStudent] = useState<any>(null);
   const [isLookingUp, setIsLookingUp] = useState<boolean>(false);
+  const [alreadySubmittedLock, setAlreadySubmittedLock] = useState<{ result?: any; message: string } | null>(null);
+
+  // Keep studentCodeInput strictly synced when a different student logs in on the same shared Lab PC
+  useEffect(() => {
+    if (isPreviewMode || !initialStudentCode) return;
+    setStudentCodeInput(initialStudentCode);
+    setMatchedStudent(null);
+    setAlreadySubmittedLock(null);
+  }, [initialStudentCode, isPreviewMode]);
 
   // Testing state
   const [currentIndex, setCurrentIndex] = useState<number>(0);
@@ -299,9 +314,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       score: override?.score,
       totalMarks: override?.totalMarks,
       percentage: override?.percentage,
-      cheatWarningsCount: override?.cheatWarningsCount ?? cheatWarningsCount
+      cheatWarningsCount: override?.cheatWarningsCount ?? cheatWarningsCount,
+      inLab: isLabEmbeddedMode
     };
-  }, [isPreviewMode, examId, studentCodeInput, matchedStudent, studentNameInput, studentAnswers, phase, questions, currentIndex, cheatWarningsCount]);
+  }, [isPreviewMode, examId, studentCodeInput, matchedStudent, studentNameInput, studentAnswers, phase, questions, currentIndex, cheatWarningsCount, isLabEmbeddedMode]);
 
   const reportLiveProgress = useCallback((override?: Partial<{
     status: 'opened' | 'in_progress' | 'submitted';
@@ -735,34 +751,44 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     loadExam();
   }, [examId]);
 
-  // Lookup student by code with debounce
+  // Lookup student by code with debounce (also verifies single-attempt lock for Final Revisions)
   useEffect(() => {
     if (isPreviewMode) return;
     const code = studentCodeInput.trim();
     if (!code || code.length < 2) {
       setMatchedStudent(null);
+      setAlreadySubmittedLock(null);
       return;
     }
 
     setIsLookingUp(true);
     const timer = setTimeout(async () => {
       try {
-        const res = await api.lookupPublicTrainee(code);
+        const res = await api.lookupPublicTrainee(code, examId || undefined);
         if ((res?.found || (res as any)?.success) && res?.trainee) {
           setMatchedStudent(res.trainee);
           setStudentNameInput(res.trainee.fullName || res.trainee.name || '');
+          if (res.alreadySubmitted && res.singleAttemptLocked) {
+            setAlreadySubmittedLock({
+              result: res.existingResult || null,
+              message: 'لقد قمت بحل هذا الاختبار مسبقاً ولا يُسمح بحله أكثر من مرة إلا بموافقة المدرب.'
+            });
+          } else {
+            setAlreadySubmittedLock(null);
+          }
         } else {
           setMatchedStudent(null);
+          setAlreadySubmittedLock(null);
         }
       } catch (e) {
         setMatchedStudent(null);
       } finally {
         setIsLookingUp(false);
       }
-    }, 400);
+    }, 350);
 
     return () => clearTimeout(timer);
-  }, [studentCodeInput, isPreviewMode]);
+  }, [studentCodeInput, examId, isPreviewMode]);
 
   // Refs to prevent tearing down the live exam WebSocket on every keystroke
   const liveExamStudentRef = useRef<{ code: string; name: string; id: string; title: string }>({
@@ -1110,8 +1136,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       return;
     }
 
-    if (code && !isPreviewMode) {
-      localStorage.setItem('student_session_code', code);
+    if (alreadySubmittedLock && !isPreviewMode) {
+      showExamToast(alreadySubmittedLock.message, 'warning');
+      return;
+    }
+
+    if (code && !isPreviewMode && !isLabEmbeddedMode) {
+      try {
+        localStorage.setItem('student_session_code', code);
+      } catch {}
     }
 
     const policy = examData?.policy || { shuffleQuestions: false, shuffleOptions: false };
@@ -2039,19 +2072,46 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               </div>
             )}
 
+            {alreadySubmittedLock && !isPreviewMode && (
+              <div className={`p-3.5 rounded-2xl text-xs space-y-1.5 border ${
+                isDarkMode
+                  ? 'bg-amber-950/50 border-amber-700/70 text-amber-200'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}>
+                <p className="font-black flex items-center gap-1.5 text-amber-600 dark:text-amber-300">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>تم حل هذا الاختبار مسبقاً</span>
+                </p>
+                <p className="leading-relaxed font-semibold">{alreadySubmittedLock.message}</p>
+                {alreadySubmittedLock.result && (
+                  <p className="font-black text-emerald-700 dark:text-emerald-300">
+                    درجتك المسجلة: {alreadySubmittedLock.result.score ?? 0} / {alreadySubmittedLock.result.totalMarks ?? examData?.totalMarks ?? 0} ({alreadySubmittedLock.result.percentage ?? 0}%)
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Start Button */}
             <button
               type="button"
               onClick={handleStartExam}
-              disabled={(!studentCodeInput.trim() && !studentNameInput.trim() && !isPreviewMode) || questions.length === 0}
+              disabled={
+                Boolean(alreadySubmittedLock && !isPreviewMode) ||
+                (!studentCodeInput.trim() && !studentNameInput.trim() && !isPreviewMode) ||
+                questions.length === 0
+              }
               className={`w-full py-3.5 rounded-2xl text-white font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                (!studentCodeInput.trim() && !studentNameInput.trim() && !isPreviewMode) || questions.length === 0
+                Boolean(alreadySubmittedLock && !isPreviewMode) ||
+                (!studentCodeInput.trim() && !studentNameInput.trim() && !isPreviewMode) ||
+                questions.length === 0
                   ? 'bg-slate-400 dark:bg-slate-800 text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-60'
                   : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-blue-500/25 active:scale-[0.99]'
               }`}
             >
               <span>
-                {questions.length === 0
+                {alreadySubmittedLock && !isPreviewMode
+                  ? 'تم الحل مسبقاً (مرة واحدة فقط)'
+                  : questions.length === 0
                   ? 'لا توجد أسئلة متاحة حالياً'
                   : isPreviewMode
                   ? 'بدء المعاينة كطالب 🚀'

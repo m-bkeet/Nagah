@@ -30,9 +30,11 @@ import {
   ClientPortalFlags,
   ClientPortalPermissionFlags,
   ClientCloudFirewallConfig,
+  ClientLabConnectionMode,
   fetchPortalControlApi,
   notifyPortalControlUpdated
 } from '../hooks/usePortalControl';
+import { buildNagahLanNetworkFixBat } from '../utils/lanNetworkFixBatGenerator';
 
 interface PortalControlModalProps {
   isOpen: boolean;
@@ -100,6 +102,7 @@ export const PortalControlModal: React.FC<PortalControlModalProps> = ({
     patch: {
       portals?: Partial<ClientPortalFlags>;
       permissions?: Partial<ClientPortalPermissionFlags>;
+      labConnectionMode?: ClientLabConnectionMode;
       maintenanceMessage?: string;
       cloudFirewall?: Partial<ClientCloudFirewallConfig>;
     },
@@ -226,6 +229,106 @@ export const PortalControlModal: React.FC<PortalControlModalProps> = ({
                 <span className="text-[10px] font-black shrink-0 px-2 py-0.5 rounded-lg bg-white/80 dark:bg-slate-900/80">
                   {isLocalMaster ? 'محلي أولاً' : 'سحابي'}
                 </span>
+              </div>
+            );
+          })()}
+
+          {/* Lab Connection Mode Switcher (Auto Smart / Local LAN / Cloud) */}
+          {(() => {
+            const currentMode: ClientLabConnectionMode = state?.labConnectionMode || 'auto';
+            const modes: Array<{
+              id: ClientLabConnectionMode;
+              label: string;
+              hint: string;
+              activeCls: string;
+            }> = [
+              {
+                id: 'auto',
+                label: 'ذكي (محلي ← سحابة)',
+                hint: 'محلي فوراً لو السيرفر مفتوح، وسحابة تلقائياً لو جهاز المدرب مغلق',
+                activeCls: 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+              },
+              {
+                id: 'local',
+                label: 'محلي فقط (LAN)',
+                hint: 'اتصال شبكي داخلي فقط بدون إنترنت',
+                activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+              },
+              {
+                id: 'cloud',
+                label: 'سحابة (Cloud)',
+                hint: 'توجيه أجهزة المعمل مباشرة للسحابة',
+                activeCls: 'bg-sky-600 text-white border-sky-600 shadow-sm'
+              }
+            ];
+            const activeInfo = modes.find((m) => m.id === currentMode) || modes[0];
+            return (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-slate-800 dark:text-slate-100 text-xs flex items-center gap-1.5">
+                    <Monitor className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>وضع اتصال أجهزة المعمل</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                    {currentMode === 'local' ? 'محلي فقط' : currentMode === 'cloud' ? 'سحابة مباشرة' : 'ذكي تلقائي'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {modes.map((m) => {
+                    const isActive = currentMode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          commitPatch(
+                            { labConnectionMode: m.id },
+                            `تم تحويل وضع اتصال المعمل إلى: ${m.label}`
+                          )
+                        }
+                        className={`py-2 px-2 rounded-xl border text-[10.5px] font-black transition-all cursor-pointer disabled:opacity-60 ${
+                          isActive
+                            ? m.activeCls
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10.5px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {activeInfo.hint}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      const content = buildNagahLanNetworkFixBat(3000);
+                      const blob = new Blob([content], { type: 'application/octet-stream' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'Nagah-LAN-Network-Fix.bat';
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      URL.revokeObjectURL(url);
+                      showToast?.(
+                        'تم تنزيل أداة تهيئة الشبكة المحلية (Nagah-LAN-Network-Fix.bat) — شغّلها على جهاز المدرب وأجهزة الطلاب!',
+                        'success'
+                      );
+                    } catch {
+                      window.location.href = '/api/download/lan-network-fix-bat';
+                    }
+                  }}
+                  className="w-full py-1.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  title="يضبط الشبكة كـ Private ويفتح المنفذ 3000 ويفعّل اكتشاف أجهزة المعمل تلقائياً بعد موافقة ويندوز"
+                >
+                  <Wrench className="w-3.5 h-3.5 shrink-0" />
+                  <span>تنزيل أداة تهيئة وإصلاح الشبكة المحلية واكتشاف الأجهزة</span>
+                </button>
               </div>
             );
           })()}

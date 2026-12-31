@@ -620,7 +620,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
           setLiveArena((prev: any) => ({
             ...prev,
             ...(typeof data?.rescueCountdownSec === 'number' ? { rescueCountdownSec: data.rescueCountdownSec } : {}),
-            ...(typeof data?.questionCountdownSec === 'number' ? { questionCountdownSec: data.questionCountdownSec } : {})
+            ...(typeof data?.questionCountdownSec === 'number' ? { questionCountdownSec: data.questionCountdownSec } : {}),
+            ...(typeof data?.rescueAnswerCountdownSec === 'number' ? { rescueAnswerCountdownSec: data.rescueAnswerCountdownSec } : {})
           }));
         } else if (event === 'revision:cheer_burst' && data) {
           const gift = Number(data.giftPoints) || 0;
@@ -708,30 +709,37 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     [onAwardPointsToStudent, students, localGuests]
   );
 
-  // Automatic, idempotent point crediting on spotlight correct (+10), peer likes (+1) & hearts (+2), and peer rescue (+5)
+  // Automatic, idempotent point crediting:
+  // - Spotlight correct -> full points (+10) + peer likes (+1) & hearts (+2)
+  // - Spotlight wrong / timeout -> ZERO points for spotlight student; classmates who answer right earn exact HALF points (+5)
   useEffect(() => {
     const phase = String(liveArena?.phase || liveArena?.stage || 'idle');
     const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '').trim();
     const sp = liveArena?.spotlightStudent;
     const spCode = String(sp?.studentCode || sp?.code || '').trim().toUpperCase();
     const spName = String(sp?.studentName || sp?.name || spCode || 'البطل');
+    const spNameLower = spName.trim().toLowerCase();
     if (!qId) return;
+
+    const spotlightPts = Math.max(2, Number(liveArena?.spotlightPoints || 10));
+    const halfRescuePts = Math.max(1, Number(liveArena?.rescuePoints || Math.round(spotlightPts / 2)));
 
     if (phase === 'spotlight_correct' && spCode) {
       creditStudentOnce(
         `sp_win:${qId}:${spCode}`,
         spCode,
         spName,
-        10,
-        'إجابة صحيحة في عجلة المراجعة النهائية (+10)'
+        spotlightPts,
+        `إجابة صحيحة في عجلة المراجعة النهائية (+${spotlightPts})`
       );
     }
 
-    if (spCode && Array.isArray(liveArena?.cheers)) {
+    // Only credit peer gift points when the spotlight student actually answered correctly
+    if (phase === 'spotlight_correct' && spCode && Array.isArray(liveArena?.cheers)) {
       liveArena.cheers.forEach((c: any) => {
         const gift = Number(c?.giftPoints || 0);
         const fromCode = String(c?.fromCode || '').trim().toUpperCase();
-        if ((gift === 1 || gift === 2) && fromCode) {
+        if ((gift === 1 || gift === 2) && fromCode && fromCode !== spCode) {
           creditStudentOnce(
             `sp_gift:${qId}:${spCode}:${fromCode}`,
             spCode,
@@ -745,23 +753,21 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       });
     }
 
-    const qTypeNorm = String(liveArena?.question?.type || '').trim().toLowerCase();
-    const dynamicRescuePts =
-      qTypeNorm === 'true_false' || qTypeNorm === 'tf'
-        ? 1
-        : qTypeNorm === 'complete' || qTypeNorm === 'fill_blanks' || qTypeNorm === 'fill_blank' || qTypeNorm === 'short_answer'
-        ? 7
-        : 5;
+    // Strictly credit ONLY classmates (NEVER the spotlight student who missed the question!) with exact half points
     const rescueMap = (liveArena?.peerRescueAnswers || liveArena?.rescueAnswers || {}) as Record<string, any>;
     Object.values(rescueMap).forEach((ans: any) => {
       if (ans?.isCorrect && ans?.studentCode) {
         const rCode = String(ans.studentCode).trim().toUpperCase();
+        const rName = String(ans.studentName || rCode).trim();
+        if ((spCode && rCode === spCode) || (spNameLower && rName.toLowerCase() === spNameLower)) {
+          return;
+        }
         creditStudentOnce(
           `rescue_win:${qId}:${rCode}`,
           rCode,
-          String(ans.studentName || rCode),
-          dynamicRescuePts,
-          `إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+${dynamicRescuePts})`
+          rName,
+          halfRescuePts,
+          `إجابة صحيحة في إنقاذ الزملاء بنصف الدرجة (+${halfRescuePts})`
         );
       }
     });
@@ -1096,6 +1102,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     wheelRotation,
     questionLang,
     autoReadMode,
+    autoFlowMode,
+    groupProgressSnapshot,
     activeUnit.unitNumber,
     activeLesson.lessonNumber,
     activeLesson.titleAr,
@@ -1105,7 +1113,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     onShowToast
   ]);
 
-  const handleSpinWheel = () => {
+  const handleSpinWheel = useCallback(() => {
     if (isSpinning) return;
     if (wheelStudents.length === 0) {
       onShowToast('لا يوجد طلاب في المجموعة الحالية لتدوير العجلة', 'warning');
@@ -1127,6 +1135,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       wheelStudents: roster,
       wheelRotation: nextRot,
       spinDurationMs: 3200,
+      autoFlow: autoFlowMode,
+      groupProgress: groupProgressSnapshot,
       unitNumber: activeUnit.unitNumber,
       lessonNumber: activeLesson.lessonNumber,
       lessonTitleAr: activeLesson.titleAr,
@@ -1149,6 +1159,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         studentName: winner.fullName,
         wheelStudents: roster,
         wheelRotation: nextRot,
+        autoFlow: autoFlowMode,
+        spotlightPoints: 10,
+        rescuePoints: 5,
+        groupProgress: groupProgressSnapshot,
         unitNumber: activeUnit.unitNumber,
         lessonNumber: activeLesson.lessonNumber,
         lessonTitleAr: activeLesson.titleAr,
@@ -1161,9 +1175,26 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
         audioService.playCelebrationCheer();
         confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });
       } catch {}
-      onShowToast(`تم اختيار البطل: ${winner.fullName}! اضغط «بدء السؤال» لإرساله للشاشات`, 'success');
+      if (!autoFlowMode) {
+        onShowToast(`تم اختيار البطل: ${winner.fullName}! اضغط «بدء السؤال» لإرساله للشاشات`, 'success');
+      }
     }, 3200);
-  };
+  }, [
+    isSpinning,
+    wheelStudents,
+    wheelRotation,
+    serializeWheelRoster,
+    sendRevisionHostAction,
+    autoFlowMode,
+    groupProgressSnapshot,
+    activeUnit.unitNumber,
+    activeLesson.lessonNumber,
+    activeLesson.titleAr,
+    groupId,
+    groupName,
+    pack.gradeKey,
+    onShowToast
+  ]);
 
   const handleBroadcastQuestionToSpotlight = useCallback((q: RevisionQuestion) => {
     if (!liveArena?.spotlightStudent?.studentCode) {
@@ -1189,6 +1220,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       correctAnswer: q.correctAnswer,
       explanationAr: q.explanationAr,
       thinkingSeconds: q.thinkingSeconds,
+      spotlightPoints: 10,
+      rescuePoints: 5,
       smartDurationSec,
       autoFlow: autoFlowMode,
       groupProgress: groupProgressSnapshot,
@@ -1226,74 +1259,153 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     if (!sp || !onAwardPointsToStudent) return;
     const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '');
     const spCode = String(sp.studentCode || sp.code || '').toUpperCase();
+    const spotlightPts = Math.max(2, Number(liveArena?.spotlightPoints || 10));
     const roundKey = `sp_win:${qId}:${spCode}`;
     if (autoCreditedKeysRef.current.has(roundKey) || awardedRoundKey === roundKey) {
-      onShowToast(`تم اعتماد +10 نقاط تلقائياً بالفعل للبطل ${sp.studentName}`, 'info');
+      onShowToast(`تم اعتماد +${spotlightPts} نقاط تلقائياً بالفعل للبطل ${sp.studentName}`, 'info');
       return;
     }
-    creditStudentOnce(roundKey, spCode, sp.studentName, 10, 'إجابة صحيحة في عجلة المراجعة النهائية (+10)');
+    creditStudentOnce(roundKey, spCode, sp.studentName, spotlightPts, `إجابة صحيحة في عجلة المراجعة النهائية (+${spotlightPts})`);
     setAwardedRoundKey(roundKey);
-    onShowToast(`تم اعتماد +10 نقاط للبطل ${sp.studentName}!`, 'success');
+    onShowToast(`تم اعتماد +${spotlightPts} نقاط للبطل ${sp.studentName}!`, 'success');
   };
 
   const handleAwardAllRescuers = () => {
     if (!onAwardPointsToStudent) return;
     const qId = String(liveArena?.question?.id || liveArena?.question?.questionId || '');
-    const qTypeNorm = String(liveArena?.question?.type || '').trim().toLowerCase();
-    const dynamicRescuePts =
-      qTypeNorm === 'true_false' || qTypeNorm === 'tf'
-        ? 1
-        : qTypeNorm === 'complete' || qTypeNorm === 'fill_blanks' || qTypeNorm === 'fill_blank' || qTypeNorm === 'short_answer'
-        ? 7
-        : 5;
-    const answers = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>).filter((a) => a.isCorrect);
+    const spCode = String(liveArena?.spotlightStudent?.studentCode || liveArena?.spotlightStudent?.code || '').trim().toUpperCase();
+    const spotlightPts = Math.max(2, Number(liveArena?.spotlightPoints || 10));
+    const halfRescuePts = Math.max(1, Number(liveArena?.rescuePoints || Math.round(spotlightPts / 2)));
+    const answers = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>).filter(
+      (a) => a?.isCorrect && String(a.studentCode || '').trim().toUpperCase() !== spCode
+    );
     if (answers.length === 0) {
       onShowToast('لا توجد إجابات إنقاذ صحيحة بعد', 'info');
       return;
     }
     let newlyCredited = 0;
     answers.forEach((a) => {
-      const rCode = String(a.studentCode || '').toUpperCase();
+      const rCode = String(a.studentCode || '').trim().toUpperCase();
       const key = `rescue_win:${qId}:${rCode}`;
       if (!autoCreditedKeysRef.current.has(key)) {
-        creditStudentOnce(key, rCode, a.studentName, dynamicRescuePts, `إجابة صحيحة في مسابقة الإنقاذ بالمراجعة النهائية (+${dynamicRescuePts})`);
+        creditStudentOnce(key, rCode, a.studentName, halfRescuePts, `إجابة صحيحة في إنقاذ الزملاء بنصف الدرجة (+${halfRescuePts})`);
         newlyCredited++;
       }
     });
     onShowToast(
       newlyCredited > 0
-        ? `تم منح +${dynamicRescuePts} ${dynamicRescuePts === 1 ? 'نقطة' : 'نقاط'} لـ ${newlyCredited} بطل!`
-        : `تم احتساب +${dynamicRescuePts} تلقائياً لجميع الأبطال (${answers.length}) بالفعل ✓`,
+        ? `تم منح نصف الدرجة (+${halfRescuePts} نقاط) لـ ${newlyCredited} من الزملاء!`
+        : `تم احتساب نصف الدرجة (+${halfRescuePts}) تلقائياً لجميع الزملاء (${answers.length}) بالفعل ✓`,
       'success'
     );
   };
 
   const handleFinishRoundAndNext = useCallback(() => {
     stopRevisionSpeech();
+    const currentQId = String(liveArena?.question?.id || liveArena?.question?.questionId || activeQuestion?.id || '');
+    const usedSet = new Set(usedQuestionIds);
+    if (currentQId) usedSet.add(currentQId);
+
+    // Find next unused question in this lesson
+    let nextIdx = -1;
+    for (let i = selectedQuestionIdx + 1; i < lessonQuestions.length; i++) {
+      if (!usedSet.has(lessonQuestions[i].id)) {
+        nextIdx = i;
+        break;
+      }
+    }
+    if (nextIdx === -1) {
+      nextIdx = lessonQuestions.findIndex((q) => !usedSet.has(q.id));
+    }
+
     sendRevisionHostAction('revision:finish_round', {
       wheelStudents: serializeWheelRoster(),
       wheelRotation,
       groupProgress: groupProgressSnapshot
     });
-    if (selectedQuestionIdx + 1 < lessonQuestions.length) {
+
+    if (nextIdx >= 0) {
+      setSelectedQuestionIdx(nextIdx);
+    } else if (autoFlowMode) {
+      setAutoFlowMode(false);
+      sendRevisionHostAction('revision:set_options', { autoFlow: false });
+      onShowToast('🏆 اكتملت جميع أسئلة الدرس بنجاح في الوضع التلقائي! يمكنك اختيار درس آخر أو إعادة التعيين.', 'success');
+    } else if (selectedQuestionIdx + 1 < lessonQuestions.length) {
       setSelectedQuestionIdx(selectedQuestionIdx + 1);
     }
-  }, [sendRevisionHostAction, serializeWheelRoster, wheelRotation, groupProgressSnapshot, selectedQuestionIdx, lessonQuestions.length]);
+  }, [
+    liveArena?.question?.id,
+    liveArena?.question?.questionId,
+    activeQuestion?.id,
+    usedQuestionIds,
+    selectedQuestionIdx,
+    lessonQuestions,
+    sendRevisionHostAction,
+    serializeWheelRoster,
+    wheelRotation,
+    groupProgressSnapshot,
+    autoFlowMode,
+    onShowToast
+  ]);
 
-  // Auto-Flow Wheel Orchestration: picked -> broadcast next question -> spotlight_correct -> celebrate & return to wheel
+  // FULL End-to-End Auto-Flow Competition Engine:
+  // idle -> open_wheel -> wheel_ready -> auto-spin -> picked -> broadcast question (smart timer)
+  //   -> spotlight_correct -> celebrate (4s) -> next round & auto-spin
+  //   -> wrong / timeout -> immediate rescue_open (smart timer for classmates at half points) -> round_summary (3.8s) -> next round & auto-spin
   useEffect(() => {
     if (!autoFlowMode) return;
     const activePhase = String(liveArena?.phase || liveArena?.stage || 'idle');
-    if (activePhase === 'picked' && activeQuestion && liveArena?.spotlightStudent?.studentCode) {
+    const hasRemainingQuestions = lessonQuestions.some((q) => !usedQuestionIds.includes(q.id));
+
+    if (activePhase === 'idle') {
+      if (wheelStudents.length === 0 || !hasRemainingQuestions) {
+        setAutoFlowMode(false);
+        return;
+      }
       const t = window.setTimeout(() => {
-        handleBroadcastQuestionToSpotlight(activeQuestion);
-      }, 1800);
+        handleBroadcastOpenWheel(true);
+      }, 450);
       return () => window.clearTimeout(t);
     }
+
+    if (activePhase === 'wheel_ready' && !isSpinning) {
+      if (wheelStudents.length === 0 || !hasRemainingQuestions) {
+        setAutoFlowMode(false);
+        if (!hasRemainingQuestions) {
+          onShowToast('🏆 اكتملت جميع أسئلة الدرس بنجاح في الوضع التلقائي!', 'success');
+        }
+        return;
+      }
+      const t = window.setTimeout(() => {
+        handleSpinWheel();
+      }, 1500);
+      return () => window.clearTimeout(t);
+    }
+
+    if (activePhase === 'picked' && liveArena?.spotlightStudent?.studentCode) {
+      const nextQ =
+        (activeQuestion && !usedQuestionIds.includes(activeQuestion.id) ? activeQuestion : null) ||
+        lessonQuestions.find((q) => !usedQuestionIds.includes(q.id)) ||
+        activeQuestion;
+      if (nextQ) {
+        const t = window.setTimeout(() => {
+          handleBroadcastQuestionToSpotlight(nextQ);
+        }, 1800);
+        return () => window.clearTimeout(t);
+      }
+    }
+
     if (activePhase === 'spotlight_correct') {
       const t = window.setTimeout(() => {
         handleFinishRoundAndNext();
-      }, 4500);
+      }, 4000);
+      return () => window.clearTimeout(t);
+    }
+
+    if (activePhase === 'round_summary') {
+      const t = window.setTimeout(() => {
+        handleFinishRoundAndNext();
+      }, 3800);
       return () => window.clearTimeout(t);
     }
   }, [
@@ -1301,12 +1413,24 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     liveArena?.phase,
     liveArena?.stage,
     liveArena?.spotlightStudent?.studentCode,
+    isSpinning,
+    wheelStudents.length,
+    lessonQuestions,
+    usedQuestionIds,
     activeQuestion,
+    handleBroadcastOpenWheel,
+    handleSpinWheel,
     handleBroadcastQuestionToSpotlight,
-    handleFinishRoundAndNext
+    handleFinishRoundAndNext,
+    onShowToast
   ]);
 
-  const peerRescueList = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>);
+  const activeSpotlightPts = Math.max(2, Number(liveArena?.spotlightPoints || 10));
+  const activeHalfRescuePts = Math.max(1, Number(liveArena?.rescuePoints || Math.round(activeSpotlightPts / 2)));
+  const spCodeUpperForList = String(liveArena?.spotlightStudent?.studentCode || liveArena?.spotlightStudent?.code || '').trim().toUpperCase();
+  const peerRescueList = Object.values((liveArena?.peerRescueAnswers || {}) as Record<string, any>).filter(
+    (a) => String(a?.studentCode || '').trim().toUpperCase() !== spCodeUpperForList
+  );
   const correctRescuers = peerRescueList.filter((a) => a.isCorrect);
 
   const displayedQuestionText =
@@ -1513,7 +1637,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
 
         {/* PANEL B: INTERACTIVE FORTUNE WHEEL + LESSON QUESTIONS (10+) + PEER RESCUE */}
         {(subView === 'split' || subView === 'wheel') && (() => {
-          const isQuestionStageActive = ['question_spotlight', 'spotlight_correct', 'rescue_countdown', 'rescue_open'].includes(
+          const isQuestionStageActive = ['question_spotlight', 'spotlight_correct', 'rescue_countdown', 'rescue_open', 'round_summary'].includes(
             String(liveArena?.phase || liveArena?.stage || 'idle')
           );
           return (
@@ -1646,7 +1770,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     title="تلقائي: اختيار الطالب ← عرض السؤال الذكي ← تهنئة ← العجلة"
                   >
                     <Zap className="w-3.5 h-3.5" />
-                    <span>{autoFlowMode ? 'Auto-Flow: يعمل' : 'Auto-Flow'}</span>
+                    <span>{autoFlowMode ? 'الوضع التلقائي: يعمل' : 'الوضع التلقائي'}</span>
                   </button>
                   <button
                     type="button"
@@ -1858,11 +1982,22 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         </div>
                       )}
 
-                      {liveArena.phase === 'rescue_open' && (
+                      {(liveArena.phase === 'rescue_open' || liveArena.phase === 'round_summary') && (
                         <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 border border-violet-300 dark:border-violet-700 space-y-2">
                           <div className="text-xs font-black text-violet-900 dark:text-violet-200 flex items-center justify-between gap-2">
-                            <span>🎈 مسابقة الإنقاذ مفتوحة!</span>
-                            <span>{correctRescuers.length} / {peerRescueList.length}</span>
+                            <span>
+                              {liveArena.phase === 'round_summary'
+                                ? '✅ انتهى وقت الزملاء — عرض النتيجة'
+                                : '🎈 السؤال مفتوح للزملاء بنصف الدرجة!'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {liveArena.phase === 'rescue_open' && Number(liveArena?.rescueAnswerCountdownSec || 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-violet-600 text-white text-[10px] tabular-nums">
+                                  ⏱️ {liveArena.rescueAnswerCountdownSec} ث
+                                </span>
+                              )}
+                              <span>{correctRescuers.length} / {peerRescueList.length}</span>
+                            </div>
                           </div>
                           {correctRescuers.length > 0 && (
                             <div className="flex flex-wrap gap-1">
@@ -1871,7 +2006,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                                   key={r.studentCode}
                                   className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black"
                                 >
-                                  🎈 {r.studentName} (+5)
+                                  🎈 {r.studentName} (+{activeHalfRescuePts})
                                 </span>
                               ))}
                             </div>
@@ -1884,14 +2019,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                               className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>منح +5 ({correctRescuers.length})</span>
+                              <span>نصف الدرجة +{activeHalfRescuePts} ({correctRescuers.length})</span>
                             </button>
                             <button
                               type="button"
                               onClick={handleFinishRoundAndNext}
                               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer"
                             >
-                              إنهاء الجولة
+                              السؤال التالي
                             </button>
                           </div>
                         </div>
@@ -2467,7 +2602,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       {/* ==================================================================== */}
       {isWheelPresentationOpen && (() => {
         const phase = String(liveArena?.phase || liveArena?.stage || 'idle');
-        const hasPickedOrQuestion = ['picked', 'question_spotlight', 'spotlight_correct', 'rescue_countdown', 'rescue_open'].includes(phase);
+        const hasPickedOrQuestion = ['picked', 'question_spotlight', 'spotlight_correct', 'rescue_countdown', 'rescue_open', 'round_summary'].includes(phase);
         const spStudent = liveArena?.spotlightStudent;
         const liveQ = liveArena?.question;
         const activePromptText = liveQ
@@ -2570,7 +2705,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   }`}
                 >
                   <Zap className="w-3.5 h-3.5" />
-                  <span>{autoFlowMode ? 'Auto-Flow: يعمل' : 'Auto-Flow'}</span>
+                  <span>{autoFlowMode ? 'الوضع التلقائي: يعمل' : 'الوضع التلقائي'}</span>
                 </button>
 
                 {/* Auto Read Toggle */}
@@ -2932,7 +3067,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                             فتح الإجابة لجميع الطلاب الآن
                           </button>
                         )}
-                        {(phase === 'spotlight_correct' || phase === 'rescue_open') && (
+                        {(phase === 'spotlight_correct' || phase === 'rescue_open' || phase === 'round_summary') && (
                           <button
                             type="button"
                             onClick={handleFinishRoundAndNext}
@@ -2952,7 +3087,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           <CheckCircle2 className="w-8 h-8 text-amber-300 shrink-0" />
                           <div>
                             <div className="text-lg sm:text-xl font-black">
-                              🏆 إجابة صحيحة! تم إضافة +10 نقاط تلقائياً لـ {spStudent?.studentName}
+                              🏆 إجابة صحيحة! تم إضافة +{activeSpotlightPts} نقاط تلقائياً لـ {spStudent?.studentName}
                             </div>
                             <div className="text-xs sm:text-sm font-bold text-emerald-100 flex items-center gap-3">
                               <span>الزملاء يمكنهم الآن مكافأته بـ 👍 لايك (+1) أو ❤️ قلب (+2)</span>
@@ -2967,15 +3102,28 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       </div>
                     )}
 
-                    {phase === 'rescue_open' && (
-                      <div className="p-4 sm:p-5 rounded-3xl bg-violet-600 text-white shadow-lg space-y-2.5">
+                    {(phase === 'rescue_open' || phase === 'round_summary') && (
+                      <div
+                        className={`p-4 sm:p-5 rounded-3xl text-white shadow-lg space-y-2.5 ${
+                          phase === 'round_summary' ? 'bg-indigo-700' : 'bg-violet-600'
+                        }`}
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="text-base sm:text-lg font-black">
-                            ⚡ أخطأ البطل — أُغلقت محاولته بدون كشف اختياره، وفُتحت الإجابة لباقي الطلاب الآن (+5 نقاط لكل إجابة صحيحة تلقائياً)!
+                            {phase === 'round_summary'
+                              ? `🎉 انتهى وقت إنقاذ الزملاء — تم منح نصف الدرجة (+${activeHalfRescuePts} نقاط) لكل زميل أجاب صح (${correctRescuers.length} فائز)!`
+                              : `⚡ أخطأ ${spStudent?.studentName || 'البطل'} (0 نقطة) — انتقل السؤال فوراً لباقي الزملاء بنصف الدرجة (+${activeHalfRescuePts} نقاط لكل إجابة صحيحة تلقائياً)!`}
                           </div>
-                          <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black">
-                            الصح: {correctRescuers.length} / {peerRescueList.length}
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {phase === 'rescue_open' && Number(liveArena?.rescueAnswerCountdownSec || 0) > 0 && (
+                              <span className="px-3 py-1 rounded-xl bg-slate-950/35 border border-white/30 text-sm font-black tabular-nums">
+                                ⏱️ {liveArena.rescueAnswerCountdownSec} ث
+                              </span>
+                            )}
+                            <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black">
+                              الصح: {correctRescuers.length} / {peerRescueList.length}
+                            </span>
+                          </div>
                         </div>
                         {correctRescuers.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
@@ -2985,7 +3133,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                                 className="px-3 py-1 rounded-xl bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
                               >
                                 <ThumbsUp className="w-3.5 h-3.5" />
-                                <span>{r.studentName} (+5 تم اعتمادها)</span>
+                                <span>{r.studentName} (+{activeHalfRescuePts} نصف الدرجة)</span>
                               </span>
                             ))}
                           </div>
@@ -3072,7 +3220,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         >
                           {activeOptionsList.map((opt, oi) => {
                             const revealCorrect = showAnswers && opt.isCorrect;
-                            const isTrueReveal = phase === 'spotlight_correct' && opt.isCorrect;
+                            const isTrueReveal = (phase === 'spotlight_correct' || phase === 'round_summary') && opt.isCorrect;
                             return (
                               <div
                                 key={oi}
@@ -3118,7 +3266,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           </div>
                           <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                             {spRank > 0
-                              ? `الترتيب الحالي: #${spRank} من ${groupProgressSnapshot.totalRanked}`
+                              ? `الترتيب الحالي: #${spRank} من ${groupProgressSnapshot.totalRankedStudents}`
                               : 'خارج التصنيف الحالي'}
                           </div>
                         </div>

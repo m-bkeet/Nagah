@@ -25,6 +25,7 @@ export interface BroadcastTargetScope {
 export interface StudentBroadcastScope {
   traineeId?: string;
   studentCode?: string;
+  studentName?: string;
   groupId?: string;
   groupName?: string;
   courseId?: string;

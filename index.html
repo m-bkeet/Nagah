@@ -101,12 +101,12 @@
           }
 
           var map = {
-            lab: { manifest: '/manifest-kiosk.json?v=4', canonical: '/lab', title: 'معمل النجاح — النجاح للتدريب والاستشارات', shortTitle: 'معمل النجاح' },
-            trainer: { manifest: '/manifest-trainer.json?v=4', canonical: '/trainer-portal', title: 'بوابة المدرب — النجاح للتدريب والاستشارات', shortTitle: 'مدرب النجاح' },
-            student: { manifest: '/manifest-student.json?v=4', canonical: '/student-portal', title: 'بوابة الطلاب — النجاح للتدريب والاستشارات', shortTitle: 'طالب النجاح' },
-            parent: { manifest: '/manifest-parent.json?v=4', canonical: '/parent-portal', title: 'بوابة ولي الأمر — النجاح للتدريب والاستشارات', shortTitle: 'ولي الأمر' },
-            admin: { manifest: '/manifest-admin.json?v=4', canonical: '/admin', title: 'منصة النجاح — لوحة الإدارة', shortTitle: 'إدارة النجاح' },
-            home: { manifest: '/manifest.json?v=4', canonical: '/', title: 'النجاح للتدريب والاستشارات', shortTitle: 'النجاح' }
+            lab: { manifest: '/manifest-kiosk.json?v=5', canonical: '/lab', title: 'Nagah Lab', shortTitle: 'Nagah Lab' },
+            trainer: { manifest: '/manifest-trainer.json?v=5', canonical: '/trainer-portal', title: 'Nagah Trainer', shortTitle: 'Nagah Trainer' },
+            student: { manifest: '/manifest-student.json?v=5', canonical: '/student-portal', title: 'Nagah Student', shortTitle: 'Nagah Student' },
+            parent: { manifest: '/manifest-parent.json?v=5', canonical: '/parent-portal', title: 'Nagah Parent', shortTitle: 'Nagah Parent' },
+            admin: { manifest: '/manifest-admin.json?v=5', canonical: '/admin', title: 'Nagah-TC', shortTitle: 'Nagah-TC' },
+            home: { manifest: '/manifest.json?v=5', canonical: '/', title: 'النجاح للتدريب والاستشارات', shortTitle: 'النجاح' }
           };
 
           var cfg = map[detected] || map.home;
@@ -128,29 +128,31 @@
           document.title = cfg.title;
           var appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
           if (appTitle) appTitle.setAttribute('content', cfg.shortTitle);
+          var appNameMeta = document.querySelector('meta[name="application-name"]');
+          if (appNameMeta) appNameMeta.setAttribute('content', cfg.shortTitle);
         } catch (e) {
           var fallback = document.createElement('link');
           fallback.id = 'nagah-manifest-link';
           fallback.rel = 'manifest';
-          fallback.href = '/manifest.json?v=4';
+          fallback.href = '/manifest.json?v=5';
           document.head.appendChild(fallback);
         }
       })();
     </script>
-    <noscript><link rel="manifest" href="/manifest.json?v=4" /></noscript>
+    <noscript><link rel="manifest" href="/manifest.json?v=5" /></noscript>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" crossorigin="anonymous">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous"></noscript>
     <!-- Genuine multi-size circular favicons for Google Search, Bing, Safari, Windows, Android & iOS -->
-    <link rel="icon" href="/favicon.ico?v=3" sizes="any" />
-    <link rel="shortcut icon" href="/favicon.ico?v=3" type="image/x-icon" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png?v=3" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=3" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=3" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=3" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=3" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
+    <link rel="icon" href="/favicon.ico?v=4" sizes="any" />
+    <link rel="shortcut icon" href="/favicon.ico?v=4" type="image/x-icon" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png?v=4" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=4" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=4" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=4" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=4" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" />
     <!-- Schema.org Structured Data for Global Google & Bing Indexing -->
     <script type="application/ld+json">
     {

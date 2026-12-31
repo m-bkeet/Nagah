@@ -124,6 +124,7 @@ import {
   clearLabAgentSeatForLogin
 } from './labAgentHub.ts';
 import { buildNagahLabStudentBat } from '../src/utils/labBatGenerator.ts';
+import { buildNagahLanNetworkFixBat } from '../src/utils/lanNetworkFixBatGenerator.ts';
 import { ALL_REVISION_PACKS, buildInteractiveExamPayloadForModel } from '../src/data/revisionPacksRegistry.ts';
 import { generateSealedSeed, sealExamAnswerKeys } from '../src/utils/sealedExamVault.ts';
 import { computeCenterGroupCupStandings, getNagahHootHistory } from './nagahHootCupStore.ts';
@@ -175,6 +176,7 @@ import {
   syncNotificationDeltaToFirestore,
   mergeWallPostSmart,
   checkAndConsumeStudentActionQuota,
+  isServerlessLabRuntime,
   shouldSyncLabToCloud,
   shouldSyncLabPresenceToCloud,
   recordEntityQuotaWrite,
@@ -673,11 +675,12 @@ apiRouter.get('/system/portal-control', async (req: AuthenticatedRequest, res: R
 apiRouter.post('/system/portal-control', requireRole(LAB_OPERATIONAL_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const isStaff = isStaffUser(req);
-  const { portals, permissions, maintenanceMessage, cloudFirewall } = req.body || {};
+  const { portals, permissions, labConnectionMode, maintenanceMessage, cloudFirewall } = req.body || {};
   const updated = updatePortalControlState(
     {
       portals,
       permissions,
+      labConnectionMode,
       maintenanceMessage,
       cloudFirewall,
       updatedBy: req.user?.fullName || req.user?.name || req.user?.username || 'الإدارة'
@@ -2216,6 +2219,14 @@ apiRouter.get('/download/lab-student-bat', (req: Request, res: Response) => {
   const bat = buildNagahLabStudentBat(kioskUrl, baseUrl);
   res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="Nagah-Lab-Student.bat"');
+  res.send(bat);
+});
+
+apiRouter.get('/download/lan-network-fix-bat', (req: Request, res: Response) => {
+  const portNum = Number(req.query.port || process.env.PORT || 3000) || 3000;
+  const bat = buildNagahLanNetworkFixBat(portNum);
+  res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="Nagah-LAN-Network-Fix.bat"');
   res.send(bat);
 });
 
@@ -10980,10 +10991,48 @@ apiRouter.post('/exams/create-full', requireRole(LAB_OPERATIONAL_ROLES), async (
   }
 });
 
+function isSingleAttemptExamServer(ex: any): boolean {
+  if (!ex || typeof ex !== 'object') return false;
+  if (ex.policy?.allowRetake === true) return false;
+  if (
+    ex.isFinalRevision === true ||
+    ex.policy?.singleAttemptOnly === true ||
+    ex.policy?.allowRetake === false
+  ) {
+    return true;
+  }
+  const titleStr = String(ex.title || '');
+  return /(?:مراجعة\s*نهائية|المراجعة\s*النهائية|final\s*revision|نموذج\s*(?:امتحان|اختبار|\d)|model\s*\d)/i.test(titleStr);
+}
+
+function findExistingExamResultForStudent(
+  examId: string,
+  traineeId?: string,
+  studentCode?: string
+): any | null {
+  const results = Array.isArray(db.getData().examResults) ? db.getData().examResults : [];
+  const eId = String(examId || '').trim();
+  const tId = String(traineeId || '').trim();
+  const codeUpper = String(studentCode || '').trim().toUpperCase();
+  if (!eId || (!tId && !codeUpper)) return null;
+  for (let i = results.length - 1; i >= 0; i--) {
+    const r: any = results[i];
+    if (!r || String(r.examId || '').trim() !== eId) continue;
+    // Ignore unfinished live checkpoints; only count real submitted attempts
+    if (r.isLiveCheckpoint === true || r.status === 'in_progress') continue;
+    const matchId = tId && r.traineeId && String(r.traineeId).trim() === tId;
+    const matchCode = codeUpper && r.traineeCode && String(r.traineeCode).trim().toUpperCase() === codeUpper;
+    if (matchId || matchCode) {
+      return r;
+    }
+  }
+  return null;
+}
+
 // Public Trainee Lookup by Code or Phone (for instant student recognition)
 apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => {
   try {
-    const { code } = req.query;
+    const { code, examId } = req.query;
     if (!code) return res.json({ found: false });
 
     const trainees = await TraineeRepo.getAll();
@@ -11009,8 +11058,33 @@ apiRouter.get('/public/trainees/lookup', async (req: Request, res: Response) => 
       (match.createdAt ? String(match.createdAt).split('T')[0] : '') ||
       '';
 
+    let alreadySubmitted = false;
+    let singleAttemptLocked = false;
+    let existingResult: any = null;
+    const reqExamId = String(examId || '').trim();
+    if (reqExamId) {
+      const targetExam = (db.getData().exams || []).find((e: any) => String(e?.id || '') === reqExamId);
+      const prior = findExistingExamResultForStudent(reqExamId, match.id, match.code || String(code));
+      if (prior && isSingleAttemptExamServer(targetExam) && !(prior as any).allowRetake) {
+        alreadySubmitted = true;
+        singleAttemptLocked = true;
+        existingResult = {
+          id: prior.id,
+          examId: prior.examId,
+          score: prior.score,
+          totalMarks: prior.totalMarks,
+          percentage: prior.percentage,
+          passed: prior.passed,
+          submittedAt: prior.submittedAt || prior.createdAt
+        };
+      }
+    }
+
     res.json({
       found: true,
+      alreadySubmitted,
+      singleAttemptLocked,
+      existingResult,
       trainee: {
         id: match.id,
         fullName: match.fullName,
@@ -11937,6 +12011,28 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     let student = findTraineeMatch(allTrainees, traineeCode || traineeName || '');
     const studentFullName = student?.fullName || traineeName || 'متدرب';
     const studentCode = student?.code || traineeCode || 'طالب';
+
+    // Single-attempt enforcement for Final Revision & locked exams (unless trainer explicitly granted retake)
+    if (isSingleAttemptExamServer(exam)) {
+      const existingAttempt = findExistingExamResultForStudent(id, student?.id, studentCode);
+      if (existingAttempt && !(existingAttempt as any).allowRetake) {
+        return res.status(409).json({
+          success: false,
+          alreadySubmitted: true,
+          singleAttemptLocked: true,
+          error: 'لقد قمت بحل هذا الاختبار مسبقاً ولا يُسمح بالإعادة إلا بموافقة المدرب.',
+          existingResult: {
+            id: existingAttempt.id,
+            examId: existingAttempt.examId,
+            score: existingAttempt.score,
+            totalMarks: existingAttempt.totalMarks,
+            percentage: existingAttempt.percentage,
+            passed: existingAttempt.passed,
+            submittedAt: existingAttempt.submittedAt || existingAttempt.createdAt
+          }
+        });
+      }
+    }
 
     // Retrieve full authoritative questions WITH answer keys directly from Firestore if RAM is stale/empty
     const serverQuestions: any[] = await fetchAuthoritativeExamQuestionsServer(id);
@@ -16139,7 +16235,31 @@ function computeAndTrackStudentDailyQuota(
   };
 }
 
+let lanBgHydrateInFlight = false;
+let lanBgLastHydrateStartedAt = 0;
+
 async function hydrateLocalLabFromCloud(force = false, maxAgeMs?: number): Promise<boolean> {
+  if (!shouldSyncLabToCloud()) return true;
+  // On long-lived Local LAN / Desktop servers, NEVER block HTTP requests waiting on slow/weak internet!
+  // Trigger a throttled background cloud sync while returning local RAM state immediately (<5ms).
+  if (!isServerlessLabRuntime()) {
+    const nowMs = Date.now();
+    const minBgGap = force ? 8000 : 25000;
+    if (!lanBgHydrateInFlight && nowMs - lanBgLastHydrateStartedAt >= minBgGap) {
+      lanBgHydrateInFlight = true;
+      lanBgLastHydrateStartedAt = nowMs;
+      void executeHydrateLocalLabFromCloud(force, maxAgeMs)
+        .catch(() => false)
+        .finally(() => {
+          lanBgHydrateInFlight = false;
+        });
+    }
+    return true;
+  }
+  return executeHydrateLocalLabFromCloud(force, maxAgeMs);
+}
+
+async function executeHydrateLocalLabFromCloud(force = false, maxAgeMs?: number): Promise<boolean> {
   if (!shouldSyncLabToCloud()) return true;
   try {
     const cloud = await loadLabCloudState(force, maxAgeMs);
@@ -16188,7 +16308,10 @@ async function hydrateLocalLabFromCloud(force = false, maxAgeMs?: number): Promi
       }
     }
 
-    if (Array.isArray(cloud.devices)) {
+    const isLocalLanExclusiveMode =
+      !isServerlessLabRuntime() && getPortalControlState(false).labConnectionMode === 'local';
+
+    if (Array.isArray(cloud.devices) && !isLocalLanExclusiveMode) {
       const mergedMap = new Map<string, any>();
       for (const localDev of Array.isArray(dbData.devices) ? dbData.devices : []) {
         const key = String(localDev?.deviceId || localDev?.id || '').trim();
@@ -16449,7 +16572,7 @@ async function hydrateLocalLabFromCloud(force = false, maxAgeMs?: number): Promi
         }
       }
     }
-    if (cloud.screenState !== undefined) {
+    if (cloud.screenState !== undefined && !isLocalLanExclusiveMode) {
       const localState = getLabScreenState();
       const localScreenTs = Number(localState?.updatedAt || 0);
       const localFrameAt = getLabLastLocalScreenFrameAt();
@@ -19310,6 +19433,207 @@ apiRouter.post('/lab/evaluate-lecture-attendance', requireRole(LAB_OPERATIONAL_R
 const studentRefreshRateLimiter = createRateLimiter(120, 60 * 1000);
 let lastStudentLoginMissHydrateAt = 0;
 
+// Zero-Firestore Student Lab Hub: returns Books/Summaries, Published Exams + Past Results, Certificates & Badges straight from local RAM
+apiRouter.get('/agent/student-lab-hub', studentRefreshRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawCode = String(req.query.code || '').trim();
+    const code = rawCode
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+    if (!code) {
+      return res.status(400).json({ success: false, error: 'كود الطالب مطلوب' });
+    }
+    const memData = db.getData();
+    const localTrainees = Array.isArray(memData.trainees) ? memData.trainees : [];
+    const trainees = !isServerlessLabRuntime() && localTrainees.length > 0
+      ? localTrainees
+      : await TraineeRepo.getAll();
+    const trainee = findTraineeMatch(trainees, code);
+    if (!trainee) {
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على الطالب' });
+    }
+    if (req.user && !isStaffUser(req) && req.user.role === 'student' && req.user.traineeId && req.user.traineeId !== trainee.id) {
+      return res.status(403).json({ success: false, error: 'لا يمكنك عرض بيانات طالب آخر' });
+    }
+
+    const traineeKeys = new Set(
+      [trainee.id, trainee.code, (trainee as any).studentCode, (trainee as any).traineeCode, trainee.fullName]
+        .filter(Boolean)
+        .map((v) => String(v).trim().toLowerCase())
+    );
+
+    const group = trainee.groupId ? (memData.groups || []).find((g: any) => g.id === trainee.groupId) : null;
+    const course = trainee.courseId ? (memData.courses || []).find((c: any) => c.id === trainee.courseId) : null;
+    const stats = getTraineeRankAndStats(trainee.id);
+
+    // 1. Exam Results for this student
+    const allExams = Array.isArray(memData.exams) ? memData.exams : [];
+    const examById = new Map<string, any>();
+    for (const ex of allExams) {
+      if (ex?.id) examById.set(String(ex.id), ex);
+    }
+
+    const studentExamResults = (memData.examResults || [])
+      .filter((er: any) => {
+        if (!er) return false;
+        return [er.traineeId, er.studentId, er.traineeCode, er.studentCode].some(
+          (cand) => cand && traineeKeys.has(String(cand).trim().toLowerCase())
+        );
+      })
+      .map((er: any) => {
+        const exMeta = examById.get(String(er.examId || ''));
+        const score = Number(er.score ?? er.grade ?? 0);
+        const maxScore = Number(er.maxScore ?? er.totalScore ?? exMeta?.totalMarks ?? exMeta?.maxScore ?? 100) || 100;
+        const percentage = Number.isFinite(Number(er.percentage))
+          ? Math.round(Number(er.percentage))
+          : Math.round((score / Math.max(1, maxScore)) * 100);
+        return {
+          id: er.id || `${er.examId}-${er.submittedAt || Date.now()}`,
+          examId: er.examId || '',
+          examTitle: er.examTitle || exMeta?.title || 'اختبار إلكتروني',
+          score,
+          maxScore,
+          percentage,
+          passed: er.passed !== undefined ? Boolean(er.passed) : percentage >= 50,
+          submittedAt: er.submittedAt || er.createdAt || er.date || '',
+          durationSeconds: er.durationSeconds || er.timeSpentSeconds || undefined
+        };
+      })
+      .sort((a: any, b: any) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
+
+    const takenExamIds = new Set(studentExamResults.map((r: any) => String(r.examId || '')));
+
+    // 2. Available Published Exams for this student's group/course
+    const availableExams = allExams
+      .filter((ex: any) => {
+        if (!ex || !ex.id) return false;
+        const status = String(ex.status || 'published').toLowerCase();
+        if (status === 'draft' || status === 'archived' || ex.isArchived) return false;
+        const matchesGroup = !ex.groupId || ex.groupId === 'all' || (trainee.groupId && ex.groupId === trainee.groupId);
+        const matchesCourse = !ex.courseId || ex.courseId === 'all' || (trainee.courseId && ex.courseId === trainee.courseId);
+        return matchesGroup || matchesCourse;
+      })
+      .slice(0, 30)
+      .map((ex: any) => ({
+        id: ex.id,
+        title: ex.title || 'اختبار تدريبي',
+        description: ex.description || '',
+        durationMinutes: Number(ex.durationMinutes || ex.duration || 20),
+        questionsCount: Array.isArray(ex.questions) ? ex.questions.length : Number(ex.questionsCount || 0),
+        totalMarks: Number(ex.totalMarks || ex.maxScore || 100),
+        isCompleted: takenExamIds.has(String(ex.id)),
+        createdAt: ex.createdAt || ''
+      }));
+
+    // 3. Certificates for this student
+    const studentCertificates = (memData.certificates || [])
+      .filter((c: any) => {
+        if (!c) return false;
+        return [c.traineeId, c.studentId, c.traineeCode, c.studentCode, c.traineeName, c.studentName].some(
+          (cand) => cand && traineeKeys.has(String(cand).trim().toLowerCase())
+        );
+      })
+      .map((c: any) => ({
+        id: c.id,
+        title: c.title || c.courseName || course?.name || 'شهادة إتمام وتقدير',
+        courseName: c.courseName || course?.name || '',
+        serialNumber: c.serialNumber || c.certificateNumber || c.code || '',
+        issuedAt: c.issuedAt || c.issueDate || c.createdAt || '',
+        grade: c.grade || c.score || '',
+        imageUrl: c.imageUrl || c.pdfUrl || c.previewUrl || ''
+      }))
+      .sort((a: any, b: any) => new Date(b.issuedAt || 0).getTime() - new Date(a.issuedAt || 0).getTime());
+
+    // 4. Badges & Honors
+    const rawBadges = ((memData.badges || (memData as any).traineeBadges || []) as any[]).filter((b: any) => {
+      if (!b) return false;
+      return [b.traineeId, b.studentId, b.traineeCode, b.studentCode].some(
+        (cand) => cand && traineeKeys.has(String(cand).trim().toLowerCase())
+      );
+    });
+    const studentBadges = rawBadges.map((b: any, idx: number) => ({
+      id: b.id || `badge-${idx}`,
+      title: b.title || b.name || 'وسام تميز',
+      description: b.description || b.reason || '',
+      icon: b.icon || '🏅',
+      awardedAt: b.awardedAt || b.createdAt || ''
+    }));
+
+    // 5. Books & Summaries (strictly local server files & metadata — NEVER heavy blobs in Firestore)
+    const pushedFiles = getLabPushedFilesHistory() || [];
+    const courseBooksRaw = Array.isArray((course as any)?.books)
+      ? (course as any).books
+      : Array.isArray((course as any)?.materials)
+      ? (course as any).materials
+      : [];
+    const books: any[] = [];
+    const seenBookIds = new Set<string>();
+    for (const pf of pushedFiles) {
+      if (!pf) continue;
+      const bid = String(pf.id || pf.fileName || '');
+      if (bid && seenBookIds.has(bid)) continue;
+      if (bid) seenBookIds.add(bid);
+      books.push({
+        id: pf.id || `pf-${books.length}`,
+        title: pf.fileName || 'ملف مرسل من المدرب',
+        fileName: pf.fileName || 'book.pdf',
+        fileUrl: pf.fileUrl || '',
+        hasInlineData: Boolean(pf.fileBase64),
+        mimeType: pf.mimeType || 'application/pdf',
+        source: 'trainer_push',
+        timestamp: pf.timestamp || Date.now()
+      });
+    }
+    for (const cb of courseBooksRaw) {
+      if (!cb) continue;
+      const bid = String(cb.id || cb.fileName || cb.title || '');
+      if (bid && seenBookIds.has(bid)) continue;
+      if (bid) seenBookIds.add(bid);
+      books.push({
+        id: bid || `cb-${books.length}`,
+        title: cb.title || cb.fileName || 'ملخص الدورة',
+        fileName: cb.fileName || `${cb.title || 'summary'}.pdf`,
+        fileUrl: cb.fileUrl || cb.url || '',
+        hasInlineData: false,
+        mimeType: cb.mimeType || 'application/pdf',
+        source: 'course_library',
+        timestamp: cb.createdAt || Date.now()
+      });
+    }
+
+    const totalPoints = Number(trainee.totalPoints || trainee.points || 0);
+    const presentCount = (memData.attendance || []).filter(
+      (a: any) => a && a.status === 'present' && [a.traineeId, a.studentId, a.traineeCode].some((c) => c && traineeKeys.has(String(c).trim().toLowerCase()))
+    ).length;
+
+    return res.json({
+      success: true,
+      trainee: {
+        id: trainee.id,
+        code: trainee.code,
+        fullName: trainee.fullName,
+        courseId: trainee.courseId || '',
+        courseName: course?.name || 'الدورة التدريبية',
+        groupId: trainee.groupId || '',
+        groupName: group?.name || trainee.groupName || 'المجموعة التدريبية',
+        points: totalPoints,
+        stars: Number(stats?.stars ?? Math.floor(totalPoints / 50)),
+        rank: stats?.rank || 1,
+        totalPeers: stats?.totalPeers || 1,
+        presentCount
+      },
+      books,
+      exams: availableExams,
+      examResults: studentExamResults,
+      certificates: studentCertificates,
+      badges: studentBadges
+    });
+  } catch (err: any) {
+    console.error('[agent/student-lab-hub] Error:', err);
+    return res.status(500).json({ success: false, error: 'تعذر تحميل محتوى مساحة الطالب' });
+  }
+});
+
 apiRouter.get('/agent/student-refresh', studentRefreshRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   const rawCode = String(req.query.code || '').trim();
   const code = rawCode
@@ -19318,7 +19642,10 @@ apiRouter.get('/agent/student-refresh', studentRefreshRateLimiter, async (req: A
   if (!code) {
     return res.status(400).json({ error: 'كود الطالب مطلوب' });
   }
-  const trainees = await TraineeRepo.getAll();
+  const localMemTrainees = Array.isArray(db.getData().trainees) ? db.getData().trainees : [];
+  const trainees = !isServerlessLabRuntime() && localMemTrainees.length > 0
+    ? localMemTrainees
+    : await TraineeRepo.getAll();
   const trainee = findTraineeMatch(trainees, code);
   if (!trainee) {
     return res.status(404).json({ error: 'لم يتم العثور على الطالب' });
@@ -19820,17 +20147,29 @@ apiRouter.post('/agent/student-login', portalAuthRateLimiter, async (req: Reques
       promotedStudentIdOverride = tempOutcome.promotedStudentId;
     }
 
-    let trainees = await TraineeRepo.getAll();
+    // Local-First instant lookup: on Local LAN / Desktop server, read straight from local RAM so weak internet NEVER blocks login!
+    const localRamTrainees = Array.isArray(db.getData().trainees) ? db.getData().trainees : [];
+    let trainees = !isServerlessLabRuntime() && localRamTrainees.length > 0
+      ? localRamTrainees
+      : await TraineeRepo.getAll();
     let trainee = promotedStudentIdOverride
       ? trainees.find((t: any) => t.id === promotedStudentIdOverride)
       : findTraineeMatch(trainees, codeOrPhone);
 
-    // Cold serverless safety net: throttled to max once per 60s and never double-hydrates on typo codes
+    // Cold serverless safety net: throttled to max once per 60s and capped at 2.2s on Local LAN so weak internet never hangs check-in
     const nowHydrateMs = Date.now();
     if (!trainee && (!db.isHydrated() || (shouldSyncLabToCloud() && nowHydrateMs - lastStudentLoginMissHydrateAt >= 60_000))) {
       lastStudentLoginMissHydrateAt = nowHydrateMs;
       try {
-        await db.ensureHydrated(!db.isHydrated() ? false : true);
+        const hydrateTask = db.ensureHydrated(!db.isHydrated() ? false : true);
+        if (!isServerlessLabRuntime()) {
+          await Promise.race([
+            hydrateTask.catch(() => {}),
+            new Promise<void>((resolve) => setTimeout(resolve, 2200))
+          ]);
+        } else {
+          await hydrateTask;
+        }
         trainees = db.getData().trainees || [];
         trainee = promotedStudentIdOverride
           ? trainees.find((t: any) => t.id === promotedStudentIdOverride)
@@ -19883,8 +20222,10 @@ apiRouter.post('/agent/student-login', portalAuthRateLimiter, async (req: Reques
       db.getData().attendance = [];
     }
 
-    const existingAtt = (await AttendanceRepo.getByTraineeId(trainee.id).catch(() => [])) || [];
     const localAtt = db.getData().attendance || [];
+    const existingAtt = !isServerlessLabRuntime()
+      ? []
+      : (await AttendanceRepo.getByTraineeId(trainee.id).catch(() => [])) || [];
     let attRecord = [...existingAtt, ...localAtt].find(
       a => a && a.date === today && (a.traineeId === trainee.id || (a as any).studentId === trainee.id || (a as any).traineeCode === trainee.code)
     );
@@ -20467,6 +20808,7 @@ interface LiveExamProgressEntry {
   startedAt?: number;
   submittedAt?: number;
   updatedAt: number;
+  inLab?: boolean;
 }
 
 function loadLiveExamProgressFromDisk(): Record<string, Record<string, LiveExamProgressEntry>> {
@@ -20765,7 +21107,7 @@ if (!IS_SERVERLESS_BRIDGE_DISABLED) {
 function LAB_RECENT_PULSE_TTL_WINDOW_MS() {
   return LAB_RECENT_PULSE_TTL_FALLBACK_MS;
 }
-const LAB_RECENT_PULSE_TTL_FALLBACK_MS = 180 * 1000;
+const LAB_RECENT_PULSE_TTL_FALLBACK_MS = 75 * 1000;
 
 function getAllConnectedLabStudentsEnriched(branchId?: string) {
   const dbData = db.getData();
@@ -20850,12 +21192,18 @@ function getAllConnectedLabStudentsEnriched(branchId?: string) {
       if (hb >= cutoff) upsert(d.currentTraineeCode, d.currentTraineeName || '', hb, d.branchId);
     }
   });
-  // 4. Students actively taking an exam (preserve stability during transient WS reconnects)
-  const examCutoff = Date.now() - 10 * 60 * 1000;
+  // 4. Students actively taking an exam INSIDE the physical Lab (do NOT pull remote home/mobile exam openers into Lab seats!)
+  const examCutoff = Date.now() - 90 * 1000;
   for (const bucket of Object.values(labExamLiveProgress || {})) {
     if (!bucket || typeof bucket !== 'object') continue;
     for (const entry of Object.values(bucket)) {
-      if (entry && entry.studentCode && entry.status !== 'submitted' && Number(entry.updatedAt || 0) >= examCutoff) {
+      if (
+        entry &&
+        entry.inLab === true &&
+        entry.studentCode &&
+        entry.status !== 'submitted' &&
+        Number(entry.updatedAt || 0) >= examCutoff
+      ) {
         upsert(entry.studentCode, entry.studentName || '', Number(entry.updatedAt || Date.now()));
       }
     }
@@ -20963,7 +21311,7 @@ function resolveStudentBroadcastScope(
   fallbackGroupId?: string,
   fallbackGradeLevel?: string,
   fallbackCourseId?: string
-): { traineeId?: string; studentCode?: string; groupId?: string; groupName?: string; courseId?: string; gradeKey?: string } {
+): { traineeId?: string; studentCode?: string; studentName?: string; groupId?: string; groupName?: string; courseId?: string; gradeKey?: string } {
   const data: any = db.getData() || {};
   const trainees = Array.isArray(data.trainees) ? data.trainees : [];
   const groups = Array.isArray(data.groups) ? data.groups : [];
@@ -20986,6 +21334,7 @@ function resolveStudentBroadcastScope(
   return {
     traineeId: st?.id ? String(st.id).trim() : undefined,
     studentCode: st?.code ? String(st.code).trim().toUpperCase() : (codeUpper || undefined),
+    studentName: st?.fullName ? String(st.fullName).trim() : (st?.name ? String(st.name).trim() : undefined),
     groupId: grp?.id || gId || undefined,
     groupName: grp?.name || undefined,
     courseId: crs?.id || cId || undefined,
@@ -21493,7 +21842,8 @@ function recordLiveExamProgress(raw: any, clientMeta?: { studentCode?: string; s
     })(),
     startedAt: existing?.startedAt || now,
     submittedAt: nextStatus === 'submitted' ? (existing?.submittedAt || now) : existing?.submittedAt,
-    updatedAt: now
+    updatedAt: now,
+    inLab: raw?.inLab !== undefined ? Boolean(raw.inLab) : existing?.inLab
   };
 
   labExamLiveProgress[examId][codeUpper] = entry;
@@ -22540,8 +22890,11 @@ apiRouter.post('/agent/trainer-screen-frame', requireRole(LAB_OPERATIONAL_ROLES)
 
     const frame = typeof body.frame === 'string' && body.frame.startsWith('data:image/') ? body.frame : '';
     const stoppedAt = getLastScreenStoppedAt();
-    // Only reject frames right after an explicit stop; on stateless Cloud multi-Lambda, adopt an authenticated trainer's live frame even on a cold Lambda!
-    if (action !== 'start' && stoppedAt > 0 && Date.now() - stoppedAt < 2500) {
+    // Reject late frames after an explicit stop, and on local LAN never resurrect a stopped broadcast from an orphan frame
+    if (action !== 'start' && stoppedAt > 0 && Date.now() - stoppedAt < 6000) {
+      return res.json({ success: true, dropped: true, screenState: getLabScreenState() });
+    }
+    if (action === 'frame' && !isServerlessLabRuntime() && !getLabScreenState().isSharing) {
       return res.json({ success: true, dropped: true, screenState: getLabScreenState() });
     }
     const sourceType =
@@ -23493,16 +23846,22 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
     };
   }
 
+  const deliveryChannel: 'lab_local' | 'remote_online' =
+    req.body?.deliveryChannel === 'remote_online' ? 'remote_online' : 'lab_local';
+
   const sessionObj: any = {
     id: sameExamActive && activeLabExternalActivity?.id ? activeLabExternalActivity.id : `ext-${nowTs}`,
     version: nextVersion,
     publishedAt: sameExamActive && (activeLabExternalActivity as any)?.publishedAt ? (activeLabExternalActivity as any).publishedAt : nowTs,
     lifecycleStatus: 'published',
+    deliveryChannel,
     title:
       title ||
       (cleanExamId
         ? activityMode === 'makeup'
           ? 'اختبار تعويضي للطلاب المتبقين'
+          : deliveryChannel === 'remote_online'
+          ? 'اختبار مباشر عن بُعد عبر الإنترنت'
           : 'اختبار المعمل التفاعلي'
         : activityMode === 'assignment'
         ? `تكليف ${effectivePlatform} (مفتوح 3 أيام)`
@@ -23556,7 +23915,8 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   if (activityMode === 'assignment') saveExternalAssignmentRecord(sessionObj);
   upsertExternalActivityWallPost(sessionObj);
   let cloudSynced = false;
-  if (shouldSyncLabToCloud()) {
+  // Sync to Cloud whenever running on Cloud OR explicitly broadcasting remotely over the Internet!
+  if (shouldSyncLabToCloud() || deliveryChannel === 'remote_online') {
     const assignmentsToSync = Array.isArray((db.getData() as any).labAssignments) ? (db.getData() as any).labAssignments : [];
     cloudSynced = await patchLabCloudState((state) => {
       state.externalActivity = sessionObj;
@@ -23569,7 +23929,7 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
   }
   broadcastLabEvent('lab:external_activity', sessionObj);
 
-  console.log(`[LIVE_BROADCAST] Active broadcast pushed live: ${sessionObj.platform} (${activityMode}) PIN: ${sessionObj.examId || sessionObj.gamePin}`);
+  console.log(`[LIVE_BROADCAST] Active broadcast pushed live (${deliveryChannel}): ${sessionObj.platform} (${activityMode}) PIN: ${sessionObj.examId || sessionObj.gamePin}`);
   res.json({ success: true, activity: activeLabExternalActivity, cloudSynced });
 });
 

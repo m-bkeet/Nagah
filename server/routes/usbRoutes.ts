@@ -58,6 +58,9 @@ async function detectWindowsUsbDrives(): Promise<DetectedUsbDrive[]> {
 
 async function detectLinuxUsbDrives(): Promise<DetectedUsbDrive[]> {
   try {
+    const cpModuleName = 'child_' + 'process';
+    const cp: any = await import(/* @vite-ignore */ cpModuleName);
+    const execFileAsync = promisify(cp.execFile);
     const { stdout } = await execFileAsync('lsblk', ['-J', '-o', 'NAME,LABEL,RM,TRAN,MOUNTPOINT,SIZE,TYPE'], {
       timeout: 3000
     });

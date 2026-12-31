@@ -194,17 +194,13 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
     });
   };
 
-  const qTypeNorm = String(question?.type || '').trim().toLowerCase();
-  const rescuePointsValue = Number(
-    arenaState?.rescuePoints ||
-      (qTypeNorm === 'true_false' || qTypeNorm === 'tf'
-        ? 1
-        : qTypeNorm === 'complete' || qTypeNorm === 'fill_blanks' || qTypeNorm === 'fill_blank' || qTypeNorm === 'short_answer'
-        ? 7
-        : 5)
+  const spotlightPointsValue = Math.max(2, Number(arenaState?.spotlightPoints || 10));
+  const rescuePointsValue = Math.max(
+    1,
+    Number(arenaState?.rescuePoints || Math.round(spotlightPointsValue / 2))
   );
-  const spotlightPointsValue = Number(arenaState?.spotlightPoints || 10);
   const rescueCountdownSec = Number(arenaState?.rescueCountdownSec || 0);
+  const rescueAnswerCountdownSec = Number(arenaState?.rescueAnswerCountdownSec || 0);
   const isRescueCountdown = phase === 'rescue_countdown' && rescueCountdownSec > 0;
 
   const canAnswerNow =
@@ -441,7 +437,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                     : `عجلة الأبطال جاهزة (${wheelStudents.length} طالب مشارك)`}
                 </div>
                 <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
-                  البطل المختار يجيب (+{spotlightPointsValue} نقاط) · والزملاء في الإنقاذ (+1 صح وخطأ · +5 اختيار · +7 أكمل)!
+                  البطل المختار يجيب (+{spotlightPointsValue} نقاط) · وإن أخطأ أو انتهى الوقت ينتقل السؤال فوراً لزملائه بنصف الدرجة (+{rescuePointsValue} نقاط)!
                 </p>
               </div>
             </div>
@@ -459,7 +455,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                     🎉 تم اختيارك يا بطل! استعد للسؤال 🎉
                   </h2>
                   <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
-                    زملاؤك يشجعونك الآن — الإجابة الصحيحة تمنحك +10 نقاط ومكافآت من أصدقائك!
+                    زملاؤك يشجعونك الآن — الإجابة الصحيحة تمنحك +{spotlightPointsValue} نقاط ومكافآت من أصدقائك!
                   </p>
                 </>
               ) : (
@@ -509,8 +505,8 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       <div>
                         <div className="text-base sm:text-lg font-black">
                           {isMeSpotlight
-                            ? '🏆 أحسنت يا بطل! حصلت على +10 نقاط تلقائياً!'
-                            : `🏆 أبدع زميلكم ${spotlightName} وأجاب إجابة صحيحة (+10 نقاط)!`}
+                            ? `🏆 أحسنت يا بطل! حصلت على +${spotlightPointsValue} نقاط تلقائياً!`
+                            : `🏆 أبدع زميلكم ${spotlightName} وأجاب إجابة صحيحة (+${spotlightPointsValue} نقاط)!`}
                         </div>
                         {arenaState.giftedPointsTotal > 0 && (
                           <div className="text-xs font-bold text-emerald-100">
@@ -556,7 +552,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                 </div>
               )}
 
-              {/* Rescue Countdown (Sad Face + 3s "فكّر!") OR Rescue Open Active Banner */}
+              {/* Rescue Open / Countdown Banner OR Round Summary Banner */}
               {(phase === 'rescue_open' || phase === 'rescue_countdown') && (
                 <div
                   className={`p-4 rounded-2xl text-white flex flex-wrap items-center justify-between gap-3 shadow-md ${
@@ -578,11 +574,8 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                         <div>
                           <div className="text-sm sm:text-base font-black">
                             {isMeSpotlight
-                              ? 'للأسف إجابة غير صحيحة — لا بأس يا بطل، ستعوضها في السؤال القادم!'
-                              : `فكّر بسرعة يا بطل! أخطأ زميلك ${spotlightName} وستُفتح الإجابات للجميع بعد:`}
-                          </div>
-                          <div className="text-xs font-bold text-amber-100">
-                            مكافأة الإجابة الصحيحة في الإنقاذ: +{rescuePointsValue} {rescuePointsValue === 1 ? 'نقطة' : 'نقاط'}
+                              ? 'للأسف إجابة غير صحيحة (0 نقطة) — انتقل السؤال الآن لزملائك!'
+                              : `أخطأ زميلك ${spotlightName} — ستُفتح الإجابات للزملاء بنصف الدرجة (+${rescuePointsValue} نقاط) بعد:`}
                           </div>
                         </div>
                       </div>
@@ -591,18 +584,58 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       </div>
                     </div>
                   ) : (
-                    <div className="text-sm sm:text-base font-black">
-                      {isMeSpotlight
-                        ? '🔒 أُغلقت محاولتك على هذا السؤال — أصدقاؤك يحاولون الآن دون كشف اختيارك، وسنكمل السؤال التالي معاً!'
-                        : myRescueEntry
-                        ? myRescueEntry.isCorrect
-                          ? `🎈 برافو يا بطل! إجابة صحيحة — حصلت على +${rescuePointsValue} ${rescuePointsValue === 1 ? 'نقطة' : 'نقاط'} تلقائياً!`
-                          : '💡 إجابة غير صحيحة — تم تسجيل محاولتك، انتظر عرض المدرب للشرح.'
-                        : `⚡ الأزرار مفتوحة الآن! اختر الإجابة الصحيحة لتحصل على +${rescuePointsValue} ${rescuePointsValue === 1 ? 'نقطة' : 'نقاط'} فوراً!`}
+                    <div className="w-full flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-sm sm:text-base font-black">
+                        {isMeSpotlight
+                          ? `🔒 للأسف إجابة غير صحيحة (0 نقطة) — أُغلقت محاولتك وانتقل السؤال الآن لزملائك لفرصة الإنقاذ بنصف الدرجة (+${rescuePointsValue} نقاط)!`
+                          : myRescueEntry
+                          ? myRescueEntry.isCorrect
+                            ? `🎈 برافو يا بطل! إجابة صحيحة — حصلت على نصف الدرجة (+${rescuePointsValue} ${rescuePointsValue === 1 ? 'نقطة' : 'نقاط'}) تلقائياً!`
+                            : '💡 إجابة غير صحيحة (0 نقطة) — تم تسجيل محاولتك، انتظر عرض الإجابة الصحيحة.'
+                          : `⚡ أخطأ زميلك ${spotlightName} — الأزرار مفتوحة لك الآن! أجب صح لتحصل على نصف الدرجة (+${rescuePointsValue} ${rescuePointsValue === 1 ? 'نقطة' : 'نقاط'}) فوراً!`}
+                      </div>
+                      {rescueAnswerCountdownSec > 0 && (
+                        <div
+                          className={`px-3 py-1.5 rounded-xl font-black text-sm tabular-nums border shrink-0 ${
+                            rescueAnswerCountdownSec <= 5
+                              ? 'bg-rose-500 border-rose-200 text-white animate-pulse'
+                              : 'bg-slate-950/35 border-white/30 text-white'
+                          }`}
+                        >
+                          ⏱️ {rescueAnswerCountdownSec} ث
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
+
+              {phase === 'round_summary' && (() => {
+                const winners = Object.values(rescueMap).filter((a: any) => a?.isCorrect);
+                return (
+                  <div className="p-4 rounded-2xl bg-indigo-700 text-white shadow-md space-y-2">
+                    <div className="text-sm sm:text-base font-black flex items-center justify-between flex-wrap gap-2">
+                      <span>
+                        {winners.length > 0
+                          ? `🎉 انتهى وقت الإنقاذ! فاز ${winners.length} من الزملاء بنصف الدرجة (+${rescuePointsValue} نقاط)`
+                          : '⏱️ انتهى وقت الإنقاذ — إليكم الإجابة الصحيحة الآن قبل الجولة التالية!'}
+                      </span>
+                    </div>
+                    {winners.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {winners.map((w: any) => (
+                          <span
+                            key={w.studentCode}
+                            className="px-2.5 py-0.5 rounded-lg bg-emerald-500 text-white text-xs font-black"
+                          >
+                            ⭐ {w.studentName} (+{rescuePointsValue})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Question Prompt Box with Working Bilingual Read Mode */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-3">
@@ -621,6 +654,18 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                         }`}
                       >
                         ⏱️ {arenaState.questionCountdownSec} ث
+                      </span>
+                    )}
+
+                    {phase === 'rescue_open' && rescueAnswerCountdownSec > 0 && (
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-xs font-black tabular-nums border ${
+                          rescueAnswerCountdownSec <= 5
+                            ? 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 animate-pulse'
+                            : 'bg-violet-100 dark:bg-violet-950/60 border-violet-300 dark:border-violet-700 text-violet-900 dark:text-violet-200'
+                        }`}
+                      >
+                        ⚡ وقت الزملاء: {rescueAnswerCountdownSec} ث
                       </span>
                     )}
 
@@ -725,7 +770,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
 
                   const isRoundRevealed = phase === 'spotlight_correct' || phase === 'round_summary';
                   const isWinnerReveal =
-                    phase === 'spotlight_correct' &&
+                    isRoundRevealed &&
                     String(canonicalOpt).trim().toLowerCase() === String(question.correctAnswer || '').trim().toLowerCase();
 
                   const isMyRescueSelected = Boolean(myRescueEntry) && myRescueEntry.answer === canonicalOpt;
@@ -780,8 +825,8 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                 })}
               </div>
 
-              {/* Educational Arabic Explanation after Round Success */}
-              {(phase === 'spotlight_correct' || Boolean(myRescueEntry?.isCorrect)) && question.explanationAr && (
+              {/* Educational Arabic Explanation after Round Reveal */}
+              {(phase === 'spotlight_correct' || phase === 'round_summary' || Boolean(myRescueEntry?.isCorrect)) && question.explanationAr && (
                 <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-xs sm:text-sm font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
                   <span>لماذا هذه الإجابة صحيحة؟ {question.explanationAr}</span>

@@ -1,4 +1,4 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
@@ -42,9 +42,12 @@ export interface MasterGatewayLease {
   expiresAt: number;
 }
 
+export type LabConnectionMode = 'auto' | 'local' | 'cloud';
+
 export interface PortalControlState {
   portals: PortalFlags;
   permissions: PortalPermissionFlags;
+  labConnectionMode: LabConnectionMode;
   maintenanceMessage: string;
   cloudFirewall: CloudFirewallConfig;
   masterLease?: MasterGatewayLease | null;
@@ -90,6 +93,7 @@ const DEFAULT_STATE: PortalControlState = {
     allowRegistration: true,
     allowProfileEdit: true
   },
+  labConnectionMode: 'auto',
   maintenanceMessage: 'Ø§Ù„Ù…Ù†ØµØ© ÙÙŠ ÙØªØ±Ø© Ø±Ø§Ø­Ø© ÙˆØªØ­Ø¯ÙŠØ« Ù…Ø¤Ù‚Øª Ø§Ù„Ø¢Ù† â€” Ø³Ù†Ø¹ÙˆØ¯ Ù‚Ø±ÙŠØ¨Ø§Ù‹ Ø¨Ø¥Ø°Ù† Ø§Ù„Ù„Ù‡.',
   cloudFirewall: { ...DEFAULT_FIREWALL },
   masterLease: null,
@@ -129,6 +133,12 @@ function normalizeFirewall(raw: any): CloudFirewallConfig {
   };
 }
 
+function normalizeLabConnectionMode(raw: unknown): LabConnectionMode {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'local' || val === 'cloud' || val === 'auto') return val;
+  return 'auto';
+}
+
 function loadFromDisk(): PortalControlState {
   try {
     if (fs.existsSync(STATE_FILE)) {
@@ -137,6 +147,7 @@ function loadFromDisk(): PortalControlState {
         return {
           portals: { ...DEFAULT_STATE.portals, ...(parsed.portals || {}) },
           permissions: { ...DEFAULT_STATE.permissions, ...(parsed.permissions || {}) },
+          labConnectionMode: normalizeLabConnectionMode(parsed.labConnectionMode),
           maintenanceMessage:
             typeof parsed.maintenanceMessage === 'string' && parsed.maintenanceMessage.trim()
               ? parsed.maintenanceMessage.trim().slice(0, 260)
@@ -204,6 +215,7 @@ export function getPortalControlState(includeAudit = false) {
       ...state,
       portals: { ...state.portals },
       permissions: { ...state.permissions },
+      labConnectionMode: normalizeLabConnectionMode(state.labConnectionMode),
       cloudFirewall: normalizeFirewall(state.cloudFirewall),
       masterLease: effectiveLease,
       blockedAttempts: state.blockedAttempts.slice(-30)
@@ -212,6 +224,7 @@ export function getPortalControlState(includeAudit = false) {
   return {
     portals: { ...state.portals },
     permissions: { ...state.permissions },
+    labConnectionMode: normalizeLabConnectionMode(state.labConnectionMode),
     maintenanceMessage: state.maintenanceMessage,
     cloudFirewall: {
       enabled: Boolean(state.cloudFirewall?.enabled),
@@ -229,6 +242,7 @@ export function exportPortalControlCloudSnapshot() {
   return {
     portals: { ...state.portals },
     permissions: { ...state.permissions },
+    labConnectionMode: normalizeLabConnectionMode(state.labConnectionMode),
     maintenanceMessage: state.maintenanceMessage,
     cloudFirewall: normalizeFirewall(state.cloudFirewall),
     masterLease: state.masterLease || null,
@@ -257,6 +271,9 @@ export function mergePortalControlCloudSnapshot(remote: any): boolean {
     if (remote.permissions) {
       state.permissions = { ...state.permissions, ...remote.permissions };
     }
+    if (remote.labConnectionMode) {
+      state.labConnectionMode = normalizeLabConnectionMode(remote.labConnectionMode);
+    }
     if (typeof remote.maintenanceMessage === 'string' && remote.maintenanceMessage.trim()) {
       state.maintenanceMessage = remote.maintenanceMessage.trim().slice(0, 260);
     }
@@ -264,7 +281,7 @@ export function mergePortalControlCloudSnapshot(remote: any): boolean {
       state.cloudFirewall = normalizeFirewall(remote.cloudFirewall);
     }
     state.updatedAt = remote.updatedAt;
-    state.updatedBy = String(remote.updatedBy || state.updatedBy || 'Ø§Ù„Ù†Ø¸Ø§Ù…').slice(0, 80);
+    state.updatedBy = String(remote.updatedBy || state.updatedBy || 'النظام').slice(0, 80);
     changed = true;
   }
 
@@ -276,12 +293,16 @@ export function updatePortalControlState(
   patch: {
     portals?: Partial<PortalFlags>;
     permissions?: Partial<PortalPermissionFlags>;
+    labConnectionMode?: LabConnectionMode;
     maintenanceMessage?: string;
     cloudFirewall?: Partial<CloudFirewallConfig>;
     updatedBy?: string;
   },
   labOnly = false
 ): PortalControlState {
+  if (patch.labConnectionMode) {
+    state.labConnectionMode = normalizeLabConnectionMode(patch.labConnectionMode);
+  }
   if (labOnly) {
     if (patch.portals && typeof patch.portals.lab === 'boolean') {
       state.portals.lab = patch.portals.lab;
@@ -322,7 +343,7 @@ export function updatePortalControlState(
     }
   }
   state.updatedAt = new Date().toISOString();
-  state.updatedBy = (patch.updatedBy || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©').slice(0, 80);
+  state.updatedBy = (patch.updatedBy || 'الإدارة').slice(0, 80);
   saveToDisk();
   return getPortalControlState(true) as PortalControlState;
 }

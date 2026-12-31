@@ -182,6 +182,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   gradeLabel,
   trainerName = 'المحاضر',
   branchId = 'global',
+  presentCount = 0,
   onlineDevicesCount = 0,
   students = [],
   hideFloatingDock = false,
@@ -271,7 +272,11 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         }).catch(() => {});
         return;
       }
-      if (action === 'frame' && !isSharingScreenRef.current && payload?.sourceType !== 'pdf' && payload?.sourceType !== 'whiteboard') {
+      if (
+        action === 'frame' &&
+        !isSharingScreenRef.current &&
+        !(payload?.sourceType === 'whiteboard' && whiteboardStartedRef.current)
+      ) {
         return;
       }
 
@@ -981,21 +986,21 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
           setCanUndoDraw(false);
         }
 
-        if (broadcastToLab) {
+        if (broadcastToLab && isSharingScreenRef.current) {
           const frame = composeAnnotatedCanvasDataUrl(
             canvas,
             drawCanvasRef.current,
             pdfHighlighterCanvasRef.current,
-            0.72
+            0.64
           );
-          if (frame) {
+          if (frame && isSharingScreenRef.current) {
             relayScreenFrameToAll('start', {
               sourceType: 'pdf',
               title: activeFileMeta?.fileName || resolvedGradeLabel,
               slideIndex: pNum,
               totalSlides: doc.numPages,
               frame,
-              forceHttp: true
+              forceHttp: !wsRef.current?.isConnected()
             });
           }
         }
@@ -1326,6 +1331,44 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     }
   };
 
+  const loadPdfDocumentReliable = async (buf: ArrayBuffer) => {
+    const attempts: Array<Record<string, any>> = [
+      {
+        data: new Uint8Array(buf.slice(0)),
+        cMapUrl: '/pdfjs/cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: '/pdfjs/standard_fonts/',
+        useSystemFonts: true,
+        isEvalSupported: false
+      },
+      {
+        data: new Uint8Array(buf.slice(0)),
+        disableWorker: true,
+        cMapUrl: '/pdfjs/cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: '/pdfjs/standard_fonts/',
+        useSystemFonts: true,
+        isEvalSupported: false
+      },
+      {
+        data: new Uint8Array(buf.slice(0)),
+        disableWorker: true,
+        useSystemFonts: true,
+        isEvalSupported: false
+      }
+    ];
+    let lastErr: any = null;
+    for (const opts of attempts) {
+      try {
+        const task = pdfjsLib.getDocument(opts as any);
+        return await task.promise;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('PDF load failed');
+  };
+
   const openLocalPdfBlob = async (blob: Blob, meta: LocalCourseFileMeta) => {
     setIsPdfLoading(true);
     const nextBlobUrl = URL.createObjectURL(blob);
@@ -1335,16 +1378,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     });
     try {
       const buf = await blob.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({
-        data: new Uint8Array(buf),
-        cMapUrl: '/pdfjs/cmaps/',
-        cMapPacked: true,
-        standardFontDataUrl: '/pdfjs/standard_fonts/',
-        wasmUrl: '/pdfjs/wasm/',
-        useSystemFonts: true,
-        isEvalSupported: false
-      } as any);
-      const doc = await loadingTask.promise;
+      const doc = await loadPdfDocumentReliable(buf);
       setPdfDoc(doc);
       setActiveFileMeta(meta);
       setLastOpenedBookId(resolvedGradeKey, meta.id);
@@ -1355,15 +1389,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       setStudioMode('pdf');
       clearDrawingLayer();
     } catch {
-      // Seamless fallback to native browser PDF viewer so the trainer can ALWAYS open and broadcast the PDF
       setPdfDoc(null);
       setActiveFileMeta(meta);
       setLastOpenedBookId(resolvedGradeKey, meta.id);
       setTotalPages(1);
       setPageNumber(1);
-      setIsNativePdfView(true);
+      setIsNativePdfView(false);
       setStudioMode('pdf');
-      onShowToast(`تم فتح "${meta.fileName}" بعارض PDF المباشر بنجاح`, 'info');
+      onShowToast(`تعذر قراءة صفحات ملف "${meta.fileName}" — تأكد أن الملف PDF سليم وغير محمي بكلمة مرور`, 'warning');
     } finally {
       setIsPdfLoading(false);
     }
@@ -3280,7 +3313,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 </div>
               )}
 
-              {/* Group 3: Embedded Whiteboard, AI Snip, Native Fidelity Toggle, Broadcast, Fullscreen */}
+              {/* Group 3: Unified Whiteboard, AI Snip, Send File, Single Broadcast Toggle, Fullscreen */}
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
@@ -3291,109 +3324,43 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <Layers className="w-3.5 h-3.5" />
                   <span>السبورة البيضاء</span>
                 </button>
-                {!isNativePdfView && (
+                {pdfDoc && (
                   <button
                     type="button"
                     onClick={openSnipFromActiveSource}
-                    className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-black text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-2.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-black text-white flex items-center gap-1.5 cursor-pointer transition-colors"
                     title="حدد أي جزء من الشريحة لتحويله تلقائياً إلى سؤال للطلاب"
                   >
                     <Crop className="w-3.5 h-3.5" />
                     <span>التقاط سؤال</span>
                   </button>
                 )}
-                {pdfBlobUrl && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isNativePdfView && !pdfDoc) {
-                        onShowToast('تعذر تحليل صفحات هذا الملف بعارض القلم — يظل الملف ظاهراً بالعارض الأصلي، ويمكنك بث النافذة للطلاب بالرسم فوقها.', 'warning');
-                        return;
-                      }
-                      setIsNativePdfView((v) => !v);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors border ${
-                      isNativePdfView
-                        ? 'bg-sky-600 border-sky-400 text-white'
-                        : 'bg-slate-800 border-white/10 text-slate-200 hover:bg-slate-700'
-                    }`}
-                    title="التبديل بين وضع القلم والعارض الأصلي مع الحفاظ على ظهور الملف"
-                  >
-                    {isNativePdfView ? 'وضع القلم' : 'عرض أصلي'}
-                  </button>
-                )}
-                {isNativePdfView && activeFileMeta && (
+                {activeFileMeta && (
                   <button
                     type="button"
                     disabled={isPushing}
                     onClick={() => handlePushActiveCoursePdf(activeFileMeta)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-100 transition-colors"
+                    title="إرسال نسخة من ملف PDF لأجهزة الطلاب للتحميل"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>إرسال الملف للطلاب</span>
+                    <span>إرسال نسخة</span>
                   </button>
                 )}
-                {isNativePdfView ? (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (pdfDoc) {
-                        setIsNativePdfView(false);
-                        setTimeout(() => togglePdfBroadcast(), 120);
-                        return;
-                      }
-                      if (pdfBlobUrl && activeFileMeta) {
-                        try {
-                          setIsPdfLoading(true);
-                          const resp = await fetch(pdfBlobUrl);
-                          const blob = await resp.blob();
-                          const buf = await blob.arrayBuffer();
-                          const doc = await pdfjsLib.getDocument({
-                            data: new Uint8Array(buf),
-                            cMapUrl: '/pdfjs/cmaps/',
-                            cMapPacked: true,
-                            standardFontDataUrl: '/pdfjs/standard_fonts/',
-                            useSystemFonts: true,
-                            isEvalSupported: false
-                          } as any).promise;
-                          setPdfDoc(doc);
-                          setTotalPages(doc.numPages);
-                          setPageNumber(1);
-                          setIsNativePdfView(false);
-                          setTimeout(() => togglePdfBroadcast(), 220);
-                          onShowToast('تم تفعيل وضع القلم والليزر وبدء البث للطلاب ✅', 'success');
-                        } catch {
-                          onShowToast('تم إرسال ملف PDF مباشرة للطلاب — يمكنك الشرح والمتابعة من هذه النافذة', 'info');
-                          if (activeFileMeta) {
-                            void handlePushActiveCoursePdf(activeFileMeta);
-                          }
-                        } finally {
-                          setIsPdfLoading(false);
-                        }
-                        return;
-                      }
-                      onShowToast('اختر ملف PDF أولاً ثم اضغط «بث بالرسم والليزر»', 'warning');
-                    }}
-                    className="px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
-                    title="تفعيل القلم والليزر وبث ملف PDF مباشرة إلى شاشات الطلاب"
-                  >
-                    <Radio className="w-3.5 h-3.5" />
-                    <span>بث بالرسم والليزر</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={togglePdfBroadcast}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      isSharingScreen && studioMode === 'pdf'
-                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                    }`}
-                  >
-                    <Radio className="w-3.5 h-3.5" />
-                    <span>{isSharingScreen && studioMode === 'pdf' ? 'إيقاف البث' : 'بث للطلاب'}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={togglePdfBroadcast}
+                  disabled={!pdfDoc}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 ${
+                    isSharingScreen && studioMode === 'pdf'
+                      ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm'
+                  }`}
+                  title={isSharingScreen && studioMode === 'pdf' ? 'إيقاف البث عن شاشات الطلاب فوراً' : 'بث شريحة PDF الحالية بالرسم والليزر لشاشات المعمل'}
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>{isSharingScreen && studioMode === 'pdf' ? 'إيقاف البث' : 'بث بالرسم والليزر'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsSlideshowFullscreen((v) => !v)}
@@ -3405,7 +3372,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
               </div>
             </div>
 
-            {/* Non-clipping centered scrollable Canvas Stage — small slides stay centered, zoomed slides scroll freely in all 4 directions */}
+            {/* Single Clean Interactive PDF Canvas Stage (Zero native browser iframe double-bar!) */}
             <div className="relative bg-slate-100 dark:bg-slate-950 flex-1 min-h-[420px] overflow-auto p-3 sm:p-5 pb-20">
               {isPdfLoading && (
                 <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center z-20 text-white gap-2 text-xs font-bold">
@@ -3413,15 +3380,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <span>جاري فتح الشريحة بدقة عالية...</span>
                 </div>
               )}
-              {isNativePdfView && pdfBlobUrl ? (
-                <iframe
-                  src={pdfBlobUrl}
-                  title={activeFileMeta?.fileName || 'PDF'}
-                  className={`w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white ${
-                    isSlideshowFullscreen ? 'h-[calc(100vh-88px)]' : 'h-[72vh]'
-                  }`}
-                />
-              ) : pdfDoc ? (
+              {pdfDoc ? (
                 <div className="min-w-fit w-full flex items-start justify-center">
                   <div
                     dir="ltr"

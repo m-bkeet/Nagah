@@ -32,6 +32,8 @@ import {
   isRetiredCloudHost
 } from '../config/platformLinks';
 import { buildNagahLabStudentBat } from '../utils/labBatGenerator';
+import { buildNagahLanNetworkFixBat } from '../utils/lanNetworkFixBatGenerator';
+import { Wrench } from 'lucide-react';
 
 interface PortalsQuickMenuProps {
   isOpen: boolean;
@@ -69,6 +71,8 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     const savedLinks = getPlatformLinkSettings();
     const configuredLan = (savedLinks.lanBaseUrl || savedLinks.localBaseUrl || '').replace(/\/+$/, '');
     const primaryIp = String(settings?.primaryCenterIp || '').trim();
+    const isStalePlaceholderIp = (ip?: string) =>
+      Boolean(ip && /^192\.168\.1\.(2|10)$/i.test(ip.trim()));
     if (typeof window !== 'undefined') {
       const port = window.location.port || '3000';
       if (isPrivateLanIp(serverIp)) {
@@ -77,12 +81,12 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       if (isPrivateLanIp(window.location.hostname)) {
         return window.location.origin.replace(/\/+$/, '');
       }
-      if (isPrivateLanIp(primaryIp)) {
+      if (isPrivateLanIp(primaryIp) && !isStalePlaceholderIp(primaryIp)) {
         return `http://${primaryIp}:3000`;
       }
       if (
         configuredLan &&
-        !/127\.0\.0\.1|localhost|192\.168\.1\.10(?::3000)?$/i.test(configuredLan)
+        !/127\.0\.0\.1|localhost|192\.168\.1\.(2|10)(?::3000)?$/i.test(configuredLan)
       ) {
         return configuredLan;
       }
@@ -345,11 +349,34 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
-      showToast('تم تنزيل ملف تثبيت اختصار المعمل الذكي (يكتشف IP المعمل تلقائياً في النجاح وبدر مع احتياطي السحابة) — شغّله مرة واحدة ثم يمكنك حذفه بأمان!', 'success');
+      showToast('تم تنزيل مثبّت اختصار Nagah Lab الذكي (يعمل محلياً فور تشغيل السيرفر ويتحول تلقائياً للسحابة لو جهاز المدرب مغلق، مع تحكم مباشر من زر المعمل الأحمر) — شغّله مرة واحدة ثم يمكنك حذفه بأمان!', 'success');
     } catch {
       const link = document.createElement('a');
       link.href = `/api/download/lab-student-bat?url=${encodeURIComponent(kioskUrl)}`;
       link.download = 'Nagah-Lab-Student.bat';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  };
+
+  const handleDownloadLanFixBat = () => {
+    const batContent = buildNagahLanNetworkFixBat(3000);
+    try {
+      const blob = new Blob([batContent], { type: 'application/octet-stream' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = 'Nagah-LAN-Network-Fix.bat';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+      showToast('تم تنزيل أداة تهيئة وإصلاح الشبكة المحلية (Nagah-LAN-Network-Fix.bat) — شغّلها على جهاز المدرب وأجهزة الطلاب ليتم اكتشاف المعمل تلقائياً بدون عوائق!', 'success');
+    } catch {
+      const link = document.createElement('a');
+      link.href = '/api/download/lan-network-fix-bat';
+      link.download = 'Nagah-LAN-Network-Fix.bat';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -417,7 +444,12 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
           </button>
           <button
             type="button"
-            onClick={() => window.open(activeLabCardUrl, '_blank', 'noopener,noreferrer')}
+            onClick={() => {
+              if (domainMode === 'platform' && !isLocalHostSession) {
+                showToast('جارٍ فتح المعمل المحلي — تأكد من تشغيل تطبيق النجاح لسطح المكتب أو السيرفر المحلي على جهاز المدرب.', 'info');
+              }
+              window.open(activeLabCardUrl, '_blank', 'noopener,noreferrer');
+            }}
             className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
           >
             <ExternalLink className="w-3 h-3" />
@@ -427,12 +459,17 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
             type="button"
             onClick={() => handleDownloadLabBat(true)}
             className="py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
-            title="تنزيل مثبّت اختصار سطح المكتب الذكي — يتعرف على IP معمل النجاح أو مركز بدر تلقائياً مع احتياطي السحابة"
+            title="تنزيل مثبّت اختصار المعمل المحلي الذكي — يكتشف IP معمل النجاح أو مركز بدر تلقائياً ولا يحوّل الطلاب للسحابة"
           >
             <Download className="w-3 h-3" />
             <span>اختصار ذكي</span>
           </button>
         </div>
+        {domainMode === 'platform' && !isLocalHostSession && (
+          <div className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold text-amber-900 dark:text-amber-200 leading-relaxed">
+            لفتح المعمل محلياً: شغّل تطبيق النجاح لسطح المكتب (أو السيرفر المحلي) على جهاز المدرب، وعلى أجهزة الطلاب استخدم زر «اختصار ذكي» للاكتشاف التلقائي في معمل النجاح ومركز بدر.
+          </div>
+        )}
       </div>
 
       {/* Domain Switcher */}
@@ -558,6 +595,16 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
           <span>تنزيل ملف تثبيت معمل LAN للطلاب (Nagah-Lab-Student.bat)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleDownloadLanFixBat}
+          className="w-full py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer bg-amber-500 hover:bg-amber-600 text-slate-950 border-amber-600 shadow-sm"
+          title="يضبط الشبكة كـ Private ويفتح المنفذ 3000 ويفعّل اكتشاف الأجهزة تلقائياً على جهاز المدرب وأجهزة الطلاب بعد موافقة ويندوز"
+        >
+          <Wrench className="w-3.5 h-3.5 shrink-0" />
+          <span>تهيئة وإصلاح الشبكة المحلية واكتشاف الأجهزة (LAN Fix)</span>
         </button>
 
         <button

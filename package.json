@@ -1,13 +1,13 @@
 {
   "name": "nagah-training-center",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Nagah Training Center Management Platform",
   "main": "server.ts",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build:static": "vite build",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node -e \"const fs=require('fs');fs.copyFileSync('dist/server.cjs','server.cjs.tmp');fs.renameSync('server.cjs.tmp','server.cjs')\" && esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js",
+    "build:static": "vite build && node scripts/stamp-version.mjs",
+    "build": "vite build && node scripts/stamp-version.mjs && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node -e \"const fs=require('fs');fs.copyFileSync('dist/server.cjs','server.cjs.tmp');fs.renameSync('server.cjs.tmp','server.cjs')\" && esbuild server/api-entry.ts --bundle --platform=node --format=esm --packages=external --outfile=api/index.js",
     "start": "node server.cjs",
     "lint": "vite build --mode development --outDir .vite-lint-tmp && rm -rf .vite-lint-tmp"
   },

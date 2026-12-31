@@ -1,19 +1,50 @@
 {
-  "name": "منظومة النجاح للتدريب والاستشارات — Nagah Hub",
-  "short_name": "النجاح للتدريب",
-  "description": "منظومة إدارة التدريب والمختبرات التعليمية الذكية — Nagah TCN",
+  "id": "/",
+  "name": "النجاح للتدريب والاستشارات",
+  "short_name": "النجاح",
+  "description": "النجاح للتدريب والاستشارات — منصة التعليم والتدريب وتكنولوجيا المعلومات",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#f59e0b",
+  "display_override": [
+    "standalone",
+    "minimal-ui",
+    "window-controls-overlay"
+  ],
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "orientation": "any",
+  "dir": "rtl",
+  "lang": "ar",
+  "categories": [
+    "education",
+    "productivity"
+  ],
   "icons": [
     {
-      "src": "/logo-a.svg",
+      "src": "/icon-192.png?v=4",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png?v=4",
       "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-192.png?v=4",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-maskable-512.png?v=4",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-  ]
+  ],
+  "prefer_related_applications": false
 }
