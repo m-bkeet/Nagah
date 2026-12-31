@@ -22,27 +22,50 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
 }
 
-// Persistent HMAC session secret (survives restarts locally & stays identical across serverless containers)
-function loadOrCreateSessionSecret(): string {
+function isCloudflareWorkerRuntime(): boolean {
+  return Boolean(
+    process.env.CLOUDFLARE_WORKERS ||
+    process.env.CF_PAGES ||
+    typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+    (typeof navigator !== 'undefined' && /Cloudflare-Workers/i.test(navigator.userAgent || ''))
+  );
+}
+
+let cachedFallbackSessionSecret: string | null = null;
+
+// Lazy HMAC session secret (safe for Cloudflare Workers global scope & picks up runtime Worker secrets dynamically)
+function getSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 24) {
     return process.env.SESSION_SECRET;
   }
-  const secretCandidates = [
-    path.join(process.cwd(), 'data', '.session_secret'),
-    path.join(os.tmpdir(), 'nagah_session_secret')
-  ];
+  if (cachedFallbackSessionSecret) {
+    return cachedFallbackSessionSecret;
+  }
+
+  const isCfWorker = isCloudflareWorkerRuntime();
+  const secretCandidates = isCfWorker
+    ? []
+    : [
+        path.join(process.cwd(), 'data', '.session_secret'),
+        path.join(os.tmpdir(), 'nagah_session_secret')
+      ];
   for (const p of secretCandidates) {
     try {
       if (fs.existsSync(p)) {
         const existing = fs.readFileSync(p, 'utf-8').trim();
-        if (existing.length >= 32) return existing;
+        if (existing.length >= 32) {
+          cachedFallbackSessionSecret = existing;
+          return existing;
+        }
       }
     } catch {}
   }
 
   // Never derive HMAC session signing keys solely from public client-side Firebase config values.
-  const isServerlessRuntime = Boolean(process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV);
-  const privateEnvEntropy = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || '';
+  const isServerlessRuntime = Boolean(
+    isCfWorker || process.env.VERCEL || process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_ENV
+  );
+  const privateEnvEntropy = process.env.ADMIN_PASSCODE || process.env.GEMINI_API_KEY || process.env.FIREBASE_PRIVATE_KEY || '';
 
   if (isServerlessRuntime && !process.env.SESSION_SECRET) {
     console.warn('[Security] SESSION_SECRET environment variable is not set in serverless runtime. Configure SESSION_SECRET (>= 24 chars) in project Secrets for stable multi-instance sessions.');
@@ -69,10 +92,10 @@ function loadOrCreateSessionSecret(): string {
       break;
     } catch {}
   }
+  cachedFallbackSessionSecret = generated;
   return generated;
 }
 
-const SESSION_SECRET = loadOrCreateSessionSecret();
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
 
 export function constantTimeEqual(a: string, b: string): boolean {
@@ -209,7 +232,7 @@ export function signSessionToken(user: {
   };
   const encodedPayload = toBase64Url(JSON.stringify(payload));
   const sig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(`nagah_v1.${encodedPayload}`)
     .digest('base64url');
   return `nagah_v1.${encodedPayload}.${sig}`;
@@ -222,7 +245,7 @@ export function verifySessionToken(token: string | undefined | null): Authentica
 
   const [, encodedPayload, providedSig] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(`nagah_v1.${encodedPayload}`)
     .digest('base64url');
 

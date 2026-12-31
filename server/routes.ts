@@ -1162,11 +1162,23 @@ apiRouter.post('/trainees/recover-browser-photos', requireRole(STAFF_ROLES), asy
 });
 
 // Background local photo/vault reconciliation after server startup (zero automatic Firestore write burn)
-setTimeout(() => {
-  syncAllStudentPhotosComprehensive({ mirrorDiskToCloud: false }).catch((err) => {
-    console.warn('[BootPhotoMirror] Deferred local media notice:', err?.message || err);
-  });
-}, 2000);
+const IS_SERVERLESS_BOOT_MEDIA = Boolean(
+  process.env.CLOUDFLARE_WORKERS ||
+  process.env.CF_PAGES ||
+  process.env.VERCEL ||
+  process.env.Cloud ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME ||
+  process.env.NETLIFY ||
+  typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+  (typeof navigator !== 'undefined' && /Cloudflare-Workers/i.test(navigator.userAgent || ''))
+);
+if (!IS_SERVERLESS_BOOT_MEDIA) {
+  setTimeout(() => {
+    syncAllStudentPhotosComprehensive({ mirrorDiskToCloud: false }).catch((err) => {
+      console.warn('[BootPhotoMirror] Deferred local media notice:', err?.message || err);
+    });
+  }, 2000);
+}
 
 
 // Archive old pointTransactions (> 14 days, keeping 120 most recent active) without altering trainee balances or starsCount
@@ -20675,7 +20687,14 @@ registerNagahHootStateChangeHook((snapshot) => {
 // Background Cloud->LAN live bridge for always-on servers (Desktop / Cloud Run):
 // Whenever real WS clients are connected locally, mirror remote Firestore broadcasts/NagahHoot transitions into local WS within ~1.5s.
 const IS_SERVERLESS_BRIDGE_DISABLED = Boolean(
-  process.env.Cloud || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
+  process.env.CLOUDFLARE_WORKERS ||
+  process.env.CF_PAGES ||
+  process.env.VERCEL ||
+  process.env.Cloud ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME ||
+  process.env.NETLIFY ||
+  typeof (globalThis as any).WebSocketPair !== 'undefined' ||
+  (typeof navigator !== 'undefined' && /Cloudflare-Workers/i.test(navigator.userAgent || ''))
 );
 if (!IS_SERVERLESS_BRIDGE_DISABLED) {
   let cloudBridgeBusy = false;

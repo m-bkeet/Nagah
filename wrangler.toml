@@ -13,6 +13,7 @@ run_worker_first = ["/api/*", "/ws/*", "/share/*", "/health", "/pulse"]
 "@google/genai" = "./node_modules/@google/genai/dist/web/index.mjs"
 "ws" = "./cloudflare/ws-stub.js"
 "iconv-lite" = "./cloudflare/iconv-lite-shim.js"
+"readdir-glob" = "./cloudflare/readdir-glob-stub.js"
 
 # Required Cloudflare Worker Runtime Secrets (Settings -> Variables and secrets):
 #   FIREBASE_CLIENT_EMAIL  = Firebase Service Account client_email
