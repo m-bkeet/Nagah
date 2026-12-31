@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  getExternalCloudBaseUrl,
+  isLocalOrPrivateUrl,
+  isRetiredCloudHost,
+  normalizeLegacyPlatformUrlsInText
+} from '../config/platformLinks';
+import {
   ThumbsUp,
   MessageCircle,
   Share2,
@@ -1843,9 +1849,11 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   };
 
   const getWallShareOrigin = () => {
-    return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-      ? 'https://ngah.Cloud.app'
-      : window.location.origin;
+    const origin = typeof window !== 'undefined' ? (window.location.origin || '').replace(/\/+$/, '') : '';
+    if (!origin || isLocalOrPrivateUrl(origin) || isRetiredCloudHost(origin)) {
+      return getExternalCloudBaseUrl();
+    }
+    return getExternalCloudBaseUrl() || origin;
   };
 
   const getWallShareUrl = () => `${getWallShareOrigin()}/`;
@@ -2909,14 +2917,17 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
               </div>
 
               {/* Post Body Text with Mention Highlighting */}
-              {post.content && (
-                <div
-                  dir={isEnCert ? 'ltr' : 'rtl'}
-                  className={`px-4 pb-3 text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line ${isEnCert ? 'text-left' : 'text-right'}`}
-                >
-                  {isEnCert ? post.content : renderContentWithMentions(post.content, post.mentions)}
-                </div>
-              )}
+              {post.content && (() => {
+                const normalizedPostContent = normalizeLegacyPlatformUrlsInText(post.content);
+                return (
+                  <div
+                    dir={isEnCert ? 'ltr' : 'rtl'}
+                    className={`px-4 pb-3 text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line ${isEnCert ? 'text-left' : 'text-right'}`}
+                  >
+                    {isEnCert ? normalizedPostContent : renderContentWithMentions(normalizedPostContent, post.mentions)}
+                  </div>
+                );
+              })()}
 
               {/* EXACT Bilingual Issued Certificate Renderer */}
               {isCert && cert && (

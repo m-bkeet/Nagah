@@ -126,24 +126,24 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
 
     // External & Cloud Links
     {
-      id: 'cloud-run-api',
-      nameArabic: 'خادم الإنتاج السحابي Google Cloud Run',
-      nameEnglish: 'Google Cloud Run Production Backend',
+      id: 'cloud-worker-api',
+      nameArabic: 'خادم الإنتاج السحابي Cloudflare Workers',
+      nameEnglish: 'Cloudflare Workers Production Backend',
       category: 'EXTERNAL_CLOUD',
-      description: 'الخادم السحابي المستقل المعالج لطلبات REST والربط المباشر مع واجهات النظام',
-      url: 'https://ais-pre-2er5trw65huii5w5do2ams-44504194853.europe-west2.run.app/api/health',
-      badge: 'Cloud Run Active',
+      description: 'الخادم السحابي المستقل المعالج لطلبات النظام والربط المباشر مع جميع البوابات',
+      url: `${platformBaseUrl}/api/pulse`,
+      badge: 'Cloudflare Active',
       icon: Server,
       iconColor: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/30'
     },
     {
-      id: 'supabase-db',
-      nameArabic: 'قاعدة بيانات الإنتاج السحابية PostgreSQL',
-      nameEnglish: 'Supabase PostgreSQL Production Cloud',
+      id: 'firestore-db',
+      nameArabic: 'قاعدة البيانات السحابية Firebase Firestore',
+      nameEnglish: 'Firebase Firestore Cloud Sync',
       category: 'EXTERNAL_CLOUD',
-      description: 'المستودع الرئيسي لقواعد البيانات والجداول والعلاقات وتوثيق المعاملات',
-      url: 'https://supabase.com/dashboard/project/qxfgupesjhyuhffkewri',
-      badge: 'Supabase Connected',
+      description: 'المستودع السحابي الرئيسي للمتدربين والنتائج والشهادات والمزامنة بين الفروع',
+      url: `${platformBaseUrl}/api/health`,
+      badge: 'Firestore Connected',
       icon: Database,
       iconColor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
     },

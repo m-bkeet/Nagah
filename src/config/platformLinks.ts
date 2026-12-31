@@ -42,8 +42,8 @@ export const DEFAULT_CLOUD_DOMAINS: CloudDomainEntry[] = [
 
 export const DEFAULT_PLATFORM_LINKS: PlatformLinkSettings = {
   mode: 'cloud',
-  localBaseUrl: 'http://192.168.1.10:3000',
-  lanBaseUrl: 'http://192.168.1.10:3000',
+  localBaseUrl: 'http://localhost:3000',
+  lanBaseUrl: 'http://localhost:3000',
   cloudBaseUrl: DEFAULT_CLOUD_BASE_URL,
   apiBaseUrl: '',
   activeCloudDomainId: 'cloudflare',
@@ -132,11 +132,58 @@ export function isVercelDomainEnabled(): boolean {
 export function isRetiredCloudHost(rawUrl?: string | null): boolean {
   const value = String(rawUrl || '').trim().toLowerCase();
   if (!value) return false;
-  if (value.includes('nagah-ms.cloud.app')) return true;
+  if (
+    value.includes('nagah-ms.cloud.app') ||
+    value.includes('ngah.cloud.app') ||
+    value.includes('nagah-ms.vercel.app')
+  ) {
+    return true;
+  }
   if (value.includes('vercel.app')) {
     return !isVercelDomainEnabled();
   }
   return false;
+}
+
+/**
+ * Rewrites any legacy local, ephemeral, or retired platform URLs inside old or new text/posts
+ * to the currently active public Cloud URL (Cloudflare Worker or custom domain).
+ */
+export function normalizeLegacyPlatformUrlsInText(rawText?: string | null): string {
+  const text = String(rawText ?? '');
+  if (!text) return '';
+  const activeBase = getExternalCloudBaseUrl();
+  const vercelAllowed = isVercelDomainEnabled();
+
+  return text.replace(/https?:\/\/[^\s<>()"']+/gi, (matched) => {
+    // Preserve trailing Arabic/English punctuation outside the URL
+    const trailingMatch = matched.match(/[.,;:!?،؛)\]]+$/);
+    const trailing = trailingMatch ? trailingMatch[0] : '';
+    const cleanUrl = trailing ? matched.slice(0, -trailing.length) : matched;
+    const lower = cleanUrl.toLowerCase();
+
+    const isLegacyLocal =
+      /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?(\/|$|\?)/i.test(cleanUrl);
+    const isLegacyRetired =
+      lower.includes('ais-dev-') ||
+      lower.includes('ais-pre-') ||
+      lower.includes('ngah.cloud.app') ||
+      lower.includes('nagah-ms.cloud.app') ||
+      lower.includes('nagah-ms.vercel.app') ||
+      (!vercelAllowed && lower.includes('ngah.vercel.app'));
+
+    if (!isLegacyLocal && !isLegacyRetired) {
+      return matched;
+    }
+
+    try {
+      const parsed = new URL(cleanUrl);
+      const pathPart = parsed.pathname === '/' && !parsed.search && !parsed.hash ? '' : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      return `${activeBase}${pathPart}${trailing}`;
+    } catch {
+      return `${activeBase}${trailing}`;
+    }
+  });
 }
 
 export function getKnownCloudDomainHosts(): string[] {

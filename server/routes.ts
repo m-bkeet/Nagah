@@ -4841,8 +4841,16 @@ apiRouter.post('/trainers/attestations', requireRole(STAFF_ROLES), async (req: R
     const rawHost = String(req.get('host') || '').trim();
     const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : '';
     const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-    const isEphemeralAiStudioHost = !safeHost || safeHost.includes('ais-dev-') || safeHost.includes('ais-pre-');
-    const baseVerifyUrl = isEphemeralAiStudioHost ? 'https://ngah.Cloud.app' : `${proto}://${safeHost}`;
+    const isPrivateOrEphemeralHost =
+      !safeHost ||
+      safeHost.includes('ais-dev-') ||
+      safeHost.includes('ais-pre-') ||
+      /^(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(safeHost);
+    const defaultCloudPublicUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://t.nagah.workers.dev').replace(/\/+$/, '');
+    const safeDefaultCloud = /ais-dev-|ais-pre-|ngah\.cloud\.app|ngah\.vercel\.app/i.test(defaultCloudPublicUrl)
+      ? 'https://t.nagah.workers.dev'
+      : defaultCloudPublicUrl;
+    const baseVerifyUrl = isPrivateOrEphemeralHost ? safeDefaultCloud : `${proto}://${safeHost}`;
 
     const newAttestation: any = {
       id: 'trcert-' + Date.now(),
@@ -14213,13 +14221,29 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
   } = req.body || {};
 
   const safePlatformUrl = (() => {
+    const fallbackCloudRaw = String(
+      (db.getData()?.settings as any)?.customDomain ||
+      process.env.PUBLIC_APP_URL ||
+      process.env.APP_URL ||
+      'https://t.nagah.workers.dev'
+    ).trim().replace(/\/+$/, '');
+    const isNonPublicUrl = (candidate: string) =>
+      !candidate ||
+      /^(https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(candidate) ||
+      /ais-dev-|ais-pre-|ngah\.cloud\.app|nagah-ms\.cloud\.app|nagah-ms\.vercel\.app|ngah\.vercel\.app/i.test(candidate);
+    const defaultPublicUrl = isNonPublicUrl(fallbackCloudRaw)
+      ? 'https://t.nagah.workers.dev'
+      : (fallbackCloudRaw.startsWith('http') ? fallbackCloudRaw : `https://${fallbackCloudRaw}`);
+
     if (typeof platformUrl === 'string' && platformUrl.trim()) {
       try {
         const u = new URL(platformUrl.trim());
-        if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin;
+        if ((u.protocol === 'https:' || u.protocol === 'http:') && !isNonPublicUrl(u.origin)) {
+          return u.origin;
+        }
       } catch {}
     }
-    return '';
+    return defaultPublicUrl;
   })();
 
   const shouldClear = !updateWallOnly && (Boolean(isCleared) || !Array.isArray(top3) || top3.length === 0 || Number(step) === 0);

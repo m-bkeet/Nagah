@@ -18,4 +18,4 @@ Allow: /trainer-portal
 Allow: /interactive-exam
 Allow: /verify
 
-Sitemap: https://ngah.vercel.app/sitemap.xml
+Sitemap: https://t.nagah.workers.dev/sitemap.xml

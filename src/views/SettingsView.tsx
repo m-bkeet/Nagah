@@ -114,7 +114,7 @@ export const SettingsView: React.FC = () => {
   const [newDomainLabel, setNewDomainLabel] = useState('');
   const [newDomainUrl, setNewDomainUrl] = useState('');
   const [linkCloudUrl, setLinkCloudUrl] = useState<string>(() => initialPlatformLinks.cloudBaseUrl || DEFAULT_CLOUD_BASE_URL);
-  const [linkLanUrl, setLinkLanUrl] = useState<string>(() => initialPlatformLinks.lanBaseUrl || initialPlatformLinks.localBaseUrl || 'http://192.168.1.10:3000');
+  const [linkLanUrl, setLinkLanUrl] = useState<string>(() => initialPlatformLinks.lanBaseUrl || initialPlatformLinks.localBaseUrl || 'http://localhost:3000');
   const [linkApiUrl, setLinkApiUrl] = useState<string>(() => initialPlatformLinks.apiBaseUrl || '');
 
   const persistDomainSettings = async (
@@ -127,8 +127,8 @@ export const SettingsView: React.FC = () => {
     const saved = savePlatformLinkSettings({
       cloudDomains: nextDomains,
       activeCloudDomainId: nextActiveId,
-      lanBaseUrl: cleanLan || 'http://192.168.1.10:3000',
-      localBaseUrl: cleanLan || 'http://192.168.1.10:3000',
+      lanBaseUrl: cleanLan || 'http://localhost:3000',
+      localBaseUrl: cleanLan || 'http://localhost:3000',
       apiBaseUrl: cleanApi
     });
     setCloudDomains(saved.cloudDomains || []);

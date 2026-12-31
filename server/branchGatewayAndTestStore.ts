@@ -1,4 +1,4 @@
-﻿import crypto from 'crypto';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -355,8 +355,8 @@ export function provisionBranchEcosystem(params: {
     branchKeyHint: existing?.branchKeyHint || `${rawBranchKey!.slice(0, 10)}â€¢â€¢â€¢â€¢${rawBranchKey!.slice(-4)}`,
     strictBranchKeyRequired: params.strictBranchKeyRequired ?? existing?.strictBranchKeyRequired ?? false,
     connectionMode: params.connectionMode || existing?.connectionMode || 'dual',
-    localServerUrl: String(params.localServerUrl || existing?.localServerUrl || process.env.NAGAH_LOCAL_LAN_URL || 'http://192.168.1.10:3000').replace(/\/+$/, ''),
-    cloudServerUrl: String(params.cloudServerUrl || existing?.cloudServerUrl || process.env.APP_URL || 'https://ngah.Cloud.app').replace(/\/+$/, ''),
+    localServerUrl: String(params.localServerUrl || existing?.localServerUrl || process.env.NAGAH_LOCAL_LAN_URL || 'http://localhost:3000').replace(/\/+$/, ''),
+    cloudServerUrl: String(params.cloudServerUrl || existing?.cloudServerUrl || process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://t.nagah.workers.dev').replace(/\/+$/, ''),
     allowedLanCidrs: Array.isArray(params.allowedLanCidrs) && params.allowedLanCidrs.length > 0
       ? params.allowedLanCidrs
       : existing?.allowedLanCidrs || ['192.168.0.0/16', '10.0.0.0/8'],

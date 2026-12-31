@@ -1,4 +1,4 @@
-﻿import crypto from 'crypto';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -272,8 +272,8 @@ export function hashDeviceToken(rawToken: string): string {
 function defaultPolicy(): LabConnectionPolicy {
   const base: LabConnectionPolicy = {
     mode: 'dual',
-    localServerUrl: process.env.NAGAH_LOCAL_LAN_URL || 'http://192.168.1.10:3000',
-    cloudServerUrl: process.env.APP_URL || 'https://ngah.Cloud.app',
+    localServerUrl: process.env.NAGAH_LOCAL_LAN_URL || 'http://localhost:3000',
+    cloudServerUrl: process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://t.nagah.workers.dev',
     localPriority: true,
     autoFailoverToCloud: true,
     heartbeatIntervalSec: 4,

@@ -1,4 +1,4 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import path from 'path';
 import type express from 'express';
 import { db } from './db';
@@ -188,16 +188,19 @@ function tryExtractSafeDataImage(dataUri: unknown): { buf: Buffer; mime: string 
 export function getPublicOriginFromReq(req: express.Request): string {
   const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-  if (hostHeader && !hostHeader.startsWith('localhost') && !hostHeader.startsWith('127.0.0.1')) {
+  const isLocalOrEphemeral = (h: string) =>
+    !h ||
+    /^(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(h) ||
+    /ais-dev-|ais-pre-|ngah\.cloud\.app|nagah-ms\.cloud\.app/i.test(h);
+
+  if (hostHeader && !isLocalOrEphemeral(hostHeader)) {
     return `${protoHeader === 'http' ? 'http' : 'https'}://${hostHeader}`;
   }
-  if (process.env.APP_URL) {
-    return String(process.env.APP_URL).replace(/\/+$/, '');
+  const envUrl = String(process.env.PUBLIC_APP_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (envUrl && !isLocalOrEphemeral(envUrl.replace(/^https?:\/\//i, ''))) {
+    return envUrl;
   }
-  if (hostHeader) {
-    return `${protoHeader}://${hostHeader}`;
-  }
-  return 'https://ngah.Cloud.app';
+  return 'https://t.nagah.workers.dev';
 }
 
 function findCertificateRecord(serialInput: string): {

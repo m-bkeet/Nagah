@@ -14,6 +14,7 @@ import {
 import confetti from 'canvas-confetti';
 import { audioService } from '../services/audioService';
 import { getResolvedTraineePhoto, handleTraineePhotoError } from '../utils/centerLogo';
+import { getExternalCloudBaseUrl } from '../config/platformLinks';
 
 export interface CeremonyBroadcastData {
   step: number;
@@ -244,7 +245,7 @@ export const StudentLabCeremonyModal: React.FC<StudentLabCeremonyModalProps> = (
       `🥇 المركز الأول: ${champName} (${champPts} نقطة ⭐️)\n` +
       (second ? `🥈 المركز الثاني: ${second.fullName} (${second.periodPoints ?? second.totalPoints ?? 0} نقطة)\n` : '') +
       (third ? `🥉 المركز الثالث: ${third.fullName} (${third.periodPoints ?? third.totalPoints ?? 0} نقطة)\n` : '') +
-      `\n🔗 منصة النجاح: https://ngah.Cloud.app`;
+      `\n🔗 منصة النجاح: ${getExternalCloudBaseUrl()}`;
 
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
   };

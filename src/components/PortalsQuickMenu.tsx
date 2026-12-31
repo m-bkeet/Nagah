@@ -68,20 +68,30 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
   const resolveLanOrigin = (): string => {
     const savedLinks = getPlatformLinkSettings();
     const configuredLan = (savedLinks.lanBaseUrl || savedLinks.localBaseUrl || '').replace(/\/+$/, '');
+    const primaryIp = String(settings?.primaryCenterIp || '').trim();
     if (typeof window !== 'undefined') {
       const port = window.location.port || '3000';
       if (isPrivateLanIp(serverIp)) {
         return `http://${serverIp.trim()}:${port}`;
       }
-      if (configuredLan && !/127\.0\.0\.1|localhost/i.test(configuredLan)) {
-        return configuredLan;
-      }
       if (isPrivateLanIp(window.location.hostname)) {
         return window.location.origin.replace(/\/+$/, '');
       }
-      return configuredLan || getLiveLabServerUrl().replace(/\/+$/, '') || LIVE_LAB_SERVER_URL;
+      if (isPrivateLanIp(primaryIp)) {
+        return `http://${primaryIp}:3000`;
+      }
+      if (
+        configuredLan &&
+        !/127\.0\.0\.1|localhost|192\.168\.1\.10(?::3000)?$/i.test(configuredLan)
+      ) {
+        return configuredLan;
+      }
+      if (isLocalHostSession) {
+        return window.location.origin.replace(/\/+$/, '');
+      }
+      return 'http://localhost:3000';
     }
-    return configuredLan || LIVE_LAB_SERVER_URL;
+    return configuredLan || 'http://localhost:3000';
   };
 
   const resolveSafeCloudOrigin = (): string => {
@@ -110,7 +120,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       window.addEventListener('nagah-links-updated', syncDomains);
       return () => window.removeEventListener('nagah-links-updated', syncDomains);
     }
-  }, [settings?.customDomain, serverIp]);
+  }, [settings?.customDomain, settings?.primaryCenterIp, serverIp]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -301,19 +311,29 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     await copyText(text, 'all-links', 'تم نسخ دليل جميع الروابط بالكامل بنجاح!');
   };
 
+  const hasLiveLanTarget =
+    isPrivateLanIp(serverIp) ||
+    isPrivateLanIp(settings?.primaryCenterIp) ||
+    (typeof window !== 'undefined' && isPrivateLanIp(window.location.hostname)) ||
+    isLocalHostSession;
+
   const standaloneLanLabBase = (isPrivateLanIp(serverIp)
     ? `http://${serverIp.trim()}:${typeof window !== 'undefined' && window.location.port ? window.location.port : '3000'}`
     : platformOrigin
   ).replace(/\/$/, '');
-  const standaloneLanLabUrl = `${standaloneLanLabBase}/lab`;
 
-  const handleDownloadLabBat = (forceLan = true) => {
-    const baseUrl = (forceLan && (isLocalHostSession || isPrivateLanIp(serverIp))
-      ? standaloneLanLabBase
-      : getBaseForMode(domainMode)
-    ).replace(/\/$/, '');
-    const kioskUrl = `${baseUrl}/lab`;
-    const batContent = buildNagahLabStudentBat(kioskUrl, baseUrl);
+  const activeLabCardBase =
+    domainMode === 'Cloud'
+      ? cloudDomain.replace(/\/+$/, '')
+      : standaloneLanLabBase;
+  const activeLabCardUrl = `${activeLabCardBase}/lab`;
+
+  const handleDownloadLabBat = (forceSmartDual = true) => {
+    const lanHintBase = hasLiveLanTarget ? standaloneLanLabBase : '';
+    const cloudBase = cloudDomain.replace(/\/+$/, '') || DEFAULT_CLOUD_URL;
+    const primaryBase = (forceSmartDual && lanHintBase ? lanHintBase : cloudBase).replace(/\/+$/, '');
+    const kioskUrl = `${primaryBase}/lab`;
+    const batContent = buildNagahLabStudentBat(kioskUrl, primaryBase, cloudBase);
 
     try {
       const blob = new Blob([batContent], { type: 'application/octet-stream' });
@@ -325,7 +345,7 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
-      showToast('تم تنزيل ملف تثبيت معمل النجاح — شغّله من مجلد التنزيلات مباشرة (ولا ترسله عبر واتساب حتى لا يحجبه).', 'success');
+      showToast('تم تنزيل ملف تثبيت اختصار المعمل الذكي (يكتشف IP المعمل تلقائياً في النجاح وبدر مع احتياطي السحابة) — شغّله مرة واحدة ثم يمكنك حذفه بأمان!', 'success');
     } catch {
       const link = document.createElement('a');
       link.href = `/api/download/lab-student-bat?url=${encodeURIComponent(kioskUrl)}`;
@@ -368,49 +388,49 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         </button>
       </div>
 
-      {/* Dedicated Standalone LAN Lab Portal Card — 100% Local Network (LAN) & Independently Installable */}
+      {/* Dedicated Lab Portal Card — Adapts cleanly to Local LAN or Cloud + Smart Auto-Discover Shortcut */}
       <div className="px-3 pt-2.5 pb-2 bg-gradient-to-l from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 border-b border-emerald-200/80 dark:border-emerald-800/50 shrink-0 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <img src="/icon-192.png?v=3" alt="معمل النجاح" className="w-7 h-7 rounded-full shadow-xs shrink-0" />
             <div className="min-w-0">
               <div className="text-[11.5px] font-black text-emerald-900 dark:text-emerald-200 truncate">
-                بوابة معمل النجاح المستقلة (LAN محلي)
+                {domainMode === 'Cloud' ? 'بوابة المعمل السحابية (Cloud)' : 'بوابة معمل النجاح المحلية (LAN)'}
               </div>
               <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 truncate" dir="ltr">
-                {standaloneLanLabUrl}
+                {activeLabCardUrl}
               </div>
             </div>
           </div>
           <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black shrink-0">
-            LAN
+            {domainMode === 'Cloud' ? 'CLOUD' : 'LAN'}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
-            onClick={() => copyText(standaloneLanLabUrl, 'lan-lab-url', 'تم نسخ رابط بوابة المعمل المحلية (LAN) — افتحه على متصفح أجهزة الطلاب وثبّته كتطبيق مستقل!')}
+            onClick={() => copyText(activeLabCardUrl, 'lan-lab-url', `تم نسخ رابط بوابة المعمل (${domainMode === 'Cloud' ? 'وضع السحابة' : 'الوضع المحلي'}) بنجاح!`)}
             className="py-1.5 px-2 rounded-lg bg-white hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-700 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
           >
             {copiedId === 'lan-lab-url' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedId === 'lan-lab-url' ? 'تم النسخ' : 'نسخ LAN'}</span>
+            <span>{copiedId === 'lan-lab-url' ? 'تم النسخ' : 'نسخ الرابط'}</span>
           </button>
           <button
             type="button"
-            onClick={() => window.open(standaloneLanLabUrl, '_blank', 'noopener,noreferrer')}
+            onClick={() => window.open(activeLabCardUrl, '_blank', 'noopener,noreferrer')}
             className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
           >
             <ExternalLink className="w-3 h-3" />
-            <span>فتح للتثبيت</span>
+            <span>فتح المعمل</span>
           </button>
           <button
             type="button"
             onClick={() => handleDownloadLabBat(true)}
             className="py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer"
-            title="تنزيل ملف تثبيت معمل النجاح على أجهزة الطلاب بربط LAN وأيقونة النجاح الدائرية"
+            title="تنزيل مثبّت اختصار سطح المكتب الذكي — يتعرف على IP معمل النجاح أو مركز بدر تلقائياً مع احتياطي السحابة"
           >
             <Download className="w-3 h-3" />
-            <span>ملف التثبيت</span>
+            <span>اختصار ذكي</span>
           </button>
         </div>
       </div>

@@ -21,6 +21,7 @@ import {
   syncManifestLinkForScope,
   getCanonicalPathForScope
 } from './utils/pwaContext';
+import { getExternalCloudBaseUrl } from './config/platformLinks';
 
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -484,7 +485,7 @@ const AppContent: React.FC = () => {
     const descEl = document.querySelector('meta[name="description"]');
     if (descEl) descEl.setAttribute('content', meta.description);
     const canonicalEl = document.querySelector('link[rel="canonical"]');
-    if (canonicalEl) canonicalEl.setAttribute('href', `https://ngah.Cloud.app${meta.path}`);
+    if (canonicalEl) canonicalEl.setAttribute('href', `${getExternalCloudBaseUrl()}${meta.path}`);
   }, [activeTab]);
 
   // Ask browser once to lock local IndexedDB/cache as persistent so it resists automatic cache eviction

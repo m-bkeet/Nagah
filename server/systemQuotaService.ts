@@ -1,4 +1,4 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import path from 'path';
 import {
   getFirestoreQuotaMetrics,
@@ -953,10 +953,10 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
       'Ù†Ø³Ø®Ø© Firestore Enterprise Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ©: 50,000 ÙˆØ­Ø¯Ø© Ù‚Ø±Ø§Ø¡Ø© (4KiB) Ùˆ20,000 ÙˆØ­Ø¯Ø© ÙƒØªØ§Ø¨Ø© (1KiB) ÙŠÙˆÙ…ÙŠØ§Ù‹ â€” Ø§Ù„Ù…Ø¹Ù…Ù„ LAN ÙŠØ¹Ù…Ù„ Ø¨Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø³Ø­Ø§Ø¨ÙŠ 0%.'
   };
 
-  const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://ngah.Cloud.app').replace(/\/+$/, '');
+  const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://t.nagah.workers.dev').replace(/\/+$/, '');
   const cloudRunProd =
-    publicFallbackUrl.includes('ais-pre-') || publicFallbackUrl.includes('ais-dev-')
-      ? 'https://ngah.Cloud.app'
+    publicFallbackUrl.includes('ais-pre-') || publicFallbackUrl.includes('ais-dev-') || /ngah\.cloud\.app/i.test(publicFallbackUrl)
+      ? 'https://t.nagah.workers.dev'
       : publicFallbackUrl;
 
   let localDbSummary: QuotaStatusResponse['localDbSummary'];

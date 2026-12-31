@@ -190,7 +190,10 @@ function isDeadEphemeralUrl(url) {
     s.includes('ais-dev-') ||
     s.includes('ais-pre-') ||
     s.includes('7wkppak7c63am6ebvulppu') ||
-    s.includes('nagah-ms.vercel.app')
+    s.includes('nagah-ms.vercel.app') ||
+    s.includes('ngah.vercel.app') ||
+    s.includes('ngah.cloud.app') ||
+    s.includes('nagah-ms.cloud.app')
   );
 }
 
