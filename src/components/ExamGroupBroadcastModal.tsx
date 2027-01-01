@@ -579,7 +579,7 @@ export const ExamGroupBroadcastModal: React.FC<ExamGroupBroadcastModalProps> = (
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0 space-y-3.5">
           
           {/* TAB 1: WhatsApp Scoreboard Report */}
           {activeTab === 'report' && (

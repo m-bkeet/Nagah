@@ -621,6 +621,22 @@ apiRouter.get('/health', (req: Request, res: Response) => {
   });
 });
 
+// Unified 4-tier smart storage health report (D1 -> Firestore -> Local Disk -> Google Drive)
+apiRouter.get('/system/storage-health', async (_req: Request, res: Response) => {
+  try {
+    await db.ensureHydrated(false).catch(() => {});
+    res.json({
+      success: true,
+      ...db.getSmartStorageHealthReport()
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Storage health check failed'
+    });
+  }
+});
+
 // System Quota & Cloud Telemetry API (Cloud, Firestore & Gemini AI Usage Health)
 apiRouter.get(['/system/quota-status', '/system/quota'], requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
@@ -6360,7 +6376,7 @@ apiRouter.post('/attendance/restore-historical', requireRole(STAFF_ROLES), async
   }
 });
 
-apiRouter.get('/attendance', async (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/attendance', requireRole(STAFF_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     autoRecoverHistoricalAttendance();
     const date = req.query.date as string;
@@ -14579,7 +14595,7 @@ apiRouter.post('/exams/clear-trainee-results', requireRole(STAFF_ROLES), async (
 // ----------------------------------------------------
 // Certificates & Templates Management API
 // ----------------------------------------------------
-apiRouter.get('/certificates', async (req: Request, res: Response) => {
+apiRouter.get('/certificates', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
     const certs = db.getData().certificates || [];
     res.json(certs);
@@ -26005,13 +26021,13 @@ apiRouter.post(['/devices/session-cleanup', '/interactive-sessions/cleanup'], re
 });
 
 // Get Audit Logs for Devices
-apiRouter.get('/devices/audit-logs', (req: Request, res: Response) => {
+apiRouter.get('/devices/audit-logs', requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const logs = (db.getData().auditLogs || []).filter((l: any) => l.entity === 'الأجهزة' || l.entity === 'Devices');
   res.json(logs);
 });
 
 // Get All System Audit Logs
-apiRouter.get(['/audit-logs', '/audit-logs/'], (req: Request, res: Response) => {
+apiRouter.get(['/audit-logs', '/audit-logs/'], requireRole(STAFF_ROLES), (req: Request, res: Response) => {
   const logs = db.getData().auditLogs || [];
   res.json(logs);
 });

@@ -131,6 +131,23 @@ app.get(['/health', '/api/health'], async (_req, res) => {
   });
 });
 
+// Unified 4-tier smart storage health report (D1 -> Firestore -> Local Disk -> Google Drive)
+// Zero secrets or student PII exposed — safe for automated monitoring & GitHub checks.
+app.get('/api/system/storage-health', async (_req, res) => {
+  try {
+    await db.ensureHydrated(false).catch(() => {});
+    res.json({
+      success: true,
+      ...db.getSmartStorageHealthReport()
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Storage health check failed'
+    });
+  }
+});
+
 // Scoped CORS for allowed origins only (prevents untrusted cross-origin credential reflection)
 app.use((req, res, next) => {
   const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;

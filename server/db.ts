@@ -5,6 +5,7 @@ import os from 'os';
 import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart, syncWallPostsBatchToFirestore, isFirestoreReadBlocked, isFirestoreWriteBlocked } from './firestoreStorage';
 import {
   isCloudflareD1Available,
+  getD1RuntimeStatus,
   loadFullDbFromD1,
   loadD1CollectionTimestamps,
   loadSelectedCollectionsFromD1,
@@ -4537,11 +4538,33 @@ class DatabaseManager {
         if (this.dirtyCollections.size > 0) {
           if (!d1Ok) {
             console.warn('[DB] Cloudflare D1 write failed — failing over immediately to Firebase Firestore backup');
+            this.recordSmartStorageAlert(
+              'd1_failover_to_firestore',
+              'تحويل تلقائي احتياطي إلى Firebase Firestore',
+              'تعذّرت الكتابة مؤقتاً على Cloudflare D1، فتم التحويل التلقائي الفوري إلى Firebase لحماية البيانات والاختبارات.',
+              'system'
+            );
             await this.flushDirtyCollectionsToCloud().catch(() => ({ flushed: [], failed: [], totalWrites: 0 }));
           } else {
+            if ((this as any)._inD1FailoverState) {
+              (this as any)._inD1FailoverState = false;
+              this.recordSmartStorageAlert(
+                'd1_recovered',
+                'عودة Cloudflare D1 للعمل كقاعدة أساسية',
+                'استعادت قاعدة Cloudflare D1 (nagah) الاتصال بنجاح وعادت لاستقبال التحديثات الأساسية.',
+                'system'
+              );
+            }
             scheduleCloudflareBackgroundTask(this.flushDirtyCollectionsToCloud().catch(() => ({ flushed: [], failed: [], totalWrites: 0 })));
           }
         }
+      } else if (!d1Ok) {
+        this.recordSmartStorageAlert(
+          'dual_cloud_pressure',
+          'ضغط على السحابة — العمل عبر الذاكرة/النسخة المحلية',
+          'تعذّر الوصول لـ Cloudflare D1 مع بلوغ حد Firebase اليومي؛ البيانات محفوظة مؤقتاً محلياً وستتم مزامنتها تلقائياً عند التعافي.',
+          'system'
+        );
       }
       return d1Ok;
     }
@@ -4833,8 +4856,21 @@ class DatabaseManager {
                 this.lastD1SyncTime = migrateTs;
               } else {
                 console.warn('[DB] Serving critical data via Firebase Firestore hot failover until Cloudflare D1 recovers.');
+                this.recordSmartStorageAlert(
+                  'd1_cold_boot_failover',
+                  'تشغيل احتياطي تلقائي عبر Firebase Firestore',
+                  'تم تحميل بيانات المنصة الكاملة من النسخة الاحتياطية Firebase Firestore لحين تعافي Cloudflare D1.',
+                  'system'
+                );
               }
             }
+          } else if (d1Res === null && !preloadedLocalReal) {
+            this.recordSmartStorageAlert(
+              'd1_and_firestore_unavailable',
+              'تنبيه: تعذّر الاتصال بـ D1 وبلغت كوتا قراءة Firebase الحد اليومي',
+              'يُرجى التحقق من اتصال Cloudflare D1 أو الانتظار حتى تجدد كوتا قراءة Firebase أو استخدام نسخة Google Drive الاحتياطية.',
+              'system'
+            );
           }
         } catch (err) {
           console.warn('[DB] Cloudflare D1 hydration notice:', err);
@@ -6311,7 +6347,104 @@ class DatabaseManager {
     this.scheduleLocalSave(500);
   }
 
+  public recordSmartStorageAlert(
+    alertKey: string,
+    title: string,
+    message: string,
+    type: SystemNotification['type'] = 'system'
+  ) {
+    try {
+      const now = Date.now();
+      const map: Record<string, number> = ((this as any)._smartAlertCooldowns ||= {});
+      if (map[alertKey] && now - map[alertKey] < 15 * 60 * 1000) {
+        return;
+      }
+      map[alertKey] = now;
+      if (alertKey.includes('failover') || alertKey.includes('pressure') || alertKey.includes('unavailable')) {
+        (this as any)._inD1FailoverState = true;
+      }
+      const events: Array<{ key: string; title: string; message: string; at: string }> = ((this as any)._failoverEvents ||= []);
+      events.unshift({ key: alertKey, title, message, at: new Date(now).toISOString() });
+      if (events.length > 20) events.length = 20;
+      this.addNotification({ title, message, type });
+    } catch {}
+  }
+
+  public getSmartStorageHealthReport() {
+    const d1Status = getD1RuntimeStatus();
+    const readBlocked = isFirestoreReadBlocked();
+    const writeBlocked = isFirestoreWriteBlocked();
+    const hasD1Real = Boolean(d1Status.enabled && d1Status.schemaInitialized && d1Status.traineesCount > 5);
+    const localReal = this.hasRealData();
+    const driveMeta: any = (this.data as any)?.googleDriveSync || {};
+    const driveConnected = Boolean(driveMeta?.enabled || driveMeta?.lastBackupAt || driveMeta?.lastSyncAt || driveMeta?.folderId);
+    const notifs = Array.isArray(this.data?.notifications) ? this.data.notifications : [];
+    const unreadCount = notifs.filter((n: any) => n && !n.read && n.isRead !== true).length;
+
+    let activeTier: 'cloudflare_d1' | 'firebase_firestore' | 'local_disk' | 'seed_only' = 'seed_only';
+    if (d1Status.enabled && !d1Status.lastError && hasD1Real) {
+      activeTier = 'cloudflare_d1';
+    } else if (!readBlocked && (this.isFirestoreHydrated || localReal)) {
+      activeTier = 'firebase_firestore';
+    } else if (localReal) {
+      activeTier = 'local_disk';
+    }
+
+    return {
+      activeTier,
+      tiers: {
+        tier1_cloudflareD1: {
+          role: 'primary',
+          ...d1Status,
+          status: !d1Status.enabled
+            ? 'not_bound'
+            : d1Status.lastError
+            ? 'error'
+            : hasD1Real
+            ? 'healthy'
+            : 'empty_or_cold'
+        },
+        tier2_firebaseFirestore: {
+          role: 'hot_failover',
+          readBlocked,
+          writeBlocked,
+          status: readBlocked && writeBlocked
+            ? 'quota_exhausted'
+            : readBlocked
+            ? 'write_only_standby'
+            : (this as any)._inD1FailoverState
+            ? 'active_failover'
+            : 'standby_ready'
+        },
+        tier3_localStorageDisk: {
+          role: 'local_fallback',
+          available: !isCloudflareWorkerRuntime(),
+          hasRealData: localReal,
+          traineesCount: Array.isArray(this.data?.trainees) ? this.data.trainees.length : 0,
+          examsCount: Array.isArray(this.data?.exams) ? this.data.exams.length : 0,
+          status: localReal ? 'healthy' : 'seed_only'
+        },
+        tier4_googleDrive: {
+          role: 'disaster_recovery_archive',
+          connected: driveConnected,
+          lastSyncAtIso: driveMeta?.lastBackupAt || driveMeta?.lastSyncAt || null,
+          status: driveConnected ? 'linked' : 'not_linked'
+        }
+      },
+      notificationsCenter: {
+        total: notifs.length,
+        unread: unreadCount,
+        persistedInD1: Boolean(d1Status.enabled)
+      },
+      recentFailoverEvents: ((this as any)._failoverEvents || []).slice(0, 10),
+      checkedAt: new Date().toISOString()
+    };
+  }
+
   public addNotification(notification: Omit<SystemNotification, 'id' | 'createdAt' | 'read'>) {
+    if (!Array.isArray(this.data.notifications)) {
+      this.data.notifications = [];
+    }
     const newNotif: SystemNotification = {
       ...notification,
       id: 'notif-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
@@ -6323,6 +6456,10 @@ class DatabaseManager {
       this.data.notifications = this.data.notifications.slice(0, 50);
     }
     this.scheduleLocalSave(500);
+    // On Cloudflare D1 / Workers, persist notifications immediately so the bell center survives cold starts
+    if (isCloudflareD1Available()) {
+      this.persistToPrimaryD1(false, 'notification', ['notifications']).catch(() => {});
+    }
   }
 
   public getPrefixForGradeOrCourse(gradeOrCourse?: string): string {

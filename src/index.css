@@ -1705,23 +1705,31 @@ body {
   backdrop-filter: blur(8px);
 }
 
-/* Elegant light scrollbar */
+/* Elegant visible scrollbar for light & dark themes */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #F1F5F9;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: rgba(148, 163, 184, 0.55);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: rgba(100, 116, 139, 0.85);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.6);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.85);
 }
 
 /* Print Styles for Receipts and ID Cards */
@@ -1747,6 +1755,7 @@ html, body {
   overflow-x: hidden;
   max-width: 100vw;
   touch-action: manipulation;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Safe Area Inset Helpers */
@@ -1782,6 +1791,7 @@ html, body {
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
 }
 
 /* Responsive Custom Scrollbars for Mobile Bottom Sheets */
@@ -1789,5 +1799,163 @@ html, body {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
+
+/* =========================================================================
+   Universal Modal Anti-Clipping, Touch/Wheel Scroll & Auto-Fit System
+   ========================================================================= */
+
+/* Every scrollable container inside the app allows smooth direct touch/drag scroll */
+.custom-scrollbar,
+.fixed.inset-0 .overflow-y-auto,
+.fixed.inset-0 .overflow-auto,
+[role="dialog"] .overflow-y-auto,
+[role="dialog"] .overflow-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+.fixed.inset-0 .overflow-x-auto,
+[role="dialog"] .overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+/* Global anti-clipping fix for ALL fixed modal backdrops with vertical scroll:
+   Never push the header/close button above the scroll origin on short laptop screens */
+div.fixed.inset-0.overflow-y-auto,
+div.fixed.inset-0[class*="overflow-y-auto"],
+div.fixed.inset-0.overflow-auto {
+  align-items: flex-start;
+  align-items: safe center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+div.fixed.inset-0.overflow-y-auto > :not(.pointer-events-none):not([data-nagah-zoom-bar="true"]):not(button.fixed),
+div.fixed.inset-0[class*="overflow-y-auto"] > :not(.pointer-events-none):not([data-nagah-zoom-bar="true"]):not(button.fixed) {
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+/* Prevent flexbox overflow trap: inner flex-1 scroll areas MUST have min-height: 0 */
+div.fixed.inset-0 .flex-col > .flex-1.overflow-y-auto,
+div.fixed.inset-0 .flex-col > .flex-1.overflow-auto,
+div.fixed.inset-0 .flex-col > .flex-1,
+[role="dialog"] .flex-col > .flex-1.overflow-y-auto,
+[role="dialog"] .flex-col > .flex-1.overflow-auto {
+  min-height: 0;
+}
+
+div.fixed.inset-0 .flex-col > .flex-1.overflow-y-auto,
+div.fixed.inset-0 .flex-col > .flex-1.overflow-auto,
+[role="dialog"] .flex-col > .flex-1.overflow-y-auto,
+[role="dialog"] .flex-col > .flex-1.overflow-auto {
+  min-height: 0 !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+/* ModalAutoFitController classes (restored & enhanced for laptop/tablet viewport fit) */
+.nagah-autofit-backdrop {
+  align-items: flex-start !important;
+  align-items: safe center !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+.nagah-autofit-dialog {
+  max-height: calc(var(--nagah-vv-h, 100dvh) - 1.5rem) !important;
+  margin-top: auto !important;
+  margin-bottom: auto !important;
+  min-height: 0 !important;
+  box-sizing: border-box;
+}
+
+.nagah-autofit-scrollable-card {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+.nagah-autofit-flex-card {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  min-height: 0 !important;
+}
+
+.nagah-autofit-flex-card > .flex-1,
+.nagah-autofit-flex-card > form.flex-1,
+.nagah-autofit-flex-card > div > .flex-1 {
+  min-height: 0 !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+/* Compact 2-column landscape layout for dense stacked modal forms on laptops/desktops
+   so fields sit side-by-side and fit cleanly without endless vertical scrolling */
+@media (min-width: 768px) {
+  .nagah-landscape-modal {
+    max-width: min(94vw, 68rem);
+  }
+
+  .nagah-landscape-fields {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.75rem !important;
+    align-items: start;
+  }
+
+  .nagah-landscape-fields > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0 !important;
+  }
+
+  .nagah-landscape-span-full {
+    grid-column: 1 / -1 !important;
+  }
+}
+
+/* Shorter laptop screens (<= 760px height): tighten outer modal overlay padding automatically */
+@media (max-height: 760px) {
+  .nagah-autofit-backdrop:not(.nagah-modal-fs-backdrop),
+  div.fixed.inset-0.overflow-y-auto:not(.nagah-modal-fs-backdrop) {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+
+  .nagah-autofit-dialog:not(.nagah-modal-fs-dialog) {
+    max-height: calc(var(--nagah-vv-h, 100dvh) - 1rem) !important;
+  }
+}
+
+/* True Fullscreen Mode triggered from ModalAutoFitController bottom bar */
+.nagah-modal-fs-backdrop {
+  padding: 0 !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+  overflow: hidden !important;
+}
+
+.nagah-modal-fs-dialog {
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: var(--nagah-vv-h, 100dvh) !important;
+  max-height: var(--nagah-vv-h, 100dvh) !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border-width: 0 !important;
+}
+
 

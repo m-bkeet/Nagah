@@ -190,7 +190,7 @@ export const EditExamModal: React.FC<EditExamModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-4 text-xs flex-1">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto overscroll-contain touch-pan-y space-y-3.5 text-xs flex-1 min-h-0">
           {activeTab === 'general' && (
             <div className="space-y-4 animate-in fade-in">
               {/* Title */}

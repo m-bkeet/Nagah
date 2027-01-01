@@ -1183,7 +1183,7 @@ export const PrintModal: React.FC = () => {
         </div>
 
         {/* Printable View Container */}
-        <div ref={printContainerRef} className="flex-1 overflow-y-auto p-3 sm:p-5 bg-slate-100 dark:bg-slate-950/60 print:p-0 print:bg-white print-container">
+        <div ref={printContainerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3 sm:p-5 bg-slate-100 dark:bg-slate-950/60 print:p-0 print:bg-white print-container">
           {renderContent()}
         </div>
       </div>

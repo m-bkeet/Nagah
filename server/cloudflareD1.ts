@@ -239,17 +239,43 @@ export async function loadFullDbFromD1(): Promise<D1HydrationResult | null> {
       };
     }
 
-    const parsedData: Record<string, any> = {};
+    const rawRows = new Map<string, { payload: string; updatedAt: number }>();
     const collectionTimestamps: Record<string, number> = {};
     let maxUpdatedAt = 0;
 
     for (const row of rows) {
       if (!row?.name || typeof row.payload !== 'string') continue;
-      try {
-        parsedData[row.name] = JSON.parse(row.payload);
+      rawRows.set(row.name, { payload: row.payload, updatedAt: Number(row.updated_at || 0) });
+      if (!row.name.startsWith('__chunk__:')) {
         const ts = Number(row.updated_at || 0);
         collectionTimestamps[row.name] = ts;
         if (ts > maxUpdatedAt) maxUpdatedAt = ts;
+      }
+    }
+
+    const parsedData: Record<string, any> = {};
+    for (const [name, entry] of rawRows.entries()) {
+      if (name.startsWith('__chunk__:')) continue;
+      try {
+        const parsed = JSON.parse(entry.payload);
+        if (parsed && typeof parsed === 'object' && parsed.__d1Chunked === true && Number(parsed.parts) > 0) {
+          const partsCount = Number(parsed.parts);
+          let combined = '';
+          let complete = true;
+          for (let i = 0; i < partsCount; i++) {
+            const chunk = rawRows.get(`__chunk__:${name}:${i}`);
+            if (!chunk) {
+              complete = false;
+              break;
+            }
+            combined += chunk.payload;
+          }
+          if (complete && combined) {
+            parsedData[name] = JSON.parse(combined);
+          }
+        } else {
+          parsedData[name] = parsed;
+        }
       } catch {
         // Skip malformed row safely
       }
@@ -303,7 +329,7 @@ export async function loadD1CollectionTimestamps(): Promise<Record<string, numbe
     }>();
     const map: Record<string, number> = {};
     for (const row of Array.isArray(res?.results) ? res.results : []) {
-      if (row?.name) {
+      if (row?.name && !row.name.startsWith('__chunk__:')) {
         map[row.name] = Number(row.updated_at || 0);
       }
     }
@@ -334,10 +360,38 @@ export async function loadSelectedCollectionsFromD1(names: string[]): Promise<Re
     for (const row of Array.isArray(res?.results) ? res.results : []) {
       if (!row?.name || typeof row.payload !== 'string') continue;
       try {
-        out[row.name] = {
-          value: JSON.parse(row.payload),
-          updatedAt: Number(row.updated_at || 0)
-        };
+        const parsed = JSON.parse(row.payload);
+        if (parsed && typeof parsed === 'object' && parsed.__d1Chunked === true && Number(parsed.parts) > 0) {
+          const partsCount = Number(parsed.parts);
+          const partNames = Array.from({ length: partsCount }, (_, idx) => `__chunk__:${row.name}:${idx}`);
+          const partPlaceholders = partNames.map(() => '?').join(', ');
+          const partRes = await d1
+            .prepare(`SELECT name, payload FROM nagah_collections WHERE name IN (${partPlaceholders})`)
+            .bind(...partNames)
+            .all<{ name: string; payload: string }>();
+          const partMap = new Map<string, string>();
+          for (const pr of Array.isArray(partRes?.results) ? partRes.results : []) {
+            if (pr?.name && typeof pr.payload === 'string') partMap.set(pr.name, pr.payload);
+          }
+          let combined = '';
+          let complete = true;
+          for (const pn of partNames) {
+            const pVal = partMap.get(pn);
+            if (pVal === undefined) {
+              complete = false;
+              break;
+            }
+            combined += pVal;
+          }
+          if (complete && combined) {
+            out[row.name] = { value: JSON.parse(combined), updatedAt: Number(row.updated_at || 0) };
+          }
+        } else {
+          out[row.name] = {
+            value: parsed,
+            updatedAt: Number(row.updated_at || 0)
+          };
+        }
       } catch {}
     }
     lastD1LoadedAt = Date.now();
@@ -389,15 +443,49 @@ export async function saveCollectionsToD1(
         continue;
       }
       if (!serialized) continue;
-      // Keep individual collection rows comfortably within SQLite/D1 1MB parameter safety bounds
-      if (serialized.length > 900_000 && col === 'auditLogs' && Array.isArray(dbData[col])) {
-        serialized = JSON.stringify(dbData[col].slice(0, 100));
+      // Automatically chunk collections >650KB (e.g., examResults >1MB) so NO record is ever dropped by D1's row limit
+      const D1_CHUNK_CHARS = 650_000;
+      const itemCount = getCollectionItemCount(dbData[col]);
+      if (serialized.length > D1_CHUNK_CHARS) {
+        if (col === 'auditLogs' && Array.isArray(dbData[col])) {
+          serialized = JSON.stringify(dbData[col].slice(0, 100));
+        }
       }
-      if (serialized.length > 950_000) {
-        console.warn(`[CloudflareD1] Skipping oversized collection '${col}' (${serialized.length} bytes)`);
+      if (serialized.length > D1_CHUNK_CHARS) {
+        const parts = Math.ceil(serialized.length / D1_CHUNK_CHARS);
+        for (let i = 0; i < parts; i++) {
+          const chunkPayload = serialized.slice(i * D1_CHUNK_CHARS, (i + 1) * D1_CHUNK_CHARS);
+          statements.push(
+            d1
+              .prepare(
+                `INSERT INTO nagah_collections (name, payload, updated_at, item_count)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(name) DO UPDATE SET
+                   payload = excluded.payload,
+                   updated_at = excluded.updated_at,
+                   item_count = excluded.item_count
+                 WHERE excluded.updated_at >= nagah_collections.updated_at`
+              )
+              .bind(`__chunk__:${col}:${i}`, chunkPayload, updatedAt, i)
+          );
+        }
+        const manifest = JSON.stringify({ __d1Chunked: true, parts, totalBytes: serialized.length });
+        statements.push(
+          d1
+            .prepare(
+              `INSERT INTO nagah_collections (name, payload, updated_at, item_count)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(name) DO UPDATE SET
+                 payload = excluded.payload,
+                 updated_at = excluded.updated_at,
+                 item_count = excluded.item_count
+               WHERE excluded.updated_at >= nagah_collections.updated_at`
+            )
+            .bind(col, manifest, updatedAt, itemCount)
+        );
+        saved.push(col);
         continue;
       }
-      const itemCount = getCollectionItemCount(dbData[col]);
       statements.push(
         d1
           .prepare(
