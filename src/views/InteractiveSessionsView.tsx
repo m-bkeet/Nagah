@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue } from 'react';
+import { FastBufferedInput } from '../components/common/FastBufferedInput';
 import { useCenter } from '../context/CenterContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -202,6 +203,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [isQuickRecapOpen, setIsQuickRecapOpen] = useState(false);
   const [showCurriculumPlanModal, setShowCurriculumPlanModal] = useState(false);
   const [isNagahHootModalOpen, setIsNagahHootModalOpen] = useState(false);
+  const [isNagahHootMinimized, setIsNagahHootMinimized] = useState(false);
+  const [nagahHootLiveInfo, setNagahHootLiveInfo] = useState<{ active: boolean; label: string }>({ active: false, label: '' });
+  const [labStudioLiveInfo, setLabStudioLiveInfo] = useState<{ active: boolean; label: string }>({ active: false, label: '' });
+  const [finalRevLiveInfo, setFinalRevLiveInfo] = useState<{ active: boolean; label: string }>({ active: false, label: '' });
   const [nagahHootInitialBook, setNagahHootInitialBook] = useState<{ id: string; fileName: string; fileUrl?: string } | null>(null);
 
   // Main Active Tab (persisted across portal/view navigation)
@@ -214,12 +219,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     } catch {}
     return initialTab;
   });
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(['roster', activeTab]));
   const [seedingGrade6Models, setSeedingGrade6Models] = useState(false);
   const prevInitialTabRef = useRef(initialTab);
   useEffect(() => {
     if (prevInitialTabRef.current !== initialTab) {
       prevInitialTabRef.current = initialTab;
       setActiveTabState(initialTab);
+      setVisitedTabs((prev) => (prev.has(initialTab) ? prev : new Set([...prev, initialTab])));
       try {
         sessionStorage.setItem('nagah_trainer_session_tab_v1', initialTab);
       } catch {}
@@ -227,6 +234,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   }, [initialTab]);
   const setActiveTab = useCallback((tab: 'activities' | 'studio' | 'roster' | 'recap' | 'calendar' | 'exams' | 'final_revision') => {
     setActiveTabState(tab);
+    setVisitedTabs((prev) => (prev.has(tab) ? prev : new Set([...prev, tab])));
     try {
       sessionStorage.setItem('nagah_trainer_session_tab_v1', tab);
     } catch {}
@@ -508,11 +516,20 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [isRefreshingLiveMonitor, setIsRefreshingLiveMonitor] = useState<boolean>(false);
   const [isAdjustingExamTime, setIsAdjustingExamTime] = useState<boolean>(false);
   const [sendingToStudentId, setSendingToStudentId] = useState<string | null>(null);
-  const [guestLabTrainees, setGuestLabTrainees] = useState<Array<Trainee & { __guestGroupName?: string }>>(() => {
+  const [guestLabTrainees, setGuestLabTrainees] = useState<Array<Trainee & { __guestGroupName?: string; __hostGroupId?: string; __guestDate?: string }>>(() => {
     try {
+      const todayKey = new Date().toISOString().split('T')[0];
       const raw = localStorage.getItem('nagah_guest_lab_trainees_v1');
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      if (!Array.isArray(parsed)) return [];
+      // Strictly purge legacy global unscoped guests (which leaked into every group!) and expired previous-day guests
+      const cleaned = parsed.filter(
+        (g: any) => g && typeof g.__hostGroupId === 'string' && g.__hostGroupId.trim() !== '' && g.__guestDate === todayKey
+      );
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem('nagah_guest_lab_trainees_v1', JSON.stringify(cleaned));
+      }
+      return cleaned;
     } catch {
       return [];
     }
@@ -728,7 +745,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (opts?.closeNagahHoot !== false && isNagahHootOpenRef.current) {
         closeNagahHootSilently();
         setNagahHootInitialBook(null);
+        setIsNagahHootMinimized(false);
         setIsNagahHootModalOpen(false);
+        setNagahHootLiveInfo({ active: false, label: '' });
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
@@ -762,22 +781,25 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }).catch(() => {});
       setActiveQuickQuestion(null);
     }
-    setNagahHootInitialBook(initialBook || null);
+    if (initialBook) {
+      setNagahHootInitialBook(initialBook);
+    }
+    setIsNagahHootMinimized(false);
     setIsNagahHootModalOpen(true);
   }, [activeQuickQuestion, getStaffAuthHeaders]);
 
   const isNagahHootOpenRef = useRef(false);
+  const isNagahHootMinimizedRef = useRef(false);
   useEffect(() => {
     isNagahHootOpenRef.current = isNagahHootModalOpen;
-  }, [isNagahHootModalOpen]);
+    isNagahHootMinimizedRef.current = isNagahHootMinimized;
+  }, [isNagahHootModalOpen, isNagahHootMinimized]);
 
-  // Guaranteed auto-close on Escape, tab/page exit, or leaving InteractiveSessionsView
+  // Escape minimizes active NagahHoot (keeps competition alive!); page unload cleans up
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isNagahHootOpenRef.current) {
-        closeNagahHootSilently();
-        setNagahHootInitialBook(null);
-        setIsNagahHootModalOpen(false);
+      if (e.key === 'Escape' && isNagahHootOpenRef.current && !isNagahHootMinimizedRef.current) {
+        setIsNagahHootMinimized(true);
       }
     };
     const onPageExit = () => {
@@ -1113,7 +1135,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const effectiveGroup = useMemo(() => {
     if (selectedGroupId === 'all_branch') return null;
     if (selectedGroupId !== 'auto') {
-      return groups.find(g => g.id === selectedGroupId) || null;
+      const explicit = groups.find(g => g.id === selectedGroupId);
+      if (explicit) return explicit;
+      if (groups.length === 0) return null;
     }
     return scheduleMatch.group || branchGroups?.[0] || groups?.[0] || null;
   }, [groups, branchGroups, selectedGroupId, scheduleMatch]);
@@ -1149,9 +1173,16 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       if (t?.id) allowedTraineeIds.add(String(t.id));
       if (t?.code) allowedTraineeCodes.add(String(t.code).trim().toUpperCase());
     });
+    const activeHostGroupKey = selectedGroupId === 'all_branch' ? 'all_branch' : String(effectiveGroup?.id || '').trim();
+    const scopedGuestsForOnline = (guestLabTrainees || []).filter(
+      (g) =>
+        Boolean(g.__hostGroupId) &&
+        g.__guestDate === selectedDate &&
+        (activeHostGroupKey === 'all_branch' || String(g.__hostGroupId) === activeHostGroupKey)
+    );
     const guestIdSet = new Set<string>();
     const guestCodeSet = new Set<string>();
-    (guestLabTrainees || []).forEach(t => {
+    scopedGuestsForOnline.forEach(t => {
       if (t?.id) {
         allowedTraineeIds.add(String(t.id));
         guestIdSet.add(String(t.id));
@@ -1213,7 +1244,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
       return true;
     });
-  }, [devices, trainees, guestLabTrainees, isTrainerScoped, activeBranchId]);
+  }, [devices, trainees, guestLabTrainees, isTrainerScoped, activeBranchId, effectiveGroup, selectedGroupId, selectedDate]);
 
   const activeCourseForLab = useMemo(
     () => courses.find(c => c.id === effectiveGroup?.courseId),
@@ -1282,9 +1313,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   );
 
   const handleInlineQuickAward = async (trainee: Trainee) => {
-    const raw = inlinePointsByTrainee[trainee.id];
+    const overrideVal = (trainee as any).__inlineOverride;
+    const raw = overrideVal !== undefined ? overrideVal : inlinePointsByTrainee[trainee.id];
     const parsed = Number(raw);
-    if (!raw || !Number.isFinite(parsed) || parsed === 0) {
+    if (raw === undefined || raw === null || String(raw).trim() === '' || !Number.isFinite(parsed) || parsed === 0) {
       showToast('أدخل عدد نقاط صحيح أولاً (موجب أو سالب)', 'warning');
       return;
     }
@@ -1312,46 +1344,65 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     await handleAwardPoints(trainee, step.points, `تطبيق عملي خطوة ${step.stepNum}: ${step.title}`);
   };
 
-  // Trainees strictly scoped to active group + explicitly added guest visiting students.
-  // Next-hour students logging into Lab PCs MUST NOT auto-leak into this group's Attendance, Quick Stars, or Lucky Wheel!
-  // (Cross-group online detection stays active inside the Exams tab roster only.)
+  // Visiting/makeup guests strictly scoped to THIS active group & THIS session date (never leak into other groups!)
+  const activeGroupGuestTrainees = useMemo(() => {
+    const activeHostGroupKey = selectedGroupId === 'all_branch' ? 'all_branch' : String(effectiveGroup?.id || '').trim();
+    if (!activeHostGroupKey) return [];
+    return (guestLabTrainees || []).filter(
+      (g) =>
+        Boolean(g.__hostGroupId) &&
+        g.__guestDate === selectedDate &&
+        (activeHostGroupKey === 'all_branch' || String(g.__hostGroupId) === activeHostGroupKey)
+    );
+  }, [guestLabTrainees, effectiveGroup?.id, selectedGroupId, selectedDate]);
+
+  // Trainees strictly scoped to active group + explicitly added guest visiting students for THIS group only.
+  // Next-hour students, dropped/suspended accounts, and students moved to another group MUST NOT leak into Attendance!
   const currentGroupTrainees = useMemo(() => {
-    const isGuestId = new Set(guestLabTrainees.map((g) => String(g.id)));
+    const isGuestId = new Set(activeGroupGuestTrainees.map((g) => String(g.id)));
     const isGuestCode = new Set(
-      guestLabTrainees
+      activeGroupGuestTrainees
         .map((g) => String(g.code || (g as any).studentCode || '').trim().toUpperCase())
         .filter(Boolean)
     );
 
     const matchExplicitGuest = (t: Trainee) => {
       const codeUpper = String(t.code || (t as any).studentCode || '').trim().toUpperCase();
-      return isGuestId.has(String(t.id)) || (codeUpper && isGuestCode.has(codeUpper));
+      return isGuestId.has(String(t.id)) || (Boolean(codeUpper) && isGuestCode.has(codeUpper));
+    };
+
+    const isInactiveStatus = (t: Trainee) => {
+      const st = String((t as any)?.status || 'active').trim().toLowerCase();
+      return st === 'dropped' || st === 'withdrawn' || st === 'archived' || st === 'suspended';
     };
 
     let base: Trainee[];
-    if (isTrainerScoped) {
-      if (selectedGroupId === 'all_branch' || !effectiveGroup) {
-        base = [...trainees];
-      } else {
-        base = trainees.filter((t) => {
-          const gId = t.groupId || (t as any).currentGroupId;
-          const inGroup =
-            gId === effectiveGroup.id ||
-            (Array.isArray(effectiveGroup.traineeIds) && effectiveGroup.traineeIds.includes(t.id));
-          return inGroup || matchExplicitGuest(t);
-        });
-      }
-    } else if (selectedGroupId === 'all_branch' || !effectiveGroup) {
-      base = trainees.filter(
-        (t) => !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId || matchExplicitGuest(t)
-      );
-    } else {
+    if (selectedGroupId === 'all_branch') {
       base = trainees.filter((t) => {
-        const gId = t.groupId || (t as any).currentGroupId;
-        const inGroup =
-          gId === effectiveGroup.id ||
-          (Array.isArray(effectiveGroup.traineeIds) && effectiveGroup.traineeIds.includes(t.id));
-        return inGroup || matchExplicitGuest(t);
+        if (!t) return false;
+        if (matchExplicitGuest(t)) return true;
+        if (isInactiveStatus(t)) return false;
+        if (isTrainerScoped) return true;
+        return !activeBranchId || activeBranchId === 'all' || t.branchId === activeBranchId;
+      });
+    } else if (!effectiveGroup) {
+      base = [];
+    } else {
+      const targetGroupId = String(effectiveGroup.id);
+      const legacyGroupMemberIds = new Set(
+        Array.isArray(effectiveGroup.traineeIds) ? effectiveGroup.traineeIds.map((id) => String(id)) : []
+      );
+      base = trainees.filter((t) => {
+        if (!t) return false;
+        if (matchExplicitGuest(t)) return true;
+        if (isInactiveStatus(t)) return false;
+        const primaryGroupId = String(t.groupId || (t as any).currentGroupId || '').trim();
+        // When a trainee has an explicit groupId/currentGroupId, trust ONLY that canonical group
+        // so stale effectiveGroup.traineeIds entries never resurrect students who moved to another group.
+        if (primaryGroupId) {
+          return primaryGroupId === targetGroupId;
+        }
+        return legacyGroupMemberIds.has(String(t.id));
       });
     }
 
@@ -1360,7 +1411,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       base.map((t) => String(t.code || (t as any).studentCode || '').trim().toUpperCase()).filter(Boolean)
     );
     const extras: Trainee[] = [];
-    guestLabTrainees.forEach((g) => {
+    activeGroupGuestTrainees.forEach((g) => {
       const codeUpper = String(g.code || (g as any).studentCode || '').trim().toUpperCase();
       if (!seenIds.has(String(g.id)) && (!codeUpper || !seenCodes.has(codeUpper))) {
         extras.push(g);
@@ -1369,7 +1420,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     });
     return extras.length > 0 ? [...base, ...extras] : base;
-  }, [isTrainerScoped, trainees, effectiveGroup, selectedGroupId, activeBranchId, guestLabTrainees]);
+  }, [isTrainerScoped, trainees, effectiveGroup, selectedGroupId, activeBranchId, activeGroupGuestTrainees]);
 
   // Attendance map and database records initialization (plus local session grades)
   const loadGroupAttendanceRecords = useCallback(async (groupId: string, dateStr: string) => {
@@ -2055,21 +2106,23 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     return { present, late, absent, excused, total: currentGroupTrainees.length };
   }, [currentGroupTrainees, attendanceMap]);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const displayedTrainees = useMemo(() => {
+    const q = deferredSearchQuery.toLowerCase().trim();
     return currentGroupTrainees.filter(t => {
       const status = attendanceMap[t.id] || 'present';
       if (filterMode === 'present' && status !== 'present' && status !== 'late') {
         return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (q) {
         const nameMatch = (t.fullName || t.name || '').toLowerCase().includes(q);
         const codeMatch = (t.code || t.studentCode || '').toLowerCase().includes(q);
         return nameMatch || codeMatch;
       }
       return true;
     });
-  }, [currentGroupTrainees, attendanceMap, filterMode, searchQuery]);
+  }, [currentGroupTrainees, attendanceMap, filterMode, deferredSearchQuery]);
 
   const presentCount = attendanceStats.present + attendanceStats.late;
 
@@ -2508,6 +2561,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const [examRosterScope, setExamRosterScope] = useState<'current_group' | 'exam_group' | 'same_grade' | 'all_students'>('current_group');
   const [isSavedExamsDrawerOpen, setIsSavedExamsDrawerOpen] = useState<boolean>(false);
   const [showMoreExamActions, setShowMoreExamActions] = useState<boolean>(false);
+  const [activationDraft, setActivationDraft] = useState<{
+    active: boolean;
+    mode: 'exam' | 'study';
+    targetScope: 'all' | 'course' | 'group' | 'student';
+    targetStudentCodesText: string;
+  }>({ active: true, mode: 'exam', targetScope: 'all', targetStudentCodesText: '' });
+  const [isSavingActivation, setIsSavingActivation] = useState<boolean>(false);
+  const [grantingRetakeKey, setGrantingRetakeKey] = useState<string | null>(null);
   const [inlineDraftScores, setInlineDraftScores] = useState<
     Record<string, { score: string; attendanceStatus: 'present' | 'absent' | 'excused'; notes: string }>
   >({});
@@ -3173,8 +3234,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       extras.push(t);
     };
 
-    // 1. Manually added visiting/guest students (e.g. Rawan from another group)
-    guestLabTrainees.forEach((g) => pushExtra(g));
+    // 1. Manually added visiting/guest students strictly for THIS active group & session date
+    activeGroupGuestTrainees.forEach((g) => pushExtra(g));
 
     // 2. Extra students who already submitted online
     selectedExamResults.forEach((r) => {
@@ -3300,7 +3361,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     currentGroupTrainees,
     selectedExamResults,
     activeBranchId,
-    guestLabTrainees,
+    activeGroupGuestTrainees,
     liveExamProgressMap,
     liveConnectedStudents,
     devices,
@@ -3751,6 +3812,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     photoUrl?: string;
   }, alsoBroadcastExam = false) => {
     const cleanCode = String(candidate.code || '').trim().toUpperCase();
+    const hostGroupKey = selectedGroupId === 'all_branch' ? 'all_branch' : String(effectiveGroup?.id || '').trim();
     const guestEntry = {
       id: candidate.id || `guest-${cleanCode || Date.now()}`,
       code: cleanCode,
@@ -3762,24 +3824,28 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       photoUrl: candidate.photoUrl || '',
       totalPoints: 0,
       status: 'active',
-      __guestGroupName: candidate.groupName || 'مجموعة أخرى'
-    } as unknown as Trainee & { __guestGroupName?: string };
+      __guestGroupName: candidate.groupName || 'مجموعة أخرى',
+      __hostGroupId: hostGroupKey,
+      __guestDate: selectedDate
+    } as unknown as Trainee & { __guestGroupName?: string; __hostGroupId?: string; __guestDate?: string };
 
     setGuestLabTrainees((prev) => {
       const exists = prev.some(
         (g) =>
-          String(g.id) === String(guestEntry.id) ||
-          (cleanCode && String(g.code || (g as any).studentCode || '').trim().toUpperCase() === cleanCode)
+          String(g.__hostGroupId || '') === hostGroupKey &&
+          g.__guestDate === selectedDate &&
+          (String(g.id) === String(guestEntry.id) ||
+            (cleanCode && String(g.code || (g as any).studentCode || '').trim().toUpperCase() === cleanCode))
       );
       return exists ? prev : [guestEntry, ...prev];
     });
     setAttendanceMap((prev) => (prev[guestEntry.id] ? prev : { ...prev, [guestEntry.id]: 'present' }));
-    showToast(`➕ تمت إضافة "${guestEntry.fullName}" كطالب ضيف في المعمل والاختبار!`, 'success');
+    showToast(`➕ تمت إضافة "${guestEntry.fullName}" كطالب ضيف في هذه المجموعة فقط!`, 'success');
 
     if (alsoBroadcastExam && selectedExamObj) {
       await handleSendExamToSingleStudent(guestEntry);
     }
-  }, [activeBranchId, selectedExamObj, handleSendExamToSingleStudent, showToast]);
+  }, [activeBranchId, effectiveGroup?.id, selectedGroupId, selectedDate, selectedExamObj, handleSendExamToSingleStudent, showToast]);
 
   const handleRemoveGuestStudent = useCallback((studentId: string, studentCode?: string) => {
     const codeUpper = String(studentCode || '').trim().toUpperCase();
@@ -4742,6 +4808,93 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         }}
       />
 
+      {/* PERSISTENT BACKGROUND LIVE ACTIVITY & MINIMIZED DOCK BAR */}
+      {((isNagahHootModalOpen && isNagahHootMinimized) ||
+        (labStudioLiveInfo.active && activeTab !== 'studio') ||
+        (finalRevLiveInfo.active && activeTab !== 'final_revision')) && (
+        <div
+          className="bg-gradient-to-l from-indigo-950 via-slate-900 to-indigo-950 text-white border border-indigo-500/40 rounded-2xl px-3 py-2 shadow-md flex flex-wrap items-center justify-between gap-2 animate-fadeIn"
+          dir="rtl"
+        >
+          <div className="flex items-center gap-2 text-xs font-black text-amber-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span>أنشطة حية مستمرة بالمعمل:</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {isNagahHootModalOpen && isNagahHootMinimized && (
+              <div className="inline-flex items-center gap-1.5 bg-white/10 border border-white/15 rounded-xl px-2.5 py-1 text-xs">
+                <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="font-black text-white">
+                  {nagahHootLiveInfo.label || 'مسابقة نجاح هوت (مصغّرة)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsNagahHootMinimized(false)}
+                  className="px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                >
+                  العودة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeNagahHootSilently();
+                    setNagahHootInitialBook(null);
+                    setIsNagahHootMinimized(false);
+                    setIsNagahHootModalOpen(false);
+                    setNagahHootLiveInfo({ active: false, label: '' });
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+                >
+                  إنهاء
+                </button>
+              </div>
+            )}
+
+            {labStudioLiveInfo.active && activeTab !== 'studio' && (
+              <div className="inline-flex items-center gap-1.5 bg-white/10 border border-white/15 rounded-xl px-2.5 py-1 text-xs">
+                <MonitorUp className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                <span className="font-black text-white">{labStudioLiveInfo.label || 'بث المعمل المباشر'}</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('studio')}
+                  className="px-2 py-0.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-[11px] font-black cursor-pointer"
+                >
+                  العودة للبث
+                </button>
+                <button
+                  type="button"
+                  onClick={() => terminateAllLabBroadcasts({ closeNagahHoot: false, toastMessage: 'تم إنهاء البث عن شاشات الطلاب ✅' })}
+                  className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+                >
+                  إنهاء
+                </button>
+              </div>
+            )}
+
+            {finalRevLiveInfo.active && activeTab !== 'final_revision' && (
+              <div className="inline-flex items-center gap-1.5 bg-white/10 border border-white/15 rounded-xl px-2.5 py-1 text-xs">
+                <Sparkles className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span className="font-black text-white">{finalRevLiveInfo.label || 'المراجعة النهائية نشطة'}</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('final_revision')}
+                  className="px-2 py-0.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                >
+                  العودة للمراجعة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => terminateAllLabBroadcasts({ closeNagahHoot: false, toastMessage: 'تم إنهاء بث المراجعة النهائية ✅' })}
+                  className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+                >
+                  إنهاء
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* OPTIONAL COLLAPSIBLE SESSION REVISION PLAN BAR (Only shown when trainer enables it) */}
       {showRevisionPlanBar && (
         <SessionRevisionPlanBar
@@ -4779,8 +4932,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       />
 
       {/* 3. TAB 1: ACTIVITIES & PROJECTOR PRESENTATION */}
-      {activeTab === 'activities' && (
-        <div className="space-y-4 animate-fadeIn">
+      {visitedTabs.has('activities') && (
+        <div className={activeTab === 'activities' ? 'space-y-4 animate-fadeIn' : 'hidden'}>
 
           {/* COMPACT FORTUNE WHEEL & LIVE PLATFORMS GRID */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -4979,7 +5132,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   .filter(Boolean)
               );
               const guestCodeSet = new Set(
-                guestLabTrainees
+                activeGroupGuestTrainees
                   .map((t) => String(t.code || (t as any).studentCode || '').trim().toUpperCase())
                   .filter(Boolean)
               );
@@ -5538,8 +5691,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       )}
 
       {/* 4. TAB 2: LIVE ROSTER & ATTENDANCE COCKPIT */}
-      {activeTab === 'roster' && (
-        <div className="bg-white dark:bg-slate-900 border border-indigo-100/90 dark:border-slate-800 rounded-3xl p-3 sm:p-4 shadow-sm space-y-3.5 animate-fadeIn">
+      {visitedTabs.has('roster') && (
+        <div className={activeTab === 'roster' ? 'bg-white dark:bg-slate-900 border border-indigo-100/90 dark:border-slate-800 rounded-3xl p-3 sm:p-4 shadow-sm space-y-3.5 animate-fadeIn' : 'hidden'}>
           
           {/* Symmetric Attendance Header: [تسجيل يدوي | باركود] [كشف الحضور | سجل الطالب]  <-- [📅 النتيجة في المنتصف] -->  [الكل حاضر + من:10] [حفظ الحضور | طباعة] [بطاقات/جدول] */}
           <div className="bg-gradient-to-l from-indigo-50/60 via-white to-emerald-50/45 dark:from-slate-950/90 dark:via-slate-950/70 dark:to-indigo-950/30 border border-indigo-100 dark:border-slate-800 rounded-2xl p-2 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 shadow-2xs w-full min-w-0 relative z-20">
@@ -5807,11 +5960,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
                   <div className="relative w-48 sm:w-56">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
-                    <input
+                    <FastBufferedInput
                       type="text"
                       placeholder="بحث بالطالب أو الكود..."
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onCommit={setSearchQuery}
+                      debounceMs={150}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl pr-8 pl-3 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm placeholder:text-slate-400"
                     />
                   </div>
@@ -6118,17 +6272,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                     +5
                                   </button>
                                   <div className="flex items-center gap-0.5 bg-slate-50 dark:bg-slate-900 border border-amber-200 dark:border-amber-600/40 rounded-lg px-1 py-0.5">
-                                    <input
+                                    <FastBufferedInput
                                       type="number"
                                       placeholder="رقم"
                                       value={inlinePointsByTrainee[trainee.id] || ''}
-                                      onChange={(e) => setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: e.target.value }))}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                          e.preventDefault();
-                                          handleInlineQuickAward(trainee);
-                                        }
+                                      onCommit={(val) =>
+                                        setInlinePointsByTrainee(prev =>
+                                          prev[trainee.id] === val ? prev : { ...prev, [trainee.id]: val }
+                                        )
+                                      }
+                                      onEnterCommit={(val) => {
+                                        handleInlineQuickAward({ ...trainee, __inlineOverride: val } as any);
                                       }}
+                                      debounceMs={220}
                                       className="w-11 bg-transparent text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
                                       title="أدخل عدد نقاط واضغط Enter أو منح"
                                     />
@@ -6400,17 +6556,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             {/* Direct Inline Quick Points Input + Reason Modal + Lecture Excellence Certificate */}
                             <div className="flex items-center justify-between gap-1.5 flex-wrap">
                               <div className="flex items-center gap-1 bg-emerald-50/60 dark:bg-slate-900 border border-emerald-200/90 dark:border-emerald-700/40 rounded-xl p-0.5">
-                                <input
+                                <FastBufferedInput
                                   type="number"
                                   placeholder="نقاط..."
                                   value={inlinePointsByTrainee[trainee.id] || ''}
-                                  onChange={(e) => setInlinePointsByTrainee(prev => ({ ...prev, [trainee.id]: e.target.value }))}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      handleInlineQuickAward(trainee);
-                                    }
-                                  }}
+                                  onCommit={(val) =>
+                                    setInlinePointsByTrainee(prev =>
+                                      prev[trainee.id] === val ? prev : { ...prev, [trainee.id]: val }
+                                    )
+                                  }
+                                  onEnterCommit={(val) => handleInlineQuickAward({ ...trainee, __inlineOverride: val } as any)}
+                                  debounceMs={220}
                                   className="w-14 bg-white dark:bg-slate-950 rounded-lg px-1.5 py-0.5 text-[11px] font-black text-center text-slate-900 dark:text-white focus:outline-none"
                                   title="أدخل رقم النقاط واضغط منح فوراً"
                                 />
@@ -6689,13 +6845,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       )}
 
-      {/* 4B. LIVE PRESENTATION STUDIO (PowerPoint / Screen Share / PDF Slideshow / Local Grade Books / Instant Push) */}
-      {activeTab === 'studio' && (() => {
+      {/* 4B. LIVE PRESENTATION STUDIO (Kept mounted across tab switches once opened) */}
+      {visitedTabs.has('studio') && (() => {
         const gradeMeta = detectCurriculumGradeKey(
           `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${(activeCourseForLab as any)?.gradeLevel || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`
         );
         return (
-        <div className="animate-fadeIn">
+        <div className={activeTab === 'studio' ? 'animate-fadeIn' : 'hidden'}>
           <LabPresentationStudio
             courseId={activeCourseForLab?.id || effectiveGroup?.courseId || effectiveGroup?.id || 'general'}
             courseName={activeCourseForLab?.name || activeCourseForLab?.title || effectiveGroup?.name || 'الدورة الحالية'}
@@ -6722,6 +6878,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             onAwardPointsToStudent={(student, pts, reason) => handleAwardPoints(student, pts, reason)}
             onOpenFullWheel={() => setIsFortuneWheelOpen(true)}
             onGenerateQuestionsFromFile={(file) => handleOpenNagahHoot(file)}
+            onBroadcastStatusChange={setLabStudioLiveInfo}
             onShowToast={showToast}
           />
         </div>
@@ -6729,8 +6886,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       })()}
 
       {/* 5. TAB 3: LECTURE RECAP & HOMEWORK HUB (ملخص المحاضرة والواجبات) */}
-      {activeTab === 'recap' && (
-        <div className="animate-fadeIn">
+      {visitedTabs.has('recap') && (
+        <div className={activeTab === 'recap' ? 'animate-fadeIn' : 'hidden'}>
           <LectureRecapManager
             mode="trainer_admin"
             currentGradeLevel={
@@ -6751,8 +6908,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       )}
 
       {/* 6. TAB 4: ACADEMIC CALENDAR & UPCOMING EXAMS (التقويم الدراسي ومواعيد الاختبارات) */}
-      {activeTab === 'calendar' && (
-        <div className="animate-fadeIn">
+      {visitedTabs.has('calendar') && (
+        <div className={activeTab === 'calendar' ? 'animate-fadeIn' : 'hidden'}>
           <AcademicCalendarAndExamsWidget
             courses={courses}
             groups={groups}
@@ -6763,8 +6920,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         </div>
       )}
 
-      {/* 4C. FINAL REVISION MODE (STRICT PER-GRADE: UNIFIED PLAN BAR + SLIDES + FORTUNE WHEEL & PEER RESCUE) */}
-      {activeTab === 'final_revision' && (() => {
+      {/* 4C. FINAL REVISION MODE (Kept mounted across tab switches once opened!) */}
+      {visitedTabs.has('final_revision') && (() => {
         const activeCourseId = String(activeCourseForLab?.id || effectiveGroup?.courseId || '').trim();
         const activeStageText = `${activeCourseForLab?.name || ''} ${activeCourseForLab?.title || ''} ${(activeCourseForLab as any)?.gradeLevel || ''} ${effectiveGroup?.name || ''} ${(effectiveGroup as any)?.gradeLevel || ''}`;
         const autoPack = detectRevisionPackForContext(activeStageText);
@@ -6859,7 +7016,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
           });
 
         return (
-          <div className="animate-fadeIn">
+          <div className={activeTab === 'final_revision' ? 'animate-fadeIn' : 'hidden'}>
             <FinalRevisionStudio
               pack={autoPack}
               students={currentGroupTrainees.map((t) => ({
@@ -6876,6 +7033,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               wheelResetSignal={labResetSignal}
               onAddGuestStudent={(guest) => {
                 const cleanCode = String(guest.code || '').trim().toUpperCase();
+                const hostGroupKey = selectedGroupId === 'all_branch' ? 'all_branch' : String(effectiveGroup?.id || '').trim();
                 const guestEntry = {
                   ...(guest.raw || {}),
                   id: guest.id || `guest-${cleanCode || Date.now()}`,
@@ -6884,13 +7042,17 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   branchId: activeBranchId,
                   totalPoints: Number(guest.totalPoints || 0),
                   status: 'active',
-                  __guestGroupName: 'طالب حاضر من مجموعة أخرى'
-                } as unknown as Trainee & { __guestGroupName?: string };
+                  __guestGroupName: 'طالب حاضر من مجموعة أخرى',
+                  __hostGroupId: hostGroupKey,
+                  __guestDate: selectedDate
+                } as unknown as Trainee & { __guestGroupName?: string; __hostGroupId?: string; __guestDate?: string };
                 setGuestLabTrainees((prev) => {
                   const exists = prev.some(
                     (g) =>
-                      String(g.id) === String(guestEntry.id) ||
-                      (cleanCode && String(g.code || (g as any).studentCode || '').trim().toUpperCase() === cleanCode)
+                      String(g.__hostGroupId || '') === hostGroupKey &&
+                      g.__guestDate === selectedDate &&
+                      (String(g.id) === String(guestEntry.id) ||
+                        (cleanCode && String(g.code || (g as any).studentCode || '').trim().toUpperCase() === cleanCode))
                   );
                   return exists ? prev : [guestEntry, ...prev];
                 });
@@ -6905,6 +7067,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
               onShowToast={showToast}
               onAwardPointsToStudent={(student, pts, reason) => handleAwardPoints(student, pts, reason)}
               onRevisionPlanChange={setFinalRevisionPlanOverride}
+              onBroadcastStatusChange={setFinalRevLiveInfo}
               onExamBroadcasted={(examId, modelTitle) => {
                 setPinnedExamIds((prev) => (prev.includes(examId) ? prev : [examId, ...prev]));
                 setActiveBroadcast((prev: any) => ({
@@ -6923,8 +7086,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       })()}
 
       {/* 7. TAB 5: EXAMS, PDF-TO-LAB & INCREMENTAL PAPER GRADING HUB */}
-      {activeTab === 'exams' && (
-        <div className="space-y-4 animate-fadeIn">
+      {visitedTabs.has('exams') && (
+        <div className={activeTab === 'exams' ? 'space-y-4 animate-fadeIn' : 'hidden'}>
           {/* Official 10 Revision Models Quick Launcher (single compact row, strictly matched per grade) */}
           {(() => {
             const matchedPack = activeGradeRevisionPack;
@@ -7752,6 +7915,112 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
                             <span>معاينة كشف الدرجات</span>
                           </button>
+
+                          {/* Targeted Activation & Lock Controls inside More Menu */}
+                          <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-700 px-2 pb-1 space-y-2 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="font-black text-slate-800 dark:text-slate-100 flex items-center gap-1">
+                                <Lock className="w-3.5 h-3.5 text-amber-500" />
+                                <span>تفعيل واستهداف الطلاب</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActivationDraft((d) => ({ ...d, active: !d.active }))}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                                  activationDraft.active
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                }`}
+                              >
+                                {activationDraft.active ? 'مفتوح للطلاب' : 'مغلق'}
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setActivationDraft((d) => ({ ...d, mode: 'exam' }))}
+                                className={`py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
+                                  activationDraft.mode === 'exam'
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                وضع الاختبار
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActivationDraft((d) => ({ ...d, mode: 'study' }))}
+                                className={`py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
+                                  activationDraft.mode === 'study'
+                                    ? 'bg-teal-600 text-white border-teal-600'
+                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                                >
+                                وضع المذاكرة
+                              </button>
+                            </div>
+                            <select
+                              value={activationDraft.targetScope}
+                              onChange={(e) =>
+                                setActivationDraft((d) => ({
+                                  ...d,
+                                  targetScope: e.target.value as 'all' | 'course' | 'group' | 'student'
+                                }))
+                              }
+                              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold"
+                            >
+                              <option value="all">جميع طلاب الكورس</option>
+                              <option value="group">المجموعة النشطة فقط</option>
+                              <option value="student">طالب أو أكواد محددة</option>
+                            </select>
+                            {activationDraft.targetScope === 'student' && (
+                              <input
+                                type="text"
+                                dir="ltr"
+                                placeholder="أكواد الطلاب (مفصولة بفاصلة)"
+                                value={activationDraft.targetStudentCodesText}
+                                onChange={(e) =>
+                                  setActivationDraft((d) => ({ ...d, targetStudentCodesText: e.target.value }))
+                                }
+                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              disabled={isSavingActivation}
+                              onClick={async () => {
+                                setIsSavingActivation(true);
+                                try {
+                                  const res = await api.updateExamActivation(selectedExamObj.id, {
+                                    active: activationDraft.active,
+                                    mode: activationDraft.mode,
+                                    targetScope: activationDraft.targetScope,
+                                    targetGroupIds:
+                                      activationDraft.targetScope === 'group' && effectiveGroup?.id
+                                        ? [effectiveGroup.id]
+                                        : [],
+                                    targetCourseIds:
+                                      activationDraft.targetScope === 'course' && selectedExamObj.courseId
+                                        ? [selectedExamObj.courseId]
+                                        : [],
+                                    targetStudentCodes: activationDraft.targetStudentCodesText
+                                      .split(/[،,\s]+/)
+                                      .map((s) => s.trim())
+                                      .filter(Boolean)
+                                  });
+                                  showToast(res?.message || 'تم تحديث تفعيل الاختبار بنجاح', 'success');
+                                  setShowMoreExamActions(false);
+                                } catch (err: any) {
+                                  showToast(err?.message || 'تعذر حفظ حالة التفعيل', 'error');
+                                } finally {
+                                  setIsSavingActivation(false);
+                                }
+                              }}
+                              className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
+                            >
+                              {isSavingActivation ? 'جارٍ الحفظ...' : 'حفظ وتطبيق التفعيل'}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -8001,7 +8270,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             <div className="flex flex-wrap gap-2">
                               {outsideGuests.map(({ trainee, savedResult }) => {
                                 const st = getStudentLiveState(trainee, savedResult);
-                                const isManualGuest = guestLabTrainees.some((g) => String(g.id) === String(trainee.id));
+                                const isManualGuest = activeGroupGuestTrainees.some((g) => String(g.id) === String(trainee.id));
                                 return (
                                   <div
                                     key={`guest-chip-${trainee.id}`}
@@ -8575,7 +8844,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             })
                             .map(({ trainee, savedResult, isGuestOutside }, idx) => {
                               const liveSt = getStudentLiveState(trainee, savedResult);
-                              const isManualGuest = guestLabTrainees.some((g) => String(g.id) === String(trainee.id));
+                              const isManualGuest = activeGroupGuestTrainees.some((g) => String(g.id) === String(trainee.id));
                               const draft = inlineDraftScores[trainee.id] || {
                                 score: '',
                                 attendanceStatus: 'present' as const,
@@ -8786,15 +9055,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         </select>
                                       </td>
                                       <td className="p-3 text-center">
-                                        <input
+                                        <FastBufferedInput
                                           type="number"
                                           min={0}
                                           step="0.5"
                                           disabled={draft.attendanceStatus === 'absent'}
                                           placeholder="—"
                                           value={draft.attendanceStatus === 'absent' ? '0' : draft.score}
-                                          onChange={(e) => {
-                                            const val = e.target.value;
+                                          onCommit={(val) => {
                                             dirtyInlineTraineeIdsRef.current.add(trainee.id);
                                             setInlineDraftScores((prev) => ({
                                               ...prev,
@@ -8804,6 +9072,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                               }
                                             }));
                                           }}
+                                          debounceMs={220}
                                           className="w-20 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-indigo-500 rounded-xl px-2 py-1.5 text-center font-black text-slate-900 dark:text-white tabular-nums disabled:opacity-50"
                                         />
                                       </td>
@@ -8829,12 +9098,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                         )}
                                       </td>
                                       <td className="p-3">
-                                        <input
+                                        <FastBufferedInput
                                           type="text"
                                           placeholder="ملاحظة..."
                                           value={draft.notes}
-                                          onChange={(e) => {
-                                            const val = e.target.value;
+                                          onCommit={(val) => {
                                             dirtyInlineTraineeIdsRef.current.add(trainee.id);
                                             setInlineDraftScores((prev) => ({
                                               ...prev,
@@ -8844,6 +9112,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                               }
                                             }));
                                           }}
+                                          debounceMs={220}
                                           className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1 text-[11px] text-slate-800 dark:text-slate-200"
                                         />
                                       </td>
@@ -8997,6 +9266,38 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                           <Award className="w-3 h-3" />
                                           <span>شهادة</span>
                                         </button>
+                                        {savedResult?.id && (
+                                          <button
+                                            type="button"
+                                            disabled={grantingRetakeKey === savedResult.id}
+                                            onClick={async () => {
+                                              setGrantingRetakeKey(savedResult.id);
+                                              try {
+                                                const retRes = await api.grantTraineeRetake(selectedExamObj.id, savedResult.id, {
+                                                  mode: 'keep_best'
+                                                });
+                                                showToast(
+                                                  retRes?.message || `تم السماح للطالب ${trainee.fullName || trainee.name} بإعادة الاختبار`,
+                                                  'success'
+                                                );
+                                                await loadSelectedExamResults(selectedExamObj.id);
+                                              } catch (err: any) {
+                                                showToast(err?.message || 'تعذر تفعيل إعادة الاختبار', 'error');
+                                              } finally {
+                                                setGrantingRetakeKey(null);
+                                              }
+                                            }}
+                                            className={`px-2.5 py-1 rounded-xl text-[10px] font-black flex items-center gap-1 border cursor-pointer disabled:opacity-50 ${
+                                              (savedResult as any).allowRetake
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-700'
+                                                : 'bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200 dark:bg-teal-500/20 dark:text-teal-300 dark:border-teal-700'
+                                            }`}
+                                            title="السماح للطالب بإعادة تقديم الاختبار مع الاحتفاظ بدرجته السابقة"
+                                          >
+                                            <RotateCcw className="w-3 h-3" />
+                                            <span>{(savedResult as any).allowRetake ? 'مسموح بالإعادة' : 'إعادة الاختبار'}</span>
+                                          </button>
+                                        )}
                                       </div>
                                     </td>
                                   </tr>
@@ -9704,12 +10005,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         return (
           <div
             data-no-autofit="true"
-            className="fixed inset-0 z-[95] bg-slate-100 dark:bg-slate-950 h-[100dvh] w-screen overflow-hidden p-0 flex items-stretch justify-stretch"
+            className={
+              isNagahHootMinimized
+                ? 'hidden'
+                : 'fixed inset-0 z-[95] bg-slate-100 dark:bg-slate-950 h-[100dvh] w-screen overflow-hidden p-0 flex items-stretch justify-stretch'
+            }
             onClick={(e) => {
               if (e.target === e.currentTarget) {
-                closeNagahHootSilently();
-                setNagahHootInitialBook(null);
-                setIsNagahHootModalOpen(false);
+                setIsNagahHootMinimized(true);
               }
             }}
           >
@@ -9752,10 +10055,14 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                   }
                 }}
                 initialBookFile={nagahHootInitialBook}
+                onMinimize={() => setIsNagahHootMinimized(true)}
+                onRoomStatusChange={setNagahHootLiveInfo}
                 onClose={() => {
                   closeNagahHootSilently();
                   setNagahHootInitialBook(null);
+                  setIsNagahHootMinimized(false);
                   setIsNagahHootModalOpen(false);
+                  setNagahHootLiveInfo({ active: false, label: '' });
                 }}
               />
             </div>

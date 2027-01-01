@@ -113,7 +113,13 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not $env:CSC_LINK -and -not $env:AZURE_CLIENT_SECRET) { $env:CSC_IDENTITY_AUTO_DISCOVERY = "false" }
+          $hasOptionalCert = [bool]($env:CSC_LINK -or $env:AZURE_CLIENT_SECRET)
+          if ($hasOptionalCert) {
+            Write-Host "[Signing] Optional Windows code-signing certificate detected — will enable executable & installer signing."
+          } else {
+            Write-Host "[Signing] No WINDOWS_CSC_LINK / Azure secret configured — building clean unsigned SHA-256 package (no failure)."
+            $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
+          }
           node desktop/prepare-runtime.cjs
           Push-Location desktop/server-runtime
           npm install --omit=dev --no-audit --no-fund
@@ -122,6 +128,11 @@ jobs:
           Remove-Item -Force -ErrorAction SilentlyContinue "package-lock.json"
           npm install --no-audit --no-fund
           $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          if ($hasOptionalCert) {
+            $pkg.build.win.signAndEditExecutable = $true
+          } else {
+            $pkg.build.win.signAndEditExecutable = $false
+          }
           $parts = $pkg.version.Split('.')
           $desktopVer = if ("${{ github.ref }}" -like "refs/tags/v*") {
             "${{ github.ref_name }}".TrimStart('v')
@@ -133,6 +144,12 @@ jobs:
           $pkg | ConvertTo-Json -Depth 10 | Set-Content "package.json" -Encoding UTF8
           "DESKTOP_BUILT_VERSION=$desktopVer" | Out-File -FilePath $env:GITHUB_ENV -Append
           npx electron-builder --win nsis --x64 --publish never
+          if ($hasOptionalCert) {
+            Get-ChildItem -Path "release" -Filter "Nagah-Setup-*.exe" | ForEach-Object {
+              $sig = Get-AuthenticodeSignature -FilePath $_.FullName
+              Write-Host "[Signing] $($_.Name) Authenticode status: $($sig.Status)"
+            }
+          }
           Pop-Location
 
       - name: Build Companion Apps («نجاح لاب» & «نجاح TR») from /windows-lab-agent
@@ -192,21 +209,21 @@ jobs:
           Get-ChildItem -Path "windows-lab-agent/release" -Filter "lab*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
           Get-ChildItem -Path "windows-lab-agent/release" -Filter "tr*.yml" -ErrorAction SilentlyContinue | Copy-Item -Destination "release-out" -Force
 
-          # Smart-App-Control-free instant desktop launcher (uses Microsoft-signed Edge or Google-signed Chrome in standalone app window — zero unsigned .exe, always live on every push)
+          # Smart-App-Control-free instant fullscreen desktop launcher (uses Microsoft-signed Edge or Google-signed Chrome in standalone fullscreen app window)
           $instantBat = @(
             '@echo off'
-            'title Nagah Center - Instant Desktop App'
-            'set "NAGAH_URL=https://ngah.vercel.app"'
+            'title Nagah Center - Instant Fullscreen Desktop App'
+            'set "NAGAH_URL=https://t.nagah.workers.dev"'
             'if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" ('
-            '  start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --app=%NAGAH_URL% --start-maximized'
+            '  start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --app=%NAGAH_URL% --start-fullscreen --start-maximized'
             '  exit /b 0'
             ')'
             'if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" ('
-            '  start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --app=%NAGAH_URL% --start-maximized'
+            '  start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --app=%NAGAH_URL% --start-fullscreen --start-maximized'
             '  exit /b 0'
             ')'
             'if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" ('
-            '  start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --app=%NAGAH_URL% --start-maximized'
+            '  start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --app=%NAGAH_URL% --start-fullscreen --start-maximized'
             '  exit /b 0'
             ')'
             'start "" "%NAGAH_URL%"'
@@ -238,6 +255,7 @@ jobs:
                 packageType = "nsis-exe"
                 fileName = $exe.Name
                 downloadUrl = "https://github.com/m-bkeet/Nagah/releases/download/$tag/$($exe.Name)"
+                latestYmlUrl = if ($d.key -eq "nagah") { "https://github.com/m-bkeet/Nagah/releases/download/$tag/latest.yml" } elseif ($d.key -eq "nagah_lab") { "https://github.com/m-bkeet/Nagah/releases/download/$tag/lab.yml" } else { "https://github.com/m-bkeet/Nagah/releases/download/$tag/tr.yml" }
                 releasePageUrl = "https://github.com/m-bkeet/Nagah/releases/tag/$tag"
                 sha256 = $hash
                 sizeBytes = $exe.Length

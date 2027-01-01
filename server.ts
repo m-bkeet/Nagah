@@ -11,6 +11,7 @@ import { apiRouter } from "./server/routes.ts";
 import { usbRouter } from "./server/routes/usbRoutes.ts";
 import { db } from "./server/db.ts";
 import { initLabWebSocket } from "./server/labWs.ts";
+import { getCloudQuotaStatus, hasFirestoreServiceAccountCredentials } from "./server/firestoreStorage.ts";
 import {
   registerOgPreviewRoutes,
   resolveOgMetaForRequest,
@@ -199,11 +200,17 @@ registerOgPreviewRoutes(app);
 
 // Instant non-blocking Health & Pulse Endpoints (MUST run before /api hydration middleware so local LAN, Cloudflare & Electron detect startup in <50ms)
 app.get("/api/health", (_req, res) => {
+  const data = db.getData() || ({} as any);
   sendResponse(res, true, {
     service: "Nagah Core Backend",
     status: "healthy",
     database: "active",
     hydrated: db.isHydrated(),
+    hasRealData: db.hasRealData(),
+    traineesCount: Array.isArray(data.trainees) ? data.trainees.length : 0,
+    examsCount: Array.isArray(data.exams) ? data.exams.length : 0,
+    firestoreServiceAccountConfigured: hasFirestoreServiceAccountCredentials(),
+    quota: getCloudQuotaStatus(),
     aiProvider: aiClient ? "Google Gemini Active" : "Configured (API Key Required)",
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || "development",
@@ -211,11 +218,17 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.get("/api/pulse", (_req, res) => {
+  const data = db.getData() || ({} as any);
   res.json({
     success: true,
     ok: true,
     service: "Nagah Core Backend",
     hydrated: db.isHydrated(),
+    hasRealData: db.hasRealData(),
+    traineesCount: Array.isArray(data.trainees) ? data.trainees.length : 0,
+    examsCount: Array.isArray(data.exams) ? data.exams.length : 0,
+    firestoreServiceAccountConfigured: hasFirestoreServiceAccountCredentials(),
+    quota: getCloudQuotaStatus(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -228,23 +241,29 @@ app.use("/api", async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   }
   const urlPath = req.url || '';
-  const isLocalOnlyRoute =
-    urlPath.startsWith('/health') ||
-    urlPath.startsWith('/lab/') ||
-    urlPath.startsWith('/devices') ||
-    urlPath.startsWith('/kiosk/') ||
-    urlPath.startsWith('/agent/') ||
-    urlPath.startsWith('/classroom/') ||
-    urlPath.startsWith('/rtc/') ||
-    urlPath.startsWith('/system/quota') ||
-    urlPath.startsWith('/audit-logs') ||
-    urlPath.startsWith('/backup') ||
-    urlPath.startsWith('/notifications') ||
+  const needsColdHydration =
     urlPath.startsWith('/public/exams/') ||
     urlPath.startsWith('/public/trainees/') ||
-    urlPath.startsWith('/student/messages/');
+    urlPath.startsWith('/agent/student-login') ||
+    urlPath.startsWith('/agent/student-refresh');
+  const isLocalOnlyRoute =
+    !needsColdHydration && (
+      urlPath.startsWith('/health') ||
+      urlPath.startsWith('/pulse') ||
+      urlPath.startsWith('/lab/') ||
+      urlPath.startsWith('/devices') ||
+      urlPath.startsWith('/kiosk/') ||
+      urlPath.startsWith('/agent/') ||
+      urlPath.startsWith('/classroom/') ||
+      urlPath.startsWith('/rtc/') ||
+      urlPath.startsWith('/system/quota') ||
+      urlPath.startsWith('/audit-logs') ||
+      urlPath.startsWith('/backup') ||
+      urlPath.startsWith('/notifications') ||
+      urlPath.startsWith('/student/messages/')
+    );
 
-  if (!urlPath.startsWith('/health') && (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute))) {
+  if (!urlPath.startsWith('/health') && !urlPath.startsWith('/pulse') && (!db.isHydrated() || (req.method === 'GET' && !isLocalOnlyRoute))) {
     const isFresh = req.query?.fresh === 'true' || req.headers?.['x-fresh'] === 'true';
     const maxWaitMs = isLocalOnlyRoute ? 1500 : 4500;
     await Promise.race([

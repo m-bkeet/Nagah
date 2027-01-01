@@ -3,6 +3,16 @@ import path from 'path';
 import crypto from 'crypto';
 import os from 'os';
 import { saveFullDbToFirestore, loadFullDbFromFirestore, loadCollectionFromFirestore, saveCollectionToFirestore, loadLiveDeltasFromFirestore, getSyncMeta, CORE_COLLECTION_SET, updateSyncMetaHeartbeat, mergeWallPostSmart, syncWallPostsBatchToFirestore, isFirestoreReadBlocked, isFirestoreWriteBlocked } from './firestoreStorage';
+import {
+  isCloudflareD1Available,
+  loadFullDbFromD1,
+  loadD1CollectionTimestamps,
+  loadSelectedCollectionsFromD1,
+  saveCollectionsToD1,
+  saveFullDbToD1,
+  scheduleCloudflareBackgroundTask,
+  isMinimalSeedDataForD1
+} from './cloudflareD1';
 import { optimizeEmbeddedMediaInObject } from './mediaStorage';
 import { localFirstSyncEngine } from './localFirstSyncEngine';
 import {
@@ -4401,9 +4411,58 @@ class DatabaseManager {
   private dirtyFlushRetryTimer: NodeJS.Timeout | null = null;
   private dirtyFlushRetryCount = 0;
   private dirtyFlushPromise: Promise<{ flushed: string[]; failed: string[]; totalWrites: number }> | null = null;
+  private hasHydratedFromD1 = false;
+  private lastD1SyncTime = 0;
+  private lastD1CheckTime = 0;
+  private d1CollectionTimestamps: Record<string, number> = {};
 
   public isHydrated(): boolean {
-    return this.isFirestoreHydrated;
+    return this.isFirestoreHydrated || this.hasHydratedFromD1;
+  }
+
+  public hasRealData(): boolean {
+    if (this.hasHydratedFromD1 && !isMinimalSeedDataForD1(this.data)) return true;
+    if (this.hasSyncedDeltasSinceBoot && !isMinimalSeedDataForD1(this.data)) return true;
+    const traineesCount = Array.isArray(this.data?.trainees) ? this.data.trainees.length : 0;
+    const examsCount = Array.isArray(this.data?.exams) ? this.data.exams.length : 0;
+    const paymentsCount = Array.isArray(this.data?.payments) ? this.data.payments.length : 0;
+    const wallCount = Array.isArray((this.data as any)?.wallPosts) ? (this.data as any).wallPosts.length : 0;
+    return traineesCount > 3 || examsCount > 3 || paymentsCount > 2 || wallCount > 2;
+  }
+
+  public markHydratedFromRestore(): void {
+    this.isFirestoreHydrated = true;
+    this.hasSyncedDeltasSinceBoot = true;
+    if (isCloudflareD1Available()) {
+      this.hasHydratedFromD1 = true;
+    }
+  }
+
+  public async persistToPrimaryD1(full = false, source = 'mutation', collections?: string[]): Promise<boolean> {
+    if (!isCloudflareD1Available()) return false;
+    const now = Date.now();
+    if (this.data?.settings) {
+      (this.data.settings as any)._lastDbUpdatedAt = now;
+      if (source.includes('restore') || source.includes('migrate')) {
+        (this.data.settings as any)._lastRestoredAt = new Date(now).toISOString();
+      }
+    }
+    const res = full
+      ? await saveFullDbToD1(this.data as any, now, source)
+      : await saveCollectionsToD1(this.data as any, collections || [], now, source);
+    if (res.ok && res.saved.length > 0) {
+      this.lastD1SyncTime = Math.max(this.lastD1SyncTime, now);
+      this.lastD1CheckTime = now;
+      for (const col of res.saved) {
+        this.d1CollectionTimestamps[col] = now;
+      }
+      if (!isMinimalSeedDataForD1(this.data)) {
+        this.hasHydratedFromD1 = true;
+        this.isFirestoreHydrated = true;
+        this.hasSyncedDeltasSinceBoot = true;
+      }
+    }
+    return res.ok;
   }
 
   public getDirtyCollections(): string[] {
@@ -4452,10 +4511,43 @@ class DatabaseManager {
   }
 
   public async markCollectionsDirty(collections: string[], immediate = false): Promise<boolean> {
-    const valid = (collections || []).filter(c => c && CORE_COLLECTION_SET.has(c));
+    const valid = (collections || []).filter(c => c && (CORE_COLLECTION_SET.has(c) || c === 'notifications' || c === 'wallPosts'));
     if (valid.length === 0) return true;
+
+    // PRIMARY ON CLOUDFLARE WORKERS: persist changed collections directly to Cloudflare D1 immediately!
+    // Firebase Firestore stays strictly as a lightweight hot failover backup for critical records (exams, parents, trainees, finance).
+    if (isCloudflareD1Available()) {
+      const CRITICAL_FAILOVER_SET = new Set([
+        'trainees', 'groups', 'courses', 'programs', 'exams', 'questions', 'examResults',
+        'sessionGrades', 'attendance', 'assignments', 'homeworkSubmissions',
+        'payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals',
+        'certificates', 'notifications', 'settings', 'users', 'trainers', 'branches'
+      ]);
+      const colsWithSettings = valid.includes('settings') ? valid : [...valid, 'settings'];
+      const d1Ok = await this.persistToPrimaryD1(false, immediate ? 'mutation_immediate' : 'mutation', colsWithSettings).catch(() => false);
+      if (!isFirestoreWriteBlocked()) {
+        // On D1 outage, fail over ALL changed core collections immediately (synchronously).
+        // On D1 healthy, mirror ONLY critical records asynchronously to preserve Firestore quota.
+        const colsToMirror = !d1Ok
+          ? valid.filter((c) => CORE_COLLECTION_SET.has(c))
+          : valid.filter((c) => CORE_COLLECTION_SET.has(c) && CRITICAL_FAILOVER_SET.has(c));
+        for (const c of colsToMirror) {
+          this.dirtyCollections.add(c);
+        }
+        if (this.dirtyCollections.size > 0) {
+          if (!d1Ok) {
+            console.warn('[DB] Cloudflare D1 write failed — failing over immediately to Firebase Firestore backup');
+            await this.flushDirtyCollectionsToCloud().catch(() => ({ flushed: [], failed: [], totalWrites: 0 }));
+          } else {
+            scheduleCloudflareBackgroundTask(this.flushDirtyCollectionsToCloud().catch(() => ({ flushed: [], failed: [], totalWrites: 0 })));
+          }
+        }
+      }
+      return d1Ok;
+    }
+
     for (const c of valid) {
-      this.dirtyCollections.add(c);
+      if (CORE_COLLECTION_SET.has(c)) this.dirtyCollections.add(c);
     }
     this.dirtyFlushRetryCount = 0;
 
@@ -4590,16 +4682,186 @@ class DatabaseManager {
       process.env.AWS_LAMBDA_FUNCTION_NAME ||
       process.env.VERCEL_ENV
     );
+
+    // =========================================================================
+    // CLOUDFLARE D1 PRIMARY HYDRATION (Zero Firestore 35-doc cold-boot storms!)
+    // =========================================================================
+    if (isCloudflareD1Available()) {
+      // Warm isolate incremental sync: check tiny timestamp map every 10s (or on force)
+      if (this.hasHydratedFromD1 && !isMinimalSeedDataForD1(this.data)) {
+        const D1_REFRESH_MS = force ? 1500 : 10000;
+        if (now - this.lastD1CheckTime < D1_REFRESH_MS) {
+          return;
+        }
+        this.lastD1CheckTime = now;
+        try {
+          const tsMap = await loadD1CollectionTimestamps();
+          if (tsMap) {
+            const changed = Object.entries(tsMap)
+              .filter(([name, ts]) => ts > (this.d1CollectionTimestamps[name] || 0))
+              .map(([name]) => name);
+            if (changed.length > 0) {
+              const updatedCols = await loadSelectedCollectionsFromD1(changed);
+              if (updatedCols) {
+                for (const [colName, entry] of Object.entries(updatedCols)) {
+                  if (colName === 'trainees' && Array.isArray(entry.value) && entry.value.length <= 5 && Array.isArray(this.data.trainees) && this.data.trainees.length > 5) {
+                    continue;
+                  }
+                  (this.data as any)[colName] = entry.value;
+                  this.d1CollectionTimestamps[colName] = entry.updatedAt;
+                  if (entry.updatedAt > this.lastD1SyncTime) this.lastD1SyncTime = entry.updatedAt;
+                }
+                if (Array.isArray(this.data.users)) {
+                  for (const u of this.data.users as any[]) {
+                    if (u && u.id && typeof u.passwordHash === 'string' && u.passwordHash) {
+                      userPasswordMap[u.id] = u.passwordHash;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } catch {}
+        return;
+      }
+
+      // Cold isolate boot: load entire authoritative database from Cloudflare D1 in 1 fast SQL query
+      // and verify against local disk/vault + 1-read Firestore sync_meta so the newest real dataset always wins.
+      const D1_COLD_COOLDOWN_MS = force ? 2000 : 5000;
+      if (!this.hasHydratedFromD1 && this.lastD1CheckTime > 0 && now - this.lastD1CheckTime < D1_COLD_COOLDOWN_MS) {
+        return;
+      }
+      if (this.hydrationPromise) {
+        return this.hydrationPromise;
+      }
+
+      this.lastD1CheckTime = now;
+      this.hydrationPromise = (async () => {
+        try {
+          const preloadedLocalReal = !isMinimalSeedDataForD1(this.data);
+          const preloadedLocalTs = Number((this.data?.settings as any)?._lastDbUpdatedAt || 0);
+          const d1Res = await loadFullDbFromD1().catch(() => null);
+
+          if (d1Res && d1Res.found && d1Res.hasRealData) {
+            let chosenData: any = { ...initialData, ...d1Res.data };
+            let chosenTs = d1Res.updatedAt || Date.now();
+            let promotedFrom: string | null = null;
+
+            // If running with writable disk/vault and local disk already has strictly newer real data, promote it to D1
+            if (preloadedLocalReal && preloadedLocalTs > chosenTs + 5000) {
+              chosenData = { ...initialData, ...this.data };
+              chosenTs = preloadedLocalTs;
+              promotedFrom = 'local_disk_newer';
+            } else if (!isFirestoreReadBlocked() && !(this as any)._checkedCloudMetaOnColdBoot) {
+              // At most ONE lightweight sync_meta read on cold boot to recover if another instance saved newer data to Firestore
+              (this as any)._checkedCloudMetaOnColdBoot = true;
+              const meta = await getSyncMeta().catch(() => null);
+              const remoteMetaTs = Number(meta?.updatedAt || 0);
+              if (remoteMetaTs > chosenTs + 10000) {
+                const remoteData = await loadFullDbFromFirestore().catch(() => null);
+                if (remoteData && Object.keys(remoteData).length > 0 && !isMinimalSeedDataForD1(remoteData)) {
+                  const remoteTrainees = Array.isArray(remoteData.trainees) ? remoteData.trainees.length : 0;
+                  const d1Trainees = Array.isArray(chosenData.trainees) ? chosenData.trainees.length : 0;
+                  if (remoteTrainees >= Math.max(1, d1Trainees - 2)) {
+                    chosenData = { ...initialData, ...remoteData };
+                    chosenTs = remoteMetaTs;
+                    promotedFrom = 'firestore_newer';
+                  }
+                }
+              }
+            }
+
+            if (Array.isArray(chosenData.users)) {
+              for (const defaultUser of initialData.users) {
+                if (!chosenData.users.some((u: any) => u && String(u.username || '').toLowerCase() === defaultUser.username.toLowerCase())) {
+                  chosenData.users.push({ ...defaultUser });
+                }
+              }
+              for (const u of chosenData.users) {
+                if (u && u.id && typeof u.passwordHash === 'string' && u.passwordHash) {
+                  userPasswordMap[u.id] = u.passwordHash;
+                }
+              }
+            }
+            reconcileTraineeIntegrity(chosenData);
+            this.purgeObsoleteDemoRecords(chosenData);
+            this.data = chosenData;
+            if (promotedFrom) {
+              await saveFullDbToD1(this.data as any, chosenTs, promotedFrom).catch(() => {});
+            }
+            this.hasHydratedFromD1 = true;
+            this.isFirestoreHydrated = true;
+            this.hasSyncedDeltasSinceBoot = true;
+            this.lastD1SyncTime = chosenTs;
+            this.d1CollectionTimestamps = d1Res.collectionTimestamps || {};
+            return;
+          }
+
+          // D1 is brand-new / empty / minimal seed:
+          // 1) Promote real local disk/vault data first if available (zero Firestore cost!)
+          if (preloadedLocalReal) {
+            const migrateLocalTs = preloadedLocalTs || Date.now();
+            reconcileTraineeIntegrity(this.data);
+            this.purgeObsoleteDemoRecords(this.data);
+            await saveFullDbToD1(this.data as any, migrateLocalTs, 'local_disk_auto_migrate').catch(() => {});
+            this.hasHydratedFromD1 = true;
+            this.isFirestoreHydrated = true;
+            this.hasSyncedDeltasSinceBoot = true;
+            this.lastD1SyncTime = migrateLocalTs;
+            return;
+          }
+
+          // 2) D1 is empty OR experiencing an outage: seamlessly fail over to Firebase Firestore (if read quota is open)
+          if (!isFirestoreReadBlocked()) {
+            const remoteData = await loadFullDbFromFirestore().catch(() => null);
+            if (remoteData && Object.keys(remoteData).length > 0 && !isMinimalSeedDataForD1(remoteData)) {
+              const mergedInit: any = { ...initialData, ...remoteData };
+              reconcileTraineeIntegrity(mergedInit);
+              this.purgeObsoleteDemoRecords(mergedInit);
+              this.data = mergedInit;
+              const migrateTs = Date.now();
+              if (this.data?.settings) {
+                (this.data.settings as any)._lastDbUpdatedAt = migrateTs;
+                (this.data.settings as any)._lastRestoredAt = new Date(migrateTs).toISOString();
+              }
+              const d1SyncRes = await saveFullDbToD1(this.data as any, migrateTs, d1Res === null ? 'firestore_outage_failover' : 'firestore_auto_migrate').catch(() => ({ ok: false }));
+              // Only mark D1 hydrated if D1 actually accepted the write; otherwise keep retrying D1 automatically while serving live Firestore data!
+              this.hasHydratedFromD1 = Boolean(d1SyncRes?.ok);
+              this.isFirestoreHydrated = true;
+              this.hasSyncedDeltasSinceBoot = true;
+              if (d1SyncRes?.ok) {
+                this.lastD1SyncTime = migrateTs;
+              } else {
+                console.warn('[DB] Serving critical data via Firebase Firestore hot failover until Cloudflare D1 recovers.');
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('[DB] Cloudflare D1 hydration notice:', err);
+        } finally {
+          this.hydrationPromise = null;
+        }
+      })();
+      return this.hydrationPromise;
+    }
+
     if (isFirestoreReadBlocked()) {
       // Even when daily READ quota is exhausted, opportunistically flush pending zero-read writes if writes are open
       if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
         this.flushDirtyCollectionsToCloud().catch(() => {});
       }
-      this.isFirestoreHydrated = true;
+      // Do NOT mark initialData as hydrated when Firestore read is blocked on cold boot;
+      // this allows automatic recovery the moment quota resets or a backup is restored.
       return;
     }
     // Protect recent local mutations against immediate stale reads from background replication
     if (!force && this.hasSyncedDeltasSinceBoot && now - this.lastLocalMutationTime < 3000) {
+      return;
+    }
+
+    // Backoff after a failed cold-boot hydration attempt (prevents per-request Firestore storms while still allowing recovery)
+    const COLD_RETRY_COOLDOWN_MS = force ? 8 * 1000 : 15 * 1000;
+    if (!this.isFirestoreHydrated && this.lastHydrationAttemptTime > 0 && (now - this.lastHydrationAttemptTime < COLD_RETRY_COOLDOWN_MS)) {
       return;
     }
 
@@ -5092,6 +5354,9 @@ class DatabaseManager {
 
           if (meta !== null) {
             this.hasSyncedDeltasSinceBoot = true;
+            this.isFirestoreHydrated = true;
+          } else if (this.hasLocalDbFile || this.hasRealData()) {
+            this.isFirestoreHydrated = true;
           }
           if (remoteTime > 0) {
             this.lastRemoteSyncMetaTime = remoteTime;
@@ -5340,7 +5605,9 @@ class DatabaseManager {
       } catch (err) {
         console.warn('[DB] Firestore hydration notice:', err);
       } finally {
-        this.isFirestoreHydrated = true;
+        if (this.hasLocalDbFile) {
+          this.isFirestoreHydrated = true;
+        }
         this.hydrationPromise = null;
       }
     })();
@@ -5892,14 +6159,33 @@ class DatabaseManager {
       this.saveTimeout = null;
     }
     if (isCloudflareWorkerRuntime()) {
-      // Cloudflare Workers have no writable disk and tight CPU budgets: skip JSON.stringify/fs I/O completely
-      // while keeping in-memory state fresh and syncing to Firestore when skipCloudSync is false.
+      // Cloudflare Workers have no writable disk: persist to Cloudflare D1 primary DB and keep Firestore as lightweight background backup.
       this.purgeObsoleteDemoRecords(data);
       if (Array.isArray((data as any).deviceCommands)) {
         (data as any).deviceCommands = this.pruneStaleDeviceCommands((data as any).deviceCommands);
       }
-      if (!skipCloudSync) {
-        await saveFullDbToFirestore(data).catch((e) => console.warn('[DB] Cloud sync notice:', e));
+      if (data?.settings) {
+        (data.settings as any)._lastDbUpdatedAt = this.lastLocalMutationTime;
+      }
+      let d1Saved = false;
+      if (isCloudflareD1Available() && !isMinimalSeedDataForD1(data)) {
+        if (this.dirtyCollections.size > 0) {
+          const cols = Array.from(this.dirtyCollections);
+          if (!cols.includes('settings')) cols.push('settings');
+          d1Saved = await this.persistToPrimaryD1(false, 'save_dirty', cols).catch(() => false);
+        } else if (immediate) {
+          d1Saved = await this.persistToPrimaryD1(true, 'save_full').catch(() => false);
+        }
+      }
+      if (!skipCloudSync && !isFirestoreWriteBlocked()) {
+        if (isCloudflareD1Available() && !d1Saved && !isMinimalSeedDataForD1(data)) {
+          // D1 failed on Worker: synchronously fail over critical snapshot to Firebase Firestore so nothing is lost
+          await saveFullDbToFirestore(data).catch((e) => console.warn('[DB] Firestore failover backup notice:', e));
+        } else {
+          scheduleCloudflareBackgroundTask(
+            saveFullDbToFirestore(data).catch((e) => console.warn('[DB] Secondary Firestore backup notice:', e))
+          );
+        }
       }
       return;
     }
@@ -6290,11 +6576,20 @@ class DatabaseManager {
   }
 
   public restore(snapshot: DatabaseSchema) {
+    const now = Date.now();
     this.data = {
       ...initialData,
       ...snapshot
     };
-    this.saveDataDirect(this.data);
+    if (this.data?.settings) {
+      (this.data.settings as any)._lastDbUpdatedAt = now;
+      (this.data.settings as any)._lastRestoredAt = new Date(now).toISOString();
+    }
+    this.markHydratedFromRestore();
+    if (isCloudflareD1Available()) {
+      this.persistToPrimaryD1(true, 'restore_full').catch(() => {});
+    }
+    this.saveDataDirect(this.data, true, false);
     this.recalculateTraineeRankings();
     this.recalculateTrainerFinances();
   }
@@ -6668,6 +6963,54 @@ export function reconcileTraineeIntegrity(data: any): {
       }
     }
     traineeById.set(t.id, t);
+  }
+
+  // Reconcile group membership cleanly: remove dropped/withdrawn/archived or moved trainees from stale group.traineeIds,
+  // and keep currentGroupId synchronized with canonical t.groupId.
+  if (Array.isArray(data.groups)) {
+    const activeMembersByGroup = new Map<string, Set<string>>();
+    for (const g of data.groups) {
+      if (g && g.id) activeMembersByGroup.set(String(g.id), new Set<string>());
+    }
+    for (const t of data.trainees) {
+      if (!t || !t.id) continue;
+      const st = String(t.status || 'active').trim().toLowerCase();
+      const isInactive = st === 'dropped' || st === 'withdrawn' || st === 'archived' || st === 'suspended';
+      const canonicalGid = String(t.groupId || '').trim();
+      if (t.currentGroupId !== undefined && canonicalGid && String(t.currentGroupId) !== canonicalGid) {
+        t.currentGroupId = canonicalGid;
+        fixedTrainees++;
+      }
+      if (!isInactive && canonicalGid && activeMembersByGroup.has(canonicalGid)) {
+        activeMembersByGroup.get(canonicalGid)!.add(String(t.id));
+      }
+    }
+    for (const g of data.groups) {
+      if (!g || !g.id) continue;
+      const gid = String(g.id);
+      const validActiveMembers = activeMembersByGroup.get(gid) || new Set<string>();
+      const existingIds = Array.isArray(g.traineeIds) ? g.traineeIds.map((id: any) => String(id)) : [];
+      // Keep only existing members that don't belong to a DIFFERENT group and aren't dropped/archived, plus any active trainees pointing to this group
+      const cleanedSet = new Set<string>();
+      for (const tid of existingIds) {
+        const tr = traineeById.get(tid);
+        if (!tr) continue;
+        const st = String(tr.status || 'active').trim().toLowerCase();
+        if (st === 'dropped' || st === 'withdrawn' || st === 'archived' || st === 'suspended') continue;
+        const trGid = String(tr.groupId || '').trim();
+        if (trGid && trGid !== gid) continue;
+        cleanedSet.add(tid);
+      }
+      validActiveMembers.forEach((tid) => cleanedSet.add(tid));
+      const cleanedArr = Array.from(cleanedSet);
+      if (
+        cleanedArr.length !== existingIds.length ||
+        cleanedArr.some((id, idx) => existingIds[idx] !== id)
+      ) {
+        g.traineeIds = cleanedArr;
+        fixedOther++;
+      }
+    }
   }
 
   if (Array.isArray(data.devices)) {

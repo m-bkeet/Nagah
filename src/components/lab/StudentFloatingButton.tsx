@@ -556,7 +556,7 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
 
         {/* Central Compact Transparent 3D Logo Orb */}
         <div className="relative flex items-center justify-center">
-          <LogoUpdateProgressRing size={44} strokeWidth={2.5} showTopBanner={false}>
+          <LogoUpdateProgressRing size={44} strokeWidth={2.5} sideLabelMode="hidden">
             <button
               type="button"
               onPointerDown={handlePointerDown}

@@ -33,8 +33,11 @@ import {
   ArrowLeft,
   Star,
   Zap,
-  Share2
+  Share2,
+  Lock,
+  Unlock
 } from 'lucide-react';
+import { api } from '../../services/api';
 import confetti from 'canvas-confetti';
 import {
   ALL_REVISION_PACKS,
@@ -99,6 +102,7 @@ interface FinalRevisionStudioProps {
   onAwardPointsToStudent?: (student: any, points: number, reason: string) => void;
   onRevisionPlanChange?: (plan: CustomRevisionPlanOverride | null) => void;
   onExamBroadcasted?: (examId: string, modelTitle: string) => void;
+  onBroadcastStatusChange?: (info: { active: boolean; label: string }) => void;
 }
 
 interface LectureStage {
@@ -194,7 +198,8 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
   onShowToast,
   onAwardPointsToStudent,
   onRevisionPlanChange,
-  onExamBroadcasted
+  onExamBroadcasted,
+  onBroadcastStatusChange
 }) => {
   const [manualPackId, setManualPackId] = useState<string>('');
 
@@ -276,6 +281,7 @@ export const FinalRevisionStudio: React.FC<FinalRevisionStudioProps> = ({
       onAwardPointsToStudent={onAwardPointsToStudent}
       onRevisionPlanChange={onRevisionPlanChange}
       onExamBroadcasted={onExamBroadcasted}
+      onBroadcastStatusChange={onBroadcastStatusChange}
     />
   );
 };
@@ -300,7 +306,8 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   onShowToast,
   onAwardPointsToStudent,
   onRevisionPlanChange,
-  onExamBroadcasted
+  onExamBroadcasted,
+  onBroadcastStatusChange
 }) => {
   // Strictly obeys parent group's pack — NO duplicate grade switcher inside the studio!
   const [unitIdx, setUnitIdx] = useState<number>(0);
@@ -314,6 +321,22 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   const [previewShowAnswers, setPreviewShowAnswers] = useState<boolean>(false);
   const [bookletAnswers, setBookletAnswers] = useState<Record<string, string>>({});
   const [launchingModelId, setLaunchingModelId] = useState<string | null>(null);
+  const [packActivationsMap, setPackActivationsMap] = useState<Record<string, any>>({});
+  const [activationScope, setActivationScope] = useState<'all' | 'group' | 'student'>('group');
+  const [activationModeChoice, setActivationModeChoice] = useState<'exam' | 'study'>('exam');
+  const [activationStudentCode, setActivationStudentCode] = useState<string>('');
+  const [togglingActivationId, setTogglingActivationId] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/lab/books/activations')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (res?.success && res.activations) {
+          setPackActivationsMap(res.activations);
+        }
+      })
+      .catch(() => {});
+  }, [pack.gradeKey]);
 
   // Trainer controls: Answers HIDDEN by default so screen sharing never spoils answers!
   const [showAnswers, setShowAnswers] = useState<boolean>(false);
@@ -647,6 +670,10 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
 
   const [localGuests, setLocalGuests] = useState<RevisionStudentItem[]>([]);
 
+  useEffect(() => {
+    setLocalGuests([]);
+  }, [groupId]);
+
   // Dual-channel (WS + HTTP/Cloud fallback) host action dispatcher so Wheel & Q&A work on both LAN and Cloud!
   const sendRevisionHostAction = useCallback((event: string, data: Record<string, any> = {}) => {
     try {
@@ -739,15 +766,17 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       liveArena.cheers.forEach((c: any) => {
         const gift = Number(c?.giftPoints || 0);
         const fromCode = String(c?.fromCode || '').trim().toUpperCase();
-        if ((gift === 1 || gift === 2) && fromCode && fromCode !== spCode) {
+        if ((gift === 1 || gift === 2 || gift === 3) && fromCode && fromCode !== spCode) {
           creditStudentOnce(
             `sp_gift:${qId}:${spCode}:${fromCode}`,
             spCode,
             spName,
             gift,
-            gift === 2
-              ? `مكافأة قلب من زميلك ${c.fromName || fromCode} (+2)`
-              : `مكافأة إعجاب من زميلك ${c.fromName || fromCode} (+1)`
+            gift === 3
+              ? `مكافأة نجمة من زميلك ${c.fromName || fromCode} (+3)`
+              : gift === 2
+              ? `مكافأة وردة من زميلك ${c.fromName || fromCode} (+2)`
+              : `مكافأة لايك من زميلك ${c.fromName || fromCode} (+1)`
           );
         }
       });
@@ -916,28 +945,93 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
     }
   }, [audienceFilter, filteredAudiencePool.length, liveArena?.phase, liveArena?.stage, sendRevisionHostAction]);
 
-  const handleCloseWheelArena = useCallback(() => {
-    stopRevisionSpeech();
+  const inFlightSlideHttpRef = useRef<AbortController | null>(null);
+  const lastSlideHttpAtRef = useRef<number>(0);
+  const lastBroadcastSlideKeyRef = useRef<string>('');
+  const isBroadcastingSlideRef = useRef<boolean>(false);
+
+  const handleStopSlideBroadcast = useCallback(() => {
+    try {
+      inFlightSlideHttpRef.current?.abort();
+    } catch {}
+    inFlightSlideHttpRef.current = null;
+    lastBroadcastSlideKeyRef.current = '';
+    isBroadcastingSlideRef.current = false;
+    setIsBroadcastingSlide(false);
+    wsRef.current?.send('trainer:screen_laser', { pos: null });
+    wsRef.current?.send('trainer:screen_stop', {});
+    fetch('/api/agent/trainer-screen-frame', {
+      method: 'POST',
+      headers: getStaffAuthHeaders(true),
+      body: JSON.stringify({ action: 'stop' }),
+      keepalive: true
+    }).catch(() => {});
+  }, []);
+
+  const handleCloseWheelArena = useCallback(
+    (alsoStopSlide = true) => {
+      stopRevisionSpeech();
+      setIsWheelPresentationOpen(false);
+      sendRevisionHostAction('revision:close', { stopScreen: Boolean(alsoStopSlide) });
+      if (alsoStopSlide) {
+        handleStopSlideBroadcast();
+        return;
+      }
+      if (isBroadcastingSlideRef.current && subView === 'wheel') {
+        setSubView('split');
+      }
+      if (isBroadcastingSlideRef.current && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nagah:restore_presentation_after_wheel'));
+      }
+    },
+    [sendRevisionHostAction, handleStopSlideBroadcast, subView]
+  );
+
+  // Guarantee active slide/wheel broadcast stops cleanly if trainer switches away from Final Revision Studio
+  useEffect(() => {
+    return () => {
+      if (isBroadcastingSlideRef.current) {
+        isBroadcastingSlideRef.current = false;
+        wsRef.current?.send('trainer:screen_laser', { pos: null });
+        wsRef.current?.send('trainer:screen_stop', {});
+        fetch('/api/agent/trainer-screen-frame', {
+          method: 'POST',
+          headers: getStaffAuthHeaders(true),
+          body: JSON.stringify({ action: 'stop' }),
+          keepalive: true
+        }).catch(() => {});
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!wheelResetSignal) return;
     setIsWheelPresentationOpen(false);
-    sendRevisionHostAction('revision:close', {});
-    if (isBroadcastingSlide && subView === 'wheel') {
-      setSubView('split');
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('nagah:restore_presentation_after_wheel'));
-    }
-  }, [sendRevisionHostAction, isBroadcastingSlide, subView]);
+    handleCloseWheelArena(true);
+  }, [wheelResetSignal]);
+
+  useEffect(() => {
+    const phase = String(liveArena?.phase || liveArena?.stage || 'idle');
+    const wheelActive = phase !== 'idle';
+    const active = Boolean(isBroadcastingSlide || wheelActive);
+    const label = wheelActive
+      ? `المراجعة النهائية: عجلة الأبطال (د${activeLesson?.lessonNumber || 1})`
+      : isBroadcastingSlide
+      ? `المراجعة النهائية: بث الشرائح (د${activeLesson?.lessonNumber || 1})`
+      : '';
+    onBroadcastStatusChange?.({ active, label });
+  }, [isBroadcastingSlide, liveArena?.phase, liveArena?.stage, activeLesson?.lessonNumber, onBroadcastStatusChange]);
 
   useEffect(() => {
     if (!isWheelPresentationOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        handleCloseWheelArena();
+        setIsWheelPresentationOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isWheelPresentationOpen, handleCloseWheelArena]);
+  }, [isWheelPresentationOpen]);
 
   const handleAddOnlineGuestToWheel = (guest: RevisionStudentItem) => {
     setLocalGuests((prev) => {
@@ -951,8 +1045,20 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
   const activeQuestion: RevisionQuestion | undefined =
     lessonQuestions[selectedQuestionIdx] || lessonQuestions[0];
 
-  const handleBroadcastSlide = (dataUrl: string, slide: any, idx: number, total: number) => {
+  const handleBroadcastSlide = (
+    dataUrl: string,
+    slide: any,
+    idx: number,
+    total: number,
+    opts?: { allowStudentAnnotations?: boolean; isLiveStroke?: boolean; forceStart?: boolean }
+  ) => {
+    isBroadcastingSlideRef.current = true;
     setIsBroadcastingSlide(true);
+    const slideKey = `${slide?.id || idx}:${total}`;
+    const isInitialOrSlideChange =
+      Boolean(opts?.forceStart) || !lastBroadcastSlideKeyRef.current || lastBroadcastSlideKeyRef.current !== slideKey;
+    lastBroadcastSlideKeyRef.current = slideKey;
+
     const payload = {
       sourceType: 'powerpoint',
       title: `${slide.titleEn} — ${slide.titleAr}`,
@@ -965,25 +1071,41 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
       courseName: courseName || undefined,
       gradeKey: pack.gradeKey,
       gradeLabel: pack.gradeLabel,
-      allowUnassignedLab: true
+      allowUnassignedLab: true,
+      ...(typeof opts?.allowStudentAnnotations === 'boolean'
+        ? { allowStudentAnnotations: opts.allowStudentAnnotations }
+        : {})
     };
-    wsRef.current?.send('trainer:screen_start', payload);
+    const wsConnected = Boolean(wsRef.current?.isConnected?.());
+    if (isInitialOrSlideChange) {
+      wsRef.current?.send('trainer:screen_start', payload);
+    }
     wsRef.current?.send('trainer:screen_frame', { frame: dataUrl });
-    fetch('/api/agent/trainer-screen-frame', {
-      method: 'POST',
-      headers: getStaffAuthHeaders(true),
-      body: JSON.stringify({ action: 'start', frame: dataUrl, ...payload })
-    }).catch(() => {});
-  };
 
-  const handleStopSlideBroadcast = () => {
-    setIsBroadcastingSlide(false);
-    wsRef.current?.send('trainer:screen_stop', {});
-    fetch('/api/agent/trainer-screen-frame', {
-      method: 'POST',
-      headers: getStaffAuthHeaders(true),
-      body: JSON.stringify({ action: 'stop' })
-    }).catch(() => {});
+    const now = Date.now();
+    const shouldSendHttp =
+      isInitialOrSlideChange ||
+      (!opts?.isLiveStroke && (!wsConnected || now - lastSlideHttpAtRef.current >= 450)) ||
+      (!wsConnected && now - lastSlideHttpAtRef.current >= 600);
+
+    if (shouldSendHttp) {
+      lastSlideHttpAtRef.current = now;
+      try {
+        inFlightSlideHttpRef.current?.abort();
+      } catch {}
+      const ctrl = new AbortController();
+      inFlightSlideHttpRef.current = ctrl;
+      fetch('/api/agent/trainer-screen-frame', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          action: isInitialOrSlideChange ? 'start' : 'frame',
+          frame: dataUrl,
+          ...payload
+        })
+      }).catch(() => {});
+    }
   };
 
   const handleReadAloudQuestion = useCallback(
@@ -1892,28 +2014,79 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         : 'البطل المختار حالياً'}
                     </span>
                     {liveArena?.phase && liveArena.phase !== 'idle' && (
-                      <button
-                        type="button"
-                        onClick={handleCloseWheelArena}
-                        className="text-[10px] font-black text-rose-600 hover:underline cursor-pointer"
-                      >
-                        إغلاق المسابقة
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {isBroadcastingSlide && (
+                          <button
+                            type="button"
+                            onClick={() => handleCloseWheelArena(false)}
+                            className="text-[10px] font-black text-indigo-600 hover:underline cursor-pointer"
+                          >
+                            عودة للشرائح
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleCloseWheelArena(true)}
+                          className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer"
+                        >
+                          إغلاق وإنهاء البث
+                        </button>
+                      </div>
                     )}
                   </div>
 
-                  {/* Active Broadcast Question Preview right inside the enlarged panel */}
+                  {/* Active Broadcast Question + Options right inside the top panel (Zero-Scroll!) */}
                   {isQuestionStageActive && liveArena?.question?.text && (
-                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 space-y-1.5">
-                      <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
-                        السؤال المعروض الآن على شاشات جميع الطلاب:
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
+                          السؤال المعروض الآن على شاشات جميع الطلاب:
+                        </span>
+                        {Number(liveArena?.questionCountdownSec || 0) > 0 && liveArena.phase === 'question_spotlight' && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-black tabular-nums">
+                            ⏱️ {liveArena.questionCountdownSec} ث
+                          </span>
+                        )}
                       </div>
-                      <div dir="ltr" className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-snug">
-                        {liveArena.question.text}
+                      <div
+                        dir={questionLang === 'ar' && liveArena.question.textAr ? 'rtl' : 'ltr'}
+                        className={`text-sm sm:text-base font-black text-slate-900 dark:text-white leading-snug ${
+                          questionLang === 'ar' && liveArena.question.textAr ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        {questionLang === 'ar' && liveArena.question.textAr ? liveArena.question.textAr : liveArena.question.text}
                       </div>
-                      {liveArena.question.textAr && (
-                        <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                          {liveArena.question.textAr}
+                      {Array.isArray(liveArena.question.options) && liveArena.question.options.length > 0 && (
+                        <div className="grid grid-cols-2 gap-1.5" dir={questionLang === 'ar' ? 'rtl' : 'ltr'}>
+                          {liveArena.question.options.map((opt: string, oi: number) => {
+                            const label =
+                              questionLang === 'ar'
+                                ? liveArena.question.type === 'true_false'
+                                  ? /^true$/i.test(opt)
+                                    ? 'صح'
+                                    : 'خطأ'
+                                  : liveArena.question.optionsAr?.[oi] || opt
+                                : opt;
+                            const isCorrectOpt =
+                              String(opt).trim().toLowerCase() ===
+                              String(liveArena.question.correctAnswer || '').trim().toLowerCase();
+                            const showCorrect =
+                              isCorrectOpt &&
+                              (showAnswers || liveArena.phase === 'spotlight_correct' || liveArena.phase === 'round_summary');
+                            return (
+                              <div
+                                key={oi}
+                                className={`px-2.5 py-1.5 rounded-lg border text-xs font-black truncate ${
+                                  showCorrect
+                                    ? 'bg-emerald-600 border-emerald-500 text-white'
+                                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                                }`}
+                              >
+                                {liveArena.question.type === 'mcq' ? `${String.fromCharCode(97 + oi)}. ` : ''}
+                                {label}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -2230,9 +2403,81 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                 نماذج اختبارات المراجعة النهائية ({pack.models.length} نماذج · {getGradeShortCode(pack.gradeKey)})
               </h3>
             </div>
-            <span className="text-[11px] font-bold text-slate-500">
-              معاينة مباشرة أو ورقة بوكليت أو بث مباشر لأجهزة الطلاب
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <select
+                value={activationModeChoice}
+                onChange={(e) => setActivationModeChoice(e.target.value as 'exam' | 'study')}
+                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-bold"
+                title="وضع التفعيل للنماذج"
+              >
+                <option value="exam">وضع الاختبار</option>
+                <option value="study">وضع المذاكرة</option>
+              </select>
+              <select
+                value={activationScope}
+                onChange={(e) => setActivationScope(e.target.value as 'all' | 'group' | 'student')}
+                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-bold"
+                title="نطاق استهداف التفعيل"
+              >
+                <option value="group">هذه المجموعة فقط</option>
+                <option value="all">كل طلاب الصف</option>
+                <option value="student">طالب محدد بالكود</option>
+              </select>
+              {activationScope === 'student' && (
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="كود الطالب"
+                  value={activationStudentCode}
+                  onChange={(e) => setActivationStudentCode(e.target.value)}
+                  className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-mono"
+                />
+              )}
+              {(() => {
+                const packBookId = `rev-book-${pack.gradeKey}`;
+                const bookAct = packActivationsMap[packBookId];
+                const isBookOpen = Boolean(bookAct?.active);
+                return (
+                  <button
+                    type="button"
+                    disabled={togglingActivationId === packBookId}
+                    onClick={async () => {
+                      setTogglingActivationId(packBookId);
+                      try {
+                        const nextActive = !isBookOpen;
+                        const payload = {
+                          active: nextActive,
+                          mode: 'study' as const,
+                          targetScope: activationScope,
+                          targetGroupIds: activationScope === 'group' && groupId ? [groupId] : [],
+                          targetStudentCodes: activationScope === 'student'
+                            ? activationStudentCode.split(/[،,\s]+/).map((s) => s.trim()).filter(Boolean)
+                            : []
+                        };
+                        const r = await api.updateBookActivation(packBookId, payload);
+                        if (r?.success) {
+                          setPackActivationsMap((prev) => ({ ...prev, [packBookId]: r.activationMeta }));
+                          onShowToast(r.message || 'تم تحديث حالة ملخص الصف', 'success');
+                        }
+                      } catch (err: any) {
+                        onShowToast(err?.message || 'تعذر تحديث حالة ملخص الصف', 'error');
+                      } finally {
+                        setTogglingActivationId(null);
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-black border flex items-center gap-1 cursor-pointer ${
+                      isBookOpen
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700'
+                        : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700'
+                    }`}
+                    title="ملخص الصف مخزّن ومقفل افتراضياً حتى تقوم بتفعيله"
+                  >
+                    {isBookOpen ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                    <span>{isBookOpen ? 'الملخص مفعّل' : 'تفعيل ملخص الصف'}</span>
+                  </button>
+                );
+              })()}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
@@ -2240,6 +2485,9 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
               const mcqCount = model.questions.filter((q) => q.type === 'mcq').length;
               const tfCount = model.questions.filter((q) => q.type === 'true_false').length;
               const isBusy = launchingModelId === model.id;
+              const detModelId = getDeterministicRevisionModelId(pack.gradeKey, model.modelNumber);
+              const modelAct = packActivationsMap[detModelId];
+              const isModelUnlocked = Boolean(modelAct?.active);
               return (
                 <div
                   key={model.id}
@@ -2398,6 +2646,41 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     >
                       {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
                       <span>بث</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={togglingActivationId === detModelId}
+                      onClick={async () => {
+                        setTogglingActivationId(detModelId);
+                        try {
+                          const nextActive = !isModelUnlocked;
+                          const r = await api.updateExamActivation(detModelId, {
+                            active: nextActive,
+                            mode: activationModeChoice,
+                            targetScope: activationScope,
+                            targetGroupIds: activationScope === 'group' && groupId ? [groupId] : [],
+                            targetStudentCodes: activationScope === 'student'
+                              ? activationStudentCode.split(/[،,\s]+/).map((s) => s.trim()).filter(Boolean)
+                              : []
+                          });
+                          if (r?.success) {
+                            setPackActivationsMap((prev) => ({ ...prev, [detModelId]: r.activationMeta }));
+                            onShowToast(r.message || 'تم تحديث التفعيل', 'success');
+                          }
+                        } catch (err: any) {
+                          onShowToast(err?.message || 'تعذر تحديث التفعيل', 'error');
+                        } finally {
+                          setTogglingActivationId(null);
+                        }
+                      }}
+                      className={`px-2 py-1.5 rounded-lg border text-[10.5px] font-black flex items-center justify-center cursor-pointer ${
+                        isModelUnlocked
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300'
+                          : 'bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300'
+                      }`}
+                      title={isModelUnlocked ? 'مفعّل للطلاب — اضغط للقفل' : 'مقفل افتراضياً — اضغط لتفعيله للطلاب'}
+                    >
+                      {isModelUnlocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                     </button>
                     <a
                       href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
@@ -2628,16 +2911,16 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
             dir="rtl"
           >
             {/* Slim Top Presentation Toolbar */}
-            <div className="px-4 sm:px-6 py-2.5 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <div className="px-3 sm:px-5 py-1.5 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-1.5 shadow-xs shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
                   <Dices className={`w-4 h-4 ${isSpinning ? 'animate-spin' : ''}`} />
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
                     🎡 مسابقة عجلة الأبطال — الدرس {activeLesson.lessonNumber}: {activeLesson.titleAr}
                   </div>
-                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
                     {pack.gradeLabel} · {wheelStudents.length} طالب متاح · سؤال {selectedQuestionIdx + 1} من {lessonQuestions.length}
                   </div>
                 </div>
@@ -2649,7 +2932,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   onClick={() =>
                     window.dispatchEvent(new CustomEvent('nagah:open_teaching_tool', { detail: { tool: 'stars' } }))
                   }
-                  className="px-2.5 py-1.5 rounded-xl bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 border border-amber-500 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
+                  className="px-2 py-1 rounded-lg bg-gradient-to-l from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 border border-amber-500 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
                   title="منح نجوم للحاضرين أو لطلاب محددين فوق العجلة مباشرة"
                 >
                   <Star className="w-3.5 h-3.5 fill-slate-950 text-slate-950" />
@@ -2660,19 +2943,19 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   onClick={() =>
                     window.dispatchEvent(new CustomEvent('nagah:open_teaching_tool', { detail: { tool: 'quick_question' } }))
                   }
-                  className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black flex items-center gap-1 cursor-pointer"
                   title="إطلاق سؤال سريع للطلاب"
                 >
                   <Zap className="w-3.5 h-3.5 text-indigo-600" />
                   <span>سؤال سريع</span>
                 </button>
                 {/* Language Switch */}
-                <div className="inline-flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
-                  <Languages className="w-3.5 h-3.5 text-indigo-600 mx-1" />
+                <div className="inline-flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                  <Languages className="w-3.5 h-3.5 text-indigo-600 mx-0.5" />
                   <button
                     type="button"
                     onClick={() => handleToggleQuestionLang('en')}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-black cursor-pointer ${
                       questionLang === 'en' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
@@ -2681,7 +2964,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => handleToggleQuestionLang('ar')}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-black cursor-pointer ${
                       questionLang === 'ar' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
@@ -2696,23 +2979,23 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     const next = !autoFlowMode;
                     setAutoFlowMode(next);
                     sendRevisionHostAction('revision:set_options', { autoFlow: next });
-                    onShowToast(next ? '⚡ التشغيل التلقائي للعجلة مفعّل (Auto-Flow)' : 'تم إيقاف التشغيل التلقائي للعجلة', 'info');
+                    onShowToast(next ? '⚡ التشغيل التلقائي للعجلة مفعّل' : 'تم إيقاف التشغيل التلقائي للعجلة', 'info');
                   }}
-                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1 cursor-pointer ${
+                  className={`px-2 py-1 rounded-lg border text-xs font-black flex items-center gap-1 cursor-pointer ${
                     autoFlowMode
                       ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs'
                       : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   <Zap className="w-3.5 h-3.5" />
-                  <span>{autoFlowMode ? 'الوضع التلقائي: يعمل' : 'الوضع التلقائي'}</span>
+                  <span>{autoFlowMode ? 'تلقائي: يعمل' : 'تلقائي'}</span>
                 </button>
 
                 {/* Auto Read Toggle */}
                 <button
                   type="button"
                   onClick={() => handleToggleAutoRead()}
-                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-2 py-1 rounded-lg border text-xs font-black flex items-center gap-1 cursor-pointer ${
                     autoReadMode
                       ? 'bg-sky-600 border-sky-600 text-white shadow-xs'
                       : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -2722,23 +3005,11 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <span>قراءة تلقائية</span>
                 </button>
 
-                {/* Read Question Now */}
-                {activePromptText && (
-                  <button
-                    type="button"
-                    onClick={() => handleReadAloudQuestion(activePromptText, questionLang, Boolean(liveQ))}
-                    className="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 text-xs font-black flex items-center gap-1 cursor-pointer"
-                  >
-                    <Volume2 className="w-3.5 h-3.5 text-sky-600" />
-                    <span>قراءة السؤال</span>
-                  </button>
-                )}
-
                 {/* Answer Reveal Toggle */}
                 <button
                   type="button"
                   onClick={() => setShowAnswers((v) => !v)}
-                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1 cursor-pointer ${
+                  className={`px-2 py-1 rounded-lg border text-xs font-black flex items-center gap-1 cursor-pointer ${
                     showAnswers
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                       : 'bg-amber-50 border-amber-300 text-amber-800'
@@ -2748,20 +3019,32 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   <span>{showAnswers ? 'إخفاء الإجابة' : 'الإجابة'}</span>
                 </button>
 
-                {/* Close / Exit Presentation */}
+                {/* Minimize Wheel Overlay WITHOUT stopping active wheel/slide broadcast */}
                 <button
                   type="button"
-                  onClick={handleCloseWheelArena}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-700 border border-slate-200 dark:border-slate-700 text-xs font-black flex items-center gap-1 cursor-pointer"
+                  onClick={() => setIsWheelPresentationOpen(false)}
+                  className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 text-xs font-black flex items-center gap-1 cursor-pointer"
+                  title="تصغير العجلة والعودة للتبويبات مع استمرار البث للطلاب"
                 >
                   <Minimize2 className="w-3.5 h-3.5" />
-                  <span>خروج من العرض</span>
+                  <span>تصغير</span>
+                </button>
+
+                {/* Primary Close / Exit Presentation AND Stop All Broadcasts */}
+                <button
+                  type="button"
+                  onClick={() => handleCloseWheelArena(true)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs"
+                  title="إغلاق العجلة وإنهاء البث فوراً من شاشات جميع الطلاب"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>إنهاء البث</span>
                 </button>
               </div>
             </div>
 
             {/* Presentation Main Stage */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col">
+            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-3.5 flex flex-col">
               {!hasPickedOrQuestion ? (
                 /* STAGE 1: FULL-VIEWPORT HERO WHEEL PRESENTATION */
                 <div className="flex-1 flex flex-col items-center justify-center gap-5 max-w-4xl mx-auto w-full">
@@ -2894,34 +3177,34 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                   )}
                 </div>
               ) : (
-                /* STAGE 2: DOCKED CORNER WHEEL + ENLARGED STUDENT SPOTLIGHT & TWO WIDE-SCREEN PROGRESS SIDEBARS */
-                <div className="flex-1 w-full flex items-start justify-center gap-4">
+                /* STAGE 2: DOCKED CORNER WHEEL + SINGLE-VIEWPORT ZERO-SCROLL QUESTION ARENA */
+                <div className="flex-1 min-h-0 w-full flex items-start justify-center gap-3">
                   {/* RIGHT WIDE-SCREEN PROGRESS SIDEBAR (Auto-hidden on < xl) */}
-                  <aside className="hidden xl:flex flex-col gap-3 w-64 shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-md">
+                  <aside className="hidden xl:flex flex-col gap-2.5 w-56 shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 shadow-sm">
                     <div className="text-xs font-black text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
                       <Trophy className="w-4 h-4 text-amber-500" />
                       <span>مؤشر تقدم المجموعة</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="p-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-center">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-center">
                         <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">التراكمي</div>
-                        <div className="text-lg font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+                        <div className="text-base font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
                           {groupProgressSnapshot.groupTotalPoints}
                         </div>
                       </div>
-                      <div className="p-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
+                      <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
                         <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">تقدم اليوم</div>
-                        <div className="text-lg font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        <div className="text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
                           +{groupProgressSnapshot.todayTotalPoints}
                         </div>
                       </div>
                     </div>
-                    <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-slate-800">
                       <div className="text-[11px] font-black text-slate-500 dark:text-slate-400">أوائل المجموعة:</div>
                       {rankedLeaderboard.slice(0, 6).map((item, idx) => (
                         <div
                           key={item.code || idx}
-                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 ${
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center justify-between gap-1.5 ${
                             item.code === String(spStudent?.studentCode || '').toUpperCase()
                               ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-950 dark:text-amber-100 border border-amber-300'
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
@@ -2934,14 +3217,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     </div>
                   </aside>
 
-                <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 max-w-6xl w-full items-start">
+                <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 max-w-6xl w-full items-start">
                   {/* Left/Side Docked Mini Wheel Corner Card */}
-                  <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-md flex flex-col items-center gap-3">
-                    <div className="text-xs font-black text-indigo-600 dark:text-indigo-400">
+                  <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 shadow-sm flex flex-col items-center gap-2">
+                    <div className="text-[11px] font-black text-indigo-600 dark:text-indigo-400">
                       🎡 العجلة (مصغّرة)
                     </div>
-                    <div className="relative w-36 h-36 select-none">
-                      <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[14px] border-t-amber-500" />
+                    <div className="relative w-28 h-28 select-none">
+                      <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[7px] border-l-transparent border-r-[7px] border-r-transparent border-t-[12px] border-t-amber-500" />
                       <svg
                         viewBox="0 0 220 220"
                         className="w-full h-full drop-shadow-md"
@@ -2988,34 +3271,34 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       </svg>
                     </div>
 
-                    <div className="w-full space-y-2">
+                    <div className="w-full space-y-1.5">
                       <button
                         type="button"
                         onClick={handleFinishRoundAndNext}
-                        className="w-full px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                        className="w-full px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                       >
-                        <ArrowLeft className="w-4 h-4" />
+                        <ArrowLeft className="w-3.5 h-3.5" />
                         <span>التالي (تكبير العجلة)</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleBroadcastOpenWheel(true)}
-                        className="w-full px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black cursor-pointer"
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-black cursor-pointer"
                       >
                         إعادة التدوير لطالب آخر
                       </button>
                     </div>
 
                     {cheerFeed.length > 0 && (
-                      <div className="w-full p-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 space-y-1">
-                        <div className="text-[11px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1">
-                          <Heart className="w-3.5 h-3.5" />
+                      <div className="w-full p-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 space-y-1">
+                        <div className="text-[10px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1">
+                          <Heart className="w-3 h-3" />
                           <span>مكافآت الزملاء:</span>
                         </div>
-                        <div className="space-y-0.5 max-h-28 overflow-y-auto">
+                        <div className="space-y-0.5 max-h-20 overflow-y-auto">
                           {cheerFeed.map((c) => (
-                            <div key={c.id} className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                            <div key={c.id} className="text-[10px] font-bold text-slate-800 dark:text-slate-200">
                               {c.emoji} {c.text}
                             </div>
                           ))}
@@ -3024,22 +3307,22 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                     )}
                   </div>
 
-                  {/* Right/Center Main Stage: Hero + Question + Results */}
-                  <div className="lg:col-span-9 space-y-4">
-                    {/* Spotlight Hero Header */}
-                    <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-700 shadow-lg flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-                          <Trophy className="w-7 h-7" />
+                  {/* Right/Center Main Stage: Compact Zero-Scroll Hero + Question + Results */}
+                  <div className="lg:col-span-9 space-y-2.5">
+                    {/* Compact Spotlight Hero Header */}
+                    <div className="px-3.5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-700 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                          <Trophy className="w-5 h-5" />
                         </div>
                         <div>
-                          <div className="text-xs font-black text-indigo-600 dark:text-indigo-400">
+                          <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
                             البطل المختار على الشاشة
                           </div>
-                          <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
+                          <div className="text-base sm:text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
                             <span>🌟 {spStudent?.studentName || 'الطالب'}</span>
                             {spStudent?.studentCode && (
-                              <span className="text-xs font-mono px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                 {spStudent.studentCode}
                               </span>
                             )}
@@ -3047,14 +3330,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {phase === 'picked' && activeQuestion && (
                           <button
                             type="button"
                             onClick={() => handleBroadcastQuestionToSpotlight(activeQuestion)}
-                            className="px-6 py-3 rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shadow-lg"
+                            className="px-4 py-2 rounded-xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer shadow-md"
                           >
-                            <Send className="w-5 h-5" />
+                            <Send className="w-4 h-4" />
                             <span>بدء / إظهار السؤال للجميع</span>
                           </button>
                         )}
@@ -3062,7 +3345,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           <button
                             type="button"
                             onClick={() => sendRevisionHostAction('revision:force_rescue', { immediate: true })}
-                            className="px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
                           >
                             فتح الإجابة لجميع الطلاب الآن
                           </button>
@@ -3071,29 +3354,29 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                           <button
                             type="button"
                             onClick={handleFinishRoundAndNext}
-                            className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer shadow-lg"
+                            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer shadow-md"
                           >
                             <span>السؤال التالي</span>
-                            <ArrowLeft className="w-5 h-5" />
+                            <ArrowLeft className="w-4 h-4" />
                           </button>
                         )}
                       </div>
                     </div>
 
-                    {/* Phase Status Alert Banner */}
+                    {/* Phase Status Alert Banner (Compact) */}
                     {phase === 'spotlight_correct' && (
-                      <div className="p-4 sm:p-5 rounded-3xl bg-emerald-600 text-white shadow-lg flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <CheckCircle2 className="w-8 h-8 text-amber-300 shrink-0" />
+                      <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-600 text-white shadow-sm flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <CheckCircle2 className="w-6 h-6 text-amber-300 shrink-0" />
                           <div>
-                            <div className="text-lg sm:text-xl font-black">
+                            <div className="text-sm sm:text-base font-black">
                               🏆 إجابة صحيحة! تم إضافة +{activeSpotlightPts} نقاط تلقائياً لـ {spStudent?.studentName}
                             </div>
-                            <div className="text-xs sm:text-sm font-bold text-emerald-100 flex items-center gap-3">
+                            <div className="text-[11px] font-bold text-emerald-100 flex items-center gap-2 flex-wrap">
                               <span>الزملاء يمكنهم الآن مكافأته بـ 👍 لايك (+1) أو ❤️ قلب (+2)</span>
                               {liveArena.giftedPointsTotal > 0 && (
-                                <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">
-                                  هدايا مستلمة تلقائياً: +{liveArena.giftedPointsTotal} ⭐
+                                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">
+                                  هدايا: +{liveArena.giftedPointsTotal} ⭐
                                 </span>
                               )}
                             </div>
@@ -3104,36 +3387,36 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
 
                     {(phase === 'rescue_open' || phase === 'round_summary') && (
                       <div
-                        className={`p-4 sm:p-5 rounded-3xl text-white shadow-lg space-y-2.5 ${
+                        className={`px-3.5 py-2.5 rounded-2xl text-white shadow-sm space-y-1.5 ${
                           phase === 'round_summary' ? 'bg-indigo-700' : 'bg-violet-600'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-base sm:text-lg font-black">
+                          <div className="text-xs sm:text-sm font-black">
                             {phase === 'round_summary'
                               ? `🎉 انتهى وقت إنقاذ الزملاء — تم منح نصف الدرجة (+${activeHalfRescuePts} نقاط) لكل زميل أجاب صح (${correctRescuers.length} فائز)!`
-                              : `⚡ أخطأ ${spStudent?.studentName || 'البطل'} (0 نقطة) — انتقل السؤال فوراً لباقي الزملاء بنصف الدرجة (+${activeHalfRescuePts} نقاط لكل إجابة صحيحة تلقائياً)!`}
+                              : `⚡ أخطأ ${spStudent?.studentName || 'البطل'} (0 نقطة) — انتقل السؤال فوراً للزملاء بنصف الدرجة (+${activeHalfRescuePts} نقاط)!`}
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-1.5 shrink-0">
                             {phase === 'rescue_open' && Number(liveArena?.rescueAnswerCountdownSec || 0) > 0 && (
-                              <span className="px-3 py-1 rounded-xl bg-slate-950/35 border border-white/30 text-sm font-black tabular-nums">
+                              <span className="px-2.5 py-0.5 rounded-lg bg-slate-950/35 border border-white/30 text-xs font-black tabular-nums">
                                 ⏱️ {liveArena.rescueAnswerCountdownSec} ث
                               </span>
                             )}
-                            <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-white/20 text-[11px] font-black">
                               الصح: {correctRescuers.length} / {peerRescueList.length}
                             </span>
                           </div>
                         </div>
                         {correctRescuers.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap gap-1">
                             {correctRescuers.map((r: any) => (
                               <span
                                 key={r.studentCode}
-                                className="px-3 py-1 rounded-xl bg-emerald-500 text-white text-xs font-black flex items-center gap-1"
+                                className="px-2 py-0.5 rounded-lg bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1"
                               >
-                                <ThumbsUp className="w-3.5 h-3.5" />
-                                <span>{r.studentName} (+{activeHalfRescuePts} نصف الدرجة)</span>
+                                <ThumbsUp className="w-3 h-3" />
+                                <span>{r.studentName} (+{activeHalfRescuePts})</span>
                               </span>
                             ))}
                           </div>
@@ -3141,14 +3424,14 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       </div>
                     )}
 
-                    {/* Picked Phase: Quick Question Chooser */}
+                    {/* Picked Phase: Compact Single-Row Question Chooser */}
                     {phase === 'picked' && (
-                      <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-3">
+                      <div className="px-3 py-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-black text-slate-600 dark:text-slate-300">
-                            اختر رقم السؤال لإرساله على شاشة {spStudent?.studentName} وشاشات الجميع:
+                          <span className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+                            رقم السؤال لإرساله إلى {spStudent?.studentName}:
                           </span>
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1">
                             {lessonQuestions.map((q, idx) => {
                               const used = usedQuestionIds.includes(q.id);
                               return (
@@ -3156,7 +3439,7 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                                   key={q.id}
                                   type="button"
                                   onClick={() => setSelectedQuestionIdx(idx)}
-                                  className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-black cursor-pointer ${
+                                  className={`min-w-[28px] h-7 px-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
                                     idx === selectedQuestionIdx
                                       ? 'bg-indigo-600 text-white'
                                       : used
@@ -3173,50 +3456,52 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                       </div>
                     )}
 
-                    {/* Large Slide-Style Question Card */}
+                    {/* Crisp Zero-Scroll Question Card (Fits 100% inside viewport with all 4 options!) */}
                     {(activePromptText || liveQ) && (
-                      <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 shadow-xl space-y-5">
+                      <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 shadow-md space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-black">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-black">
                               {(liveQ?.type || activeQuestion?.type) === 'mcq' ? 'اختيار من متعدد' : 'صح أم خطأ'}
-                              {phase === 'question_spotlight' ? ' · الإجابة متاحة للبطل فقط والبقية مقفولة' : ''}
+                              {phase === 'question_spotlight' ? ' · الإجابة للبطل فقط والبقية مقفولة' : ''}
                             </span>
                             {phase === 'question_spotlight' && Number(liveArena?.questionCountdownSec || 0) > 0 && (
                               <span
-                                className={`px-3 py-1 rounded-xl text-xs font-black tabular-nums inline-flex items-center gap-1 border ${
+                                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black tabular-nums inline-flex items-center gap-1 border ${
                                   Number(liveArena.questionCountdownSec) <= 5
                                     ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-200 animate-pulse'
                                     : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200'
                                 }`}
                               >
-                                <Clock className="w-3.5 h-3.5" />
-                                <span>العدّاد الذكي: {liveArena.questionCountdownSec} ث</span>
+                                <Clock className="w-3 h-3" />
+                                <span>العدّاد: {liveArena.questionCountdownSec} ث</span>
                               </span>
                             )}
                           </div>
                           <button
                             type="button"
                             onClick={() => handleReadAloudQuestion(activePromptText || '', questionLang, Boolean(liveQ))}
-                            className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
                           >
-                            <Volume2 className="w-4 h-4" />
+                            <Volume2 className="w-3.5 h-3.5" />
                             <span>قراءة السؤال</span>
                           </button>
                         </div>
 
                         <div
                           dir={questionLang === 'ar' ? 'rtl' : 'ltr'}
-                          className={`text-xl sm:text-3xl font-black text-slate-900 dark:text-white leading-relaxed ${
-                            questionLang === 'ar' ? 'text-right' : 'text-left'
-                          }`}
+                          className={`font-black text-slate-900 dark:text-white leading-snug ${
+                            (activePromptText || '').length > 150
+                              ? 'text-base sm:text-xl'
+                              : 'text-lg sm:text-2xl'
+                          } ${questionLang === 'ar' ? 'text-right' : 'text-left'}`}
                         >
                           {activePromptText}
                         </div>
 
                         <div
                           dir={questionLang === 'ar' ? 'rtl' : 'ltr'}
-                          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                          className="grid grid-cols-1 sm:grid-cols-2 gap-2"
                         >
                           {activeOptionsList.map((opt, oi) => {
                             const revealCorrect = showAnswers && opt.isCorrect;
@@ -3224,17 +3509,17 @@ const ActiveFinalRevisionStudio: React.FC<ActiveFinalRevisionStudioProps> = ({
                             return (
                               <div
                                 key={oi}
-                                className={`p-4 sm:p-5 rounded-2xl border-2 text-base sm:text-xl font-black flex items-center justify-between gap-3 transition-colors ${
+                                className={`px-3.5 py-2.5 sm:py-3 rounded-xl border-2 text-sm sm:text-lg font-black flex items-center justify-between gap-2 transition-colors ${
                                   revealCorrect || isTrueReveal
-                                    ? 'bg-emerald-600 border-emerald-500 text-white shadow-md'
+                                    ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
                                     : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
                                 }`}
                               >
-                                <span>
+                                <span className="leading-snug">
                                   {(liveQ?.type || activeQuestion?.type) === 'mcq' ? `${String.fromCharCode(97 + oi)}. ` : ''}
                                   {opt.label}
                                 </span>
-                                {(revealCorrect || isTrueReveal) && <CheckCircle2 className="w-6 h-6 shrink-0" />}
+                                {(revealCorrect || isTrueReveal) && <CheckCircle2 className="w-5 h-5 shrink-0" />}
                               </div>
                             );
                           })}

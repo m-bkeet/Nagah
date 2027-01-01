@@ -109,6 +109,11 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [captureMirror, setCaptureMirror] = useState(false);
+  const [captureDocFilter, setCaptureDocFilter] = useState(false);
+  const [captureQuality, setCaptureQuality] = useState<'hd' | 'standard'>('hd');
+  const [captureTimerSec, setCaptureTimerSec] = useState<0 | 3>(0);
+  const [captureCountdown, setCaptureCountdown] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraCaptureRef = useRef<HTMLInputElement | null>(null);
@@ -143,15 +148,18 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
   }, [isOpen, defaultCourseId, defaultTraineeId, traineesList]);
 
   // Start / Stop Camera with resilient fallback
-  const startCamera = async () => {
+  const startCamera = async (qualityOverride?: 'hd' | 'standard') => {
+    const qMode = qualityOverride || captureQuality;
+    const idealW = qMode === 'hd' ? 1920 : 1280;
+    const idealH = qMode === 'hd' ? 1080 : 720;
     try {
       setIsCameraActive(true);
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facingMode, width: { ideal: 1280 }, height: { ideal: 720 } }
+          video: { facingMode: facingMode, width: { ideal: idealW }, height: { ideal: idealH } }
         });
-      } catch (err1) {
+      } catch {
         stream = await navigator.mediaDevices.getUserMedia({ video: true });
       }
 
@@ -190,16 +198,45 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
     if (!videoRef.current) return;
     const video = videoRef.current;
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
+    canvas.width = video.videoWidth || (captureQuality === 'hd' ? 1920 : 1280);
+    canvas.height = video.videoHeight || (captureQuality === 'hd' ? 1080 : 720);
     const ctx = canvas.getContext('2d');
     if (ctx) {
+      ctx.save();
+      if (captureDocFilter) {
+        ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.06)';
+      }
+      if (captureMirror) {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+      ctx.restore();
+      const dataUrl = canvas.toDataURL('image/jpeg', captureQuality === 'hd' ? 0.94 : 0.82);
       setImagePreview(dataUrl);
       setImageBase64(dataUrl);
       stopCamera();
     }
+  };
+
+  const handleTimedCapture = () => {
+    if (captureCountdown > 0) return;
+    if (captureTimerSec === 0) {
+      capturePhoto();
+      return;
+    }
+    setCaptureCountdown(captureTimerSec);
+    let left = captureTimerSec;
+    const iv = window.setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        window.clearInterval(iv);
+        setCaptureCountdown(0);
+        capturePhoto();
+      } else {
+        setCaptureCountdown(left);
+      }
+    }, 1000);
   };
 
   const processImageFile = async (file: File): Promise<string> => {
@@ -573,13 +610,23 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
               <div className="relative border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-3xl overflow-hidden bg-slate-900/5 dark:bg-slate-950/40 min-h-[320px] flex items-center justify-center">
                 
                 {isCameraActive ? (
-                  <div className="relative w-full h-[360px] bg-black flex items-center justify-center">
+                  <div className="relative w-full h-[380px] bg-black flex items-center justify-center">
                     <video
                       ref={videoRef}
                       playsInline
                       muted
+                      style={{
+                        transform: captureMirror ? 'scaleX(-1)' : undefined,
+                        filter: captureDocFilter ? 'grayscale(1) contrast(1.45) brightness(1.06)' : undefined
+                      }}
                       className="w-full h-full object-cover"
                     />
+
+                    {captureCountdown > 0 && (
+                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-20">
+                        <span className="text-6xl font-black text-amber-300 animate-ping">{captureCountdown}</span>
+                      </div>
+                    )}
 
                     {/* Camera Guidance Overlay */}
                     <div className="absolute inset-0 border-4 border-emerald-400/70 m-6 rounded-2xl pointer-events-none flex flex-col justify-between p-4">
@@ -587,8 +634,51 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
                         <ScanLine className="w-4 h-4 text-emerald-400 animate-pulse" />
                         اجعل كود الطالب بالأعلى ومحتوى الورقة داخل الإطار
                       </div>
-                      <div className="text-center text-white/90 text-xs bg-black/50 px-2 py-1 rounded-lg self-center">
-                        اضغط على زر التقاط الصورة عند وضوح الورقة
+                    </div>
+
+                    {/* Capture Settings Strip ("إعداد التصوير") */}
+                    <div className="absolute bottom-20 inset-x-3 flex flex-wrap items-center justify-center gap-1.5 z-10">
+                      <div className="flex flex-wrap items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-950/85 border border-white/15 text-[10px] font-bold text-white backdrop-blur-md">
+                        <span className="text-amber-300 font-black">إعداد التصوير:</span>
+                        <button
+                          type="button"
+                          onClick={() => setCaptureDocFilter((v) => !v)}
+                          className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                            captureDocFilter ? 'bg-amber-400 text-slate-950 font-black' : 'bg-white/15 hover:bg-white/25'
+                          }`}
+                        >
+                          مستند واضح
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCaptureMirror((v) => !v)}
+                          className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                            captureMirror ? 'bg-sky-500 text-white font-black' : 'bg-white/15 hover:bg-white/25'
+                          }`}
+                        >
+                          عكس أفقي
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextQ = captureQuality === 'hd' ? 'standard' : 'hd';
+                            setCaptureQuality(nextQ);
+                            stopCamera();
+                            setTimeout(() => startCamera(nextQ), 180);
+                          }}
+                          className="px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                        >
+                          {captureQuality === 'hd' ? 'HD' : 'قياسي'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCaptureTimerSec((t) => (t === 0 ? 3 : 0))}
+                          className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                            captureTimerSec === 3 ? 'bg-emerald-500 text-slate-950 font-black' : 'bg-white/15 hover:bg-white/25'
+                          }`}
+                        >
+                          {captureTimerSec === 3 ? 'مؤقت 3ث' : 'فوري'}
+                        </button>
                       </div>
                     </div>
 
@@ -597,7 +687,7 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
                       <button
                         type="button"
                         onClick={toggleCameraFacing}
-                        className="p-3 bg-white/20 hover:bg-white/30 text-white rounded-full backdrop-blur-md transition-transform active:scale-95"
+                        className="p-3 bg-white/20 hover:bg-white/30 text-white rounded-full backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
                         title="تبديل الكاميرا"
                       >
                         <RefreshCw className="w-5 h-5" />
@@ -605,17 +695,18 @@ export const AIHomeworkScannerModal: React.FC<AIHomeworkScannerModalProps> = ({
 
                       <button
                         type="button"
-                        onClick={capturePhoto}
-                        className="px-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-2xl shadow-xl flex items-center gap-2 transition-transform active:scale-95"
+                        disabled={captureCountdown > 0}
+                        onClick={handleTimedCapture}
+                        className="px-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-2xl shadow-xl flex items-center gap-2 transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
                       >
                         <Camera className="w-5 h-5" />
-                        التقاط صورة الصفحة 📸
+                        <span>{captureCountdown > 0 ? `(${captureCountdown})...` : 'التقاط صورة الصفحة 📸'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={stopCamera}
-                        className="p-3 bg-rose-500/80 hover:bg-rose-600 text-white rounded-full backdrop-blur-md transition-transform active:scale-95"
+                        className="p-3 bg-rose-500/80 hover:bg-rose-600 text-white rounded-full backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
                         title="إلغاء الكاميرا"
                       >
                         <X className="w-5 h-5" />

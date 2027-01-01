@@ -43,6 +43,7 @@ export interface LaptopStorageStatus {
   hasPermission: boolean;
   needsPermission: boolean;
   lastSavedAt: string | null;
+  lastRestoredAt?: string | null;
   lastFolderSavedAt: string | null;
   lastFolderWriteError: string | null;
   lastRenewedAt: string | null;
@@ -53,6 +54,21 @@ export interface LaptopStorageStatus {
   diskBridgeUpdatedAt: string | null;
   diskBridgeLabFiles: number;
 }
+
+export interface LocalBackupHistoryEntry {
+  id: string;
+  action: 'save' | 'restore';
+  source: string;
+  timestamp: string;
+  formattedTime: string;
+  trainees: number;
+  exams: number;
+  results: number;
+  note?: string;
+}
+
+const LOCAL_BACKUP_HISTORY_KEY = 'nagah_local_backup_history_v1';
+const IDB_HISTORY_KEY = 'backup_save_restore_history';
 
 const LAB_EXAM_BACKUP_KEY = 'lab_exam_submissions';
 
@@ -425,6 +441,150 @@ export async function saveLocalSessionData(entry: {
   return { savedToIndexedDb: true, savedToFolder, folderName };
 }
 
+export function scoreBackupRichness(data: any): number {
+  if (!data || typeof data !== 'object') return 0;
+  const trainees = Array.isArray(data.trainees) ? data.trainees.length : 0;
+  const exams = Array.isArray(data.exams) ? data.exams.length : 0;
+  const questions = Array.isArray(data.questions) ? data.questions.length : 0;
+  const examResults = Array.isArray(data.examResults) ? data.examResults.length : 0;
+  const payments = Array.isArray(data.payments) ? data.payments.length : 0;
+  const attendance = Array.isArray(data.attendance) ? data.attendance.length : 0;
+  const groups = Array.isArray(data.groups) ? data.groups.length : 0;
+  const courses = Array.isArray(data.courses) ? data.courses.length : 0;
+  const certificates = Array.isArray(data.certificates) ? data.certificates.length : 0;
+  return (
+    trainees * 20 +
+    payments * 10 +
+    examResults * 8 +
+    exams * 6 +
+    questions * 2 +
+    attendance * 2 +
+    groups * 4 +
+    courses * 4 +
+    certificates * 5
+  );
+}
+
+export function isMinimalSeedBackup(data: any): boolean {
+  if (!data || typeof data !== 'object') return true;
+  const trainees = Array.isArray(data.trainees) ? data.trainees.length : 0;
+  const payments = Array.isArray(data.payments) ? data.payments.length : 0;
+  const examResults = Array.isArray(data.examResults) ? data.examResults.length : 0;
+  const exams = Array.isArray(data.exams) ? data.exams.length : 0;
+  return trainees <= 5 && payments <= 2 && examResults <= 2 && exams <= 5;
+}
+
+export function getBackupUpdatedAtMs(data: any, fallbackIso?: string | null): number {
+  let maxMs = 0;
+  const bump = (val: any) => {
+    if (!val) return;
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      if (val > maxMs) maxMs = val;
+      return;
+    }
+    const ms = Date.parse(String(val));
+    if (Number.isFinite(ms) && ms > maxMs) maxMs = ms;
+  };
+  bump(fallbackIso);
+  if (!data || typeof data !== 'object') return maxMs;
+  bump(data.updatedAt);
+  bump(data.savedAt);
+  bump(data.exportedAt);
+  bump(data.settings?._lastDbUpdatedAt);
+  bump(data.settings?._lastRestoredAt);
+  bump(data.settings?.updatedAt);
+
+  const sampleKeys = ['trainees', 'exams', 'examResults', 'payments', 'attendance', 'groups', 'questions'];
+  for (const key of sampleKeys) {
+    const arr = Array.isArray(data[key]) ? data[key] : null;
+    if (!arr || arr.length === 0) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const it = arr[i];
+      if (!it || typeof it !== 'object') continue;
+      bump(it.lastModifiedAt || it.updatedAt || it.submittedAt || it.createdAt);
+    }
+  }
+  return maxMs;
+}
+
+export async function appendLocalBackupHistoryLog(entry: {
+  action: 'save' | 'restore';
+  source: string;
+  timestamp?: string;
+  trainees?: number;
+  exams?: number;
+  results?: number;
+  note?: string;
+}): Promise<LocalBackupHistoryEntry> {
+  const ts = entry.timestamp || new Date().toISOString();
+  let formattedTime = ts;
+  try {
+    formattedTime = new Date(ts).toLocaleString('ar-EG', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  } catch {}
+
+  const record: LocalBackupHistoryEntry = {
+    id: `${entry.action}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    action: entry.action,
+    source: entry.source,
+    timestamp: ts,
+    formattedTime,
+    trainees: Number(entry.trainees || 0),
+    exams: Number(entry.exams || 0),
+    results: Number(entry.results || 0),
+    note: entry.note
+  };
+
+  try {
+    const raw = localStorage.getItem(LOCAL_BACKUP_HISTORY_KEY);
+    const existing = raw ? JSON.parse(raw) : [];
+    const list: LocalBackupHistoryEntry[] = Array.isArray(existing) ? existing : [];
+    list.unshift(record);
+    localStorage.setItem(LOCAL_BACKUP_HISTORY_KEY, JSON.stringify(list.slice(0, 40)));
+    if (entry.action === 'restore') {
+      localStorage.setItem('last_local_restore_time', formattedTime);
+      localStorage.setItem('last_local_restore_iso', ts);
+    } else {
+      localStorage.setItem('last_local_backup_time', formattedTime);
+      localStorage.setItem('last_local_backup_iso', ts);
+    }
+  } catch {}
+
+  try {
+    const existingIdb = (await idbGet<LocalBackupHistoryEntry[]>(STORE_LOGS, IDB_HISTORY_KEY)) || [];
+    const list = Array.isArray(existingIdb) ? existingIdb : [];
+    list.unshift(record);
+    await idbSet(STORE_LOGS, IDB_HISTORY_KEY, list.slice(0, 60));
+    const meta = (await idbGet<any>(STORE_SNAPSHOTS, META_KEY)) || {};
+    await idbSet(STORE_SNAPSHOTS, META_KEY, {
+      ...meta,
+      ...(entry.action === 'restore' ? { lastRestoredAt: ts } : { lastSavedAt: ts })
+    });
+  } catch {}
+
+  return record;
+}
+
+export async function getLocalBackupHistoryLogs(): Promise<LocalBackupHistoryEntry[]> {
+  try {
+    const fromIdb = await idbGet<LocalBackupHistoryEntry[]>(STORE_LOGS, IDB_HISTORY_KEY);
+    if (Array.isArray(fromIdb) && fromIdb.length > 0) return fromIdb;
+  } catch {}
+  try {
+    const raw = localStorage.getItem(LOCAL_BACKUP_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function saveFullBackupToLaptop(
   backupData: any,
   promptPermissionIfNeeded = false
@@ -438,9 +598,41 @@ export async function saveFullBackupToLaptop(
   needsPermission: boolean;
   folderName?: string;
   folderSavedAt?: string | null;
+  skippedDowngrade?: boolean;
   error?: string;
 }> {
   const nowIso = new Date().toISOString();
+
+  // SAFETY GUARD: Never overwrite a real local backup (IndexedDB/OPFS/Folder/Disk) with a 3-trainee default seed!
+  const incomingScore = scoreBackupRichness(backupData);
+  if (isMinimalSeedBackup(backupData)) {
+    try {
+      const existingCached = await idbGet<{ savedAt: string; data: any }>(STORE_SNAPSHOTS, FULL_BACKUP_KEY);
+      const existingOpfs = await readOpfsJsonFile<{ savedAt?: string; data?: any }>('Nagah_MS_Fixed_Backup.json');
+      const existingScore = Math.max(
+        scoreBackupRichness(existingCached?.data),
+        scoreBackupRichness(existingOpfs?.data || existingOpfs)
+      );
+      if (existingScore > incomingScore || isMinimalSeedBackup(backupData)) {
+        const meta = (await idbGet<any>(STORE_SNAPSHOTS, META_KEY)) || {};
+        const handle = await getStoredDirectoryHandle().catch(() => null);
+        const hasPerm = handle ? await verifyDirectoryPermission(handle, false).catch(() => false) : false;
+        return {
+          savedToIndexedDb: false,
+          savedToOpfs: false,
+          savedToDiskBridge: false,
+          diskBridgeDir: null,
+          savedToFolder: false,
+          hasHandle: Boolean(handle),
+          needsPermission: Boolean(handle) && !hasPerm,
+          folderName: handle?.name || localStorage.getItem('local_backup_folder_name') || undefined,
+          folderSavedAt: meta.lastFolderSavedAt || null,
+          skippedDowngrade: true
+        };
+      }
+    } catch {}
+  }
+
   await idbSet(STORE_SNAPSHOTS, FULL_BACKUP_KEY, {
     savedAt: nowIso,
     data: backupData
@@ -599,13 +791,23 @@ export async function getCachedFullBackupFromLaptop(): Promise<{ savedAt: string
 
 /**
  * Silent device backup reader (NEVER shows permission popups).
- * Used automatically on app boot to reconcile device storage with server/cloud.
+ * Inspects ALL available device sources (Windows Disk Bridge, linked folder, OPFS, IndexedDB)
+ * and automatically picks the RICHEST snapshot so a stale/3-trainee cache never hides real data.
  */
-export async function readSilentDeviceBackup(): Promise<{ source: 'bridge' | 'folder' | 'opfs' | 'indexeddb'; data: any } | null> {
+export async function readSilentDeviceBackup(): Promise<{ source: 'bridge' | 'folder' | 'opfs' | 'indexeddb'; data: any; updatedAtMs: number } | null> {
+  const candidates: Array<{ source: 'bridge' | 'folder' | 'opfs' | 'indexeddb'; data: any; score: number; updatedAtMs: number; isSeed: boolean }> = [];
+
   try {
     const fromBridge = await readFullBackupFromWindowsDiskBridge(1800);
-    if (fromBridge && typeof fromBridge === 'object') {
-      return { source: 'bridge', data: fromBridge?.data || fromBridge };
+    const bridgeData = fromBridge?.data || fromBridge;
+    if (bridgeData && typeof bridgeData === 'object') {
+      candidates.push({
+        source: 'bridge',
+        data: bridgeData,
+        score: scoreBackupRichness(bridgeData),
+        updatedAtMs: getBackupUpdatedAtMs(bridgeData, fromBridge?.savedAt),
+        isSeed: isMinimalSeedBackup(bridgeData)
+      });
     }
   } catch {}
 
@@ -618,8 +820,16 @@ export async function readSilentDeviceBackup(): Promise<{ source: 'bridge' | 'fo
         const file = await fileHandle.getFile();
         const text = await file.text();
         const parsed = JSON.parse(text);
-        if (parsed && typeof parsed === 'object') {
-          return { source: 'folder', data: parsed?.data || parsed };
+        const folderData = parsed?.data || parsed;
+        if (folderData && typeof folderData === 'object') {
+          const fallbackIso = parsed?.savedAt || (file.lastModified ? new Date(file.lastModified).toISOString() : null);
+          candidates.push({
+            source: 'folder',
+            data: folderData,
+            score: scoreBackupRichness(folderData),
+            updatedAtMs: getBackupUpdatedAtMs(folderData, fallbackIso),
+            isSeed: isMinimalSeedBackup(folderData)
+          });
         }
       }
     }
@@ -629,18 +839,44 @@ export async function readSilentDeviceBackup(): Promise<{ source: 'bridge' | 'fo
     const fromOpfs = await readOpfsJsonFile<{ savedAt?: string; data?: any }>('Nagah_MS_Fixed_Backup.json');
     const opfsData = fromOpfs?.data || fromOpfs;
     if (opfsData && typeof opfsData === 'object') {
-      return { source: 'opfs', data: opfsData };
+      candidates.push({
+        source: 'opfs',
+        data: opfsData,
+        score: scoreBackupRichness(opfsData),
+        updatedAtMs: getBackupUpdatedAtMs(opfsData, fromOpfs?.savedAt),
+        isSeed: isMinimalSeedBackup(opfsData)
+      });
     }
   } catch {}
 
   try {
     const cached = await idbGet<{ savedAt: string; data: any }>(STORE_SNAPSHOTS, FULL_BACKUP_KEY);
     if (cached?.data && typeof cached.data === 'object') {
-      return { source: 'indexeddb', data: cached.data };
+      candidates.push({
+        source: 'indexeddb',
+        data: cached.data,
+        score: scoreBackupRichness(cached.data),
+        updatedAtMs: getBackupUpdatedAtMs(cached.data, cached.savedAt),
+        isSeed: isMinimalSeedBackup(cached.data)
+      });
     }
   } catch {}
 
-  return null;
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    // 1. Always prefer real data over minimal 3-trainee seed
+    if (a.isSeed !== b.isSeed) return a.isSeed ? 1 : -1;
+    // 2. If both are real datasets with comparable richness (within 10%), prefer the newest updatedAt
+    const maxScore = Math.max(a.score, b.score, 1);
+    const scoreDiffRatio = Math.abs(a.score - b.score) / maxScore;
+    if (scoreDiffRatio <= 0.1 && a.updatedAtMs !== b.updatedAtMs) {
+      return b.updatedAtMs - a.updatedAtMs;
+    }
+    // 3. Otherwise prefer richer dataset, then newest updatedAt
+    if (b.score !== a.score) return b.score - a.score;
+    return b.updatedAtMs - a.updatedAtMs;
+  });
+  return { source: candidates[0].source, data: candidates[0].data, updatedAtMs: candidates[0].updatedAtMs };
 }
 
 export function downloadBackupJsonFile(backupData: any, customPrefix = 'Nagah_Local_Backup'): string {
@@ -698,6 +934,7 @@ export async function getLaptopStorageStatus(): Promise<LaptopStorageStatus> {
     hasPermission,
     needsPermission: hasHandle && !hasPermission,
     lastSavedAt: meta.lastSavedAt || null,
+    lastRestoredAt: meta.lastRestoredAt || null,
     lastFolderSavedAt: bridgeHealth.fixedUpdatedAt || meta.lastFolderSavedAt || null,
     lastFolderWriteError: bridgeHealth.connected ? null : (meta.lastFolderWriteError || null),
     lastRenewedAt: meta.lastRenewedAt || null,

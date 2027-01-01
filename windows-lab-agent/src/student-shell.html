@@ -678,14 +678,7 @@
         }
       }
 
-      if (progress.bannerVisible || updatingNow) {
-        updateBanner.classList.add('visible');
-        updateBannerText.textContent = progress.tooltipText || 'جاري التحديث التفاضلي السريع...';
-        updatePctBadge.textContent = phase === 'downloading' ? pct + '%' : phase === 'installed' ? 'مكتمل ✓' : 'جارٍ التثبيت...';
-        if (updateBarFill) updateBarFill.style.width = `${Math.max(8, displayPct)}%`;
-      } else {
-        updateBanner.classList.remove('visible');
-      }
+      updateBanner?.classList.remove('visible');
     }
 
     // Real-time push subscription from Electron differential auto-updater
@@ -773,16 +766,24 @@
       let pushInFlight = false;
       const pushOnce = async () => {
         if (pushInFlight) return;
+        if (isTrRole(appRole) || !currentStudentCode) {
+          updateLiveScreenStreaming(false);
+          return;
+        }
         pushInFlight = true;
         try {
           const cap = await window.nagahLabAgent?.captureScreenFrame?.();
           if (cap && cap.ok && cap.frame) {
-            await window.nagahLabAgent?.pushScreenFrame?.({
+            const pushRes = await window.nagahLabAgent?.pushScreenFrame?.({
               frame: cap.frame,
-              studentCode: currentStudentCode || currentDeviceId || undefined,
+              studentCode: currentStudentCode,
               studentName: currentStudentName || undefined,
               isAutoPreview
             });
+            if (pushRes && pushRes.stopScreenShare) {
+              remoteBanner.classList.remove('visible');
+              updateLiveScreenStreaming(false);
+            }
           }
         } catch {}
         finally {
@@ -944,14 +945,14 @@
               }
             }
           }
-          const isActiveShare = Boolean(s.sessionState.remoteControlActive || s.sessionState.screenShareActive);
-          const isLanConnected = !isTrRole(appRole) && (s.activeChannel === 'local' || s.activeChannel === 'dual');
+          const isActiveShare = Boolean(
+            !isTrRole(appRole) &&
+            currentStudentCode &&
+            (s.sessionState.remoteControlActive || s.sessionState.screenShareActive)
+          );
           if (isActiveShare) {
             remoteBanner.classList.add('visible');
             updateLiveScreenStreaming(true, 'active');
-          } else if (isLanConnected) {
-            remoteBanner.classList.remove('visible');
-            updateLiveScreenStreaming(true, 'preview');
           } else {
             remoteBanner.classList.remove('visible');
             updateLiveScreenStreaming(false);

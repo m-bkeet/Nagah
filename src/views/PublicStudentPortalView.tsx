@@ -1241,8 +1241,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       .catch(() => {});
   }, [student?.id, homeworks.length]);
 
-  // Camera capture modal state
+  // Camera capture modal state & Capture Settings ("إعداد التصوير")
   const [isCameraActive, setIsCameraActive] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
+  const [captureMirror, setCaptureMirror] = useState(false);
+  const [captureDocFilter, setCaptureDocFilter] = useState(false);
+  const [captureQuality, setCaptureQuality] = useState<'hd' | 'standard'>('hd');
+  const [captureTimerSec, setCaptureTimerSec] = useState<0 | 3>(0);
+  const [captureCountdown, setCaptureCountdown] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -2035,14 +2041,25 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   };
 
   // Start Camera Capture
-  const startCamera = async () => {
+  const startCamera = async (facingOverride?: 'environment' | 'user', qualityOverride?: 'hd' | 'standard') => {
     setIsCameraActive(true);
+    const fMode = facingOverride || cameraFacing;
+    const qMode = qualityOverride || captureQuality;
+    const idealW = qMode === 'hd' ? 1920 : 1280;
+    const idealH = qMode === 'hd' ? 1080 : 720;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: fMode, width: { ideal: idealW }, height: { ideal: idealH } }
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      }
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
-    } catch (err) {
+    } catch {
       showPortalToast('تعذر فتح الكاميرا: يرجى السماح بالوصول للكاميرا أو اختيار صورة من المعرض.', 'warning');
       setIsCameraActive(false);
     }
@@ -2058,15 +2075,29 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     if (videoRef.current && canvasRef.current) {
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
+      canvas.width = video.videoWidth || (captureQuality === 'hd' ? 1920 : 1280);
+      canvas.height = video.videoHeight || (captureQuality === 'hd' ? 1080 : 720);
       const ctx = canvas.getContext('2d');
       if (ctx) {
+        ctx.save();
+        if (captureDocFilter) {
+          ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.06)';
+        }
+        if (captureMirror) {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        ctx.restore();
+        const dataUrl = canvas.toDataURL('image/jpeg', captureQuality === 'hd' ? 0.92 : 0.8);
         let finalData = dataUrl;
         try {
-          finalData = await compressImage(dataUrl, 1080, 1080, 0.68);
+          finalData = await compressImage(
+            dataUrl,
+            captureQuality === 'hd' ? 1440 : 1080,
+            captureQuality === 'hd' ? 1440 : 1080,
+            captureQuality === 'hd' ? 0.78 : 0.68
+          );
         } catch {}
 
         const newPageItem = {
@@ -2086,6 +2117,26 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       }
       setIsCameraActive(false);
     }
+  };
+
+  const handleTimedPortalCapture = () => {
+    if (captureCountdown > 0) return;
+    if (captureTimerSec === 0) {
+      capturePhoto();
+      return;
+    }
+    setCaptureCountdown(captureTimerSec);
+    let left = captureTimerSec;
+    const iv = window.setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        window.clearInterval(iv);
+        setCaptureCountdown(0);
+        capturePhoto();
+      } else {
+        setCaptureCountdown(left);
+      }
+    }, 1000);
   };
 
   const stopCamera = () => {
@@ -2311,7 +2362,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <span className="hidden lg:inline">الرئيسية</span>
               </button>
             ) : null}
-            <LogoUpdateProgressRing size={40} strokeWidth={2.5} showTopBanner={true}>
+            <LogoUpdateProgressRing size={40} strokeWidth={2.5}>
               <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
                 <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
               </div>
@@ -4106,20 +4157,94 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <div className="p-4 rounded-3xl bg-white dark:bg-slate-950 border border-indigo-500/40 space-y-3 shadow-lg">
                         <div className="flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-300">
                           <span>وجه الكاميرا نحو صفحة الواجب (الصفحة {selectedPages.length + 1})</span>
-                          <button type="button" onClick={stopCamera} className="text-rose-500 dark:text-rose-400 hover:underline">
+                          <button type="button" onClick={stopCamera} className="text-rose-500 dark:text-rose-400 hover:underline cursor-pointer">
                             إلغاء الكاميرا
                           </button>
                         </div>
-                        <video ref={videoRef} autoPlay playsInline className="w-full max-h-64 object-cover rounded-2xl border border-slate-200 dark:border-slate-800" />
+                        <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-black">
+                          <video
+                            ref={videoRef}
+                            autoPlay
+                            playsInline
+                            style={{
+                              transform: captureMirror ? 'scaleX(-1)' : undefined,
+                              filter: captureDocFilter ? 'grayscale(1) contrast(1.45) brightness(1.06)' : undefined
+                            }}
+                            className="w-full max-h-64 object-cover"
+                          />
+                          {captureCountdown > 0 && (
+                            <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                              <span className="text-5xl font-black text-amber-300 animate-ping">{captureCountdown}</span>
+                            </div>
+                          )}
+                        </div>
                         <canvas ref={canvasRef} className="hidden" />
+
+                        {/* Compact Capture Settings ("إعداد التصوير") */}
+                        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-bold">
+                          <span className="text-indigo-700 dark:text-amber-300 font-black">إعداد التصوير:</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextF = cameraFacing === 'environment' ? 'user' : 'environment';
+                              setCameraFacing(nextF);
+                              stopCamera();
+                              setTimeout(() => startCamera(nextF), 180);
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                          >
+                            {cameraFacing === 'environment' ? 'كاميرا خلفية' : 'كاميرا أمامية'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCaptureDocFilter((v) => !v)}
+                            className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                              captureDocFilter ? 'bg-amber-400 text-slate-950 font-black' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            تحسين الورقة
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCaptureMirror((v) => !v)}
+                            className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                              captureMirror ? 'bg-sky-500 text-white font-black' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            عكس أفقي
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextQ = captureQuality === 'hd' ? 'standard' : 'hd';
+                              setCaptureQuality(nextQ);
+                              stopCamera();
+                              setTimeout(() => startCamera(undefined, nextQ), 180);
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                          >
+                            {captureQuality === 'hd' ? 'دقة HD' : 'قياسي'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCaptureTimerSec((t) => (t === 0 ? 3 : 0))}
+                            className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                              captureTimerSec === 3 ? 'bg-emerald-600 text-white font-black' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {captureTimerSec === 3 ? 'مؤقت 3ث' : 'فوري'}
+                          </button>
+                        </div>
+
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            onClick={capturePhoto}
-                            className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                            disabled={captureCountdown > 0}
+                            onClick={handleTimedPortalCapture}
+                            className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                           >
                             <Camera className="w-4 h-4" />
-                            <span>التقاط هذه الصفحة وإضافتها</span>
+                            <span>{captureCountdown > 0 ? `جاري الالتقاط (${captureCountdown})...` : 'التقاط هذه الصفحة وإضافتها'}</span>
                           </button>
                         </div>
                       </div>

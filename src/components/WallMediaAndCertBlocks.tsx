@@ -119,47 +119,6 @@ export const WallCertificateFrame: React.FC<{
   onExpand,
   onCopyVerify
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState<number>(0.45);
-  const [hasEnteredViewport, setHasEnteredViewport] = useState<boolean>(false);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setHasEnteredViewport(true);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setHasEnteredViewport(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: '320px 0px' }
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const update = () => {
-      const w = el.clientWidth;
-      if (w > 0) setScale(w / 1123);
-    };
-    update();
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(update);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-
   const buildSrcDocNow = () => {
     const input: PortalCertificatePrintInput = {
       ...cert,
@@ -170,22 +129,21 @@ export const WallCertificateFrame: React.FC<{
     return buildWallCertificateSrcDoc(input);
   };
 
-  const srcDoc = useMemo(() => {
-    if (!hasEnteredViewport) return '';
-    return buildSrcDocNow();
-  }, [hasEnteredViewport, cert, effectiveCenterLogo, effectiveCenterName, verifyFullUrl]);
-
   const handleOpenCert = () => {
-    onExpand(srcDoc || buildSrcDocNow());
+    onExpand(buildSrcDocNow());
   };
 
   const isEn = Boolean(cert.isEnglish || cert.language === 'en');
+  const displayTitle = isEn
+    ? cert.certificateTitleEn || cert.certificateTitle || cert.awardTitle || 'Certificate of Excellence'
+    : cert.certificateTitle || cert.awardTitle || 'شهادة تقدير وتفوق معتمدة';
+  const displayCenter = cert.centerName || effectiveCenterName || 'النجاح للتدريب والاستشارات';
+  const displayLogo = cert.logoUrl || effectiveCenterLogo;
 
   return (
     <div className="px-3.5 sm:px-4 pb-3 space-y-2.5">
       <div
-        ref={containerRef}
-        dir="ltr"
+        dir={isEn ? 'ltr' : 'rtl'}
         onClick={handleOpenCert}
         role="button"
         tabIndex={0}
@@ -195,49 +153,57 @@ export const WallCertificateFrame: React.FC<{
             handleOpenCert();
           }
         }}
-        title={isEn ? 'Click to enlarge certificate' : 'اضغط لتكبير الشهادة'}
-        className="group relative w-full aspect-[1123/794] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm cursor-pointer"
+        title={isEn ? 'Click to enlarge certificate' : 'اضغط لعرض الشهادة الأصلية بالحجم الكامل'}
+        className="group relative w-full aspect-[1123/794] rounded-xl overflow-hidden border-2 border-amber-300/80 dark:border-amber-500/40 bg-gradient-to-br from-amber-50/90 via-white to-sky-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/60 shadow-sm cursor-pointer p-2.5 sm:p-4 flex"
       >
-        {hasEnteredViewport && srcDoc ? (
-          <iframe
-            title={`certificate-${cert.serialNumber || cert.traineeName}`}
-            srcDoc={srcDoc}
-            loading="lazy"
-            sandbox="allow-same-origin"
-            className="border-0 pointer-events-none block origin-top-left"
-            style={{
-              width: '1123px',
-              height: '794px',
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-              position: 'absolute',
-              top: 0,
-              left: 0
-            }}
-          />
-        ) : (
-          <div
-            dir={isEn ? 'ltr' : 'rtl'}
-            className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-amber-50 via-white to-sky-50 dark:from-slate-900 dark:via-slate-850 dark:to-indigo-950/50"
-          >
-            <ShieldCheck className="w-9 h-9 text-amber-500 mb-2" />
-            <p className="text-sm font-black text-slate-900 dark:text-white line-clamp-1">
-              {cert.certificateTitle || cert.awardTitle || (isEn ? 'Verified Certificate' : 'شهادة تقدير وتفوق معتمدة')}
+        <div className="w-full h-full rounded-lg border-2 border-double border-amber-400/75 dark:border-amber-500/45 bg-white/90 dark:bg-slate-950/70 px-4 py-3 sm:px-6 sm:py-5 flex flex-col items-center justify-between text-center relative overflow-hidden">
+          <div className="w-full flex items-center justify-between gap-2 text-[10px] sm:text-xs font-extrabold text-slate-600 dark:text-slate-300">
+            <div className="flex items-center gap-2 min-w-0">
+              {displayLogo && (
+                <img
+                  src={displayLogo}
+                  alt={displayCenter}
+                  loading="lazy"
+                  className="w-7 h-7 sm:w-9 sm:h-9 rounded-full object-cover border border-amber-300 bg-white shrink-0"
+                />
+              )}
+              <span className="truncate">{displayCenter}</span>
+            </div>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Verified' : 'معتمدة'}</span>
+            </span>
+          </div>
+
+          <div className="my-auto space-y-1.5 sm:space-y-2 max-w-md">
+            <p className="text-[11px] sm:text-sm font-black uppercase tracking-wide text-amber-700 dark:text-amber-300 line-clamp-1">
+              {displayTitle}
             </p>
-            <p className="text-xs font-bold text-amber-700 dark:text-amber-300 mt-1 line-clamp-1">
+            <h4 className="text-base sm:text-2xl font-black text-slate-900 dark:text-white line-clamp-1">
               {cert.traineeName}
-            </p>
+            </h4>
             {cert.courseName && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+              <p className="text-xs sm:text-sm font-bold text-sky-700 dark:text-sky-300 line-clamp-1">
                 {cert.courseName}
               </p>
             )}
+            {(cert.gradeLabel || cert.percentage !== undefined) && (
+              <p className="text-[11px] sm:text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                {[cert.gradeLabel, cert.percentage !== undefined ? `${cert.percentage}%` : ''].filter(Boolean).join(' · ')}
+              </p>
+            )}
           </div>
-        )}
-        <div className="absolute bottom-2.5 left-2.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/80 text-white text-[11px] font-bold shadow">
+
+          <div className="w-full flex items-center justify-between text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-semibold border-t border-amber-200/70 dark:border-slate-800 pt-2">
+            <span className="font-mono">{cert.serialNumber ? `#${cert.serialNumber}` : ''}</span>
+            <span>{cert.issueDate || ''}</span>
+          </div>
+        </div>
+
+        <div className="absolute bottom-3 left-3 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/85 text-white text-[11px] font-bold shadow">
             <Maximize2 className="w-3.5 h-3.5" />
-            <span>{isEn ? 'View Full' : 'تكبير'}</span>
+            <span>{isEn ? 'View Full' : 'عرض الشهادة'}</span>
           </span>
         </div>
       </div>

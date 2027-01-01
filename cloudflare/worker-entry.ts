@@ -12,8 +12,9 @@
 import http from 'node:http';
 import { httpServerHandler } from 'cloudflare:node';
 import app from '../server/api-entry';
+import { setCloudflareD1Binding, setCloudflareExecutionCtx } from '../server/cloudflareD1';
 
-// Mark runtime before first request so server/db.ts uses lean in-memory + Firestore mode
+// Mark runtime before first request so server/db.ts uses Cloudflare D1 primary storage
 if (typeof process !== 'undefined' && process.env) {
   process.env.CLOUDFLARE_WORKERS = '1';
 }
@@ -61,6 +62,8 @@ function buildCorsHeaders(request: Request): Record<string, string> {
 export default {
   async fetch(request: Request, env: Record<string, any>, ctx: any): Promise<Response> {
     syncWorkerEnvToProcessEnv(env);
+    setCloudflareD1Binding(env?.DB);
+    setCloudflareExecutionCtx(ctx);
 
     const url = new URL(request.url);
     const { pathname } = url;

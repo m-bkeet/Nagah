@@ -414,7 +414,10 @@ export const ExamsView: React.FC = () => {
     return counts;
   }, [mergedQuestionBank]);
 
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
+
   const filteredQuestionBank = React.useMemo(() => {
+    const s = deferredSearchQuery.toLowerCase().trim();
     return mergedQuestionBank
       .filter(q => (bankGradeFilter === 'all' ? true : q.bankGradeKey === bankGradeFilter))
       .filter(q => (difficultyFilter === 'all' ? true : q.difficulty === difficultyFilter))
@@ -422,8 +425,7 @@ export const ExamsView: React.FC = () => {
       .filter(q => (unitFilter === 'all' ? true : String(q.unitNumber || '') === unitFilter))
       .filter(q => (lessonFilter === 'all' ? true : q.lessonId === lessonFilter))
       .filter(q => {
-        if (!searchQuery.trim()) return true;
-        const s = searchQuery.toLowerCase();
+        if (!s) return true;
         return (
           (q.questionText || '').toLowerCase().includes(s) ||
           (q.lessonTitle || '').toLowerCase().includes(s) ||
@@ -433,7 +435,7 @@ export const ExamsView: React.FC = () => {
           (Array.isArray(q.keywords) && q.keywords.some(k => k.toLowerCase().includes(s)))
         );
       });
-  }, [mergedQuestionBank, bankGradeFilter, difficultyFilter, questionTypeFilter, unitFilter, lessonFilter, searchQuery]);
+  }, [mergedQuestionBank, bankGradeFilter, difficultyFilter, questionTypeFilter, unitFilter, lessonFilter, deferredSearchQuery]);
 
   const handleSaveInlineBankEdit = (orig: TaggedQuestionBankItem) => {
     const updated: QuestionBankItem = {
@@ -2099,11 +2101,12 @@ export const ExamsView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 w-full">
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                <input
+                <FastBufferedInput
                   type="text"
                   placeholder="بحث بنص السؤال أو الدرس أو الإجابة..."
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  onCommit={setSearchQuery}
+                  debounceMs={150}
                   className="pr-9 pl-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 w-full"
                 />
               </div>

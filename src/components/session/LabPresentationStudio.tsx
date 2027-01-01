@@ -116,6 +116,7 @@ interface LabPresentationStudioProps {
   onAwardPointsToStudent?: (student: any, points: number, reason: string) => void;
   onOpenFullWheel?: () => void;
   onGenerateQuestionsFromFile?: (file: { id: string; fileName: string; fileUrl?: string }) => void;
+  onBroadcastStatusChange?: (info: { active: boolean; label: string }) => void;
 }
 
 interface GroupMaterialItem {
@@ -192,7 +193,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   onAwardBonusPoints,
   onAwardPointsToStudent,
   onOpenFullWheel,
-  onGenerateQuestionsFromFile
+  onGenerateQuestionsFromFile,
+  onBroadcastStatusChange
 }) => {
   const detectedGrade = detectCurriculumGradeKey(`${courseName} ${groupName}`);
   const resolvedGradeKey = gradeKey || detectedGrade.gradeKey;
@@ -239,6 +241,8 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const inFlightFrameAbortRef = useRef<AbortController | null>(null);
   const lastHttpFrameAtRef = useRef<number>(0);
   const lastLiveDrawSendAtRef = useRef<number>(0);
+  const onBroadcastStatusChangeRef = useRef(onBroadcastStatusChange);
+  onBroadcastStatusChangeRef.current = onBroadcastStatusChange;
 
   // Group & Course PDF/PPT/Recap Materials fetched from server
   const [groupMaterials, setGroupMaterials] = useState<GroupMaterialItem[]>([]);
@@ -306,12 +310,22 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       }
 
       const now = Date.now();
+      const wsConnectedNow = Boolean(ws?.isConnected());
+      const httpMinGapMs = wsConnectedNow ? 2600 : 1100;
       const shouldSendHttp =
         payload?.forceHttp ||
         action === 'start' ||
-        !ws?.isConnected() ||
-        now - lastHttpFrameAtRef.current >= 3000;
-      if (shouldSendHttp && !httpFrameInFlightRef.current) {
+        !wsConnectedNow ||
+        now - lastHttpFrameAtRef.current >= httpMinGapMs;
+      const canDispatchNow =
+        shouldSendHttp &&
+        (!httpFrameInFlightRef.current || Boolean(payload?.forceHttp || action === 'start'));
+      if (canDispatchNow) {
+        if (httpFrameInFlightRef.current && inFlightFrameAbortRef.current) {
+          try {
+            inFlightFrameAbortRef.current.abort();
+          } catch {}
+        }
         const controller = new AbortController();
         inFlightFrameAbortRef.current = controller;
         httpFrameInFlightRef.current = true;
@@ -358,10 +372,23 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         scrollRatio: nextScroll
       };
       wsRef.current?.send('trainer:browse_control', payload);
+      wsRef.current?.send('trainer:screen_student_tools', {
+        allowStudentAnnotations: nextMode === 'student',
+        studyMode: nextMode === 'student'
+      });
       fetch('/api/agent/trainer-browse-control', {
         method: 'POST',
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify(payload)
+      }).catch(() => {});
+      fetch('/api/agent/trainer-screen-frame', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          action: 'student_tools',
+          allowStudentAnnotations: nextMode === 'student',
+          studyMode: nextMode === 'student'
+        })
       }).catch(() => {});
     },
     [studentBrowseMode, pageNumber, totalPages, pdfZoom]
@@ -477,6 +504,22 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   const quickWheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quickWheelTickTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const quickWheelAutoCloseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const active = Boolean(isSharingScreen || liveQuestion || quickWheelOpen || isWhiteboardOpen);
+    const label = isSharingScreen
+      ? studioMode === 'pdf'
+        ? `البث المباشر: ${activeFileMeta?.fileName || 'عرض PDF'}`
+        : 'البث المباشر: مشاركة الشاشة'
+      : liveQuestion
+      ? 'سؤال تفاعلي مفتوح للطلاب'
+      : quickWheelOpen
+      ? 'عجلة الحظ السريعة مفتوحة'
+      : isWhiteboardOpen
+      ? 'السبورة البيضاء مفتوحة'
+      : '';
+    onBroadcastStatusChangeRef.current?.({ active, label });
+  }, [isSharingScreen, liveQuestion, quickWheelOpen, isWhiteboardOpen, studioMode, activeFileMeta?.fileName]);
 
   // Reset wheel exclusions & close stale wheel on lab reset / rollover signal
   useEffect(() => {
@@ -701,12 +744,24 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     };
   }, [branchId]);
 
-  // Clean up screen stream & PDF blob URL on unmount
+  // Clean up screen stream, active broadcast & PDF blob URL on unmount
   useEffect(() => {
     return () => {
       if (relayTimerRef.current) clearInterval(relayTimerRef.current);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      if (isSharingScreenRef.current || whiteboardStartedRef.current) {
+        isSharingScreenRef.current = false;
+        whiteboardStartedRef.current = false;
+        wsRef.current?.send('trainer:screen_laser', { pos: null });
+        wsRef.current?.send('trainer:screen_stop');
+        fetch('/api/agent/trainer-screen-frame', {
+          method: 'POST',
+          headers: getStaffAuthHeaders(true),
+          body: JSON.stringify({ action: 'stop' }),
+          keepalive: true
+        }).catch(() => {});
       }
     };
   }, []);
@@ -1157,14 +1212,26 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
         canvas.height = Math.max(1, Math.floor(video.videoHeight * ratio));
         const overlay = screenDrawCanvasRef.current;
         const hlOverlay = screenHighlighterCanvasRef.current;
-        if (overlay && (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) && video.videoWidth > 0) {
-          overlay.width = video.videoWidth;
-          overlay.height = video.videoHeight;
-        }
-        if (hlOverlay && (hlOverlay.width !== video.videoWidth || hlOverlay.height !== video.videoHeight) && video.videoWidth > 0) {
-          hlOverlay.width = video.videoWidth;
-          hlOverlay.height = video.videoHeight;
-        }
+        // Preserve pen/highlighter strokes if Chrome WebRTC dynamically adapts captured video resolution!
+        const preserveResize = (layerCanvas: HTMLCanvasElement | null, nextW: number, nextH: number) => {
+          if (!layerCanvas || nextW <= 0 || nextH <= 0) return;
+          if (layerCanvas.width === nextW && layerCanvas.height === nextH) return;
+          if (isScreenDrawingRef.current) return;
+          let backup: HTMLCanvasElement | null = null;
+          if (layerCanvas.width > 0 && layerCanvas.height > 0) {
+            backup = document.createElement('canvas');
+            backup.width = layerCanvas.width;
+            backup.height = layerCanvas.height;
+            backup.getContext('2d')?.drawImage(layerCanvas, 0, 0);
+          }
+          layerCanvas.width = nextW;
+          layerCanvas.height = nextH;
+          if (backup) {
+            layerCanvas.getContext('2d')?.drawImage(backup, 0, 0, nextW, nextH);
+          }
+        };
+        preserveResize(overlay, video.videoWidth, video.videoHeight);
+        preserveResize(hlOverlay, video.videoWidth, video.videoHeight);
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
         ctx.globalCompositeOperation = 'source-over';
@@ -1707,14 +1774,23 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
     const hlOverlay = screenHighlighterCanvasRef.current;
     const targetW = video?.videoWidth || 1280;
     const targetH = video?.videoHeight || 720;
-    if (overlay && (overlay.width !== targetW || overlay.height !== targetH)) {
-      overlay.width = targetW;
-      overlay.height = targetH;
-    }
-    if (hlOverlay && (hlOverlay.width !== targetW || hlOverlay.height !== targetH)) {
-      hlOverlay.width = targetW;
-      hlOverlay.height = targetH;
-    }
+    const preserveResize = (layerCanvas: HTMLCanvasElement | null) => {
+      if (!layerCanvas || (layerCanvas.width === targetW && layerCanvas.height === targetH)) return;
+      let backup: HTMLCanvasElement | null = null;
+      if (layerCanvas.width > 0 && layerCanvas.height > 0) {
+        backup = document.createElement('canvas');
+        backup.width = layerCanvas.width;
+        backup.height = layerCanvas.height;
+        backup.getContext('2d')?.drawImage(layerCanvas, 0, 0);
+      }
+      layerCanvas.width = targetW;
+      layerCanvas.height = targetH;
+      if (backup) {
+        layerCanvas.getContext('2d')?.drawImage(backup, 0, 0, targetW, targetH);
+      }
+    };
+    preserveResize(overlay);
+    preserveResize(hlOverlay);
   };
 
   const startScreenDraw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
@@ -3029,7 +3105,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                     onClick={() => {
                       setStudentBrowseMode('student');
                       sendBrowseControl({ mode: 'student' });
-                      onShowToast('تم السماح للطلاب بالتصفح الحر والتكبير وتقليب الصفحات بأنفسهم 🔓', 'success');
+                      onShowToast('تم تفعيل وضع المذاكرة للطلاب: تصفح حر + قلم + ستيكر 🔓', 'success');
                     }}
                     className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
                       studentBrowseMode === 'student'
@@ -3037,7 +3113,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                         : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    🔓 تصفح حر للطلاب
+                    📚 وضع المذاكرة (تصفح + قلم)
                   </button>
                 </div>
 
@@ -3365,7 +3441,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   type="button"
                   onClick={() => setIsSlideshowFullscreen((v) => !v)}
                   className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white cursor-pointer transition-colors"
-                  title={isSlideshowFullscreen ? 'خروج من ملء الشاشة' : 'تكبير ملء الشاشة'}
+                  title={isSlideshowFullscreen ? 'تصغير من ملء الشاشة (مع استمرار البث)' : 'تكبير ملء الشاشة'}
                 >
                   {isSlideshowFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
                 </button>
@@ -3645,13 +3721,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   onClick={() => {
                     setStudentBrowseMode('student');
                     sendBrowseControl({ mode: 'student' });
-                    onShowToast('التصفح الحر متاح للطلاب 🔓', 'success');
+                    onShowToast('وضع المذاكرة متاح للطلاب: تصفح حر + قلم + ستيكر 🔓', 'success');
                   }}
                   className={`flex-1 py-1.5 rounded-lg cursor-pointer ${
                     studentBrowseMode === 'student' ? 'bg-emerald-600 text-white font-black' : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
-                  🔓 تصفح حر للطلاب
+                  📚 وضع المذاكرة (تصفح + قلم)
                 </button>
               </div>
             </div>
@@ -4152,13 +4228,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 onClick={() => setIsSlideshowFullscreen((v) => !v)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                   isSlideshowFullscreen
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                     : 'bg-white/10 hover:bg-white/20 text-white'
                 }`}
-                title="إنهاء العرض التقديمي"
+                title={isSlideshowFullscreen ? 'تصغير العرض التقديمي مع استمرار البث' : 'تشغيل العرض التقديمي'}
               >
                 <Presentation className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isSlideshowFullscreen ? 'إنهاء العرض' : 'عرض تقديمي'}</span>
+                <span className="hidden sm:inline">{isSlideshowFullscreen ? 'تصغير العرض' : 'عرض تقديمي'}</span>
               </button>
             )}
 

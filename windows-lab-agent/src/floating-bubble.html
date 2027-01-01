@@ -359,7 +359,7 @@
             { id: 'hand', icon: '✋', label: handRaised ? 'إنزال اليد' : 'رفع اليد', active: handRaised, onClick: async () => {
               handRaised = !handRaised;
               buildRadialItems();
-              await window.nagahLabAgent?.studentBubbleAction?.({ action: 'raise_hand', raised: handRaised });
+              await window.nagahLabAgent?.studentBubbleAction?.({ action: 'raise_hand', raised: handRaised, userTriggered: true });
               setExpanded(false);
             }},
             { id: 'help', icon: '💬', label: 'طلب مساعدة', onClick: () => {

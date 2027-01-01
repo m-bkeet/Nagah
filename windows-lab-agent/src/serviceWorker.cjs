@@ -375,6 +375,10 @@ class NagahLabService {
                 this.sessionState.currentStudentPhoto = null;
                 this.sessionState.stars = 0;
                 this.sessionState.rank = null;
+                this.sessionState.screenShareActive = false;
+                this.sessionState.remoteControlActive = false;
+                this.uiEventsQueue.push({ type: 'remote_control_stop', ts: Date.now() });
+                if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
                 this.updateManager.runDeferredUpdateIfSafe(false).catch(() => {});
               }
               return res.end(JSON.stringify({ ok: true, sessionState: this.sessionState }));
@@ -397,30 +401,58 @@ class NagahLabService {
               if (!cfg.deviceId || !cfg.deviceToken || !body.frame) {
                 return res.end(JSON.stringify({ ok: false, skipped: true }));
               }
+              const roleNorm = String(this.appRole || cfg.appRole || '').trim().toLowerCase();
+              if (roleNorm === 'nagah_tr' || roleNorm === 'trainer' || roleNorm === 'teacher' || roleNorm === 'admin') {
+                this.sessionState.screenShareActive = false;
+                this.sessionState.remoteControlActive = false;
+                return res.end(JSON.stringify({ ok: false, skipped: true, stopScreenShare: true, reason: 'trainer_role_blocked' }));
+              }
               const isAutoPreview = Boolean(body.isAutoPreview);
-              const sCode = body.studentCode || this.sessionState.currentStudentCode || cfg.deviceId || cfg.machineName;
-              const sName = body.studentName || this.sessionState.currentStudentName || cfg.machineName || cfg.deviceId;
-              // Fast-path: stream frames straight over live LAN WebSocket when connected (0 HTTP overhead!)
+              // Block background automatic screenshot loops completely — only stream on explicit active share/request
+              if (isAutoPreview || (!this.sessionState.screenShareActive && !this.sessionState.remoteControlActive)) {
+                return res.end(JSON.stringify({ ok: false, skipped: true, reason: 'auto_preview_disabled' }));
+              }
+              const rawCode = String(body.studentCode || this.sessionState.currentStudentCode || '').trim();
+              const rawCodeUpper = rawCode.toUpperCase();
+              const devIdUpper = String(cfg.deviceId || '').trim().toUpperCase();
+              const macUpper = String(cfg.machineName || '').trim().toUpperCase();
+              if (!this.sessionState.sessionActive || !rawCode || rawCodeUpper === devIdUpper || (macUpper && rawCodeUpper === macUpper)) {
+                this.sessionState.screenShareActive = false;
+                this.sessionState.remoteControlActive = false;
+                this.uiEventsQueue.push({ type: 'remote_control_stop', ts: Date.now() });
+                if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
+                return res.end(JSON.stringify({ ok: false, skipped: true, stopScreenShare: true, reason: 'no_active_student' }));
+              }
+              const sCode = rawCode;
+              const sName = body.studentName || this.sessionState.currentStudentName || sCode;
+              // Fast-path: stream frames straight over live LAN WebSocket when connected (0 HTTP / 0 Cloud overhead!)
               if (this.wsConnected && this.wsClient && this.wsClient.readyState === 1) {
                 try {
                   this.wsClient.send(JSON.stringify({
                     event: 'agent:screen_frame',
-                    data: { studentCode: sCode, studentName: sName, frame: body.frame, isAutoPreview }
+                    data: { studentCode: sCode, studentName: sName, frame: body.frame, isAutoPreview: false }
                   }));
                   return res.end(JSON.stringify({ ok: true, channel: 'ws_realtime' }));
                 } catch {}
               }
               const sendRes = await this.connectionManager.requestDualJson('/api/lab-agents/agent/screen-frame', {
                 method: 'POST',
-                localOnly: isAutoPreview,
+                localOnly: true,
                 body: {
                   deviceId: cfg.deviceId,
                   studentCode: sCode,
                   studentName: sName,
                   frame: body.frame,
-                  isAutoPreview
+                  isAutoPreview: false
                 }
               });
+              if (sendRes?.data?.stopScreenShare) {
+                this.sessionState.screenShareActive = false;
+                this.sessionState.remoteControlActive = false;
+                this.uiEventsQueue.push({ type: 'remote_control_stop', ts: Date.now() });
+                if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
+                return res.end(JSON.stringify({ ok: false, skipped: true, stopScreenShare: true }));
+              }
               return res.end(JSON.stringify({
                 ok: sendRes.ok,
                 channel: this.connectionManager.activeChannel
@@ -442,20 +474,39 @@ class NagahLabService {
               const studentName = String(this.sessionState.currentStudentName || cfg.machineName || studentCode).trim();
               const branchId = String(cfg.branchId || 'global');
               if (action === 'raise_hand') {
+                // Prevent any automatic/non-click raise_hand loop: require explicit userTriggered flag + 2.5s cooldown
+                if (body.userTriggered !== true) {
+                  return res.end(JSON.stringify({ ok: false, skipped: true, reason: 'requires_user_click' }));
+                }
+                const nowMs = Date.now();
+                if (nowMs - (this._lastRaiseHandTs || 0) < 2500) {
+                  return res.end(JSON.stringify({ ok: true, deduped: true, raised: this.sessionState.handRaised }));
+                }
+                this._lastRaiseHandTs = nowMs;
                 const raised = Boolean(body.raised);
                 this.sessionState.handRaised = raised;
                 await this.connectionManager.requestDualJson('/api/lab/raise-hand', {
                   method: 'POST',
-                  body: { studentCode, studentName, raised, reason: 'رفع اليد من الزر العائم', branchId }
+                  localOnly: true,
+                  body: { studentCode, studentName, raised, reason: 'رفع اليد من الزر العائم', branchId, userTriggered: true }
                 }).catch(() => {});
                 this.uiEventsQueue.push({ type: 'notify_student', title: raised ? 'تم رفع يدك للمدرب' : 'تم خفض اليد', message: raised ? 'سيراك المدرب في لوحة المعمل الآن.' : '' });
                 return res.end(JSON.stringify({ ok: true, raised }));
               }
               if (action === 'request_help') {
+                if (body.userTriggered !== true) {
+                  return res.end(JSON.stringify({ ok: false, skipped: true, reason: 'requires_user_click' }));
+                }
+                const nowMs = Date.now();
+                if (nowMs - (this._lastRaiseHandTs || 0) < 2500) {
+                  return res.end(JSON.stringify({ ok: true, deduped: true }));
+                }
+                this._lastRaiseHandTs = nowMs;
                 this.sessionState.handRaised = true;
                 await this.connectionManager.requestDualJson('/api/lab/raise-hand', {
                   method: 'POST',
-                  body: { studentCode, studentName, raised: true, reason: 'طلب مساعدة من الزر العائم', branchId }
+                  localOnly: true,
+                  body: { studentCode, studentName, raised: true, reason: 'طلب مساعدة من الزر العائم', branchId, userTriggered: true }
                 }).catch(() => {});
                 this.uiEventsQueue.push({ type: 'notify_student', title: 'تم إرسال طلب المساعدة', message: 'وصل تنبيه للمدرب.' });
                 return res.end(JSON.stringify({ ok: true }));
@@ -465,7 +516,8 @@ class NagahLabService {
                 const screenshot = typeof body.screenshot === 'string' && body.screenshot.startsWith('data:image/') ? body.screenshot : undefined;
                 await this.connectionManager.requestDualJson('/api/lab/help-message', {
                   method: 'POST',
-                  body: { studentCode, studentName, text, screenshot, branchId }
+                  localOnly: true,
+                  body: { studentCode, studentName, text, screenshot, branchId, userTriggered: true }
                 }).catch(() => {});
                 this.uiEventsQueue.push({
                   type: 'notify_student',
@@ -597,6 +649,13 @@ class NagahLabService {
         try { msg = JSON.parse(String(ev.data || '{}')); } catch { return; }
         if (msg?.event === 'agent:registered') {
           this.wsConnected = Boolean(msg.data?.ok);
+          return;
+        }
+        if (msg?.event === 'lab:stop_screen_share') {
+          this.sessionState.screenShareActive = false;
+          this.sessionState.remoteControlActive = false;
+          this.uiEventsQueue.push({ type: 'remote_control_stop', ts: Date.now() });
+          if (this.uiEventsQueue.length > 50) this.uiEventsQueue = this.uiEventsQueue.slice(-50);
           return;
         }
         if ((msg?.event === 'agent:remote_input' || msg?.event === 'agent:command') && msg.data) {

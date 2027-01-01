@@ -115,10 +115,15 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
   >([]);
   const [loadingUploadedBookId, setLoadingUploadedBookId] = useState<string | null>(null);
 
-  // Camera states
+  // Camera & Capture Settings states
   const [isLiveCameraActive, setIsLiveCameraActive] = useState<boolean>(false);
   const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [captureMirror, setCaptureMirror] = useState<boolean>(false);
+  const [captureDocFilter, setCaptureDocFilter] = useState<boolean>(false);
+  const [captureQuality, setCaptureQuality] = useState<'hd' | 'standard'>('hd');
+  const [captureTimerSec, setCaptureTimerSec] = useState<0 | 3>(0);
+  const [captureCountdown, setCaptureCountdown] = useState<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -467,18 +472,19 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
   };
 
   // Live in-browser camera controls
-  const startLiveCamera = async () => {
+  const startLiveCamera = async (qualityOverride?: 'hd' | 'standard') => {
     setCameraError(null);
+    const qMode = qualityOverride || captureQuality;
+    const idealW = qMode === 'hd' ? 1920 : 1280;
+    const idealH = qMode === 'hd' ? 1080 : 720;
     try {
       setIsLiveCameraActive(true);
-      // Try high resolution first, then fall back to relaxed constraints
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: cameraFacing, width: { ideal: 1280 }, height: { ideal: 720 } }
+          video: { facingMode: cameraFacing, width: { ideal: idealW }, height: { ideal: idealH } }
         });
-      } catch (firstErr) {
-        // Fallback to basic video constraint
+      } catch {
         stream = await navigator.mediaDevices.getUserMedia({ video: true });
       }
 
@@ -491,7 +497,6 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
       console.warn('Live camera access error, falling back to native camera input:', err);
       setIsLiveCameraActive(false);
       setCameraError('لم نتمكن من تشغيل الكاميرا المباشرة، جاري فتح كاميرا الجهاز فوراً...');
-      // Automatic fallback to native camera input
       setTimeout(() => {
         cameraInputRef.current?.click();
       }, 300);
@@ -510,17 +515,47 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     if (!videoRef.current) return;
     const video = videoRef.current;
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
+    canvas.width = video.videoWidth || (captureQuality === 'hd' ? 1920 : 1280);
+    canvas.height = video.videoHeight || (captureQuality === 'hd' ? 1080 : 720);
     const ctx = canvas.getContext('2d');
     if (ctx) {
+      ctx.save();
+      if (captureDocFilter) {
+        ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.06)';
+      }
+      if (captureMirror) {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      ctx.restore();
+      const jpegQuality = captureQuality === 'hd' ? 0.94 : 0.82;
+      const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
       setFilePreview(dataUrl);
       setSelectedFile(new File([dataUrl], 'camera-exam-capture.jpg', { type: 'image/jpeg' }));
       setIsPdf(false);
       stopLiveCamera();
     }
+  };
+
+  const handleTimedExamCapture = () => {
+    if (captureCountdown > 0) return;
+    if (captureTimerSec === 0) {
+      capturePhotoFromLiveCamera();
+      return;
+    }
+    setCaptureCountdown(captureTimerSec);
+    let left = captureTimerSec;
+    const iv = window.setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        window.clearInterval(iv);
+        setCaptureCountdown(0);
+        capturePhotoFromLiveCamera();
+      } else {
+        setCaptureCountdown(left);
+      }
+    }, 1000);
   };
 
   // Quick preset loader (1-click authentic curriculum test)
@@ -1047,15 +1082,25 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
 
               {/* Live WebCam Viewfinder (if active) */}
               {isLiveCameraActive ? (
-                <div className="relative rounded-3xl overflow-hidden border-2 border-blue-500 bg-slate-950 flex flex-col items-center justify-center p-3 shadow-2xl animate-in zoom-in-95">
+                <div className="relative rounded-3xl overflow-hidden border-2 border-blue-500 bg-slate-950 flex flex-col items-center justify-center p-3 shadow-2xl animate-in zoom-in-95 space-y-2.5">
                   <div className="relative w-full max-w-lg aspect-video bg-black rounded-2xl overflow-hidden shadow-inner flex items-center justify-center">
                     <video
                       ref={videoRef}
                       autoPlay
                       playsInline
                       muted
-                      className="w-full h-full object-cover"
+                      style={{
+                        transform: captureMirror ? 'scaleX(-1)' : undefined,
+                        filter: captureDocFilter ? 'grayscale(1) contrast(1.45) brightness(1.06)' : undefined
+                      }}
+                      className="w-full h-full object-cover transition-all"
                     />
+
+                    {captureCountdown > 0 && (
+                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-20">
+                        <span className="text-6xl font-black text-amber-300 animate-ping">{captureCountdown}</span>
+                      </div>
+                    )}
 
                     {/* Document Guideline Overlay */}
                     <div className="absolute inset-4 border-2 border-dashed border-amber-400/80 rounded-xl pointer-events-none flex flex-col justify-between p-3">
@@ -1068,9 +1113,54 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Camera Control Toolbar */}
-                  <div className="mt-3 flex items-center gap-3">
+                  {/* Compact Capture Settings ("إعداد التصوير") */}
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-900/90 border border-slate-700 text-[11px] font-bold text-slate-200">
+                    <span className="text-amber-300 font-black px-1">إعداد التصوير:</span>
                     <button
+                      type="button"
+                      onClick={() => setCaptureDocFilter((v) => !v)}
+                      className={`px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                        captureDocFilter ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 hover:bg-slate-700'
+                      }`}
+                    >
+                      تحسين المستند
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCaptureMirror((v) => !v)}
+                      className={`px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                        captureMirror ? 'bg-sky-500 text-white font-black' : 'bg-slate-800 hover:bg-slate-700'
+                      }`}
+                    >
+                      عكس أفقي
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextQ = captureQuality === 'hd' ? 'standard' : 'hd';
+                        setCaptureQuality(nextQ);
+                        stopLiveCamera();
+                        setTimeout(() => startLiveCamera(nextQ), 180);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                    >
+                      {captureQuality === 'hd' ? 'دقة عالية HD' : 'دقة قياسية'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCaptureTimerSec((t) => (t === 0 ? 3 : 0))}
+                      className={`px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                        captureTimerSec === 3 ? 'bg-emerald-600 text-white font-black' : 'bg-slate-800 hover:bg-slate-700'
+                      }`}
+                    >
+                      {captureTimerSec === 3 ? 'مؤقت 3ث' : 'التقاط فوري'}
+                    </button>
+                  </div>
+
+                  {/* Camera Control Toolbar */}
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
                       onClick={toggleCameraFacing}
                       className="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-full transition-colors cursor-pointer shadow-md"
                       title="تبديل الكاميرا (أمامية/خلفية)"
@@ -1079,14 +1169,17 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
                     </button>
 
                     <button
-                      onClick={capturePhotoFromLiveCamera}
-                      className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-extrabold rounded-2xl flex items-center gap-2 shadow-lg shadow-emerald-500/30 active:scale-95 transition-all cursor-pointer text-sm"
+                      type="button"
+                      disabled={captureCountdown > 0}
+                      onClick={handleTimedExamCapture}
+                      className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-extrabold rounded-2xl flex items-center gap-2 shadow-lg shadow-emerald-500/30 active:scale-95 transition-all cursor-pointer text-sm disabled:opacity-60"
                     >
                       <Camera className="w-5 h-5 text-amber-200" />
-                      <span>التقاط صورة الاختبار الآن 📸</span>
+                      <span>{captureCountdown > 0 ? `جاري الالتقاط (${captureCountdown})...` : 'التقاط صورة الاختبار الآن 📸'}</span>
                     </button>
 
                     <button
+                      type="button"
                       onClick={stopLiveCamera}
                       className="p-3 bg-red-600/80 hover:bg-red-600 text-white rounded-full transition-colors cursor-pointer shadow-md"
                       title="إلغاء الكاميرا"

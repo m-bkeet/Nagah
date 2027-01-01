@@ -78,7 +78,7 @@ import { extractPdfPageRange } from '../../utils/pdfPageRangeExtractor';
 export type { KahootQuestionItem, KahootGamePackage };
 
 export type NagahHootAssistLevel = 'training' | 'exam_open' | 'exam_strict';
-export type NagahHootGameMode = 'accuracy' | 'balanced' | 'speed' | 'teams' | 'mastery' | 'trainer_paced';
+export type NagahHootGameMode = 'accuracy' | 'balanced' | 'speed' | 'teams' | 'mastery' | 'trainer_paced' | 'millionaire';
 
 interface NagahHootPhaseDurations {
   readQuestion: number;
@@ -101,6 +101,7 @@ const GAME_MODE_OPTIONS: Array<{ id: NagahHootGameMode; label: string; hint: str
   { id: 'speed', label: 'سرعة', hint: 'مكافأة أكبر للأسرع' },
   { id: 'teams', label: 'فرق', hint: 'ترتيب جماعي للمجموعات' },
   { id: 'mastery', label: 'إتقان', hint: 'تراكم سلاسل الإجابة الصحيحة' },
+  { id: 'millionaire', label: 'من سيربح النجاح', hint: 'سلم جوائز تصاعدي، محطات أمان كل 3 أسئلة، و3 وسائل مساعدة' },
   { id: 'trainer_paced', label: 'يدوي', hint: 'الانتقال بإدارة المدرب فقط' }
 ];
 
@@ -130,6 +131,8 @@ interface KahootStudioProps {
   onAwardPoints?: (traineeId: string, points: number, reason: string) => void;
   embeddedMode?: boolean;
   initialBookFile?: { id: string; fileName: string; fileUrl?: string } | null;
+  onMinimize?: () => void;
+  onRoomStatusChange?: (info: { active: boolean; label: string }) => void;
   onClose?: () => void;
 }
 
@@ -481,6 +484,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   onAwardPoints,
   embeddedMode = false,
   initialBookFile = null,
+  onMinimize,
+  onRoomStatusChange,
   onClose
 }) => {
   const allLibraryDecks = useMemo<KahootLibraryDeck[]>(
@@ -671,6 +676,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   branchIdRef.current = sessionContext?.branchId || 'global';
   const [gamePin, setGamePin] = useState<string>('849 201');
   const [hostStage, setHostStage] = useState<'lobby' | 'get_ready' | 'read_question' | 'read_options' | 'question' | 'reveal_answer' | 'leaderboard' | 'podium'>('lobby');
+  const onRoomStatusChangeRef = useRef(onRoomStatusChange);
+  onRoomStatusChangeRef.current = onRoomStatusChange;
+  useEffect(() => {
+    onRoomStatusChangeRef.current?.({
+      active: Boolean(roomActiveOnServer),
+      label: roomActiveOnServer
+        ? `نجاح هوت: ${activeGame?.title || 'مسابقة نشطة'} (${joinedPlayers.length} طالب)`
+        : ''
+    });
+  }, [roomActiveOnServer, hostStage, joinedPlayers.length]);
   const [assistLevel, setAssistLevel] = useState<NagahHootAssistLevel>('exam_open');
   const [gameMode, setGameMode] = useState<NagahHootGameMode>('trainer_paced');
   const [phasedModeEnabled, setPhasedModeEnabled] = useState<boolean>(true);
@@ -1134,7 +1149,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   };
 
   // Open/Broadcast active deck onto LAN server (Zero-Quota HTTP + WS broadcast)
-  const openRoomOnServer = async (pkg: KahootGamePackage, resetPlayers = false): Promise<boolean> => {
+  const openRoomOnServer = async (pkg: KahootGamePackage, resetPlayers = true): Promise<boolean> => {
     const ok = await sendHostCommand('nagahhoot:host_open', {
       roomId: `${pkg.id || 'room'}-${Date.now()}`,
       pin: gamePin,
@@ -1178,6 +1193,19 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
     return ok;
   };
 
+  const handleClearRoomPlayers = async () => {
+    if (!roomActiveOnServer) {
+      setJoinedPlayers([]);
+      return;
+    }
+    const ok = await sendHostCommand('nagahhoot:clear_players');
+    if (ok) {
+      setJoinedPlayers([]);
+      setResponsesCount(0);
+      onShowToast('تم تصفير قائمة الطلاب في المسابقة بنجاح', 'info');
+    }
+  };
+
   const handleCancelAndCloseRoom = async () => {
     await sendHostCommand('nagahhoot:close');
     kahootAudio.stopLobbyMusic();
@@ -1191,7 +1219,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
 
   const handlePullConnectedStudents = async () => {
     if (!roomActiveOnServer) {
-      const ok = await openRoomOnServer(activeGame);
+      const ok = await openRoomOnServer(activeGame, true);
       if (ok) onShowToast('تم فتح الغرفة وبثّها تلقائياً لجميع الطلاب المتصلين!', 'success');
       return;
     }
@@ -1735,25 +1763,25 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
   const getQuestionSizeClass = (text?: string) => {
     const len = String(text || '').trim().length;
     if (isWideMode) {
-      if (len <= 65) return 'text-2xl sm:text-3xl lg:text-4xl xl:text-5xl';
-      if (len <= 130) return 'text-xl sm:text-2xl lg:text-3xl xl:text-4xl';
-      return 'text-lg sm:text-xl lg:text-2xl xl:text-3xl';
+      if (len <= 65) return 'text-xl sm:text-2xl lg:text-[26px] xl:text-3xl';
+      if (len <= 130) return 'text-lg sm:text-xl lg:text-2xl';
+      return 'text-base sm:text-lg lg:text-xl';
     }
-    if (len <= 65) return 'text-xl sm:text-2xl lg:text-3xl';
-    if (len <= 130) return 'text-lg sm:text-xl lg:text-2xl';
-    return 'text-base sm:text-lg lg:text-xl';
+    if (len <= 65) return 'text-lg sm:text-xl lg:text-2xl';
+    if (len <= 130) return 'text-base sm:text-lg lg:text-xl';
+    return 'text-sm sm:text-base lg:text-lg';
   };
 
   const getOptionSizeClass = (text?: string) => {
     const len = String(text || '').trim().length;
     if (isWideMode) {
-      if (len <= 36) return 'text-lg sm:text-xl lg:text-2xl xl:text-3xl';
-      if (len <= 85) return 'text-base sm:text-lg lg:text-xl xl:text-2xl';
-      return 'text-sm sm:text-base lg:text-lg xl:text-xl';
+      if (len <= 36) return 'text-base sm:text-lg lg:text-xl xl:text-2xl';
+      if (len <= 85) return 'text-sm sm:text-base lg:text-lg xl:text-xl';
+      return 'text-xs sm:text-sm lg:text-base';
     }
-    if (len <= 36) return 'text-base sm:text-lg lg:text-xl';
-    if (len <= 85) return 'text-sm sm:text-base lg:text-lg';
-    return 'text-xs sm:text-sm lg:text-base';
+    if (len <= 36) return 'text-sm sm:text-base lg:text-lg';
+    if (len <= 85) return 'text-xs sm:text-sm lg:text-base';
+    return 'text-xs sm:text-sm';
   };
 
   const isImmersiveLiveFullscreen =
@@ -2254,15 +2282,35 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
 
+            {onMinimize && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    if (document.fullscreenElement && document.exitFullscreen) {
+                      await document.exitFullscreen();
+                    }
+                  } catch {}
+                  setIsExpandedWorkspace(false);
+                  onMinimize();
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                title="تصغير النافذة للتنقل بين التبويبات مع استمرار المسابقة مفتوحة"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>تصغير</span>
+              </button>
+            )}
+
             {roomActiveOnServer && (
               <button
                 type="button"
                 onClick={handleCancelAndCloseRoom}
                 className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                title="إلغاء وإغلاق المسابقة عند جميع الطلاب"
+                title="إنهاء وإغلاق المسابقة نهائياً عند جميع الطلاب"
               >
                 <X className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">إغلاق</span>
+                <span className="hidden sm:inline">إنهاء</span>
               </button>
             )}
 
@@ -2574,8 +2622,8 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               </div>
             )}
 
-          {/* LIVE ARENA CARD — full-screen distributed stage (Day/Light & Dark Mode) */}
-          <div className="relative flex-1 min-h-0 overflow-y-auto bg-white dark:bg-slate-950 border border-slate-200 dark:border-indigo-500/40 rounded-2xl p-2.5 sm:p-4 lg:p-5 shadow-md dark:shadow-xl text-slate-900 dark:text-white flex flex-col">
+          {/* LIVE ARENA CARD — full-screen viewport-fit stage (zero clipping on 720p/768p laptops) */}
+          <div className={`relative flex-1 min-h-0 ${hostStage === 'lobby' || hostStage === 'podium' ? 'overflow-y-auto' : 'overflow-hidden'} bg-white dark:bg-slate-950 border border-slate-200 dark:border-indigo-500/40 rounded-2xl p-2 sm:p-3 shadow-md dark:shadow-xl text-slate-900 dark:text-white flex flex-col`}>
             <img
               src={hostStage === 'podium' ? '/assets/nagahhoot/podium_stage.jpg' : '/assets/nagahhoot/studio_backdrop.jpg'}
               alt=""
@@ -2587,7 +2635,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 ? 'bg-gradient-to-b from-amber-50/80 via-white/80 to-slate-100/95 dark:from-slate-950/65 dark:via-indigo-950/55 dark:to-slate-950/90'
                 : 'bg-gradient-to-b from-slate-50/85 via-white/85 to-slate-100/95 dark:from-slate-950/75 dark:via-indigo-950/70 dark:to-slate-950/90'
             }`} />
-            <div className="relative z-10 flex-1 min-h-full flex flex-col justify-between gap-2.5 sm:gap-3">
+            <div className={`relative z-10 flex-1 ${hostStage === 'lobby' || hostStage === 'podium' ? 'min-h-full' : 'h-full min-h-0'} flex flex-col justify-between gap-1.5 sm:gap-2`}>
             {/* Item 12: lightweight side integrity alert (fixed overlay, never shifts the question) */}
             {suspiciousActivity.filter((a) => !a.reviewed).length > 0 && (
               <div className="fixed top-20 left-3 z-40 w-64 max-w-[85vw] p-2.5 rounded-2xl bg-amber-50/97 dark:bg-amber-950/95 border-2 border-amber-400 shadow-xl text-right space-y-1.5 backdrop-blur-sm">
@@ -2830,14 +2878,14 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               const answeredPlayersList = joinedPlayers.filter((p) => answeredSet.has(p.id) || Boolean((p as any).answeredCurrent));
               const waitingCount = Math.max(0, joinedPlayers.length - answeredPlayersList.length);
               return (
-                <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 sm:gap-2.5 overflow-y-auto">
-                  <div className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shrink-0">
-                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-bold flex-wrap">
-                      <span className="bg-indigo-600 text-white px-3 py-1 rounded-xl tabular-nums font-black">
+                <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 sm:gap-2 overflow-hidden">
+                  <div className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shrink-0">
+                  <div className="px-2.5 py-1 flex items-center justify-between gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 text-[11px] sm:text-xs font-bold flex-wrap">
+                      <span className="bg-indigo-600 text-white px-2 py-0.5 rounded-lg tabular-nums font-black">
                         {currentQuestionIndex + 1}/{activeGame.questions.length}
                       </span>
-                      <span className="bg-violet-50 dark:bg-violet-500/20 text-violet-800 dark:text-violet-200 border border-violet-300 dark:border-violet-400/40 px-2.5 py-1 rounded-xl font-black">
+                      <span className="bg-violet-50 dark:bg-violet-500/20 text-violet-800 dark:text-violet-200 border border-violet-300 dark:border-violet-400/40 px-2 py-0.5 rounded-lg font-black">
                         {currentQ.type === 'true_false'
                           ? 'صح/خطأ'
                           : currentQ.type === 'fill_blank' || currentQ.type === 'short_answer'
@@ -2855,7 +2903,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           : 'اختيار'}
                       </span>
                       <span
-                        className={`px-2.5 py-1 rounded-xl border font-black ${
+                        className={`px-2 py-0.5 rounded-lg border font-black ${
                           isReadQ
                             ? 'bg-sky-50 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-400/50'
                             : isReadOpts
@@ -2866,12 +2914,26 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         {isReadQ ? 'قراءة' : isReadOpts ? 'خيارات' : 'مفتوح'}
                       </span>
                       {currentQ.pointsType === 'double' && (
-                        <span className="bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 px-2.5 py-1 rounded-xl flex items-center gap-1 font-black">
-                          <Star className="w-4 h-4 fill-amber-500 dark:fill-amber-400" />
+                        <span className="bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 px-2 py-0.5 rounded-lg flex items-center gap-0.5 font-black">
+                          <Star className="w-3.5 h-3.5 fill-amber-500 dark:fill-amber-400" />
                           <span>2x</span>
                         </span>
                       )}
-                      {(() => {
+                      {gameMode === 'millionaire' ? (() => {
+                        const ladder: Array<{ stepNumber: number; prize: number; isSafeCheckpoint: boolean }> =
+                          Array.isArray(roomState?.millionaireLadder) ? roomState.millionaireLadder : [];
+                        const currRung = roomState?.currentMillionaireRung || ladder[currentQuestionIndex];
+                        return (
+                          <span className="px-2.5 py-0.5 rounded-lg border text-[11px] sm:text-xs font-black bg-gradient-to-l from-amber-500/20 to-indigo-500/20 text-amber-800 dark:text-amber-200 border-amber-400/60 flex items-center gap-1">
+                            <span>🏆 من سيربح النجاح</span>
+                            {currRung && (
+                              <span className="font-mono">
+                                · {Number(currRung.prize).toLocaleString()} {currRung.isSafeCheckpoint ? '🛡️' : ''}
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })() : (() => {
                         const isNoSpeed =
                           currentQ.useSpeed === false ||
                           (currentQ.useSpeed === undefined && (gameMode === 'accuracy' || gameMode === 'mastery'));
@@ -2880,7 +2942,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           (currentQ.useSpeed === undefined && gameMode === 'speed');
                         return (
                           <span
-                            className={`px-2.5 py-1 rounded-xl border text-xs sm:text-sm font-black ${
+                            className={`px-2 py-0.5 rounded-lg border text-[11px] sm:text-xs font-black ${
                               isNoSpeed
                                 ? 'bg-cyan-50 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 border-cyan-300 dark:border-cyan-400/40'
                                 : isFullSpeed
@@ -2895,18 +2957,18 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowHostTranslation((p) => !p)}
-                        className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 cursor-pointer font-black ${
+                        className={`px-2 py-0.5 rounded-lg border flex items-center gap-1 cursor-pointer font-black ${
                           showHostTranslation
                             ? 'bg-emerald-600 border-emerald-500 text-white'
                             : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        <Languages className="w-4 h-4" />
+                        <Languages className="w-3.5 h-3.5" />
                         <span>{showHostTranslation ? 'إخفاء الترجمة' : 'ترجمة'}</span>
                       </button>
 
                       {/* Live Highlighter Swatches + Laser Toggle */}
-                      <div className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-1">
+                      <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-1.5 py-0.5">
                         {HIGHLIGHT_SWATCHES.map((sw) => (
                           <button
                             key={sw}
@@ -2914,7 +2976,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             onClick={() => handlePickHighlightColor(sw)}
                             style={{ backgroundColor: sw }}
                             title="لون تظليل الكلمات"
-                            className={`w-4 h-4 rounded-full cursor-pointer ${
+                            className={`w-3.5 h-3.5 rounded-full cursor-pointer ${
                               answerKeyColor === sw ? 'ring-2 ring-slate-900 dark:ring-white scale-110' : 'opacity-75'
                             }`}
                           />
@@ -2923,7 +2985,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           <button
                             type="button"
                             onClick={handleClearHighlights}
-                            className="text-xs font-black text-rose-600 dark:text-rose-300 px-1 cursor-pointer"
+                            className="text-[11px] font-black text-rose-600 dark:text-rose-300 px-1 cursor-pointer"
                             title="مسح التظليل"
                           >
                             مسح
@@ -2934,21 +2996,21 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowReviewAnswers((v) => !v)}
-                        className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 cursor-pointer font-black ${
+                        className={`px-2 py-0.5 rounded-lg border flex items-center gap-1 cursor-pointer font-black ${
                           showReviewAnswers
                             ? 'bg-amber-500 border-amber-400 text-slate-950'
                             : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                         title="إظهار أو إخفاء الإجابة النموذجية ومراجعة الطلاب عن الشاشة"
                       >
-                        {showReviewAnswers ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                        {showReviewAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                         <span>{showReviewAnswers ? 'إخفاء' : 'الإجابة'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={handleToggleLiveScores}
-                        className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 cursor-pointer font-black ${
+                        className={`px-2 py-0.5 rounded-lg border flex items-center gap-1 cursor-pointer font-black ${
                           showLiveScoresDuringQuestion
                             ? 'bg-emerald-600 border-emerald-400 text-white'
                             : 'bg-amber-50 dark:bg-slate-900 border-amber-400/60 dark:border-amber-500/50 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-slate-800'
@@ -2959,7 +3021,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             : 'النقاط مخفية أثناء السؤال حتى لا يظهر من أجاب صح — اضغط لإظهارها'
                         }
                       >
-                        {showLiveScoresDuringQuestion ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                        {showLiveScoresDuringQuestion ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                         <span>{showLiveScoresDuringQuestion ? 'النقاط: ظاهرة' : 'النقاط: مخفية 🔒'}</span>
                       </button>
 
@@ -2975,26 +3037,26 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             return next;
                           });
                         }}
-                        className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 cursor-pointer font-black ${
+                        className={`px-2 py-0.5 rounded-lg border flex items-center gap-1 cursor-pointer font-black ${
                           laserMode
                             ? 'bg-rose-600 border-rose-300 text-white'
                             : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                         title="مؤشر ليزر مباشر يظهر على شاشات الطلاب"
                       >
-                        <Crosshair className="w-4 h-4" />
+                        <Crosshair className="w-3.5 h-3.5" />
                         <span>ليزر</span>
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {gameMode === 'trainer_paced' ? (
                         <div
-                          className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/90 px-3 py-1.5 rounded-xl border border-indigo-400/70 text-indigo-800 dark:text-indigo-200 font-black text-xs sm:text-sm whitespace-nowrap"
+                          className="flex items-center gap-1 bg-indigo-50 dark:bg-indigo-950/90 px-2.5 py-0.5 rounded-lg border border-indigo-400/70 text-indigo-800 dark:text-indigo-200 font-black text-xs whitespace-nowrap"
                           title="الوضع اليدوي: لن ينغلق السؤال تلقائياً حتى تضغط كشف الإجابة أو التالي"
                         >
-                          <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                          <span>مفتوح بتحكمك (يدوي)</span>
+                          <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                          <span>مفتوح بتحكمك</span>
                         </div>
                       ) : (
                         <>
@@ -3002,40 +3064,40 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                             type="button"
                             onClick={() => sendHostCommand('nagahhoot:adjust_timer', { deltaSeconds: -5 })}
                             title="إنقاص 5 ثوانٍ من الوقت الحالي"
-                            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-rose-100 dark:hover:bg-rose-600/30 border border-slate-300 dark:border-slate-700 text-sm sm:text-base font-black text-rose-600 dark:text-rose-300 cursor-pointer tabular-nums"
+                            className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-rose-100 dark:hover:bg-rose-600/30 border border-slate-300 dark:border-slate-700 text-xs font-black text-rose-600 dark:text-rose-300 cursor-pointer tabular-nums"
                           >
                             -5ث
                           </button>
-                          <div className="flex items-center gap-1.5 bg-white dark:bg-slate-950 px-3 py-1 rounded-xl border border-amber-400/70">
-                            <Clock className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                            <span className={`${isWideMode ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} font-black text-amber-700 dark:text-amber-300 font-mono tabular-nums`}>{timerSeconds}s</span>
+                          <div className="flex items-center gap-1 bg-white dark:bg-slate-950 px-2 py-0.5 rounded-lg border border-amber-400/70">
+                            <Clock className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
+                            <span className="text-base sm:text-lg font-black text-amber-700 dark:text-amber-300 font-mono tabular-nums">{timerSeconds}s</span>
                           </div>
                           <button
                             type="button"
                             onClick={() => sendHostCommand('nagahhoot:adjust_timer', { deltaSeconds: 10 })}
                             title="إضافة 10 ثوانٍ للوقت الحالي"
-                            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-slate-300 dark:border-slate-700 text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 cursor-pointer tabular-nums"
+                            className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-slate-300 dark:border-slate-700 text-xs font-black text-emerald-700 dark:text-emerald-300 cursor-pointer tabular-nums"
                           >
                             +10ث
                           </button>
                         </>
                       )}
                       <div
-                        className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border-2 font-black tabular-nums ${
+                        className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border font-black tabular-nums ${
                           joinedPlayers.length > 0 && responsesCount >= joinedPlayers.length
-                            ? 'bg-emerald-500 text-slate-950 border-emerald-200 shadow-lg'
+                            ? 'bg-emerald-500 text-slate-950 border-emerald-200 shadow-sm'
                             : 'bg-indigo-100 dark:bg-indigo-950/90 text-indigo-900 dark:text-white border-indigo-300 dark:border-indigo-400/60'
                         }`}
                         title="عدد الطلاب الذين أجابوا على هذا السؤال حتى الآن"
                       >
-                        <CheckCircle2 className="w-5 h-5 shrink-0" />
-                        <span className="text-sm sm:text-base">أجاب:</span>
-                        <strong className="text-xl sm:text-2xl font-mono">{responsesCount}</strong>
-                        <span className="opacity-75 text-sm sm:text-base">/ {joinedPlayers.length}</span>
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span className="text-xs">أجاب:</span>
+                        <strong className="text-sm sm:text-base font-mono">{responsesCount}</strong>
+                        <span className="opacity-75 text-xs">/ {joinedPlayers.length}</span>
                       </div>
                     </div>
                   </div>
-                  <div className="h-3 w-full bg-slate-200 dark:bg-slate-900">
+                  <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-900">
                     <div
                       style={{ width: `${timerPct}%` }}
                       className={`h-full transition-all duration-500 ${
@@ -3047,34 +3109,34 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       }`}
                     />
                   </div>
-                  {/* Live Respondents Strip: Clearly shows WHO answered & HOW MANY are remaining */}
+                  {/* Compact Single-Line Respondents Strip */}
                   {isGo && joinedPlayers.length > 0 && (
-                    <div className="px-3 py-2 sm:px-4 bg-slate-100 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2.5 overflow-x-auto">
-                      <div className="flex items-center gap-1.5 shrink-0 text-xs sm:text-sm font-black">
-                        <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-400/50 tabular-nums">
+                    <div className="px-2.5 py-1 bg-slate-100 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
+                      <div className="flex items-center gap-1 shrink-0 text-[11px] font-black">
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-400/50 tabular-nums">
                           ✓ أجاب ({answeredPlayersList.length})
                         </span>
                         {waitingCount > 0 && (
-                          <span className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 tabular-nums">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 tabular-nums">
                             ⏳ متبقي ({waitingCount})
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 flex-nowrap">
+                      <div className="flex items-center gap-1.5 flex-nowrap">
                         {answeredPlayersList.length === 0 ? (
-                          <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
-                            بانتظار إجابات الأبطال... سيظهر اسم وشخصية كل طالب هنا فور إرساله!
+                          <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                            بانتظار إجابات الطلاب...
                           </span>
                         ) : (
                           answeredPlayersList.map((ap) => (
                             <div
                               key={ap.id}
-                              className="inline-flex items-center gap-2 pl-3 pr-1.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-400/50 text-emerald-950 dark:text-white shrink-0 shadow-sm animate-fadeIn"
+                              className="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-400/50 text-emerald-950 dark:text-white shrink-0"
                               title={`${ap.nickname} أرسل إجابته`}
                             >
-                              {renderPlayerAvatar(ap, 'w-8 h-8')}
-                              <span className="text-xs sm:text-sm font-black max-w-[120px] truncate">{ap.nickname}</span>
-                              <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              {renderPlayerAvatar(ap, 'w-5 h-5')}
+                              <span className="text-[11px] font-black max-w-[100px] truncate">{ap.nickname}</span>
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             </div>
                           ))
                         )}
@@ -3083,11 +3145,38 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   )}
                   </div>
 
-                  {/* Interactive Question Prompt — Crisp Day/Light & Dark Mode */}
+                  {gameMode === 'millionaire' && Array.isArray(roomState?.millionaireLadder) && roomState.millionaireLadder.length > 0 && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-gradient-to-l from-indigo-950 via-slate-900 to-amber-950/90 border border-amber-400/40 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                      <span className="text-[11px] font-black text-amber-300 shrink-0 whitespace-nowrap">سلم الجوائز:</span>
+                      {roomState.millionaireLadder.map((rung: { stepNumber: number; prize: number; isSafeCheckpoint: boolean }, rIdx: number) => {
+                        const isCurr = rIdx === currentQuestionIndex;
+                        const isPassed = rIdx < currentQuestionIndex;
+                        return (
+                          <span
+                            key={rung.stepNumber}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-mono font-black whitespace-nowrap shrink-0 border ${
+                              isCurr
+                                ? 'bg-amber-400 text-slate-950 border-white shadow-xs scale-105'
+                                : isPassed
+                                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                                : rung.isSafeCheckpoint
+                                ? 'bg-indigo-500/30 text-amber-200 border-amber-400/50'
+                                : 'bg-white/5 text-slate-300 border-white/10'
+                            }`}
+                            title={rung.isSafeCheckpoint ? `محطة أمان — سؤال ${rung.stepNumber}` : `سؤال ${rung.stepNumber}`}
+                          >
+                            {rung.isSafeCheckpoint ? '🛡️ ' : ''}{Number(rung.prize).toLocaleString()}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Interactive Question Prompt — Compact Laptop-Fit Card */}
                   <div
                     onMouseMove={handleLaserMove}
                     onMouseLeave={handleLaserLeave}
-                    className={`relative overflow-hidden bg-white dark:bg-gradient-to-br dark:from-indigo-950 dark:to-slate-950 border-2 border-indigo-300 dark:border-indigo-500/50 p-3 sm:p-4 lg:p-5 rounded-2xl text-center space-y-1.5 shadow-md dark:shadow-xl flex flex-col items-center justify-center shrink-0 ${
+                    className={`relative overflow-hidden bg-white dark:bg-gradient-to-br dark:from-indigo-950 dark:to-slate-950 border-2 border-indigo-300 dark:border-indigo-500/50 px-3 py-2 sm:px-4 sm:py-2.5 rounded-2xl text-center space-y-1 shadow-sm dark:shadow-lg flex flex-col items-center justify-center shrink-0 ${
                       laserMode ? 'cursor-crosshair ring-2 ring-rose-500/60' : ''
                     }`}
                   >
@@ -3118,7 +3207,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                                   : undefined
                               }
                               className={`inline cursor-pointer transition-colors ${
-                                isHl ? 'underline decoration-4 underline-offset-8' : 'hover:text-amber-200'
+                                isHl ? 'underline decoration-4 underline-offset-4' : 'hover:text-amber-200'
                               }`}
                             >
                               {word}
@@ -3127,29 +3216,29 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         );
                       })}
                     </h3>
-                    {/* Trainer-only Hover Hint Pill (never sent to students in exam mode) */}
+                    {/* Trainer-only Compact Hover Hint Pill */}
                     {(currentQ.hintAr || currentQ.explanationAr || currentQ.explanation || currentQ.sourceLabel) && (
-                      <div className="group/hint relative inline-flex items-center gap-1.5 mt-1 px-3 py-1 rounded-full bg-amber-50 dark:bg-slate-900/90 border border-amber-300 dark:border-amber-400/40 text-xs font-bold text-amber-800 dark:text-amber-200 cursor-help">
-                        <Info className="w-4 h-4 text-amber-600 dark:text-amber-300" />
-                        <span>بطاقة مساعدة للمدرب (مرّر الماوس)</span>
-                        <div className="pointer-events-none opacity-0 group-hover/hint:opacity-100 transition-opacity duration-150 absolute top-full mt-2 right-1/2 translate-x-1/2 w-80 sm:w-[28rem] z-30 bg-white dark:bg-slate-950 border border-amber-300 dark:border-amber-400/60 rounded-2xl p-3.5 text-right shadow-2xl space-y-1.5">
+                      <div className="group/hint relative inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-slate-900/90 border border-amber-300 dark:border-amber-400/40 text-[11px] font-bold text-amber-800 dark:text-amber-200 cursor-help">
+                        <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
+                        <span>مساعدة المدرب</span>
+                        <div className="pointer-events-none opacity-0 group-hover/hint:opacity-100 transition-opacity duration-150 absolute top-full mt-1.5 right-1/2 translate-x-1/2 w-80 sm:w-[26rem] z-30 bg-white dark:bg-slate-950 border border-amber-300 dark:border-amber-400/60 rounded-2xl p-3 text-right shadow-2xl space-y-1">
                           {currentQ.sourceLabel && (
                             <div className="text-xs font-bold text-sky-700 dark:text-sky-300">المصدر: {currentQ.sourceLabel}</div>
                           )}
                           {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
-                            <div className="text-sm font-bold text-emerald-700 dark:text-emerald-200">الترجمة: {currentQ.questionAr}</div>
+                            <div className="text-xs font-bold text-emerald-700 dark:text-emerald-200">الترجمة: {currentQ.questionAr}</div>
                           )}
                           {currentQ.hintAr && (
-                            <div className="text-sm font-bold text-amber-700 dark:text-amber-200">تلميح: {currentQ.hintAr}</div>
+                            <div className="text-xs font-bold text-amber-700 dark:text-amber-200">تلميح: {currentQ.hintAr}</div>
                           )}
                           {(currentQ.explanationAr || currentQ.explanation) && (
-                            <div className="text-sm text-slate-700 dark:text-slate-200">التوضيح: {currentQ.explanationAr || currentQ.explanation}</div>
+                            <div className="text-xs text-slate-700 dark:text-slate-200">التوضيح: {currentQ.explanationAr || currentQ.explanation}</div>
                           )}
                         </div>
                       </div>
                     )}
                     {showHostTranslation && (currentQ.questionAr || currentQ.questionEn || currentQ.explanation) && (
-                      <div className="w-full mt-1 pt-2 border-t border-slate-200 dark:border-indigo-700/60 text-xs sm:text-sm lg:text-base text-emerald-700 dark:text-emerald-200 font-bold space-y-0.5">
+                      <div className="w-full pt-1 border-t border-slate-200 dark:border-indigo-700/60 text-xs sm:text-sm text-emerald-700 dark:text-emerald-200 font-bold space-y-0.5">
                         {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
                           <div dir="rtl">{currentQ.questionAr}</div>
                         )}
@@ -3157,7 +3246,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                           <div dir="ltr">{currentQ.questionEn}</div>
                         )}
                         {(currentQ.explanationAr || currentQ.explanation) && (
-                          <div className="text-xs sm:text-sm text-amber-700 dark:text-amber-200 leading-snug">
+                          <div className="text-xs text-amber-700 dark:text-amber-200 leading-snug line-clamp-2">
                             💡 التوضيح: {currentQ.explanationAr || currentQ.explanation}
                           </div>
                         )}
@@ -3269,7 +3358,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     </div>
                   ) : (
                     <div className={`flex-1 min-h-0 overflow-y-auto pr-0.5 ${isReadOpts ? 'opacity-75' : ''}`}>
-                      <div className="min-h-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 content-stretch">
+                      <div className="h-full grid grid-cols-1 sm:grid-cols-2 auto-rows-fr gap-2 sm:gap-2.5 content-stretch">
                       {currentQ.options.map((option, optIdx) => {
                         const color = kahootColors[optIdx % 4];
                         const isCorrectHighlight = showReviewAnswers && optIdx === currentQ.correctIndex;
@@ -3277,15 +3366,15 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         return (
                           <div
                             key={optIdx}
-                            className={`${color.bg} ${color.text} p-3 sm:p-4 rounded-2xl shadow-lg border-x-2 border-t-2 border-b-[4px] border-b-black/35 flex items-center justify-between gap-3 min-h-[54px] sm:min-h-[68px] lg:min-h-[78px] overflow-hidden ${
+                            className={`${color.bg} ${color.text} px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl shadow-md border-x-2 border-t-2 border-b-[3px] border-b-black/35 flex items-center justify-between gap-2.5 min-h-[46px] overflow-hidden ${
                               isCorrectHighlight ? 'ring-4 ring-amber-200 border-amber-200' : 'border-white/25'
                             }`}
                           >
-                            <div className="flex items-center gap-3 min-w-0 w-full">
+                            <div className="flex items-center gap-2.5 min-w-0 w-full">
                               <span
-                                className="w-9 h-9 sm:w-11 sm:h-11 text-lg sm:text-xl rounded-xl bg-black/20 flex items-center justify-center font-black shrink-0"
+                                className="w-8 h-8 sm:w-9 sm:h-9 text-base sm:text-lg rounded-lg bg-black/20 flex items-center justify-center font-black shrink-0"
                               >
-                                {isReadOpts ? <Lock className="w-4 h-4 sm:w-5 sm:h-5" /> : isCorrectHighlight ? '✓' : color.shape}
+                                {isReadOpts ? <Lock className="w-4 h-4" /> : isCorrectHighlight ? '✓' : color.shape}
                               </span>
                               <div className={`flex-1 min-w-0 ${optDir === 'ltr' ? 'text-left' : 'text-right'}`}>
                                 <div
@@ -3295,7 +3384,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                                   {option}
                                 </div>
                                 {showHostTranslation && currentQ.optionsAr?.[optIdx] && currentQ.optionsAr[optIdx] !== option && (
-                                  <div className="text-xs sm:text-sm font-bold opacity-95 mt-0.5" dir="rtl">{currentQ.optionsAr[optIdx]}</div>
+                                  <div className="text-[11px] sm:text-xs font-bold opacity-95 mt-0.5 leading-tight" dir="rtl">{currentQ.optionsAr[optIdx]}</div>
                                 )}
                               </div>
                             </div>
@@ -3311,35 +3400,35 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                       type="button"
                       disabled={currentQuestionIndex <= 0}
                       onClick={() => sendHostCommand('nagahhoot:prev')}
-                      className="px-4 py-2 sm:px-5 sm:py-2.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-900 dark:text-slate-100 font-black text-sm sm:text-base rounded-xl flex items-center gap-2 cursor-pointer disabled:cursor-default"
+                      className="px-3.5 py-1.5 sm:px-4 sm:py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-900 dark:text-slate-100 font-black text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer disabled:cursor-default"
                     >
-                      <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5" />
+                      <RotateCcw className="w-4 h-4" />
                       <span>السؤال السابق</span>
                     </button>
                     {isReadQ || isReadOpts ? (
                       <button
                         type="button"
                         onClick={() => sendHostCommand('nagahhoot:next')}
-                        className={`px-6 py-2 sm:px-8 sm:py-2.5 font-black text-sm sm:text-base rounded-xl flex items-center gap-2 cursor-pointer shadow-lg ${
+                        className={`px-5 py-1.5 sm:px-6 sm:py-2 font-black text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md ${
                           isReadQ
                             ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
                             : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                         }`}
                       >
-                        <FastForward className="w-6 h-6" />
+                        <FastForward className="w-4 h-4 sm:w-5 sm:h-5" />
                         <span>{isReadQOnly ? 'عرض الاختيارات' : 'فتح الإجابة الآن'}</span>
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => sendHostCommand('nagahhoot:reveal')}
-                        className={`px-8 py-4 font-black text-base sm:text-xl rounded-2xl flex items-center gap-2.5 cursor-pointer shadow-xl border-2 transition-colors ${
+                        className={`px-5 py-2 sm:px-7 sm:py-2.5 font-black text-sm sm:text-base rounded-xl flex items-center gap-2 cursor-pointer shadow-lg border-2 transition-colors ${
                           joinedPlayers.length > 0 && waitingCount > 0
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
                             : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400'
                         }`}
                       >
-                        <CheckCircle2 className="w-6 h-6" />
+                        <CheckCircle2 className="w-5 h-5" />
                         <span>
                           {joinedPlayers.length > 0 && waitingCount > 0
                             ? `كشف الإجابة (متبقي ${waitingCount})`
@@ -3354,7 +3443,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               );
             })()}
 
-            {/* ANSWER REVEAL STAGE */}
+            {/* ANSWER REVEAL STAGE — Compact Single-Screen Laptop Fit */}
             {hostStage === 'reveal_answer' && currentQ && (() => {
               const isTextType = currentQ.type === 'fill_blank' || currentQ.type === 'short_answer';
               const isWordBankType = currentQ.type === 'word_bank' && Array.isArray(currentQ.wordBankAnswers) && currentQ.wordBankAnswers.length > 0;
@@ -3363,67 +3452,67 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               const isPollType = currentQ.type === 'poll';
               const isNonMcq = isTextType || isWordBankType || isMatchingType || isOrderingType;
               return (
-              <div className="flex-1 flex flex-col justify-between gap-4 text-center">
-                <div className="bg-white dark:bg-slate-950/95 border-2 border-emerald-500/60 p-5 sm:p-7 rounded-3xl space-y-3 shadow-xl dark:shadow-2xl">
+              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 text-center overflow-hidden">
+                <div className="bg-white dark:bg-slate-950/95 border-2 border-emerald-500/60 p-2.5 sm:p-3.5 rounded-2xl space-y-1.5 shadow-md shrink-0">
                   {/* Question context during reveal */}
-                  <div className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 dark:text-white leading-snug" dir={getTextDirection(currentQ.question)}>
+                  <div className="text-base sm:text-xl lg:text-2xl font-black text-slate-900 dark:text-white leading-snug" dir={getTextDirection(currentQ.question)}>
                     {currentQ.question}
                   </div>
                   {currentQ.questionAr && currentQ.questionAr !== currentQ.question && (
-                    <div className="text-base sm:text-xl font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-400/40 px-4 py-2 rounded-xl inline-block" dir="rtl">
+                    <div className="text-xs sm:text-sm font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-400/40 px-3 py-0.5 rounded-lg inline-block" dir="rtl">
                       {currentQ.questionAr}
                     </div>
                   )}
 
-                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800/80">
-                    <div className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-400 mb-1.5">
+                  <div className="pt-1.5 border-t border-slate-200 dark:border-slate-800/80">
+                    <div className="text-xs sm:text-sm font-black text-emerald-700 dark:text-emerald-400 mb-0.5">
                       {isPollType ? '📊 نتائج استطلاع الرأي' : '✅ الإجابة الصحيحة'}
                     </div>
                     {isPollType ? (
-                      <div className="text-lg font-bold text-sky-700 dark:text-sky-200">استطلاع تفاعلي بدون إجابة خاطئة — تم رصد جميع الآراء بالأسفل</div>
+                      <div className="text-sm font-bold text-sky-700 dark:text-sky-200">استطلاع تفاعلي بدون إجابة خاطئة — تم رصد جميع الآراء بالأسفل</div>
                     ) : isTextType ? (
-                      <h3 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 dark:text-white" dir={getTextDirection(currentQ.acceptedAnswers?.[0] || currentQ.options?.[currentQ.correctIndex])}>
+                      <h3 className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white" dir={getTextDirection(currentQ.acceptedAnswers?.[0] || currentQ.options?.[currentQ.correctIndex])}>
                         {(currentQ.acceptedAnswers && currentQ.acceptedAnswers.length > 0
                           ? currentQ.acceptedAnswers
                           : [currentQ.options?.[currentQ.correctIndex] || '']
                         ).filter(Boolean).join(' / ') || '—'}
                       </h3>
                     ) : isWordBankType ? (
-                      <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-5xl mx-auto">
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-5xl mx-auto">
                         {currentQ.wordBankAnswers!.map((w, wIdx) => (
-                          <span key={wIdx} className="bg-teal-50 dark:bg-teal-950/70 border border-teal-400 dark:border-teal-400/50 rounded-xl px-5 py-2.5 text-lg sm:text-2xl font-black text-teal-950 dark:text-white flex items-center gap-2">
+                          <span key={wIdx} className="bg-teal-50 dark:bg-teal-950/70 border border-teal-400 dark:border-teal-400/50 rounded-lg px-3 py-1 text-sm sm:text-base font-black text-teal-950 dark:text-white flex items-center gap-1.5">
                             <span className="text-teal-700 dark:text-teal-300 tabular-nums">({wIdx + 1})</span>
                             <span dir={getTextDirection(w)}>{w}</span>
                           </span>
                         ))}
                       </div>
                     ) : isMatchingType ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-5xl mx-auto text-right">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-w-5xl mx-auto text-right">
                         {currentQ.pairs!.map((pair, pIdx) => (
-                          <div key={pIdx} className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-400 dark:border-emerald-500/40 rounded-xl px-5 py-3 text-base sm:text-xl font-black flex items-center justify-between gap-2">
+                          <div key={pIdx} className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-400 dark:border-emerald-500/40 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-black flex items-center justify-between gap-2">
                             <span className="text-slate-900 dark:text-white" dir={getTextDirection(pair.left)}>{pair.left}</span>
-                            <span className="text-emerald-600 dark:text-emerald-400 text-xl">↔</span>
+                            <span className="text-emerald-600 dark:text-emerald-400">↔</span>
                             <span className="text-amber-700 dark:text-amber-300" dir={getTextDirection(pair.right)}>{pair.right}</span>
                           </div>
                         ))}
                       </div>
                     ) : isOrderingType ? (
-                      <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-5xl mx-auto">
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-5xl mx-auto">
                         {currentQ.orderItems!.map((step, sIdx) => (
-                          <span key={sIdx} className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-400 dark:border-emerald-500/40 rounded-xl px-5 py-2.5 text-lg sm:text-2xl font-black text-emerald-950 dark:text-white flex items-center gap-2">
+                          <span key={sIdx} className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-400 dark:border-emerald-500/40 rounded-lg px-3 py-1 text-sm sm:text-base font-black text-emerald-950 dark:text-white flex items-center gap-1.5">
                             <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">{sIdx + 1}.</span>
                             <span dir={getTextDirection(step)}>{step}</span>
                           </span>
                         ))}
                       </div>
                     ) : (
-                      <div className="space-y-1.5">
-                        <h3 className="text-3xl sm:text-4xl lg:text-5xl font-black text-emerald-700 dark:text-emerald-200" dir={getTextDirection(currentQ.options[currentQ.correctIndex])}>
+                      <div className="space-y-0.5">
+                        <h3 className="text-xl sm:text-2xl lg:text-3xl font-black text-emerald-700 dark:text-emerald-200 leading-tight" dir={getTextDirection(currentQ.options[currentQ.correctIndex])}>
                           {currentQ.options[currentQ.correctIndex]}
                         </h3>
                         {currentQ.optionsAr?.[currentQ.correctIndex] &&
                           currentQ.optionsAr[currentQ.correctIndex] !== currentQ.options[currentQ.correctIndex] && (
-                            <p className="text-lg sm:text-xl font-bold text-emerald-800 dark:text-emerald-300" dir="rtl">
+                            <p className="text-sm sm:text-base font-bold text-emerald-800 dark:text-emerald-300" dir="rtl">
                               {currentQ.optionsAr[currentQ.correctIndex]}
                             </p>
                           )}
@@ -3431,51 +3520,51 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     )}
                   </div>
                   {(currentQ.explanationAr || currentQ.explanation) && (
-                    <p className="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-slate-900 px-5 py-3 rounded-2xl max-w-5xl mx-auto border border-emerald-400/40 leading-relaxed" dir="rtl">
+                    <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 rounded-xl max-w-5xl mx-auto border border-emerald-400/40 leading-snug" dir="rtl">
                       💡 الشرح: {currentQ.explanationAr || currentQ.explanation}
                     </p>
                   )}
                 </div>
 
-                <div className="flex-1 bg-white dark:bg-slate-950/85 border border-slate-200 dark:border-slate-800 p-4 sm:p-6 rounded-3xl flex flex-col justify-center space-y-4 shadow-sm">
-                  <div className="flex items-center justify-between gap-2 flex-wrap px-1">
-                    <span className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-200">إحصائية إجابات الطلاب</span>
+                <div className="flex-1 min-h-0 overflow-y-auto bg-white dark:bg-slate-950/85 border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3.5 rounded-2xl flex flex-col justify-center space-y-2 shadow-sm">
+                  <div className="flex items-center justify-between gap-2 flex-wrap px-0.5 shrink-0">
+                    <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200">إحصائية إجابات الطلاب</span>
                     <button
                       type="button"
                       onClick={() => setShowReviewAnswers((v) => !v)}
-                      className={`px-4 py-2 rounded-xl border text-sm sm:text-base font-black flex items-center gap-2 cursor-pointer transition-colors ${
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
                         showReviewAnswers
                           ? 'bg-amber-500 border-amber-400 text-slate-950'
                           : 'bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800'
                       }`}
                     >
-                      {showReviewAnswers ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
+                      {showReviewAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                       <span>{showReviewAnswers ? 'إخفاء اختيارات الطلاب' : 'إظهار اختيارات الطلاب للمراجعة'}</span>
                     </button>
                   </div>
                   {isNonMcq ? (
-                    <div className="grid grid-cols-2 gap-8 items-end h-44 pt-2 max-w-2xl mx-auto w-full">
+                    <div className="grid grid-cols-2 gap-6 items-end h-32 pt-1 max-w-xl mx-auto w-full">
                       {[
                         { label: 'إجابة صحيحة ✓', count: answerBreakdown[0] || 0, bg: 'bg-emerald-500', isCorrect: true },
                         { label: 'تحتاج مراجعة ✕', count: answerBreakdown[1] || 0, bg: 'bg-rose-500', isCorrect: false }
                       ].map((bar, bIdx) => {
                         const pct = responsesCount > 0 ? Math.round((bar.count / responsesCount) * 100) : 8;
                         return (
-                          <div key={bIdx} className="flex flex-col items-center gap-2 h-full justify-end">
-                            <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">{bar.count}</div>
+                          <div key={bIdx} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                            <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums">{bar.count}</div>
                             <div
                               style={{ height: `${Math.max(18, pct)}%` }}
-                              className={`w-full rounded-t-2xl ${bar.bg} relative flex items-center justify-center transition-all duration-500`}
+                              className={`w-full rounded-t-xl ${bar.bg} relative flex items-center justify-center transition-all duration-500`}
                             >
-                              {bar.isCorrect && <CheckCircle2 className="w-9 h-9 text-white drop-shadow" />}
+                              {bar.isCorrect && <CheckCircle2 className="w-7 h-7 text-white drop-shadow" />}
                             </div>
-                            <div className="text-base sm:text-lg font-black text-slate-700 dark:text-slate-200">{bar.label}</div>
+                            <div className="text-xs sm:text-sm font-black text-slate-700 dark:text-slate-200">{bar.label}</div>
                           </div>
                         );
                       })}
                     </div>
                   ) : (
-                    <div className={`grid ${currentQ.options.length === 2 ? 'grid-cols-1 sm:grid-cols-2 max-w-5xl mx-auto w-full' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'} gap-4 sm:gap-5 text-right`}>
+                    <div className={`grid ${currentQ.options.length === 2 ? 'grid-cols-1 sm:grid-cols-2 max-w-4xl mx-auto w-full' : 'grid-cols-2 lg:grid-cols-4'} gap-2 sm:gap-3 text-right`}>
                       {currentQ.options.map((optText, idx) => {
                         const color = kahootColors[idx % 4];
                         const isCorrect = idx === currentQ.correctIndex;
@@ -3487,45 +3576,45 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                         return (
                           <div
                             key={idx}
-                            className={`rounded-2xl p-5 border-2 flex flex-col justify-between gap-3 transition-all ${
+                            className={`rounded-xl p-2.5 sm:p-3 border-2 flex flex-col justify-between gap-2 transition-all ${
                               isCorrect
-                                ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-500 dark:border-emerald-400 shadow-lg shadow-emerald-500/15'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-500 dark:border-emerald-400 shadow-md shadow-emerald-500/15'
                                 : 'bg-slate-50 dark:bg-slate-900/90 border-slate-200 dark:border-slate-800'
                             }`}
                           >
-                            <div className="space-y-2.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-sm sm:text-base font-black ${color.bg} ${color.text}`}>
-                                  <span className="text-lg">{color.shape}</span>
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-black ${color.bg} ${color.text}`}>
+                                  <span>{color.shape}</span>
                                   <span>{isCorrect ? '✓ الصحيح' : color.name}</span>
                                 </span>
-                                <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
+                                <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums">
                                   {count} ({pct}%)
                                 </span>
                               </div>
-                              <div className={`text-xl sm:text-2xl font-black text-slate-900 dark:text-white leading-snug break-words ${optDir === 'ltr' ? 'text-left' : 'text-right'}`} dir={optDir}>
+                              <div className={`text-sm sm:text-base lg:text-lg font-black text-slate-900 dark:text-white leading-snug break-words ${optDir === 'ltr' ? 'text-left' : 'text-right'}`} dir={optDir}>
                                 {optText}
                               </div>
                               {optAr && optAr !== optText && (
-                                <div className="text-base font-bold text-amber-700 dark:text-amber-300 leading-snug" dir="rtl">
+                                <div className="text-xs font-bold text-amber-700 dark:text-amber-300 leading-snug" dir="rtl">
                                   {optAr}
                                 </div>
                               )}
                             </div>
 
-                            <div className="space-y-1.5">
-                              <div className="w-full h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div className="space-y-1">
+                              <div className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                                 <div
                                   style={{ width: `${Math.max(count > 0 ? 12 : 0, pct)}%` }}
                                   className={`h-full rounded-full transition-all duration-500 ${isCorrect ? 'bg-emerald-500 dark:bg-emerald-400' : color.bg.split(' ')[0]}`}
                                 />
                               </div>
                               {showReviewAnswers && pickers.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                <div className="flex flex-wrap gap-1 pt-0.5 max-h-14 overflow-y-auto">
                                   {pickers.slice(0, 6).map((pl) => (
                                     <span
                                       key={pl.id}
-                                      className={`text-xs font-bold px-2 py-0.5 rounded-lg ${
+                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
                                         isCorrect ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-200' : 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-300'
                                       }`}
                                     >
@@ -3533,7 +3622,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                                     </span>
                                   ))}
                                   {pickers.length > 6 && (
-                                    <span className="text-xs font-bold text-slate-600 dark:text-slate-400">+{pickers.length - 6}</span>
+                                    <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">+{pickers.length - 6}</span>
                                   )}
                                 </div>
                               )}
@@ -3545,20 +3634,20 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-center gap-3 flex-wrap shrink-0">
+                <div className="flex items-center justify-center gap-2.5 flex-wrap shrink-0 pt-0.5">
                   <button
                     type="button"
                     onClick={() => sendHostCommand('nagahhoot:reopen_current')}
-                    className="px-5 py-3 bg-amber-50 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-slate-700 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 font-black text-sm sm:text-base rounded-2xl flex items-center gap-2 cursor-pointer"
+                    className="px-4 py-2 bg-amber-50 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-slate-700 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 font-black text-xs sm:text-sm rounded-xl flex items-center gap-1.5 cursor-pointer"
                   >
-                    <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5" />
+                    <RotateCcw className="w-4 h-4" />
                     <span>إعادة فتح السؤال</span>
                   </button>
                   {currentQuestionIndex > 0 && (
                     <button
                       type="button"
                       onClick={() => sendHostCommand('nagahhoot:prev')}
-                      className="px-5 py-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-black text-sm sm:text-base rounded-2xl cursor-pointer"
+                      className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-black text-xs sm:text-sm rounded-xl cursor-pointer"
                     >
                       السؤال السابق
                     </button>
@@ -3566,7 +3655,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => sendHostCommand('nagahhoot:next')}
-                    className="px-9 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm sm:text-base rounded-2xl cursor-pointer shadow-xl"
+                    className="px-7 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm sm:text-base rounded-xl cursor-pointer shadow-lg"
                   >
                     {currentQuestionIndex >= activeGame.questions.length - 1
                       ? 'منصة التتويج النهائية 🏆'
@@ -3577,41 +3666,41 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
               );
             })()}
 
-            {/* LEADERBOARD INTERMISSION STAGE */}
+            {/* LEADERBOARD INTERMISSION STAGE — Pinned Header & Footer, Zero Top/Bottom Clipping */}
             {hostStage === 'leaderboard' && (
-              <div className="flex-1 flex flex-col justify-center space-y-5 py-2">
-                <div className="text-center">
-                  <h3 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white flex items-center justify-center gap-3">
-                    <Trophy className="w-9 h-9 text-amber-500 dark:text-amber-400" />
+              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden py-0.5">
+                <div className="text-center shrink-0">
+                  <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center justify-center gap-2">
+                    <Trophy className="w-6 h-6 text-amber-500 dark:text-amber-400" />
                     <span>ترتيب المتصدرين</span>
                   </h3>
                 </div>
 
-                <div className="space-y-3 max-w-4xl w-full mx-auto">
-                  {sortedPlayers.slice(0, 8).map((player, rank) => (
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 max-w-4xl w-full mx-auto px-1">
+                  {sortedPlayers.slice(0, 10).map((player, rank) => (
                     <div
                       key={player.id}
-                      className={`p-3.5 sm:p-5 rounded-2xl border-2 flex items-center justify-between shadow-sm ${
+                      className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl border-2 flex items-center justify-between shadow-xs ${
                         rank === 0
-                          ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 dark:border-amber-400/70 shadow-md'
+                          ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 dark:border-amber-400/70 shadow-sm'
                           : 'bg-white dark:bg-slate-950/80 border-slate-200 dark:border-slate-800'
                       }`}
                     >
-                      <div className="flex items-center gap-3.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl font-black text-base sm:text-lg flex items-center justify-center tabular-nums ${
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg font-black text-xs sm:text-sm flex items-center justify-center tabular-nums shrink-0 ${
                             rank === 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
                           }`}
                         >
                           #{rank + 1}
                         </span>
-                        {renderPlayerAvatar(player, 'w-12 h-12 sm:w-14 sm:h-14 text-2xl sm:text-3xl')}
-                        <div>
-                          <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-                            <span>{player.nickname}</span>
+                        {renderPlayerAvatar(player, 'w-8 h-8 sm:w-9 sm:h-9 text-lg sm:text-xl')}
+                        <div className="min-w-0">
+                          <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
+                            <span className="truncate">{player.nickname}</span>
                             {typeof player.rankDelta === 'number' && player.rankDelta !== 0 && (
                               <span
-                                className={`text-xs font-black px-2 py-0.5 rounded-lg tabular-nums ${
+                                className={`text-[10px] font-black px-1.5 py-0.5 rounded-md tabular-nums shrink-0 ${
                                   player.rankDelta > 0
                                     ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                                     : 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
@@ -3621,38 +3710,38 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-3 text-xs sm:text-sm font-bold tabular-nums">
+                          <div className="flex items-center gap-2.5 text-[11px] font-bold tabular-nums">
                             {typeof player.accuracyPct === 'number' && player.answeredCount > 0 && (
                               <span className="text-emerald-700 dark:text-emerald-300">دقة {player.accuracyPct}%</span>
                             )}
                             {player.streak > 1 && (
-                              <span className="text-amber-600 dark:text-amber-300 flex items-center gap-1">
-                                <Flame className="w-4 h-4" />
+                              <span className="text-amber-600 dark:text-amber-300 flex items-center gap-0.5">
+                                <Flame className="w-3.5 h-3.5" />
                                 <span>x{player.streak}</span>
                               </span>
                             )}
                           </div>
                         </div>
                       </div>
-                      <div className="text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-300 font-mono tabular-nums">
+                      <div className="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-300 font-mono tabular-nums shrink-0">
                         {player.score}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <div className="flex items-center justify-center gap-3 flex-wrap">
+                <div className="flex items-center justify-center gap-2.5 flex-wrap shrink-0 pt-0.5">
                   <button
                     type="button"
                     onClick={() => sendHostCommand('nagahhoot:prev')}
-                    className="px-6 py-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-black text-sm sm:text-base rounded-2xl cursor-pointer"
+                    className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-black text-xs sm:text-sm rounded-xl cursor-pointer"
                   >
                     العودة للسؤال
                   </button>
                   <button
                     type="button"
                     onClick={() => sendHostCommand('nagahhoot:next')}
-                    className="px-10 py-3.5 bg-emerald-600 dark:bg-emerald-500 hover:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-black text-base sm:text-lg rounded-2xl cursor-pointer shadow-lg"
+                    className="px-7 py-2 bg-emerald-600 dark:bg-emerald-500 hover:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-black text-sm sm:text-base rounded-xl cursor-pointer shadow-lg"
                   >
                     {currentQuestionIndex < activeGame.questions.length - 1
                       ? 'السؤال التالي'
@@ -3895,6 +3984,16 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                 <span>الطلاب ({joinedPlayers.length})</span>
               </div>
               <div className="flex items-center gap-1">
+                {hostStage === 'lobby' && joinedPlayers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearRoomPlayers}
+                    title="تصفير قائمة الطلاب الحالية في الغرفة"
+                    className="px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/20 hover:bg-rose-100 dark:hover:bg-rose-500/30 text-rose-700 dark:text-rose-200 border border-rose-200 dark:border-rose-500/40 text-[10px] font-black cursor-pointer"
+                  >
+                    تصفير
+                  </button>
+                )}
                 {mergedConnectedLabStudents.length > 0 && (
                   <button
                     type="button"
@@ -3910,7 +4009,7 @@ export const KahootStudio: React.FC<KahootStudioProps> = ({
                     type="button"
                     onClick={async () => {
                       if (!roomActiveOnServer) {
-                        const ok = await openRoomOnServer(activeGame);
+                        const ok = await openRoomOnServer(activeGame, true);
                         if (!ok) return;
                       }
                       await sendHostCommand('nagahhoot:add_demo_bots');

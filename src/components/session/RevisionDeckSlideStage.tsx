@@ -211,14 +211,46 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     }
   }, [slide, safeIndex, slides.length, isPresenting]);
 
+  const inFlightSlideHttpRef = useRef<AbortController | null>(null);
+  const lastSlideHttpAtRef = useRef<number>(0);
+  const hasSentSlideStartRef = useRef<boolean>(false);
+
+  const renderBroadcastSlideFrame = useCallback(
+    (targetSlide: RevisionSlide, idx: number, total: number) =>
+      renderRevisionSlideToDataUrl(
+        targetSlide,
+        SLIDE_W,
+        SLIDE_H,
+        canvasRef.current,
+        idx,
+        total,
+        laserCanvasRef.current,
+        { broadcastScale: 0.75, quality: 0.74 }
+      ),
+    []
+  );
+
   const broadcastSlideFrame = useCallback(
-    (frameDataUrl: string, targetSlide: RevisionSlide, idx: number, total: number, allowTools?: boolean) => {
+    (
+      frameDataUrl: string,
+      targetSlide: RevisionSlide,
+      idx: number,
+      total: number,
+      allowTools?: boolean,
+      meta?: { isLiveStroke?: boolean; forceStart?: boolean }
+    ) => {
       const nextAllow = typeof allowTools === 'boolean' ? allowTools : allowStudentAnnotations;
       if (onBroadcastSlide) {
-        onBroadcastSlide(frameDataUrl, targetSlide, idx, total, { allowStudentAnnotations: nextAllow });
+        onBroadcastSlide(frameDataUrl, targetSlide, idx, total, {
+          allowStudentAnnotations: nextAllow,
+          ...(meta || {})
+        } as any);
         return;
       }
       setInternalBroadcasting(true);
+      isBroadcastingRef.current = true;
+      const isInitialOrSlideChange = !hasSentSlideStartRef.current || Boolean(meta?.forceStart);
+      hasSentSlideStartRef.current = true;
       const payload = {
         sourceType: 'powerpoint',
         title: `${targetSlide.titleEn} — ${targetSlide.titleAr}`,
@@ -235,15 +267,42 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
         allowStudentAnnotations: nextAllow
       };
       const ws = ensureInternalWs();
-      ws?.send('trainer:screen_start', payload);
+      const wsConnected = Boolean(ws?.isConnected?.());
+      if (isInitialOrSlideChange) {
+        ws?.send('trainer:screen_start', payload);
+      }
       ws?.send('trainer:screen_frame', { frame: frameDataUrl });
-      fetch('/api/agent/trainer-screen-frame', {
-        method: 'POST',
-        headers: getStaffAuthHeaders(true),
-        body: JSON.stringify({ action: 'start', frame: frameDataUrl, ...payload })
-      }).catch(() => {});
-      setBroadcastFeedback('يتم البث المباشر للطلاب الآن — نفس الشريحة والرسومات بدقة 100%');
-      window.setTimeout(() => setBroadcastFeedback(''), 3000);
+
+      // Never flood HTTP on every 120ms/190ms pen/laser stroke when LAN WebSocket is already delivering in <10ms
+      const now = Date.now();
+      const shouldSendHttp =
+        isInitialOrSlideChange ||
+        (!meta?.isLiveStroke && (!wsConnected || now - lastSlideHttpAtRef.current >= 450)) ||
+        (!wsConnected && now - lastSlideHttpAtRef.current >= 600);
+
+      if (shouldSendHttp) {
+        lastSlideHttpAtRef.current = now;
+        try {
+          inFlightSlideHttpRef.current?.abort();
+        } catch {}
+        const ctrl = new AbortController();
+        inFlightSlideHttpRef.current = ctrl;
+        fetch('/api/agent/trainer-screen-frame', {
+          method: 'POST',
+          headers: getStaffAuthHeaders(true),
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            action: isInitialOrSlideChange ? 'start' : 'frame',
+            frame: frameDataUrl,
+            ...payload
+          })
+        }).catch(() => {});
+      }
+
+      if (isInitialOrSlideChange) {
+        setBroadcastFeedback('يتم البث المباشر للطلاب الآن — نفس الشريحة والرسومات بدقة 100%');
+        window.setTimeout(() => setBroadcastFeedback(''), 3000);
+      }
     },
     [onBroadcastSlide, broadcastMeta, ensureInternalWs, allowStudentAnnotations]
   );
@@ -252,25 +311,49 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     setAllowStudentAnnotations((prev) => {
       const next = !prev;
       const ws = ensureInternalWs();
-      ws?.send('trainer:screen_student_tools', { allowStudentAnnotations: next });
+      ws?.send('trainer:screen_student_tools', { allowStudentAnnotations: next, studyMode: next });
+      ws?.send('trainer:browse_control', {
+        mode: next ? 'student' : 'trainer',
+        currentPage: activeIndex + 1,
+        totalPages: Math.max(1, slides.length),
+        zoom: 100
+      });
       fetch('/api/agent/trainer-screen-frame', {
         method: 'POST',
         headers: getStaffAuthHeaders(true),
-        body: JSON.stringify({ action: 'student_tools', allowStudentAnnotations: next })
+        body: JSON.stringify({ action: 'student_tools', allowStudentAnnotations: next, studyMode: next })
+      }).catch(() => {});
+      fetch('/api/agent/trainer-browse-control', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          mode: next ? 'student' : 'trainer',
+          currentPage: activeIndex + 1,
+          totalPages: Math.max(1, slides.length),
+          zoom: 100
+        })
       }).catch(() => {});
       setBroadcastFeedback(
         next
-          ? 'تم فتح أدوات الرسم والقلم للطلاب الآن'
-          : 'تم قفل أدوات الرسم عند جميع الطلاب (عرض فقط)'
+          ? 'تم فتح وضع المذاكرة للطلاب (القلم + الستيكر + التصفح الحر)'
+          : 'تم قفل وضع المذاكرة عند جميع الطلاب (عرض مباشر فقط)'
       );
       window.setTimeout(() => setBroadcastFeedback(''), 2800);
       return next;
     });
-  }, [ensureInternalWs]);
+  }, [ensureInternalWs, activeIndex, slides.length]);
 
   const stopSlideBroadcast = useCallback(() => {
+    try {
+      inFlightSlideHttpRef.current?.abort();
+    } catch {}
+    inFlightSlideHttpRef.current = null;
+    hasSentSlideStartRef.current = false;
+    isBroadcastingRef.current = false;
+    internalWsRef.current?.send('trainer:screen_laser', { pos: null });
     if (onStopBroadcast) {
       onStopBroadcast();
+      setBroadcastFeedback('');
       return;
     }
     setInternalBroadcasting(false);
@@ -278,10 +361,20 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     fetch('/api/agent/trainer-screen-frame', {
       method: 'POST',
       headers: getStaffAuthHeaders(true),
-      body: JSON.stringify({ action: 'stop' })
+      body: JSON.stringify({ action: 'stop' }),
+      keepalive: true
     }).catch(() => {});
     setBroadcastFeedback('');
   }, [onStopBroadcast]);
+
+  // Stop any live slide broadcast automatically if trainer navigates away / unmounts stage
+  useEffect(() => {
+    return () => {
+      if (isBroadcastingRef.current) {
+        stopSlideBroadcast();
+      }
+    };
+  }, [stopSlideBroadcast]);
 
   const handleBroadcastWhiteboardFrame = useCallback(
     (frameDataUrl: string) => {
@@ -365,25 +458,21 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPresenting, goNextSlideOrLesson, goPrevSlideOrLesson]);
 
-  const latestFrameSyncRef = useRef<() => void>(() => {});
-  latestFrameSyncRef.current = () => {
+  const latestFrameSyncRef = useRef<(meta?: { isLiveStroke?: boolean; forceStart?: boolean }) => void>(() => {});
+  latestFrameSyncRef.current = (meta?: { isLiveStroke?: boolean; forceStart?: boolean }) => {
     if (!slide) return;
-    const frame = renderRevisionSlideToDataUrl(
-      slide,
-      SLIDE_W,
-      SLIDE_H,
-      canvasRef.current,
-      safeIndex,
-      slides.length,
-      laserCanvasRef.current
-    );
-    if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length);
+    const frame = renderBroadcastSlideFrame(slide, safeIndex, slides.length);
+    if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length, undefined, meta);
   };
 
   useEffect(() => {
     const onRestorePresentation = () => {
       if (isBroadcastingRef.current) {
-        window.setTimeout(() => latestFrameSyncRef.current(), 60);
+        window.setTimeout(() => {
+          if (isBroadcastingRef.current) {
+            latestFrameSyncRef.current({ forceStart: true });
+          }
+        }, 60);
       }
     };
     window.addEventListener('nagah:restore_presentation_after_wheel', onRestorePresentation);
@@ -409,12 +498,12 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
             wasLaserActiveOnBroadcastRef.current = true;
             if (now - lastLaserFramePushAtRef.current >= 120) {
               lastLaserFramePushAtRef.current = now;
-              latestFrameSyncRef.current();
+              latestFrameSyncRef.current({ isLiveStroke: true });
             }
           } else if (wasLaserActiveOnBroadcastRef.current) {
             wasLaserActiveOnBroadcastRef.current = false;
             lastLaserFramePushAtRef.current = now;
-            latestFrameSyncRef.current();
+            latestFrameSyncRef.current({ isLiveStroke: false });
           }
         }
       }
@@ -434,17 +523,10 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
   useEffect(() => {
     if (!isBroadcasting || !slide) return;
     const t = window.setTimeout(() => {
-      const frame = renderRevisionSlideToDataUrl(
-        slide,
-        SLIDE_W,
-        SLIDE_H,
-        canvasRef.current,
-        safeIndex,
-        slides.length,
-        laserCanvasRef.current
-      );
-      if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length);
-    }, 80);
+      if (!isBroadcastingRef.current) return;
+      const frame = renderBroadcastSlideFrame(slide, safeIndex, slides.length);
+      if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length, undefined, { forceStart: true });
+    }, 35);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slide?.id, isBroadcasting]);
@@ -457,17 +539,9 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     );
   }
 
-  const pushCurrentSlideFrame = () => {
-    const frame = renderRevisionSlideToDataUrl(
-      slide,
-      SLIDE_W,
-      SLIDE_H,
-      canvasRef.current,
-      safeIndex,
-      slides.length,
-      laserCanvasRef.current
-    );
-    if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length);
+  const pushCurrentSlideFrame = (meta?: { isLiveStroke?: boolean; forceStart?: boolean }) => {
+    const frame = renderBroadcastSlideFrame(slide, safeIndex, slides.length);
+    if (frame) broadcastSlideFrame(frame, slide, safeIndex, slides.length, undefined, meta);
   };
 
   const handleStartLivePresentation = (autoBroadcast = true) => {
@@ -478,17 +552,29 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
       }
     } catch {}
     if (autoBroadcast) {
-      window.setTimeout(() => pushCurrentSlideFrame(), 120);
+      window.setTimeout(() => pushCurrentSlideFrame({ forceStart: true }), 60);
     }
+  };
+
+  const handleMinimizePresentation = () => {
+    setIsPresenting(false);
+    setLaserPos(null);
+    setDrawTool('none');
+    laserCtrlRef.current?.clearAll();
+    try {
+      if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
   };
 
   const handleExitPresentation = () => {
     setIsPresenting(false);
     setLaserPos(null);
     setDrawTool('none');
-    if (isBroadcasting) {
-      internalWsRef.current?.send('trainer:screen_laser', { pos: null });
-    }
+    laserCtrlRef.current?.clearAll();
+    // Always end student broadcast when exiting fullscreen presentation (never leave stale slide on student screens!)
+    stopSlideBroadcast();
     try {
       if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
@@ -573,9 +659,9 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
       lastPointRef.current = pt;
       if (isBroadcasting) {
         const now = Date.now();
-        if (now - lastBroadcastAtRef.current >= 190) {
+        if (now - lastBroadcastAtRef.current >= 140) {
           lastBroadcastAtRef.current = now;
-          pushCurrentSlideFrame();
+          pushCurrentSlideFrame({ isLiveStroke: true });
         }
       }
       return;
@@ -602,9 +688,9 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
 
     if (isBroadcasting) {
       const now = Date.now();
-      if (now - lastBroadcastAtRef.current >= 190) {
+      if (now - lastBroadcastAtRef.current >= 140) {
         lastBroadcastAtRef.current = now;
-        pushCurrentSlideFrame();
+        pushCurrentSlideFrame({ isLiveStroke: true });
       }
     }
   };
@@ -633,7 +719,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
     hlSnapshotRef.current = null;
     lastPointRef.current = null;
     if (isBroadcasting) {
-      pushCurrentSlideFrame();
+      pushCurrentSlideFrame({ isLiveStroke: false });
     }
   };
 
@@ -841,7 +927,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
         <Trash2 className={isFullscreenBar ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
       </button>
 
-      {/* Trainer-controlled Student Drawing Tools Lock (Default OFF / Locked!) */}
+      {/* Trainer-controlled Student Study Mode (Drawing + Stickers + Free Browse) */}
       <button
         type="button"
         onClick={toggleStudentAnnotations}
@@ -850,10 +936,10 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
             ? 'bg-emerald-600 text-white border-emerald-600'
             : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
         }`}
-        title="تحكم المدرب في فتح أو قفل القلم والليزر عند الطلاب (مغلق افتراضياً)"
+        title="تحكم المدرب في فتح أو قفل وضع المذاكرة للطلاب (القلم والستيكر والتصفح الحر)"
       >
         {allowStudentAnnotations ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-        <span>{allowStudentAnnotations ? 'أدوات الطلاب: مفعلة' : 'أدوات الطلاب: مغلقة'}</span>
+        <span>{allowStudentAnnotations ? 'وضع المذاكرة: مفعّل' : 'وضع المذاكرة: مغلق'}</span>
       </button>
     </div>
   );
@@ -975,19 +1061,21 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
           </button>
           <button
             type="button"
-            onClick={handleExitPresentation}
-            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-black flex items-center gap-1 cursor-pointer"
+            onClick={handleMinimizePresentation}
+            className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-black flex items-center gap-1 cursor-pointer"
+            title="تصغير العرض مع استمرار بث الشريحة للطلاب"
           >
             <Minimize2 className="w-4 h-4" />
-            <span>إنهاء</span>
+            <span>تصغير</span>
           </button>
           <button
             type="button"
             onClick={handleExitPresentation}
-            className="p-1.5 rounded-xl bg-white hover:bg-rose-100 text-slate-700 hover:text-rose-700 border border-slate-200 cursor-pointer"
-            title="إغلاق"
+            className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border border-rose-600 text-xs font-black flex items-center gap-1 cursor-pointer"
+            title="إغلاق العرض وإنهاء البث عند الطلاب"
           >
             <X className="w-4 h-4" />
+            <span>إنهاء</span>
           </button>
         </div>
       </div>

@@ -924,8 +924,25 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
     }
     const frame = String(req.body?.frame || '');
     const isAutoPreview = Boolean(req.body?.isAutoPreview);
-    const studentCode = String(req.body?.studentCode || dev.currentStudentCode || deviceId || dev.machineName).trim().toUpperCase();
-    const studentName = String(req.body?.studentName || dev.currentStudentName || dev.machineName || deviceId).trim();
+    const nowTs = Date.now();
+    const roleNorm = String(dev.appRole || '').trim().toLowerCase();
+    const isTrainerDevice = roleNorm === 'nagah_tr' || roleNorm === 'tr' || roleNorm === 'teacher' || roleNorm === 'trainer';
+    const rawStudentCode = String(req.body?.studentCode || dev.currentStudentCode || '').trim().toUpperCase();
+    const isDeviceIdAsStudent = !rawStudentCode || rawStudentCode === deviceId.toUpperCase() || rawStudentCode === String(dev.machineName || '').trim().toUpperCase();
+    const recentlyCleared = Boolean(dev.lastClearedAt && nowTs - dev.lastClearedAt < 25_000);
+    if (isTrainerDevice || !dev.currentStudentCode || isDeviceIdAsStudent || recentlyCleared || (!dev.remoteControlActive && !req.body?.explicitShare)) {
+      if (dev.remoteControlActive) dev.remoteControlActive = false;
+      stopStudentScreenHttp(deviceId);
+      if (rawStudentCode) stopStudentScreenHttp(rawStudentCode);
+      return res.json({
+        success: false,
+        skipped: true,
+        stopScreenShare: true,
+        reason: isTrainerDevice ? 'trainer_device_skipped' : 'no_active_student_or_cleared'
+      });
+    }
+    const studentCode = rawStudentCode;
+    const studentName = String(req.body?.studentName || dev.currentStudentName || studentCode).trim();
     const preview = await setStudentScreenFrameHttpAsync(
       studentCode,
       studentName,
@@ -935,7 +952,7 @@ export function mountPlatformExtensionRoutes(apiRouter: Router) {
       { skipCloud: isAutoPreview, deviceId, isAutoPreview }
     );
     if (!preview) {
-      return res.status(400).json({ success: false, error: 'Ø¥Ø·Ø§Ø± Ø§Ù„Ø´Ø§Ø´Ø© ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ ÙŠØªØ¬Ø§ÙˆØ² Ø§Ù„Ø­Ø¬Ù… Ø§Ù„Ù…Ø³Ù…ÙˆØ­.' });
+      return res.status(400).json({ success: false, error: 'إطار الشاشة غير صالح أو يتجاوز الحجم المسموح.' });
     }
     return res.json({ success: true, relayed: true, studentCode: preview.studentCode, deviceId, isAutoPreview, updatedAt: preview.updatedAt });
   });

@@ -20,7 +20,7 @@ import {
   notifyPortalControlUpdated
 } from '../hooks/usePortalControl';
 import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
-import { LogoUpdateProgressRing } from './LogoUpdateProgressRing';
+import { LogoUpdateProgressRing, UpdateProgressInfo } from './LogoUpdateProgressRing';
 import {
   Search,
   Bell,
@@ -41,6 +41,7 @@ import {
   Check,
   Menu,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   Code,
   Bot,
@@ -101,6 +102,8 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     releaseNotes?: string;
     downloadUrl?: string;
   } | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressInfo | null>(null);
+  const [dismissedUpdateToastPhase, setDismissedUpdateToastPhase] = useState<string | null>(null);
   const [buildMeta, setBuildMeta] = useState<{
     version: string;
     builtAt?: string | null;
@@ -123,20 +126,44 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
       return 0;
     };
 
+    const applyProgressPayload = (payload: any) => {
+      if (cancelled || !payload || !payload.updatePhase) return;
+      setUpdateProgress(payload as UpdateProgressInfo);
+      if (payload.updatePhase === 'available' || payload.updatePhase === 'ready_to_install') {
+        setDismissedUpdateToastPhase((prev) => (prev === payload.updatePhase ? prev : null));
+      }
+      if (payload.stagedVersion) {
+        setAvailableUpdate((prev) => ({
+          version: String(payload.stagedVersion).replace(/^v/i, ''),
+          releasedAt: payload.releasedAt || prev?.releasedAt || null,
+          builtAt: payload.builtAt || prev?.builtAt || null,
+          changelog: Array.isArray(payload.changelog) ? payload.changelog : prev?.changelog,
+          downloadUrl: payload.downloadUrl || prev?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
+        }));
+      }
+    };
+
+    const onCustomUpdateEvent = (evt: Event) => {
+      applyProgressPayload((evt as CustomEvent).detail);
+    };
+    window.addEventListener('nagah-update-progress', onCustomUpdateEvent);
+
     const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
     let unsubProgress: (() => void) | undefined;
     if (desktopBridge && typeof desktopBridge.onUpdateProgress === 'function') {
       unsubProgress = desktopBridge.onUpdateProgress((payload: any) => {
-        if (cancelled || !payload) return;
-        if (payload.updatePhase === 'available' && payload.stagedVersion) {
-          setAvailableUpdate({
-            version: String(payload.stagedVersion).replace(/^v/i, ''),
-            releasedAt: payload.releasedAt || null,
-            changelog: Array.isArray(payload.changelog) ? payload.changelog : undefined,
-            downloadUrl: payload.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
-          });
-        }
+        applyProgressPayload(payload);
       });
+    }
+    if (desktopBridge && typeof desktopBridge.getReleaseStatus === 'function') {
+      desktopBridge
+        .getReleaseStatus()
+        .then((status: any) => {
+          if (status?.updateProgress?.updatePhase) {
+            applyProgressPayload(status.updateProgress);
+          }
+        })
+        .catch(() => {});
     }
 
     const timer = window.setTimeout(async () => {
@@ -189,11 +216,47 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.removeEventListener('nagah-update-progress', onCustomUpdateEvent);
       try {
         unsubProgress?.();
       } catch {}
     };
   }, []);
+
+  const handleStartBackgroundDownload = async () => {
+    setDismissedUpdateToastPhase('available');
+    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+    if (desktopBridge && typeof desktopBridge.downloadUpdateBackground === 'function') {
+      try {
+        const res = await desktopBridge.downloadUpdateBackground();
+        if (res?.mode === 'external_download') {
+          showToast('تم فتح صفحة تنزيل الإصدار الرسمي من GitHub Releases', 'info');
+        } else {
+          showToast('بدأ تنزيل التحديث في الخلفية — يمكنك متابعة عملك كالمعتاد', 'info');
+        }
+        return;
+      } catch {}
+    }
+    if (availableUpdate?.downloadUrl) {
+      window.open(availableUpdate.downloadUrl, '_blank', 'noopener,noreferrer');
+    } else {
+      setIsUpdateModalOpen(true);
+    }
+  };
+
+  const handleRestartToInstallUpdate = async () => {
+    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
+    if (desktopBridge && typeof desktopBridge.installDownloadedUpdate === 'function') {
+      try {
+        const res = await desktopBridge.installDownloadedUpdate();
+        if (!res?.ok) {
+          showToast(res?.error || 'تعذر بدء إعادة التشغيل والتثبيت', 'error');
+        }
+        return;
+      } catch {}
+    }
+    setIsUpdateModalOpen(true);
+  };
 
   const handleManualOutboxSync = async () => {
     if (isFlushingOutbox) return;
@@ -690,7 +753,7 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         </button>
 
         <div className="flex items-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 flex-1 lg:flex-none" onClick={() => onNavigate?.('dashboard')}>
-          <LogoUpdateProgressRing size={36} strokeWidth={2.5} showTopBanner={true}>
+          <LogoUpdateProgressRing size={36} strokeWidth={2.5} sideLabelMode="beside">
             <div className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xs border-2 border-amber-500/80 flex items-center justify-center overflow-hidden shrink-0">
               {!headerLogoFailed ? (
                 <img
@@ -946,21 +1009,28 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           <Cloud className="w-3.5 h-3.5" />
         </button>
 
-        {/* Desktop / App Available Update Button (shown automatically when a newer release is detected) */}
-        {availableUpdate && (
+        {/* Desktop / App Available or Ready Update Button */}
+        {updateProgress?.updatePhase === 'ready_to_install' ? (
           <button
             type="button"
-            onClick={() => setIsUpdateModalOpen(true)}
-            className="h-8 px-2.5 rounded-lg border border-emerald-400/90 bg-gradient-to-l from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer shrink-0"
-            title={`تحديث متاح (v${availableUpdate.version}) — اضغط لعرض التفاصيل والتثبيت`}
+            onClick={handleRestartToInstallUpdate}
+            className="h-8 px-2.5 rounded-lg border border-emerald-400/90 bg-gradient-to-l from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer shrink-0 animate-pulse"
+            title="اكتمل تحميل التحديث — اضغط لإعادة التشغيل والتثبيت الفوري"
+          >
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>إعادة التشغيل للتحديث</span>
+          </button>
+        ) : availableUpdate && updateProgress?.updatePhase !== 'downloading' && updateProgress?.updatePhase !== 'installing' ? (
+          <button
+            type="button"
+            onClick={handleStartBackgroundDownload}
+            className="h-8 px-2.5 rounded-lg border border-amber-400/80 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[11px] font-black flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer shrink-0"
+            title={`تحديث متاح (v${availableUpdate.version}) — اضغط للتحميل في الخلفية`}
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>تحديث متاح</span>
-            <span className="hidden xl:inline font-mono text-[10px] bg-white/20 px-1.5 py-0.5 rounded">
-              v{availableUpdate.version}
-            </span>
+            <span>تحديث v{availableUpdate.version}</span>
           </button>
-        )}
+        ) : null}
 
         {/* Outbox Pending/Failed Manual Sync Badge (shown only when offline items are queued) */}
         {outboxSummary.totalActive > 0 && (
@@ -1837,6 +1907,89 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         <span className="hidden sm:inline underline opacity-90 shrink-0">تحكم</span>
       </button>
     )}
+      {/* Light Non-Blocking Update & Restart Notification Toast */}
+      {typeof document !== 'undefined' &&
+        (() => {
+          const activePhase = updateProgress?.updatePhase || (availableUpdate ? 'available' : 'idle');
+          const ver = String(updateProgress?.stagedVersion || availableUpdate?.version || '').replace(/^v/i, '');
+          const showAvailableToast =
+            Boolean(availableUpdate) &&
+            activePhase === 'available' &&
+            dismissedUpdateToastPhase !== 'available';
+          const showReadyToast =
+            activePhase === 'ready_to_install' &&
+            dismissedUpdateToastPhase !== 'ready_to_install';
+
+          if (!showAvailableToast && !showReadyToast) return null;
+
+          return ReactDOM.createPortal(
+            <div
+              dir="rtl"
+              className="fixed bottom-4 left-4 z-[995] max-w-[330px] pointer-events-auto animate-fadeIn no-print"
+            >
+              {showReadyToast ? (
+                <div className="flex items-center gap-2 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-emerald-400/80 dark:border-emerald-500/60 shadow-xl backdrop-blur-md px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={handleRestartToInstallUpdate}
+                    className="flex items-center gap-2.5 text-right flex-1 min-w-0 cursor-pointer group"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[11.5px] font-black text-slate-900 dark:text-white truncate">
+                        التحديث {ver ? `v${ver}` : ''} جاهز للتثبيت
+                      </span>
+                      <span className="block text-[10px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
+                        اضغط لإعادة التشغيل والتثبيت الفوري
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedUpdateToastPhase('ready_to_install')}
+                    className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                    title="إخفاء الإشعار"
+                    aria-label="إخفاء الإشعار"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-amber-400/80 dark:border-amber-500/50 shadow-xl backdrop-blur-md px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={handleStartBackgroundDownload}
+                    className="flex items-center gap-2.5 text-right flex-1 min-w-0 cursor-pointer group"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                      <Download className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[11.5px] font-black text-slate-900 dark:text-white truncate">
+                        يتوفر تحديث جديد {ver ? `v${ver}` : ''}
+                      </span>
+                      <span className="block text-[10px] font-bold text-amber-700 dark:text-amber-300 truncate">
+                        اضغط للتحميل في الخلفية دون إيقاف العمل
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedUpdateToastPhase('available')}
+                    className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                    title="لاحقاً"
+                    aria-label="لاحقاً"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 };

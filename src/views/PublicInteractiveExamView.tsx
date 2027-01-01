@@ -96,6 +96,7 @@ interface PublicInteractiveExamViewProps {
   directExamId?: string;
   isPreviewMode?: boolean;
   initialStudentCode?: string;
+  initialStudentName?: string;
   onBack?: () => void;
 }
 
@@ -103,6 +104,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   directExamId,
   isPreviewMode: isPreviewProp,
   initialStudentCode,
+  initialStudentName,
   onBack
 }) => {
   // Theme state: defaults to Light Mode (الوضع النهاري المريح)
@@ -168,19 +170,22 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   });
   const [studentNameInput, setStudentNameInput] = useState<string>(() => {
     if (isPreviewMode) return 'معاينة تجريبية';
-    return '';
+    return initialStudentName ? String(initialStudentName) : '';
   });
   const [matchedStudent, setMatchedStudent] = useState<any>(null);
   const [isLookingUp, setIsLookingUp] = useState<boolean>(false);
   const [alreadySubmittedLock, setAlreadySubmittedLock] = useState<{ result?: any; message: string } | null>(null);
+  const [loadingSubmittedReview, setLoadingSubmittedReview] = useState<boolean>(false);
+  const [reviewMistakeFilter, setReviewMistakeFilter] = useState<'all' | 'wrong'>('all');
 
   // Keep studentCodeInput strictly synced when a different student logs in on the same shared Lab PC
   useEffect(() => {
     if (isPreviewMode || !initialStudentCode) return;
     setStudentCodeInput(initialStudentCode);
+    if (initialStudentName) setStudentNameInput(initialStudentName);
     setMatchedStudent(null);
     setAlreadySubmittedLock(null);
-  }, [initialStudentCode, isPreviewMode]);
+  }, [initialStudentCode, initialStudentName, isPreviewMode]);
 
   // Testing state
   const [currentIndex, setCurrentIndex] = useState<number>(0);
@@ -776,6 +781,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           } else {
             setAlreadySubmittedLock(null);
           }
+        } else if (res?.alreadySubmitted && res?.singleAttemptLocked) {
+          setMatchedStudent(null);
+          setAlreadySubmittedLock({
+            result: res.existingResult || null,
+            message: 'تم رصد تسليم سابق لهذا الكود — لا يُسمح بحله أكثر من مرة إلا بموافقة المدرب.'
+          });
         } else {
           setMatchedStudent(null);
           setAlreadySubmittedLock(null);
@@ -1642,6 +1653,41 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   };
   handleSubmitExamRef.current = handleSubmitExam;
 
+  // Open read-only result & mistake review for already-submitted students
+  const handleViewSubmittedReview = useCallback(
+    async (codeOverride?: string) => {
+      const targetCode = String(codeOverride || studentCodeInput || matchedStudent?.code || '').trim();
+      if (!examId || !targetCode) {
+        showExamToast('أدخل كود الطالب أولاً لعرض النتيجة ومراجعة الأخطاء', 'warning');
+        return;
+      }
+      setLoadingSubmittedReview(true);
+      try {
+        const revData = await api.getPublicExamStudentReview(examId, targetCode);
+        if (revData?.success) {
+          const restoredAnswers: Record<string, string> = {};
+          (revData.answerReview || []).forEach((rv: any) => {
+            if (rv?.questionId && rv?.studentAnswer && rv.studentAnswer !== 'لم تتم الإجابة') {
+              restoredAnswers[String(rv.questionId)] = String(rv.studentAnswer);
+            }
+          });
+          if (Object.keys(restoredAnswers).length > 0) {
+            setStudentAnswers(restoredAnswers);
+          }
+          setSubmissionResult(revData);
+          setPhase('result');
+          return;
+        }
+        showExamToast('تعذر العثور على تفاصيل مراجعة الأخطاء لهذا الكود', 'error');
+      } catch (err: any) {
+        showExamToast(err?.message || 'تعذر تحميل تفاصيل النتيجة حالياً', 'error');
+      } finally {
+        setLoadingSubmittedReview(false);
+      }
+    },
+    [examId, studentCodeInput, matchedStudent?.code]
+  );
+
   // Re-take exam (available in Preview Mode only)
   const handleRetakeExam = () => {
     setStudentAnswers({});
@@ -2035,26 +2081,42 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           {/* Student Identification / Preview Guidance */}
           <div className="space-y-4 pt-1">
             {!isPreviewMode ? (
-              <div>
-                <label className="block text-xs font-bold mb-1.5 flex items-center justify-between">
-                  <span>كود الطالب أو رقم الهاتف:</span>
-                  {isLookingUp && <span className="text-blue-500 text-[10px] animate-pulse">جاري التحقق...</span>}
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    placeholder="أدخل كود الطالب أو رقم الهاتف..."
-                    value={studentCodeInput}
-                    onChange={e => setStudentCodeInput(e.target.value)}
-                    className={`w-full p-3.5 ${inputClasses} border rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500`}
-                  />
-                  {matchedStudent && (
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-500 flex items-center gap-1 text-xs font-bold">
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{matchedStudent.fullName}</span>
-                    </span>
-                  )}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold mb-1.5 flex items-center justify-between">
+                    <span>كود الطالب أو رقم الهاتف (اختياري للزوار):</span>
+                    {isLookingUp && <span className="text-blue-500 text-[10px] animate-pulse">جاري التحقق...</span>}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="أدخل كود الطالب أو الهاتف (أو اتركه فارغاً واكتب اسمك أدناه)..."
+                      value={studentCodeInput}
+                      onChange={e => setStudentCodeInput(e.target.value)}
+                      className={`w-full p-3.5 ${inputClasses} border rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                    />
+                    {matchedStudent && (
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-500 flex items-center gap-1 text-xs font-bold">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{matchedStudent.fullName}</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
+                {!matchedStudent && (
+                  <div>
+                    <label className="block text-xs font-bold mb-1.5">
+                      الاسم بالكامل (مطلوب للزوار بدون كود):
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="اكتب اسمك كما سيظهر في النتيجة والشهادة..."
+                      value={studentNameInput}
+                      onChange={e => setStudentNameInput(e.target.value)}
+                      className={`w-full p-3.5 ${inputClasses} border rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               <div className={`p-3.5 rounded-2xl text-xs space-y-1 border ${
@@ -2073,7 +2135,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             )}
 
             {alreadySubmittedLock && !isPreviewMode && (
-              <div className={`p-3.5 rounded-2xl text-xs space-y-1.5 border ${
+              <div className={`p-3.5 rounded-2xl text-xs space-y-2 border ${
                 isDarkMode
                   ? 'bg-amber-950/50 border-amber-700/70 text-amber-200'
                   : 'bg-amber-50 border-amber-300 text-amber-950'
@@ -2088,6 +2150,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     درجتك المسجلة: {alreadySubmittedLock.result.score ?? 0} / {alreadySubmittedLock.result.totalMarks ?? examData?.totalMarks ?? 0} ({alreadySubmittedLock.result.percentage ?? 0}%)
                   </p>
                 )}
+                <button
+                  type="button"
+                  disabled={loadingSubmittedReview}
+                  onClick={() => handleViewSubmittedReview()}
+                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Eye className="w-4 h-4 shrink-0" />
+                  <span>{loadingSubmittedReview ? 'جارٍ تحميل مراجعة الأخطاء...' : 'عرض نتيجتي ومراجعة الأخطاء'}</span>
+                </button>
               </div>
             )}
 
@@ -3656,14 +3727,58 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           )}
 
           {/* Question Review Section */}
-          {submissionResult.answerReview && submissionResult.answerReview.length > 0 && (
+          {submissionResult.answerReview && submissionResult.answerReview.length > 0 && (() => {
+            const totalReviewItems = submissionResult.answerReview as any[];
+            const wrongOnlyItems = totalReviewItems.filter((rv: any) => {
+              const mEarned = Number(rv.marksEarned ?? rv.earnedMarks ?? 0);
+              const mTotal = Number(rv.marksTotal ?? rv.marks ?? 1);
+              return !Boolean(rv.isCorrect || (mTotal > 0 && mEarned >= mTotal));
+            });
+            const displayedReviewItems = reviewMistakeFilter === 'wrong' ? wrongOnlyItems : totalReviewItems;
+            return (
             <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-              <h4 className={`text-xs font-bold uppercase tracking-wider ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                مراجعة الإجابات النموذجية ({submissionResult.answerReview.length} سؤال):
-              </h4>
+              {submissionResult.readOnlyReview && (
+                <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
+                  عرض النتيجة المسجلة ومراجعة الأخطاء للقراءة فقط — لا يمكن إعادة الإرسال إلا بعد موافقة المدرب.
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className={`text-xs font-bold uppercase tracking-wider ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                  مراجعة الإجابات النموذجية ({totalReviewItems.length} سؤال · {wrongOnlyItems.length} خطأ):
+                </h4>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setReviewMistakeFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer border ${
+                      reviewMistakeFilter === 'all'
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    كل الأسئلة ({totalReviewItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewMistakeFilter('wrong')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer border ${
+                      reviewMistakeFilter === 'wrong'
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-slate-100 dark:bg-slate-800 text-rose-600 dark:text-rose-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    الأخطاء فقط ({wrongOnlyItems.length})
+                  </button>
+                </div>
+              </div>
 
+              {displayedReviewItems.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-center text-xs font-black text-emerald-700 dark:text-emerald-300">
+                  ممتاز! لا توجد أي أخطاء في إجاباتك لهذا الاختبار.
+                </div>
+              ) : (
               <div className="space-y-3 pr-1">
-                {submissionResult.answerReview.map((rev: any, rIdx: number) => {
+                {displayedReviewItems.map((rev: any, rIdx: number) => {
                   const mEarned = Number(rev.marksEarned ?? rev.earnedMarks ?? 0);
                   const mTotal = Number(rev.marksTotal ?? rev.marks ?? 1);
                   const isCorrect = Boolean(rev.isCorrect || (mTotal > 0 && mEarned >= mTotal));
@@ -3817,8 +3932,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   );
                 })}
               </div>
+              )}
             </div>
-          )}
+            );
+          })()}
 
         </div>
         </div>

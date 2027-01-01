@@ -15,7 +15,8 @@ import {
   Clock,
   RefreshCw,
   HardDrive,
-  Home
+  Home,
+  Lock
 } from 'lucide-react';
 import {
   LocalFolderStatus,
@@ -37,6 +38,9 @@ export interface StudentLabHubBook {
   mimeType?: string;
   source?: string;
   timestamp?: number | string;
+  isLockedByTrainer?: boolean;
+  activationMode?: 'exam' | 'study';
+  gradeLabel?: string;
 }
 
 export interface StudentLabHubExam {
@@ -47,6 +51,9 @@ export interface StudentLabHubExam {
   questionsCount?: number;
   totalMarks?: number;
   isCompleted?: boolean;
+  isLockedByTrainer?: boolean;
+  activationMode?: 'exam' | 'study';
+  gradeLabel?: string;
 }
 
 export interface StudentLabHubExamResult {
@@ -98,6 +105,8 @@ interface StudentLabHubPanelProps {
   }>;
   activeExamId?: string | null;
   activeExamTitle?: string | null;
+  hideTabsOnDesktop?: boolean;
+  onSummaryChange?: (summary: { books: number; exams: number; certificates: number; badges: number }) => void;
   onOpenFileItem: (file: any) => void;
   onStartExam: (examId: string) => void;
   onToast: (msg: string) => void;
@@ -116,6 +125,8 @@ export const StudentLabHubPanel: React.FC<StudentLabHubPanelProps> = ({
   pushedFiles,
   activeExamId,
   activeExamTitle,
+  hideTabsOnDesktop = false,
+  onSummaryChange,
   onOpenFileItem,
   onStartExam,
   onToast
@@ -149,6 +160,32 @@ export const StudentLabHubPanel: React.FC<StudentLabHubPanelProps> = ({
     setFolderStatus(st);
   }, []);
 
+  const hubCacheKey = studentCode ? `nagah_student_hub_cache_v1:${studentCode.trim().toUpperCase()}` : '';
+
+  const applyHubPayload = useCallback((data: any) => {
+    if (!data?.success) return;
+    if (data.trainee?.courseName) setResolvedCourseName(data.trainee.courseName);
+    if (data.trainee?.groupName) setResolvedGroupName(data.trainee.groupName);
+    if (typeof data.trainee?.presentCount === 'number') setPresentCount(data.trainee.presentCount);
+    setHubBooks(Array.isArray(data.books) ? data.books : []);
+    setHubExams(Array.isArray(data.exams) ? data.exams : []);
+    setHubResults(Array.isArray(data.examResults) ? data.examResults : []);
+    setHubCerts(Array.isArray(data.certificates) ? data.certificates : []);
+    setHubBadges(Array.isArray(data.badges) ? data.badges : []);
+  }, []);
+
+  // Hydrate immediately from local offline cache so student can study/view cached materials without Internet
+  useEffect(() => {
+    if (!hubCacheKey) return;
+    try {
+      const raw = localStorage.getItem(hubCacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.success) applyHubPayload(parsed);
+      }
+    } catch {}
+  }, [hubCacheKey, applyHubPayload]);
+
   const loadHubData = useCallback(async () => {
     if (!studentCode) return;
     setLoading(true);
@@ -163,21 +200,19 @@ export const StudentLabHubPanel: React.FC<StudentLabHubPanelProps> = ({
       if (!resp.ok) return;
       const data = await resp.json();
       if (data?.success) {
-        if (data.trainee?.courseName) setResolvedCourseName(data.trainee.courseName);
-        if (data.trainee?.groupName) setResolvedGroupName(data.trainee.groupName);
-        if (typeof data.trainee?.presentCount === 'number') setPresentCount(data.trainee.presentCount);
-        setHubBooks(Array.isArray(data.books) ? data.books : []);
-        setHubExams(Array.isArray(data.exams) ? data.exams : []);
-        setHubResults(Array.isArray(data.examResults) ? data.examResults : []);
-        setHubCerts(Array.isArray(data.certificates) ? data.certificates : []);
-        setHubBadges(Array.isArray(data.badges) ? data.badges : []);
+        applyHubPayload(data);
+        if (hubCacheKey) {
+          try {
+            localStorage.setItem(hubCacheKey, JSON.stringify({ ...data, cachedAt: Date.now() }));
+          } catch {}
+        }
       }
     } catch {
-      // Keep existing local state cleanly if offline
+      // Offline mode seamlessly keeps hydrated cached books/exams/results
     } finally {
       setLoading(false);
     }
-  }, [studentCode]);
+  }, [studentCode, hubCacheKey, applyHubPayload]);
 
   useEffect(() => {
     refreshFolderStatus();
@@ -185,6 +220,11 @@ export const StudentLabHubPanel: React.FC<StudentLabHubPanelProps> = ({
 
   useEffect(() => {
     loadHubData();
+    const onHubUpdate = () => {
+      loadHubData();
+    };
+    window.addEventListener('nagah:hub_updated', onHubUpdate);
+    return () => window.removeEventListener('nagah:hub_updated', onHubUpdate);
   }, [loadHubData]);
 
   // Merge trainer live pushed files with course library books without duplicates
@@ -356,6 +396,15 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
 
   const allBadges = [...hubBadges, ...milestoneBadges];
 
+  useEffect(() => {
+    onSummaryChange?.({
+      books: mergedBooks.length,
+      exams: hubExams.length + hubResults.length,
+      certificates: hubCerts.length,
+      badges: allBadges.length
+    });
+  }, [onSummaryChange, mergedBooks.length, hubExams.length, hubResults.length, hubCerts.length, allBadges.length]);
+
   const tabs: Array<{
     id: StudentLabWorkspaceTab;
     label: string;
@@ -372,8 +421,12 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
   return (
     <section className="space-y-3" dir="rtl" aria-label="شريط مساحة الطالب في المعمل">
       {/* Compact Workspace Tab Bar + Structured Local Folder Control */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 sm:p-2.5 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <div
+        className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 sm:p-2.5 shadow-xs flex flex-col lg:flex-row lg:items-center gap-2 ${
+          hideTabsOnDesktop ? 'lg:justify-end' : 'lg:justify-between'
+        }`}
+      >
+        <div className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar ${hideTabsOnDesktop ? 'lg:hidden' : ''}`}>
           {tabs.map((t) => {
             const Icon = t.icon;
             const isActive = activeTab === t.id;
@@ -498,17 +551,39 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {mergedBooks.map((book) => (
+              {mergedBooks.map((book) => {
+                const isLocked = Boolean(book.isLockedByTrainer);
+                return (
                 <div
                   key={book.id}
-                  className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                  className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                    isLocked
+                      ? 'bg-slate-100/70 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800/80 opacity-80'
+                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                  }`}
                 >
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
-                      {book.title || book.fileName}
+                    <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                      {isLocked && <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+                      <span className="truncate">{book.title || book.fileName}</span>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                      <span>{book.source === 'trainer_push' ? 'مرسل من المدرب بالمعمل' : 'مكتبة الدورة'}</span>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                      <span>
+                        {book.source === 'grade_revision_pack'
+                          ? 'ملخص الصف المخزّن محلياً'
+                          : book.source === 'trainer_push'
+                          ? 'مرسل من المدرب بالمعمل'
+                          : 'مكتبة الدورة'}
+                      </span>
+                      {isLocked ? (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-black text-[10px]">
+                          مغلق حتى تفعيله من المدرب
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+                          مفتوح للمذاكرة
+                        </span>
+                      )}
                       {book.timestamp && (
                         <span>· {new Date(book.timestamp).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span>
                       )}
@@ -517,25 +592,39 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onOpenFileItem(book)}
-                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-black flex items-center gap-1 cursor-pointer"
+                      onClick={() => {
+                        if (isLocked) {
+                          onToast('هذا الكتاب أو الملخص مغلق حالياً حتى يقوم المدرب بتفعيله لمجموعتك.');
+                          return;
+                        }
+                        onOpenFileItem(book);
+                      }}
+                      disabled={isLocked}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 ${
+                        isLocked
+                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+                          : 'bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-900 cursor-pointer'
+                      }`}
                     >
-                      <BookOpen className="w-3.5 h-3.5" />
-                      <span>فتح</span>
+                      {isLocked ? <Lock className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+                      <span>{isLocked ? 'مغلق' : 'فتح'}</span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={savingItemId === book.id}
-                      onClick={() => handleSaveBookToFolder(book)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                      title="حفظ في مجلد الكتب والملخصات المنظم"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{savingItemId === book.id ? 'جارٍ الحفظ...' : 'حفظ محلي'}</span>
-                    </button>
+                    {!isLocked && (
+                      <button
+                        type="button"
+                        disabled={savingItemId === book.id}
+                        onClick={() => handleSaveBookToFolder(book)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                        title="حفظ في مجلد الكتب والملخصات المنظم"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{savingItemId === book.id ? 'جارٍ الحفظ...' : 'حفظ محلي'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -576,19 +665,42 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
               </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {hubExams.map((ex) => (
+                {hubExams.map((ex) => {
+                  const isLocked = Boolean(ex.isLockedByTrainer);
+                  const isStudyMode = ex.activationMode === 'study';
+                  return (
                   <div
                     key={ex.id}
-                    className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                    className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                      isLocked
+                        ? 'bg-slate-100/70 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800/80 opacity-85'
+                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                    }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">{ex.title}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
+                      <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                        {isLocked && <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+                        <span className="truncate">{ex.title}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5 flex-wrap">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3 h-3" />
                           {ex.durationMinutes || 20} دقيقة
                         </span>
                         {ex.questionsCount ? <span>· {ex.questionsCount} سؤال</span> : null}
+                        {isLocked ? (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-black text-[10px]">
+                            مغلق حتى تفعيل المدرب
+                          </span>
+                        ) : isStudyMode ? (
+                          <span className="px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 font-black text-[10px]">
+                            وضع المذاكرة
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[10px]">
+                            وضع الاختبار
+                          </span>
+                        )}
                         {ex.isCompleted && (
                           <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
                             تم التقديم
@@ -598,14 +710,36 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
                     </div>
                     <button
                       type="button"
-                      onClick={() => onStartExam(ex.id)}
-                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
+                      disabled={isLocked && !ex.isCompleted}
+                      onClick={() => {
+                        if (isLocked && !ex.isCompleted) {
+                          onToast('هذا النموذج مغلق حالياً حتى يقوم المدرب بتفعيله لمجموعتك أو لك.');
+                          return;
+                        }
+                        onStartExam(ex.id);
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1 shrink-0 ${
+                        isLocked && !ex.isCompleted
+                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+                          : ex.isCompleted
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+                          : 'bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer'
+                      }`}
                     >
-                      <Play className="w-3.5 h-3.5" />
-                      <span>{ex.isCompleted ? 'فتح' : 'دخول'}</span>
+                      {isLocked && !ex.isCompleted ? <Lock className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      <span>
+                        {isLocked && !ex.isCompleted
+                          ? 'مغلق'
+                          : ex.isCompleted
+                          ? 'نتيجتي والأخطاء'
+                          : isStudyMode
+                          ? 'مذاكرة'
+                          : 'دخول'}
+                      </span>
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   getAppVersion: () => ipcRenderer.invoke('nagah:get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('nagah:check-for-updates'),
   checkForUpdatesSilent: () => ipcRenderer.invoke('nagah:check-for-updates-silent'),
+  downloadUpdateBackground: () => ipcRenderer.invoke('nagah:download-update-background'),
+  installDownloadedUpdate: () => ipcRenderer.invoke('nagah:install-downloaded-update'),
   startUpdate: (downloadUrl) => ipcRenderer.invoke('nagah:start-update', downloadUrl),
   getReleaseStatus: () => ipcRenderer.invoke('nagah:get-release-status'),
   onUpdateProgress: (cb) => {

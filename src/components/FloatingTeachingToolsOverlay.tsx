@@ -685,13 +685,26 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     };
   }, [activeBranchId, showToast]);
 
-  // Initialize Canvas for Drawing Overlay
+  // Initialize Canvas for Drawing Overlay (preserve existing strokes across tool switches & viewport resizes)
   useEffect(() => {
     if (activeTool === 'pen' || activeTool === 'highlighter') {
       const handleResize = () => {
-        if (canvasRef.current) {
-          canvasRef.current.width = window.innerWidth;
-          canvasRef.current.height = window.innerHeight;
+        const cvs = canvasRef.current;
+        if (!cvs) return;
+        const nextW = window.innerWidth;
+        const nextH = window.innerHeight;
+        if (cvs.width === nextW && cvs.height === nextH) return;
+        let backup: HTMLCanvasElement | null = null;
+        if (cvs.width > 0 && cvs.height > 0) {
+          backup = document.createElement('canvas');
+          backup.width = cvs.width;
+          backup.height = cvs.height;
+          backup.getContext('2d')?.drawImage(cvs, 0, 0);
+        }
+        cvs.width = nextW;
+        cvs.height = nextH;
+        if (backup) {
+          cvs.getContext('2d')?.drawImage(backup, 0, 0);
         }
       };
       handleResize();
@@ -1907,7 +1920,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
           <div className="relative flex items-center justify-center">
           {/* Main Floating Nagah Compact Transparent 3D Logo Orb */}
-          <LogoUpdateProgressRing size={44} strokeWidth={2.5} showTopBanner={false}>
+          <LogoUpdateProgressRing size={44} strokeWidth={2.5} sideLabelMode="hidden">
           <button
             onMouseDown={handleMouseDownDrag}
             onTouchStart={handleTouchStartDrag}

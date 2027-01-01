@@ -5,6 +5,7 @@ export type UpdateRingPhase =
   | 'available'
   | 'downloading'
   | 'verifying'
+  | 'ready_to_install'
   | 'installing'
   | 'installed'
   | 'rollback'
@@ -15,7 +16,6 @@ export interface UpdateProgressInfo {
   downloadProgressPct: number;
   stagedVersion?: string | null;
   tooltipText?: string;
-  bannerVisible?: boolean;
 }
 
 interface LogoUpdateProgressRingProps {
@@ -23,15 +23,49 @@ interface LogoUpdateProgressRingProps {
   size?: number;
   strokeWidth?: number;
   progressOverride?: UpdateProgressInfo | null;
-  showTopBanner?: boolean;
+  sideLabelMode?: 'beside' | 'hidden';
   className?: string;
 }
 
+// 6 clear discrete stage thresholds around the logo: 20%, 40%, 60%, 70%, 80%, 100%
+const DISCRETE_SECTORS: Array<{ threshold: number; color: string }> = [
+  { threshold: 0, color: '#EF4444' },   // 1..20%: Red
+  { threshold: 20, color: '#F97316' },  // 21..40%: Orange
+  { threshold: 40, color: '#EAB308' },  // 41..60%: Yellow/Amber
+  { threshold: 60, color: '#0EA5E9' },  // 61..70%: Sky Blue
+  { threshold: 70, color: '#6366F1' },  // 71..80%: Indigo
+  { threshold: 80, color: '#10B981' }   // 81..100%: Emerald
+];
+
 export function getUpdateRingColorByPct(pct: number): string {
-  if (pct < 20) return '#EF4444'; // Red early (<20%)
-  if (pct < 55) return '#F59E0B'; // Amber / Yellow (20% - 54%)
-  if (pct < 85) return '#0EA5E9'; // Sky Blue (55% - 84%)
-  return '#10B981';               // Emerald Complete (85% - 100%)
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
+  if (clamped <= 20) return '#EF4444';
+  if (clamped <= 40) return '#F97316';
+  if (clamped <= 60) return '#EAB308';
+  if (clamped <= 70) return '#0EA5E9';
+  if (clamped <= 80) return '#6366F1';
+  return '#10B981';
+}
+
+function getActiveSectorCount(phase: UpdateRingPhase, pct: number): number {
+  if (phase === 'idle') return 0;
+  if (phase === 'ready_to_install' || phase === 'installing' || phase === 'installed') return 6;
+  if (phase === 'available') return 1;
+  if (phase === 'verifying') return 1;
+  if (phase === 'failed' || phase === 'rollback') return 6;
+  if (pct <= 20) return 1;
+  if (pct <= 40) return 2;
+  if (pct <= 60) return 3;
+  if (pct <= 70) return 4;
+  if (pct <= 80) return 5;
+  return 6;
+}
+
+function toSingleLine(text?: string): string {
+  return String(text || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export function getUpdateRingVisuals(info?: UpdateProgressInfo | null) {
@@ -40,51 +74,45 @@ export function getUpdateRingVisuals(info?: UpdateProgressInfo | null) {
     info?.downloadProgressPct ?? (info as any)?.progressPercent ?? 0
   );
   const pct = Math.max(0, Math.min(100, Math.round(Number.isFinite(rawPct) ? rawPct : 0)));
+  const stagedVer = info?.stagedVersion ? `v${String(info.stagedVersion).replace(/^v/i, '')}` : '';
 
   let strokeColor = 'transparent';
   if (phase === 'verifying') {
     strokeColor = '#EF4444';
   } else if (phase === 'available') {
-    strokeColor = '#F59E0B';
+    strokeColor = '#F97316';
   } else if (phase === 'downloading') {
     strokeColor = getUpdateRingColorByPct(pct);
-  } else if (phase === 'installing') {
-    strokeColor = '#10B981';
-  } else if (phase === 'installed') {
+  } else if (phase === 'ready_to_install' || phase === 'installing' || phase === 'installed') {
     strokeColor = '#10B981';
   } else if (phase === 'failed' || phase === 'rollback') {
     strokeColor = '#EF4444';
   }
 
-  const tooltip =
-    info?.tooltipText ||
-    (phase === 'available'
-      ? 'يتوفر تحديث جديد جاهز للتحميل'
+  const defaultTooltip =
+    phase === 'available'
+      ? `تحديث ${stagedVer || 'جديد'} متاح — اضغط للتحميل في الخلفية`
       : phase === 'downloading'
-      ? `جارٍ تنزيل التحديث ${pct}%`
+      ? `تحميل التحديث ${stagedVer ? stagedVer + ' ' : ''}${pct}%`
       : phase === 'verifying'
-      ? 'جارٍ التحقق من سلامة التحديث'
+      ? 'جارٍ التحقق من التحديثات'
+      : phase === 'ready_to_install'
+      ? `${stagedVer || 'التحديث'} جاهز — اضغط لإعادة التشغيل`
       : phase === 'installing'
-      ? 'جارٍ تثبيت التحديث'
+      ? 'جارٍ تثبيت التحديث وإعادة التشغيل...'
       : phase === 'installed'
       ? 'تم التحديث بنجاح'
       : phase === 'rollback'
-      ? 'تم التراجع التلقائي للنسخة المستقرة'
+      ? 'تم التراجع للنسخة المستقرة'
       : phase === 'failed'
       ? 'تعذر إكمال التحديث'
-      : 'الإصدار محدث');
+      : 'الإصدار محدّث بالكامل';
 
+  const tooltip = toSingleLine(info?.tooltipText || defaultTooltip);
   const isActive = phase !== 'idle';
-  const displayPct =
-    phase === 'installed'
-      ? 100
-      : phase === 'available'
-      ? 22
-      : isActive
-      ? Math.max(8, pct)
-      : 0;
+  const activeSectors = getActiveSectorCount(phase, pct);
 
-  return { phase, pct, displayPct, strokeColor, tooltip, isActive };
+  return { phase, pct, strokeColor, tooltip, isActive, activeSectors };
 }
 
 export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
@@ -92,7 +120,7 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
   size = 44,
   strokeWidth = 3,
   progressOverride = null,
-  showTopBanner = false,
+  sideLabelMode = 'beside',
   className = ''
 }) => {
   const [liveProgress, setLiveProgress] = useState<UpdateProgressInfo | null>(progressOverride);
@@ -112,7 +140,6 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
     };
     window.addEventListener('nagah-update-progress', onCustomEvent);
 
-    // Receive live differential update progress forwarded from parent Electron shell (Nagah Lab / Nagah TR iframe)
     const onParentMessage = (evt: MessageEvent) => {
       const msg = evt?.data;
       if (!msg || typeof msg !== 'object') return;
@@ -122,7 +149,6 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
     };
     window.addEventListener('message', onParentMessage);
 
-    // Subscribe to Electron Desktop app live update progress (delta/blockmap auto-updater)
     let unsubDesktop: (() => void) | null = null;
     const desktopBridge = (window as any).nagahDesktop;
     if (desktopBridge) {
@@ -149,7 +175,6 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
       }
     }
 
-    // Subscribe & poll Electron lab/trainer companion agent live differential update status
     let unsubLabAgent: (() => void) | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
     const bridge = (window as any).nagahLabAgent;
@@ -202,121 +227,107 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
     }
   }, [liveProgress?.updatePhase, progressOverride]);
 
-  const { phase, pct, displayPct, strokeColor, tooltip, isActive } = getUpdateRingVisuals(
+  const { phase, pct, strokeColor, tooltip, isActive, activeSectors } = getUpdateRingVisuals(
     progressOverride || liveProgress
   );
 
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference - (circumference * displayPct) / 100;
+  const sectorCount = DISCRETE_SECTORS.length;
+  const sectorSpan = circumference / sectorCount;
+  const arcLen = Math.max(2, sectorSpan * 0.72);
+  const gapLen = Math.max(1, circumference - arcLen);
   const isUpdatingNow = phase === 'downloading' || phase === 'verifying' || phase === 'installing';
-  const showBanner = showTopBanner && isUpdatingNow;
+  const showSideLabel =
+    sideLabelMode === 'beside' &&
+    (phase === 'downloading' ||
+      phase === 'verifying' ||
+      phase === 'ready_to_install' ||
+      phase === 'installing' ||
+      phase === 'installed');
+
+  const sideLabelText =
+    phase === 'ready_to_install' || phase === 'installed'
+      ? '100%'
+      : phase === 'downloading'
+      ? `${pct}%`
+      : phase === 'installing'
+      ? '...'
+      : `${pct}%`;
 
   return (
-    <>
-      {showBanner && (
-        <div
-          dir="rtl"
-          className="fixed top-0 inset-x-0 z-[1000] bg-gradient-to-l from-amber-500/95 via-amber-600/95 to-emerald-600/95 text-white text-xs font-black py-1.5 px-4 flex flex-col items-center justify-center gap-1 shadow-lg backdrop-blur-sm"
-        >
-          <div className="flex items-center justify-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full border-2 border-white border-t-transparent animate-spin motion-reduce:animate-none shrink-0" />
-            <span>جاري تحديث التطبيق تلقائياً</span>
-            <span className="font-mono tabular-nums bg-black/20 px-2 py-0.5 rounded-full text-[11px]">{tooltip}</span>
-          </div>
-          <div className="w-full max-w-md h-1.5 rounded-full bg-white/25 overflow-hidden">
-            <div
-              className="h-full bg-white rounded-full transition-all duration-300"
-              style={{ width: `${Math.max(6, displayPct)}%` }}
-            />
-          </div>
-        </div>
-      )}
-
+    <div
+      className={`relative inline-flex items-center gap-1 shrink-0 ${className}`}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={() => setHovered(false)}
+      aria-label={tooltip}
+    >
       <div
-        className={`relative inline-flex items-center justify-center shrink-0 ${className}`}
+        className="relative inline-flex items-center justify-center shrink-0"
         style={{ width: size, height: size }}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onFocus={() => setHovered(true)}
-        onBlur={() => setHovered(false)}
-        title={tooltip}
-        aria-label={tooltip}
       >
         <svg
           width={size}
           height={size}
           viewBox={`0 0 ${size} ${size}`}
-          className="absolute inset-0 -rotate-90 pointer-events-none"
+          className={`absolute inset-0 pointer-events-none ${isUpdatingNow ? 'animate-spin motion-reduce:animate-none' : ''}`}
+          style={isUpdatingNow ? { animationDuration: '2.8s' } : undefined}
         >
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke={isActive ? 'rgba(148,163,184,0.28)' : 'transparent'}
-            strokeWidth={strokeWidth}
-          />
-          {isActive && (
-            <circle
-              cx={size / 2}
-              cy={size / 2}
-              r={radius}
-              fill="none"
-              stroke={strokeColor}
-              strokeWidth={strokeWidth}
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-              style={{ transition: 'stroke-dashoffset 0.35s ease, stroke 0.35s ease' }}
-            />
-          )}
+          {isActive &&
+            DISCRETE_SECTORS.map((sector, idx) => {
+              const isLit = idx < activeSectors;
+              const sectorColor =
+                phase === 'failed' || phase === 'rollback'
+                  ? '#EF4444'
+                  : phase === 'ready_to_install' || phase === 'installed'
+                  ? '#10B981'
+                  : isLit
+                  ? sector.color
+                  : 'rgba(148, 163, 184, 0.28)';
+              const angleDeg = -90 + idx * (360 / sectorCount);
+              return (
+                <circle
+                  key={sector.threshold}
+                  cx={size / 2}
+                  cy={size / 2}
+                  r={radius}
+                  fill="none"
+                  stroke={sectorColor}
+                  strokeWidth={strokeWidth}
+                  strokeLinecap="round"
+                  strokeDasharray={`${arcLen} ${gapLen}`}
+                  transform={`rotate(${angleDeg} ${size / 2} ${size / 2})`}
+                />
+              );
+            })}
         </svg>
-
-        {isUpdatingNow && (
-          <svg
-            width={size}
-            height={size}
-            viewBox={`0 0 ${size} ${size}`}
-            className="absolute inset-0 pointer-events-none animate-spin motion-reduce:animate-none"
-            style={{ animationDuration: '1.25s' }}
-          >
-            <circle
-              cx={size / 2}
-              cy={size / 2}
-              r={radius}
-              fill="none"
-              stroke={strokeColor}
-              strokeOpacity={0.95}
-              strokeWidth={Math.max(2, strokeWidth - 0.3)}
-              strokeLinecap="round"
-              strokeDasharray={`${Math.max(10, circumference * 0.24)} ${circumference}`}
-            />
-          </svg>
-        )}
 
         <div className="relative z-10 flex items-center justify-center w-full h-full">
           {children}
         </div>
-
-        {(isUpdatingNow || phase === 'installed') && (
-          <span
-            className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-20 px-1.5 py-[1px] rounded-full text-white font-mono text-[9px] font-black leading-tight shadow border border-white pointer-events-none transition-colors duration-300"
-            style={{ backgroundColor: strokeColor }}
-          >
-            {phase === 'installed' ? '✓ محدّث' : phase === 'downloading' ? `${pct}%` : 'تحديث'}
-          </span>
-        )}
-
-        {hovered && isActive && (
-          <div
-            role="tooltip"
-            className="absolute top-full mt-2 right-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-black border border-slate-700 shadow-xl z-50 pointer-events-none"
-          >
-            {tooltip}
-          </div>
-        )}
       </div>
-    </>
+
+      {showSideLabel && (
+        <span
+          dir="ltr"
+          className="inline-flex items-center justify-center px-1 py-[1px] rounded bg-white/95 dark:bg-slate-900/95 font-mono text-[9px] font-black leading-none border shadow-2xs tabular-nums whitespace-nowrap shrink-0 pointer-events-none select-none"
+          style={{ borderColor: strokeColor, color: strokeColor }}
+        >
+          {sideLabelText}
+        </span>
+      )}
+
+      {hovered && (
+        <div
+          role="tooltip"
+          dir="rtl"
+          className="absolute top-full mt-1.5 right-0 whitespace-nowrap max-w-[280px] truncate px-2 py-0.5 rounded-md bg-slate-900/95 text-white text-[10px] font-bold border border-slate-700/90 shadow-lg z-[120] pointer-events-none"
+        >
+          {tooltip}
+        </div>
+      )}
+    </div>
   );
 };

@@ -12,14 +12,28 @@ const { runGoogleOAuthLoopback, isLoopbackOAuthConfigured } = require('./googleO
 // Single Instance Lock: prevent duplicate desktop processes and port 3000 conflicts
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
-  app.quit();
+  app.exit(0);
 } else {
+  // Never let a stale Windows system proxy stall local loopback (127.0.0.1:3000) or LAN requests
+  try {
+    app.commandLine.appendSwitch('proxy-bypass-list', 'localhost;127.0.0.1;10.*;192.168.*;172.16.*;<local>');
+  } catch {}
+
   app.on('second-instance', () => {
     try {
+      // Cancel any in-flight graceful shutdown so clicking the shortcut right after closing reopens cleanly
+      if (typeof forceExitSafetyTimer !== 'undefined' && forceExitSafetyTimer) {
+        clearTimeout(forceExitSafetyTimer);
+        forceExitSafetyTimer = null;
+      }
+      isQuittingAfterSync = false;
       if (typeof mainWindow !== 'undefined' && mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.show();
+        if (!mainWindow.isVisible()) mainWindow.show();
         mainWindow.focus();
+      } else if (app.isReady()) {
+        createMainWindow();
+        navigateToActiveMode().catch(() => {});
       }
     } catch {}
   });
@@ -551,11 +565,14 @@ let bubbleWindow = null;
 let overlayWindow = null;
 let activeOverlayMode = 'none';
 let laserPollTimer = null;
+let lanIpWatcherTimer = null;
+let updateCheckIntervalTimer = null;
 let serverProcess = null;
 let serverReady = false;
 let lastServerError = '';
 let lastBlurSyncFlushMs = 0;
 let isQuittingAfterSync = false;
+let forceExitSafetyTimer = null;
 
 function flushLocalServerSync(reason = 'lifecycle', timeoutMs = 2500) {
   return new Promise((resolve) => {
@@ -787,16 +804,61 @@ async function waitForServer(port, timeoutMs = 60000) {
   return false;
 }
 
-function stopLocalServer() {
+function stopLocalServer(portOverride) {
+  const targetPort = Number(portOverride || readConfig().port || DEFAULT_PORT);
   if (serverProcess) {
+    const proc = serverProcess;
+    const pid = proc.pid;
+    serverProcess = null;
     try {
-      serverProcess.kill('SIGTERM');
+      proc.kill('SIGTERM');
     } catch {
       // ignore
     }
-    serverProcess = null;
+    // On Windows, SIGTERM alone can leave orphan Node child processes holding port 3000
+    if (process.platform === 'win32' && pid) {
+      try {
+        execSync(`taskkill /PID ${pid} /T /F`, {
+          stdio: 'ignore',
+          timeout: 1500,
+          windowsHide: true
+        });
+      } catch {
+        // Already exited
+      }
+    }
+  }
+  // Extra Windows guard: if a reused/orphan local server process is still listening on targetPort, release it cleanly
+  if (process.platform === 'win32' && targetPort > 0) {
+    try {
+      const out = execSync(`netstat -ano -p tcp | findstr :${targetPort}`, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 1200,
+        windowsHide: true
+      });
+      const pids = new Set();
+      for (const line of String(out || '').split(/\r?\n/)) {
+        if (!/LISTENING/i.test(line)) continue;
+        const parts = line.trim().split(/\s+/);
+        const foundPid = Number(parts[parts.length - 1]);
+        if (foundPid && foundPid !== process.pid && foundPid > 4) {
+          pids.add(foundPid);
+        }
+      }
+      for (const orphanPid of pids) {
+        try {
+          execSync(`taskkill /PID ${orphanPid} /T /F`, {
+            stdio: 'ignore',
+            timeout: 1000,
+            windowsHide: true
+          });
+        } catch {}
+      }
+    } catch {}
   }
   serverReady = false;
+  startLocalServerPromise = null;
 }
 
 let startLocalServerPromise = null;
@@ -857,15 +919,19 @@ async function startLocalServer(port) {
   const activeCfg = readConfig();
   const detectedLanIps = getLanIps();
   const detectedLanUrl = detectedLanIps.length > 0 ? `http://${detectedLanIps[0]}:${port}` : '';
-  // Always keep Local-First primary; disable outbound cloud sync if user paused external sync or selected local-only
+  // Always keep Local-First primary: live lab telemetry (heartbeats, screen share, quick questions, wheel)
+  // runs 100% on local LAN + WebSockets (ZERO Firestore reads/writes) so lab sessions never burn daily quota.
+  // Regular DB saves (exam results, grades, attendance, students) still sync in compact deltas unless paused.
   const pauseExternalCloudSync = Boolean(activeCfg.pauseExternalCloudSync);
-  const hybridSyncFlag = activeCfg.mode === 'local' || pauseExternalCloudSync ? '0' : '1';
+  const hybridSyncFlag = activeCfg.mode === 'cloud_relay' && !pauseExternalCloudSync ? '1' : '0';
   serverProcess = spawn(process.execPath, [path.join(runtimeDir, 'server.cjs')], {
     cwd: runtimeDir,
+    windowsHide: true,
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
       NODE_ENV: 'production',
+      HOST: '0.0.0.0',
       PORT: String(port),
       DEFAULT_APP_PORT: String(port),
       NAGAH_LOCAL_DATA_DIR: dataPath,
@@ -1005,15 +1071,16 @@ async function navigateToActiveMode() {
     }
   );
 
-  // Kick off local LAN server non-blockingly with a crisp 3.5s fast-startup budget
+  // Kick off local LAN server with a generous 15s boot budget so slower Windows PCs
+  // NEVER prematurely fall back to Cloud and lose visibility of LAN lab student devices!
   const bootPromise = startLocalServer(port);
   bootPromise.catch(() => {});
   const fastBootResult = await Promise.race([
     bootPromise,
-    new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), 3500))
+    new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), 15000))
   ]);
 
-  if ((fastBootResult && fastBootResult.ok) || (await checkHealth(port, 450))) {
+  if ((fastBootResult && fastBootResult.ok) || (await checkHealth(port, 500))) {
     serverReady = true;
     writeHubState({ lastWorkingServerUrl: localBase, lastWorkingChannel: 'local' });
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1022,8 +1089,9 @@ async function navigateToActiveMode() {
     return;
   }
 
-  // Only fall back to external Cloud if local server failed AND external cloud is NOT paused/offline
-  if (isHybrid && (await probeUrlHealth(cloudTarget || DEFAULT_CLOUD_URL, 1500))) {
+  // Only fall back to external Cloud if local server genuinely exited/failed (NOT while still booting!)
+  const localServerFailedHard = Boolean(fastBootResult && !fastBootResult.timedOut && fastBootResult.ok === false && !serverProcess);
+  if (isHybrid && localServerFailedHard && (await probeUrlHealth(cloudTarget || DEFAULT_CLOUD_URL, 1500))) {
     const targetCloud = cloudTarget || DEFAULT_CLOUD_URL;
     writeHubState({ lastWorkingServerUrl: targetCloud, lastWorkingChannel: 'cloud' });
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1032,16 +1100,16 @@ async function navigateToActiveMode() {
     return;
   }
 
-  // Keep Pearl splash live with 450ms local /api/health polling so it enters the app automatically as soon as server.cjs binds
+  // Keep Pearl splash live with 450ms local /api/health polling so it enters the local LAN app automatically as soon as server.cjs binds
   const safeErr =
     fastBootResult && !fastBootResult.timedOut && fastBootResult.error
       ? String(fastBootResult.error)
-      : 'يتم استكمال تهيئة السيرفر المحلي في الخلفية... سيدخل التطبيق تلقائياً خلال لحظات.';
+      : 'يتم استكمال تهيئة السيرفر المحلي للمعمل... سيدخل التطبيق تلقائياً خلال لحظات.';
   showSplashScreen(safeErr, {
-    subStatusText: 'التشغيل المحلي (port 3000) قيد التجهيز الآلي بدون حجب',
+    subStatusText: 'التشغيل المحلي للمعمل (منفذ 3000) قيد التجهيز الآلي',
     port,
     targetLocalUrl: localViewUrl,
-    fallbackCloudUrl: '',
+    fallbackCloudUrl: isHybrid ? cloudViewUrl : '',
     showSkipImmediately: true
   });
 }
@@ -1120,11 +1188,9 @@ function injectAutoHideHoverBar() {
           gap: 5px;
           padding: 4px 8px;
           border-radius: 14px;
-          background: rgba(255, 255, 255, 0.94);
+          background: rgba(255, 255, 255, 0.97);
           border: 1px solid rgba(203, 213, 225, 0.95);
-          box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
+          box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
           font-family: "Segoe UI", Tahoma, sans-serif;
           font-size: 11px;
           color: #0f172a;
@@ -1205,9 +1271,6 @@ function injectAutoHideHoverBar() {
     trg.addEventListener('mouseenter', showPill);
     pill.addEventListener('mouseenter', showPill);
     pill.addEventListener('mouseleave', scheduleHide);
-    document.addEventListener('mousemove', function(e) {
-      if (e.clientX <= 240 && e.clientY <= 10) showPill();
-    }, { passive: true });
 
     shadow.getElementById('bClose').addEventListener('click', function() { window.nagahDesktop?.closeWindow?.(); });
     shadow.getElementById('bMax').addEventListener('click', function() { window.nagahDesktop?.toggleMaximizeWindow?.(); });
@@ -1223,7 +1286,7 @@ function injectAutoHideHoverBar() {
       if (!d || !stLabel) return;
       if (d.updatePhase === 'downloading') {
         stLabel.textContent = 'تحديث ' + Math.round(d.downloadProgressPct || 0) + '%';
-      } else if (d.updatePhase === 'ready') {
+      } else if (d.updatePhase === 'ready_to_install' || d.updatePhase === 'ready' || d.updatePhase === 'installed') {
         stLabel.textContent = 'التحديث جاهز ✓';
       } else if (d.tooltipText) {
         stLabel.textContent = d.tooltipText.slice(0, 28);
@@ -1316,7 +1379,73 @@ async function fetchRemoteVersionMetadata() {
   const rawBase = normalizeUrl(cfg.cloudUrl || DEFAULT_CLOUD_URL).replace(/\/$/, '');
   const base = isDeadEphemeralUrl(rawBase) ? DEFAULT_CLOUD_URL : rawBase;
 
-  // 1) Primary lightweight check: static /version.json (0% Firestore/API quota)
+  // 1) Primary check: GitHub Releases API (reads nagah-apps-manifest.json & Nagah-Setup-*.exe asset directly)
+  try {
+    const ghResp = await fetch('https://api.github.com/repos/m-bkeet/Nagah/releases/latest', {
+      method: 'GET',
+      headers: {
+        Accept: 'application/vnd.github.v3+json',
+        'User-Agent': 'Nagah-Desktop-Updater'
+      },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (ghResp.ok) {
+      const gh = await ghResp.json().catch(() => null);
+      const assets = Array.isArray(gh?.assets) ? gh.assets : [];
+      const manifestAsset = assets.find((a) => String(a?.name || '').toLowerCase() === 'nagah-apps-manifest.json');
+      const exeAsset = assets.find((a) => /^Nagah-Setup-[\d.]+\.exe$/i.test(String(a?.name || '')));
+      let manifestData = null;
+      if (manifestAsset?.browser_download_url) {
+        try {
+          const mResp = await fetch(manifestAsset.browser_download_url, {
+            method: 'GET',
+            headers: { 'User-Agent': 'Nagah-Desktop-Updater' },
+            signal: AbortSignal.timeout(3500)
+          });
+          if (mResp.ok) {
+            manifestData = await mResp.json().catch(() => null);
+          }
+        } catch {}
+      }
+
+      const appMeta = manifestData?.apps?.nagah || null;
+      const exeVerMatch = exeAsset?.name ? String(exeAsset.name).match(/^Nagah-Setup-([\d.]+)\.exe$/i) : null;
+      const rawTag = String(gh?.tag_name || '').trim();
+      const semverTag = /^v?\d+\.\d+\.\d+/i.test(rawTag) ? rawTag.replace(/^v/i, '') : '';
+      const resolvedVersion = String(
+        appMeta?.version ||
+          manifestData?.versions?.nagah ||
+          (exeVerMatch && exeVerMatch[1]) ||
+          semverTag ||
+          ''
+      )
+        .replace(/^v/i, '')
+        .trim();
+
+      if (resolvedVersion) {
+        const changelog = parseChangelogLines(gh?.body);
+        return {
+          version: resolvedVersion,
+          releasedAt: appMeta?.releasedAt || gh?.published_at || gh?.created_at || null,
+          builtAt: appMeta?.releasedAt || manifestData?.releasedAt || gh?.published_at || null,
+          changelog:
+            changelog.length > 0
+              ? changelog
+              : ['إصدار رسمي جديد متاح عبر GitHub Releases للتثبيت التلقائي في الخلفية.'],
+          releaseNotes: changelog.join('\n') || String(gh?.name || ''),
+          downloadUrl: gh?.html_url || 'https://github.com/m-bkeet/Nagah/releases/latest',
+          assetDownloadUrl: appMeta?.downloadUrl || exeAsset?.browser_download_url || null,
+          assetFileName: appMeta?.fileName || exeAsset?.name || `Nagah-Setup-${resolvedVersion}.exe`,
+          assetSha256: appMeta?.sha256 || null,
+          assetSizeBytes: Number(appMeta?.sizeBytes || exeAsset?.size || 0) || 0,
+          source: 'github-releases',
+          preservePaths: ['data', 'backups', '.env']
+        };
+      }
+    }
+  } catch {}
+
+  // 2) Secondary lightweight fallback: static /version.json
   try {
     const resp = await fetch(`${base}/version.json?ts=${Date.now()}`, {
       method: 'GET',
@@ -1335,34 +1464,9 @@ async function fetchRemoteVersionMetadata() {
           changelog,
           releaseNotes: changelog.join('\n') || String(data.releaseNotes || data.notes || ''),
           downloadUrl: data.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
+          assetDownloadUrl: data.assetDownloadUrl || null,
+          source: 'version-json',
           preservePaths: Array.isArray(data.preservePaths) ? data.preservePaths : ['data', 'backups', '.env']
-        };
-      }
-    }
-  } catch {}
-
-  // 2) Secondary check: GitHub Releases API
-  try {
-    const ghResp = await fetch('https://api.github.com/repos/m-bkeet/Nagah/releases/latest', {
-      method: 'GET',
-      headers: {
-        Accept: 'application/vnd.github.v3+json',
-        'User-Agent': 'Nagah-Desktop-Updater'
-      },
-      signal: AbortSignal.timeout(4000)
-    });
-    if (ghResp.ok) {
-      const gh = await ghResp.json().catch(() => null);
-      const tag = String(gh?.tag_name || '').replace(/^v/i, '').trim();
-      if (tag) {
-        const changelog = parseChangelogLines(gh?.body);
-        return {
-          version: tag,
-          releasedAt: gh?.published_at || gh?.created_at || null,
-          changelog,
-          releaseNotes: changelog.join('\n') || String(gh?.name || ''),
-          downloadUrl: gh?.html_url || 'https://github.com/m-bkeet/Nagah/releases/latest',
-          preservePaths: ['data', 'backups', '.env']
         };
       }
     }
@@ -1384,6 +1488,8 @@ async function fetchRemoteVersionMetadata() {
           changelog,
           releaseNotes: changelog.join('\n') || String(data.manifest.notes || ''),
           downloadUrl: data.manifest.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
+          assetDownloadUrl: data.manifest.downloadUrl || null,
+          source: 'platform-manifest',
           preservePaths: ['data', 'backups', '.env']
         };
       }
@@ -1394,13 +1500,182 @@ async function fetchRemoteVersionMetadata() {
 }
 
 let userApprovedAutoInstall = false;
+let backgroundDownloadInProgress = false;
+let isInstallingUpdateRestart = false;
+let stagedInstallerPath = null;
+let stagedUpdaterReady = false;
 let latestCachedUpdateMeta = null;
+
+async function performFastUpdateRestart() {
+  if (isInstallingUpdateRestart) return { ok: true, mode: 'already_restarting' };
+  isInstallingUpdateRestart = true;
+  const targetVer = latestCachedUpdateMeta?.version || lastUpdateProgress?.stagedVersion || '';
+  emitUpdateProgress({
+    updatePhase: 'installing',
+    downloadProgressPct: 100,
+    stagedVersion: targetVer || null,
+    tooltipText: targetVer ? `جارٍ تثبيت v${targetVer} وإعادة الفتح...` : 'جارٍ تثبيت التحديث وإعادة الفتح...',
+    bannerVisible: false
+  });
+
+  // Flush local writes quickly (max 500ms) so restart never hangs or blocks UI reopen
+  try {
+    if (serverReady) {
+      await flushLocalServerSync('pre_update_restart', 500).catch(() => {});
+    }
+  } catch {}
+
+  cleanupDesktopTimersAndProcesses();
+
+  if (stagedInstallerPath && fs.existsSync(stagedInstallerPath)) {
+    try {
+      const child = spawn(stagedInstallerPath, ['/S', '--force-run'], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      child.unref();
+      setTimeout(() => app.exit(0), 120);
+      return { ok: true, mode: 'nsis_silent_relaunch' };
+    } catch (err) {
+      isInstallingUpdateRestart = false;
+      console.warn('[AutoUpdater] fallback installer spawn failed:', err?.message || err);
+      return { ok: false, error: String(err?.message || err) };
+    }
+  }
+
+  if (autoUpdater && stagedUpdaterReady) {
+    setTimeout(() => {
+      try {
+        autoUpdater.quitAndInstall(true, true);
+      } catch (err) {
+        isInstallingUpdateRestart = false;
+        console.warn('[AutoUpdater] quitAndInstall failed:', err?.message || err);
+      }
+    }, 120);
+    return { ok: true, mode: 'electron_updater_quit_and_install' };
+  }
+
+  isInstallingUpdateRestart = false;
+  return { ok: false, error: 'لا يوجد تحديث مجهز للتثبيت بعد' };
+}
+
+async function downloadGitHubReleaseAssetInBackground(meta, autoRestartWhenDone = false) {
+  const assetUrl = meta?.assetDownloadUrl;
+  if (!assetUrl || !/^https?:\/\//i.test(assetUrl)) {
+    throw new Error('لا يوجد رابط ملف تثبيت مباشر في GitHub Releases');
+  }
+  const updatesDir = path.join(app.getPath('temp'), 'nagah-updates');
+  fs.mkdirSync(updatesDir, { recursive: true });
+  const fileName = String(meta.assetFileName || `Nagah-Setup-${meta.version || 'latest'}.exe`).replace(/[^\w.-]/g, '_');
+  const finalPath = path.join(updatesDir, fileName);
+  const partPath = `${finalPath}.part`;
+
+  const resp = await fetch(assetUrl, {
+    method: 'GET',
+    headers: { 'User-Agent': 'Nagah-Desktop-Updater' },
+    redirect: 'follow'
+  });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
+  }
+
+  const totalBytes = Number(meta.assetSizeBytes || resp.headers.get('content-length') || 0);
+  let received = 0;
+  let lastEmitAt = 0;
+  const startTime = Date.now();
+  if (fs.existsSync(partPath)) {
+    try { fs.unlinkSync(partPath); } catch {}
+  }
+  const writeStream = fs.createWriteStream(partPath);
+  const hash = crypto.createHash('sha256');
+
+  try {
+    if (resp.body && typeof resp.body.getReader === 'function') {
+      const reader = resp.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          const buf = Buffer.from(value);
+          hash.update(buf);
+          await new Promise((res, rej) => writeStream.write(buf, (err) => (err ? rej(err) : res())));
+          received += buf.length;
+          const now = Date.now();
+          if (now - lastEmitAt >= 180) {
+            lastEmitAt = now;
+            const pct = totalBytes > 0 ? Math.max(2, Math.min(99, Math.round((received / totalBytes) * 100))) : 50;
+            const elapsedSec = Math.max(0.2, (now - startTime) / 1000);
+            const mbps = (received / (1024 * 1024) / elapsedSec).toFixed(1);
+            emitUpdateProgress({
+              updatePhase: 'downloading',
+              downloadProgressPct: pct,
+              stagedVersion: meta.version || null,
+              tooltipText: `تحميل التحديث v${meta.version || ''} (${pct}% • ${mbps} MB/s)`,
+              bannerVisible: false
+            });
+          }
+        }
+      }
+    } else {
+      const buf = Buffer.from(await resp.arrayBuffer());
+      hash.update(buf);
+      await new Promise((res, rej) => writeStream.write(buf, (err) => (err ? rej(err) : res())));
+      received += buf.length;
+    }
+  } finally {
+    await new Promise((res) => writeStream.end(res));
+  }
+
+  if (received < 1024 * 1024) {
+    try { fs.unlinkSync(partPath); } catch {}
+    throw new Error('حجم ملف التحديث المحمّل غير مكتمل');
+  }
+
+  const actualSha = hash.digest('hex').toLowerCase();
+  if (meta.assetSha256 && /^[a-f0-9]{64}$/i.test(meta.assetSha256)) {
+    if (actualSha !== String(meta.assetSha256).toLowerCase()) {
+      try { fs.unlinkSync(partPath); } catch {}
+      throw new Error('فشل التحقق من بصمة SHA-256 لملف التحديث');
+    }
+  }
+
+  try {
+    if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath);
+  } catch {}
+  fs.renameSync(partPath, finalPath);
+  stagedInstallerPath = finalPath;
+  stagedUpdaterReady = false;
+  saveRollbackSnapshot('before-install');
+
+  emitUpdateProgress({
+    updatePhase: 'ready_to_install',
+    downloadProgressPct: 100,
+    stagedVersion: meta.version || null,
+    downloadUrl: meta.downloadUrl,
+    tooltipText: `v${meta.version || 'جديد'} جاهز — اضغط لإعادة التشغيل والتثبيت`,
+    bannerVisible: false
+  });
+
+  if (autoRestartWhenDone) {
+    await performFastUpdateRestart();
+  }
+  return { ok: true, mode: 'github_release_background', path: finalPath };
+}
 
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
   const cfg = readConfig();
   if (cfg.autoCheckUpdates === false) return;
-  // Require explicit single-click user approval in the update modal before downloading/installing
+  try {
+    autoUpdater.setFeedURL({
+      provider: 'github',
+      owner: 'm-bkeet',
+      repo: 'Nagah',
+      releaseType: 'release'
+    });
+  } catch {}
+  // Non-blocking background workflow: check silently, download only when user clicks notification, restart only when user clicks ready toast
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.disableDifferentialDownload = false; // Fast blockmap delta updates
@@ -1411,7 +1686,7 @@ function setupAutoUpdater() {
     emitUpdateProgress({
       updatePhase: 'verifying',
       downloadProgressPct: 5,
-      tooltipText: 'جارٍ التحقق الصامت من التحديثات...',
+      tooltipText: 'جارٍ فحص تحديثات GitHub Releases...',
       bannerVisible: false
     });
   });
@@ -1433,18 +1708,19 @@ function setupAutoUpdater() {
       releasedAt: latestCachedUpdateMeta.releasedAt,
       changelog: latestCachedUpdateMeta.changelog,
       downloadUrl: latestCachedUpdateMeta.downloadUrl,
-      tooltipText: `تحديث متاح (v${nextVer || 'جديد'}) — اضغط للمراجعة والموافقة`,
-      bannerVisible: true
+      tooltipText: `تحديث v${nextVer || 'جديد'} متاح — اضغط للتحميل بالخلفية`,
+      bannerVisible: false
     });
   });
 
   autoUpdater.on('update-not-available', () => {
     userApprovedAutoInstall = false;
+    backgroundDownloadInProgress = false;
     emitUpdateProgress({
       updatePhase: 'idle',
       downloadProgressPct: 100,
       stagedVersion: null,
-      tooltipText: `الإصدار الحالي (${app.getVersion()}) محدّث بالكامل`,
+      tooltipText: `الإصدار ${app.getVersion()} محدّث بالكامل`,
       bannerVisible: false
     });
   });
@@ -1452,45 +1728,47 @@ function setupAutoUpdater() {
   autoUpdater.on('download-progress', (progressObj) => {
     const pct = Math.max(0, Math.min(100, Math.round(Number(progressObj?.percent) || 0)));
     const kbps = progressObj?.bytesPerSecond ? Math.round(Number(progressObj.bytesPerSecond) / 1024) : 0;
-    const speedSuffix = kbps > 0 ? ` (${kbps >= 1024 ? (kbps / 1024).toFixed(1) + ' MB/s' : kbps + ' KB/s'})` : '';
+    const speedSuffix = kbps > 0 ? ` • ${kbps >= 1024 ? (kbps / 1024).toFixed(1) + ' MB/s' : kbps + ' KB/s'}` : '';
+    const ver = latestCachedUpdateMeta?.version ? `v${latestCachedUpdateMeta.version} ` : '';
     emitUpdateProgress({
       updatePhase: 'downloading',
       downloadProgressPct: pct,
       stagedVersion: latestCachedUpdateMeta?.version || null,
-      tooltipText: `جارٍ تنزيل التحديث ${pct}%${speedSuffix}`,
-      bannerVisible: true
+      tooltipText: `تحميل ${ver}${pct}%${speedSuffix}`,
+      bannerVisible: false
     });
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    backgroundDownloadInProgress = false;
+    stagedUpdaterReady = true;
+    stagedInstallerPath = null;
     // Save rollback metadata only; NEVER touches data/, backups/, or .env
     saveRollbackSnapshot('before-install');
+    const ver = String(info?.version || latestCachedUpdateMeta?.version || '').replace(/^v/i, '');
     emitUpdateProgress({
-      updatePhase: 'installed',
+      updatePhase: 'ready_to_install',
       downloadProgressPct: 100,
-      stagedVersion: info?.version || latestCachedUpdateMeta?.version || null,
-      tooltipText: `اكتمل تنزيل الإصدار (${info?.version || ''}) — جارٍ التثبيت وإعادة التشغيل...`,
-      bannerVisible: true
+      stagedVersion: ver || null,
+      downloadUrl: latestCachedUpdateMeta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest',
+      tooltipText: `v${ver || 'جديد'} جاهز — اضغط لإعادة التشغيل والتثبيت`,
+      bannerVisible: false
     });
     if (userApprovedAutoInstall) {
       userApprovedAutoInstall = false;
-      setTimeout(() => {
-        try {
-          stopLocalServer();
-        } catch {}
-        autoUpdater.quitAndInstall(true, true);
-      }, 650);
+      performFastUpdateRestart().catch(() => {});
     }
   });
 
   autoUpdater.on('error', (err) => {
     userApprovedAutoInstall = false;
+    backgroundDownloadInProgress = false;
     const msg = String(err?.message || err);
     console.warn('[AutoUpdater]', msg);
     emitUpdateProgress({
       updatePhase: 'failed',
       downloadProgressPct: 0,
-      tooltipText: `تعذر التحديث: ${msg.slice(0, 80)}`,
+      tooltipText: `تعذر التحديث: ${msg.slice(0, 60)}`,
       bannerVisible: false
     });
   });
@@ -1503,7 +1781,7 @@ async function triggerUpdateCheck(manual = false) {
     return { ok: true, currentVersion, latestVersion: currentVersion, updateAvailable: false };
   }
 
-  // Always check lightweight version.json / GitHub Releases metadata for exact date/time + changelog
+  // Always check GitHub Releases + manifest metadata first
   const meta = await fetchRemoteVersionMetadata();
   const metaHasUpdate = Boolean(meta?.version && compareSemverStr(meta.version, currentVersion) > 0);
   if (meta) {
@@ -1519,8 +1797,8 @@ async function triggerUpdateCheck(manual = false) {
         releasedAt: meta.releasedAt,
         changelog: meta.changelog,
         downloadUrl: meta.downloadUrl,
-        tooltipText: `تحديث متاح (v${meta.version})`,
-        bannerVisible: true
+        tooltipText: `تحديث v${meta.version} متاح — اضغط للتحميل بالخلفية`,
+        bannerVisible: false
       });
       return {
         ok: true,
@@ -1538,7 +1816,7 @@ async function triggerUpdateCheck(manual = false) {
       updatePhase: 'idle',
       downloadProgressPct: 100,
       stagedVersion: null,
-      tooltipText: `الإصدار ${currentVersion} محدّث`,
+      tooltipText: `الإصدار ${currentVersion} محدّث بالكامل`,
       bannerVisible: false
     });
     return {
@@ -1555,10 +1833,8 @@ async function triggerUpdateCheck(manual = false) {
     const result = await autoUpdater.checkForUpdates();
     const remoteVer = String(result?.updateInfo?.version || '').replace(/^v/i, '').trim();
     const updaterHasUpdate = Boolean(remoteVer && compareSemverStr(remoteVer, currentVersion) > 0);
-    // For packaged Desktop/Lab/Trainer .exe apps, ALWAYS drive installable updates from the latest cumulative GitHub Release
-    // so multiple pushes jump directly from currentVersion -> latest release in ONE single install without phantom alerts.
-    const effectiveLatest = updaterHasUpdate ? remoteVer : currentVersion;
-    const hasUpdate = updaterHasUpdate;
+    const effectiveLatest = updaterHasUpdate ? remoteVer : metaHasUpdate ? meta.version : currentVersion;
+    const hasUpdate = updaterHasUpdate || metaHasUpdate;
     const changelog =
       parseChangelogLines(result?.updateInfo?.releaseNotes).length > 0
         ? parseChangelogLines(result?.updateInfo?.releaseNotes)
@@ -1568,7 +1844,14 @@ async function triggerUpdateCheck(manual = false) {
     const downloadUrl = meta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest';
 
     if (hasUpdate) {
-      latestCachedUpdateMeta = { version: effectiveLatest, releasedAt, builtAt, changelog, downloadUrl };
+      latestCachedUpdateMeta = {
+        ...(meta || {}),
+        version: effectiveLatest,
+        releasedAt,
+        builtAt,
+        changelog,
+        downloadUrl
+      };
       emitUpdateProgress({
         updatePhase: 'available',
         downloadProgressPct: 0,
@@ -1577,8 +1860,8 @@ async function triggerUpdateCheck(manual = false) {
         builtAt,
         changelog,
         downloadUrl,
-        tooltipText: `تحديث تراكمي متاح (v${effectiveLatest})`,
-        bannerVisible: true
+        tooltipText: `تحديث v${effectiveLatest} متاح — اضغط للتحميل بالخلفية`,
+        bannerVisible: false
       });
       return {
         ok: true,
@@ -1596,6 +1879,13 @@ async function triggerUpdateCheck(manual = false) {
       };
     }
 
+    emitUpdateProgress({
+      updatePhase: 'idle',
+      downloadProgressPct: 100,
+      stagedVersion: null,
+      tooltipText: `الإصدار ${currentVersion} محدّث بالكامل`,
+      bannerVisible: false
+    });
     return {
       ok: true,
       currentVersion,
@@ -1616,8 +1906,8 @@ async function triggerUpdateCheck(manual = false) {
         releasedAt: meta.releasedAt,
         changelog: meta.changelog,
         downloadUrl: meta.downloadUrl,
-        tooltipText: `تحديث متاح (v${meta.version})`,
-        bannerVisible: true
+        tooltipText: `تحديث v${meta.version} متاح — اضغط للتحميل بالخلفية`,
+        bannerVisible: false
       });
       return {
         ok: true,
@@ -1629,7 +1919,7 @@ async function triggerUpdateCheck(manual = false) {
         releaseNotes: meta.releaseNotes,
         downloadUrl: meta.downloadUrl,
         preservePaths: meta.preservePaths,
-        canAutoInstall: false
+        canAutoInstall: Boolean(meta.assetDownloadUrl)
       };
     }
     return {
@@ -1760,9 +2050,13 @@ function registerIpc() {
     };
   });
   ipcMain.handle('nagah:switch-mode', async (_e, mode) => {
+    const prevCfg = readConfig();
     const nextMode = mode === 'cloud' ? 'cloud' : mode === 'local' ? 'local' : 'hybrid';
     writeConfig({ mode: nextMode });
     buildAppMenu();
+    if (prevCfg.mode !== nextMode && serverProcess) {
+      stopLocalServer();
+    }
     await navigateToActiveMode();
     return { ok: true, mode: nextMode };
   });
@@ -1782,31 +2076,90 @@ function registerIpc() {
   ipcMain.handle('nagah:get-app-version', () => app.getVersion());
   ipcMain.handle('nagah:check-for-updates', () => triggerUpdateCheck(true));
   ipcMain.handle('nagah:check-for-updates-silent', () => triggerUpdateCheck(false));
-  ipcMain.handle('nagah:start-update', async (_e, fallbackUrl) => {
-    const safeFallback = normalizeUrl(fallbackUrl || latestCachedUpdateMeta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest');
+  async function beginUpdateDownload(autoRestartWhenDone = false, fallbackUrl = null) {
+    if (stagedUpdaterReady || (stagedInstallerPath && fs.existsSync(stagedInstallerPath))) {
+      if (autoRestartWhenDone) {
+        return performFastUpdateRestart();
+      }
+      emitUpdateProgress({
+        updatePhase: 'ready_to_install',
+        downloadProgressPct: 100,
+        stagedVersion: latestCachedUpdateMeta?.version || null,
+        tooltipText: `v${latestCachedUpdateMeta?.version || 'جديد'} جاهز — اضغط لإعادة التشغيل والتثبيت`,
+        bannerVisible: false
+      });
+      return { ok: true, mode: 'already_staged' };
+    }
+    if (backgroundDownloadInProgress) {
+      if (autoRestartWhenDone) userApprovedAutoInstall = true;
+      return { ok: true, mode: 'already_downloading' };
+    }
+
+    backgroundDownloadInProgress = true;
+    userApprovedAutoInstall = Boolean(autoRestartWhenDone);
+    const meta = latestCachedUpdateMeta || (await fetchRemoteVersionMetadata().catch(() => null));
+    if (meta) latestCachedUpdateMeta = meta;
+    const safeFallback = normalizeUrl(fallbackUrl || meta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest');
+
     if (autoUpdater && app.isPackaged) {
       try {
-        userApprovedAutoInstall = true;
         saveRollbackSnapshot('before-download');
         emitUpdateProgress({
           updatePhase: 'downloading',
-          downloadProgressPct: 5,
-          stagedVersion: latestCachedUpdateMeta?.version || null,
-          tooltipText: 'جارٍ بدء تنزيل التحديث الآمن...',
-          bannerVisible: true
+          downloadProgressPct: 4,
+          stagedVersion: meta?.version || null,
+          tooltipText: `بدء التحميل بالخلفية ${meta?.version ? 'v' + meta.version : ''}`.trim(),
+          bannerVisible: false
         });
         await autoUpdater.checkForUpdates();
         await autoUpdater.downloadUpdate();
         return { ok: true, mode: 'auto_updater' };
       } catch (err) {
-        userApprovedAutoInstall = false;
-        console.warn('[AutoUpdater] start-update fallback:', err?.message || err);
+        console.warn('[AutoUpdater] autoUpdater download failed, trying direct GitHub Release asset:', err?.message || err);
       }
     }
+
+    if (meta?.assetDownloadUrl) {
+      try {
+        saveRollbackSnapshot('before-download');
+        emitUpdateProgress({
+          updatePhase: 'downloading',
+          downloadProgressPct: 3,
+          stagedVersion: meta.version || null,
+          tooltipText: `تحميل التحديث v${meta.version || ''} بالخلفية...`,
+          bannerVisible: false
+        });
+        const res = await downloadGitHubReleaseAssetInBackground(meta, autoRestartWhenDone);
+        backgroundDownloadInProgress = false;
+        return res;
+      } catch (err) {
+        backgroundDownloadInProgress = false;
+        userApprovedAutoInstall = false;
+        emitUpdateProgress({
+          updatePhase: 'failed',
+          downloadProgressPct: 0,
+          tooltipText: `تعذر تحميل التحديث: ${String(err?.message || err).slice(0, 60)}`,
+          bannerVisible: false
+        });
+      }
+    }
+
+    backgroundDownloadInProgress = false;
+    userApprovedAutoInstall = false;
     if (safeFallback) {
       shell.openExternal(safeFallback);
     }
     return { ok: true, mode: 'external_download', url: safeFallback };
+  }
+
+  ipcMain.handle('nagah:download-update-background', async () => {
+    return beginUpdateDownload(false, null);
+  });
+  ipcMain.handle('nagah:install-downloaded-update', async () => {
+    return performFastUpdateRestart();
+  });
+  ipcMain.handle('nagah:start-update', async (_e, fallbackUrl) => {
+    return beginUpdateDownload(true, fallbackUrl);
   });
   ipcMain.handle('nagah:get-release-status', () => {
     const cfg = readConfig();
@@ -1819,7 +2172,8 @@ function registerIpc() {
       lastSnapshotAt: cfg.lastSnapshotAt || null,
       mode: cfg.mode || 'hybrid',
       dataDir: DATA_DIR(),
-      isPackaged: app.isPackaged
+      isPackaged: app.isPackaged,
+      updateProgress: lastUpdateProgress
     };
   });
   ipcMain.handle('nagah:clear-cache', async () => {
@@ -2618,8 +2972,8 @@ function createMainWindow() {
 
   mainWindow.webContents.on('did-finish-load', () => {
     injectAutoHideHoverBar();
-    // Pre-warm floating toolbar hidden in background so minimize/switch surfaces it instantaneously
-    createFloatingBubbleWindow(false);
+    // Keep floating bubble strictly lazy (only created if user minimizes to floating bubble)
+    // to save ~100MB RAM and eliminate ghost hidden windows blocking clean exit
     if (lastUpdateProgress && lastUpdateProgress.updatePhase !== 'idle') {
       emitUpdateProgress(lastUpdateProgress);
     }
@@ -2657,30 +3011,19 @@ function createMainWindow() {
   });
 
   mainWindow.on('minimize', () => {
-    bubbleUserDismissed = false;
-    showFloatingBubbleSafely({ force: true });
+    // Only surface floating bubble if user previously opted in via "تصغير للزر العائم"
+    if (bubbleKeepVisibleOverMain) {
+      showFloatingBubbleSafely({ force: true });
+    }
   });
 
-  mainWindow.on('hide', () => {
-    bubbleUserDismissed = false;
-    showFloatingBubbleSafely({ force: true });
-  });
-
-  // When Admin/Trainer switches to another desktop app (PowerPoint, Chrome, Zoom, Word, PDF)
-  // keep the floating toolbar surfaced over Windows so teaching tools remain 1-click away,
-  // and trigger a throttled non-blocking local + delta sync flush!
+  // Throttled non-blocking local + delta sync flush on window blur (never spawns heavy hidden windows)
   mainWindow.on('blur', () => {
     const now = Date.now();
-    if (serverReady && now - lastBlurSyncFlushMs > 15000) {
+    if (serverReady && now - lastBlurSyncFlushMs > 45000) {
       lastBlurSyncFlushMs = now;
-      flushLocalServerSync('window_blur', 2500).catch(() => {});
+      flushLocalServerSync('window_blur', 2000).catch(() => {});
     }
-    setTimeout(() => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      if (mainWindow.isFocused()) return;
-      if (settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.isFocused()) return;
-      showFloatingBubbleSafely({ force: false });
-    }, 140);
   });
 
   mainWindow.on('restore', () => {
@@ -2720,6 +3063,21 @@ function createMainWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // CRITICAL: Destroy all auxiliary/hidden windows immediately so Electron NEVER stays stuck
+    // as a ghost background process holding the single-instance lock or port 3000!
+    stopBubbleKeepAlive();
+    stopLaserTracking();
+    for (const auxWin of [bubbleWindow, overlayWindow, settingsWindow]) {
+      try {
+        if (auxWin && !auxWin.isDestroyed()) auxWin.destroy();
+      } catch {}
+    }
+    bubbleWindow = null;
+    overlayWindow = null;
+    settingsWindow = null;
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
   });
 }
 
@@ -2829,7 +3187,7 @@ app.whenReady().then(async () => {
   await navigateToActiveMode();
   // Lightweight LAN IP watcher (every 60s, skips while minimized/destroyed to reduce CPU wakeups)
   let lastKnownLanIpsKey = getLanIps().join(',');
-  setInterval(() => {
+  lanIpWatcherTimer = setInterval(() => {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized()) return;
     const nextIps = getLanIps();
     const nextKey = nextIps.join(',');
@@ -2849,28 +3207,88 @@ app.whenReady().then(async () => {
   // Startup + low-frequency update check via version.json / GitHub Releases (no heavy background polling)
   setTimeout(() => {
     triggerUpdateCheck(false).catch(() => {});
-  }, 8000);
-  setInterval(() => {
+  }, 12000);
+  updateCheckIntervalTimer = setInterval(() => {
     triggerUpdateCheck(false).catch(() => {});
   }, 2 * 60 * 60 * 1000);
 });
 
+app.on('activate', () => {
+  if (!gotSingleInstanceLock) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow();
+    navigateToActiveMode().catch(() => {});
+  } else {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
+
+function cleanupDesktopTimersAndProcesses() {
+  stopBubbleKeepAlive();
+  stopLaserTracking();
+  if (lanIpWatcherTimer) {
+    clearInterval(lanIpWatcherTimer);
+    lanIpWatcherTimer = null;
+  }
+  if (updateCheckIntervalTimer) {
+    clearInterval(updateCheckIntervalTimer);
+    updateCheckIntervalTimer = null;
+  }
+  if (forceExitSafetyTimer) {
+    clearTimeout(forceExitSafetyTimer);
+    forceExitSafetyTimer = null;
+  }
+  for (const auxWin of [bubbleWindow, overlayWindow, settingsWindow]) {
+    try {
+      if (auxWin && !auxWin.isDestroyed()) auxWin.destroy();
+    } catch {}
+  }
+  bubbleWindow = null;
+  overlayWindow = null;
+  settingsWindow = null;
+  stopLanDiscoveryResponder();
+  stopLocalServer();
+  try {
+    app.releaseSingleInstanceLock();
+  } catch {}
+}
+
 app.on('before-quit', (event) => {
+  if (isInstallingUpdateRestart) {
+    cleanupDesktopTimersAndProcesses();
+    return;
+  }
   if (!isQuittingAfterSync && serverReady) {
     event.preventDefault();
     isQuittingAfterSync = true;
-    // Bounded 3s flush so pending local writes + Firebase deltas complete without ever hanging shutdown
-    flushLocalServerSync('before_quit', 3000)
+    // Release single-instance lock immediately so reopening via desktop shortcut never gets blocked during shutdown
+    try {
+      app.releaseSingleInstanceLock();
+    } catch {}
+    // Hard 2.0s safety exit so Electron can NEVER hang as a ghost process in Task Manager
+    forceExitSafetyTimer = setTimeout(() => {
+      cleanupDesktopTimersAndProcesses();
+      process.exit(0);
+    }, 2000);
+    // Bounded 1.2s flush so pending local writes complete cleanly without delaying reopen
+    flushLocalServerSync('before_quit', 1200)
       .catch(() => {})
       .finally(() => {
-        stopLanDiscoveryResponder();
-        stopLocalServer();
-        app.quit();
+        if (!isQuittingAfterSync) return; // Cancelled by second-instance reopen
+        cleanupDesktopTimersAndProcesses();
+        app.exit(0);
       });
     return;
   }
-  stopLanDiscoveryResponder();
-  stopLocalServer();
+  cleanupDesktopTimersAndProcesses();
+});
+
+app.on('will-quit', () => {
+  try {
+    app.releaseSingleInstanceLock();
+  } catch {}
 });
 
 app.on('window-all-closed', () => {

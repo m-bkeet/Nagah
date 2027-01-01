@@ -842,7 +842,9 @@ export function clearLabAgentStudents(opts?: {
     dev.currentStudentPhoto = null;
     dev.currentGroupId = null;
     dev.sessionActive = false;
+    dev.sessionLocked = false;
     dev.focusLocked = false;
+    dev.remoteControlActive = false;
     const lastMs = Date.parse(String(dev.lastHeartbeatAt || '0')) || 0;
     if (now - lastMs <= HEARTBEAT_ONLINE_WINDOW_MS) {
       devicesToSignOut.push(dev.deviceId);
@@ -852,16 +854,58 @@ export function clearLabAgentStudents(opts?: {
   for (const dId of devicesToSignOut) {
     enqueueSignedLabCommand({
       deviceId: dId,
+      type: 'remote_control_stop',
+      payload: { reason: 'تم تفريغ المعمل وإيقاف مشاركة الشاشة بواسطة المدرب', resetTs },
+      idempotencyKey: `reset_lab_stop_screen:${dId}:${resetTs}`,
+      actor: opts?.actor || { id: 'admin', name: 'إدارة المعمل', role: 'admin' }
+    });
+    enqueueSignedLabCommand({
+      deviceId: dId,
       type: 'sign_out_student',
-      payload: { reason: 'ØªÙ… ØªÙØ±ÙŠØº Ø§Ù„Ù…Ø¹Ù…Ù„ Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨', windowsLogoff: false, resetTs },
+      payload: { reason: 'تم تفريغ المعمل بواسطة المدرب', windowsLogoff: false, resetTs },
       idempotencyKey: `reset_lab:${dId}:${resetTs}`,
-      actor: opts?.actor || { id: 'admin', name: 'Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø¹Ù…Ù„', role: 'admin' }
+      actor: opts?.actor || { id: 'admin', name: 'إدارة المعمل', role: 'admin' }
     });
   }
 
   persistHub(true);
   persistLabAgentsHubToCloud(true).catch(() => {});
   return { clearedDeviceIds, clearedStudentCodes: Array.from(clearedStudentCodes) };
+}
+
+export function stopAllLabAgentScreens(opts?: {
+  branchId?: string;
+  actor?: { id: string; name: string; role: string };
+}): string[] {
+  const h = loadHub();
+  const branchFilter = opts?.branchId && opts.branchId !== 'all' && opts.branchId !== 'global' ? opts.branchId.trim() : '';
+  const now = Date.now();
+  const stoppedDeviceIds: string[] = [];
+
+  for (const dev of Object.values(h.devices)) {
+    if (!dev || dev.status === 'revoked') continue;
+    if (normalizeDesktopAppRole(dev.appRole) === 'nagah_tr') continue;
+    if (branchFilter && dev.branchId && dev.branchId !== branchFilter) continue;
+
+    dev.remoteControlActive = false;
+    const lastMs = Date.parse(String(dev.lastHeartbeatAt || '0')) || 0;
+    if (now - lastMs <= HEARTBEAT_ONLINE_WINDOW_MS) {
+      stoppedDeviceIds.push(dev.deviceId);
+      enqueueSignedLabCommand({
+        deviceId: dev.deviceId,
+        type: 'remote_control_stop',
+        payload: { reason: 'تم إيقاف مشاركة الشاشة من لوحة المدرب', resetTs: now },
+        idempotencyKey: `stop_screen:${dev.deviceId}:${now}`,
+        actor: opts?.actor || { id: 'trainer', name: 'المدرب', role: 'trainer' }
+      });
+    }
+  }
+
+  if (stoppedDeviceIds.length > 0) {
+    persistHub(true);
+    persistLabAgentsHubToCloud(true).catch(() => {});
+  }
+  return stoppedDeviceIds;
 }
 
 export function clearLabAgentSeatForLogin(params: {
@@ -1084,7 +1128,13 @@ export function processLabAgentHeartbeat(
   }
   if (typeof payload.sessionLocked === 'boolean') dev.sessionLocked = payload.sessionLocked;
   if (typeof payload.focusLocked === 'boolean') dev.focusLocked = payload.focusLocked;
-  if (typeof payload.remoteControlActive === 'boolean') dev.remoteControlActive = payload.remoteControlActive;
+  if (typeof payload.remoteControlActive === 'boolean') {
+    if (dev.lastClearedAt && now - dev.lastClearedAt < 25_000 && !dev.currentStudentCode) {
+      dev.remoteControlActive = false;
+    } else {
+      dev.remoteControlActive = payload.remoteControlActive;
+    }
+  }
   if (payload.updateStatus) dev.updateStatus = payload.updateStatus;
   if (payload.updatePhase) dev.updatePhase = payload.updatePhase;
   if (typeof payload.downloadProgressPct === 'number') dev.downloadProgressPct = Math.max(0, Math.min(100, payload.downloadProgressPct));

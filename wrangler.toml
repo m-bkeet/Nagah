@@ -15,11 +15,18 @@ run_worker_first = ["/api/*", "/ws/*", "/share/*", "/health", "/pulse"]
 "iconv-lite" = "./cloudflare/iconv-lite-shim.js"
 "readdir-glob" = "./cloudflare/readdir-glob-stub.js"
 
+[[d1_databases]]
+binding = "DB"
+database_name = "nagah"
+database_id = "f2ceabbc-1099-4f2b-b7ad-e72582471ee2"
+
 # Required Cloudflare Worker Runtime Secrets (Settings -> Variables and secrets):
+#   SESSION_SECRET         = Strong random secret for signing auth sessions
+#   GEMINI_API_KEY         = Google Gemini API key for AI features
+#
+# Optional Secondary Backup Secrets (Firebase Firestore — lightweight secondary backup only):
 #   FIREBASE_CLIENT_EMAIL  = Firebase Service Account client_email
 #   FIREBASE_PRIVATE_KEY   = Firebase Service Account private_key
-#   GEMINI_API_KEY         = Google Gemini API key for AI features
-#   SESSION_SECRET         = Strong random secret for signing auth sessions
 #
 # Optional:
 #   API_ORIGIN             = Leave EMPTY to run the full built-in Express backend directly on Cloudflare Workers!

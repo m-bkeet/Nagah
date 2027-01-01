@@ -1214,7 +1214,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 <span className="hidden sm:inline">الرئيسية</span>
               </button>
             )}
-            <LogoUpdateProgressRing size={42} strokeWidth={2.5} showTopBanner={true}>
+            <LogoUpdateProgressRing size={42} strokeWidth={2.5}>
               <div className="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-xs">
                 <img
                   src={portalSettings?.logoUrl || '/logo.png'}

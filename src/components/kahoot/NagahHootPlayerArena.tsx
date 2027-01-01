@@ -401,6 +401,12 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [lastAckKey, setLastAckKey] = useState<string>('');
+  const [localLifelineRes, setLocalLifelineRes] = useState<{
+    questionIndex: number;
+    hiddenOptions?: number[];
+    audienceVotes?: number[];
+    skipped?: boolean;
+  } | null>(null);
   const lastAckKeyRef = useRef<string>('');
   const answerFallbackTimerRef = useRef<any>(null);
   const [restoredRoundNotice, setRestoredRoundNotice] = useState<string>('');
@@ -488,8 +494,13 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
     }
 
     const sentWs = wsRef.current ? wsRef.current.send(event, data) : false;
-    if (!sentWs && (event === 'nagahhoot:join' || event === 'nagahhoot:answer')) {
-      const endpoint = event === 'nagahhoot:join' ? '/api/lab/nagahhoot/join' : '/api/lab/nagahhoot/answer';
+    if (!sentWs && (event === 'nagahhoot:join' || event === 'nagahhoot:answer' || event === 'nagahhoot:use_lifeline')) {
+      const endpoint =
+        event === 'nagahhoot:join'
+          ? '/api/lab/nagahhoot/join'
+          : event === 'nagahhoot:use_lifeline'
+          ? '/api/lab/nagahhoot/lifeline'
+          : '/api/lab/nagahhoot/answer';
       fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -503,6 +514,9 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
             setKickedNotice('تم إخراجك من قاعة المسابقة بواسطة المدرب.');
             onClose?.();
             return;
+          }
+          if (event === 'nagahhoot:use_lifeline' && json?.success && json?.result?.activeLifelineResult) {
+            setLocalLifelineRes(json.result.activeLifelineResult);
           }
           if (json?.success && json?.state) {
             applyInternalState(json.state);
@@ -587,6 +601,8 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
           const ackKey = `${data?.roomId || lastAppliedNhRef.current.roomId || ''}:${data.questionIndex ?? qIndexRef.current}`;
           lastAckKeyRef.current = ackKey;
           setLastAckKey(ackKey);
+        } else if (event === 'nagahhoot:lifeline_result' && data?.activeLifelineResult) {
+          setLocalLifelineRes(data.activeLifelineResult);
         } else if (event === 'nagahhoot:reaction' && data?.emoji) {
           const item = {
             id: String(data.id || `${Date.now()}-${Math.random()}`),
@@ -703,6 +719,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
         answerFallbackTimerRef.current = null;
       }
       setSelectedOption(null);
+      setLocalLifelineRes(null);
       setTextAnswerInput('');
       setMatchingSelection({});
       setHasSubmittedComplex(false);
@@ -1673,6 +1690,21 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                           <span className="text-sm sm:text-lg font-black text-indigo-800 dark:text-indigo-200 bg-indigo-100 dark:bg-indigo-600/35 border border-indigo-300 dark:border-indigo-400/50 px-3 py-0.5 rounded-xl tabular-nums">
                             {currentQIndex + 1}/{roomState.totalQuestions}
                           </span>
+                          {roomState?.gameMode === 'millionaire' ? (() => {
+                            const ladder: Array<{ stepNumber: number; prize: number; isSafeCheckpoint: boolean }> =
+                              Array.isArray(roomState?.millionaireLadder) ? roomState.millionaireLadder : [];
+                            const currRung = roomState?.currentMillionaireRung || ladder[currentQIndex];
+                            return (
+                              <span className="px-3 py-1 rounded-xl text-sm sm:text-base font-black border bg-gradient-to-l from-amber-500/20 to-indigo-500/20 border-amber-400/60 text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                                <span>🏆 من سيربح النجاح</span>
+                                {currRung && (
+                                  <span className="font-mono">
+                                    · {Number(currRung.prize).toLocaleString()} {currRung.isSafeCheckpoint ? '🛡️ أمان' : ''}
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })() : (
                           <span
                             className={`px-3 py-1 rounded-xl text-sm sm:text-base font-black border ${
                               isNoSpeedQ
@@ -1684,6 +1716,7 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                           >
                             {isNoSpeedQ ? '🎯 دقة' : isSpeedQ ? '⚡ سرعة' : '⚖️ متوازن'}
                           </span>
+                          )}
                           {isReadQOnly && (
                             <span className="px-3 py-1 rounded-xl bg-sky-100 dark:bg-sky-500/20 border border-sky-400/50 text-sky-800 dark:text-sky-200 text-sm sm:text-base font-black">
                               اقرأ السؤال
@@ -1793,6 +1826,102 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                           }`}
                         />
                       </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Millionaire Mode: Prize Ladder + Safe Checkpoints + 3 Lifelines */}
+                {roomState?.gameMode === 'millionaire' && (() => {
+                  const ladder: Array<{ stepNumber: number; prize: number; isSafeCheckpoint: boolean }> =
+                    Array.isArray(roomState?.millionaireLadder) ? roomState.millionaireLadder : [];
+                  const lifelinesUsed = (myPlayerRecord?.lifelinesUsed || {}) as {
+                    fiftyFifty?: boolean;
+                    audience?: boolean;
+                    skip?: boolean;
+                  };
+                  const activeLifeline =
+                    myPlayerRecord?.activeLifelineResult?.questionIndex === currentQIndex
+                      ? myPlayerRecord.activeLifelineResult
+                      : localLifelineRes?.questionIndex === currentQIndex
+                      ? localLifelineRes
+                      : null;
+                  const alreadyAnsweredOrSkipped = selectedOption !== null || hasSubmittedComplex || Boolean(activeLifeline?.skipped);
+                  const triggerLifeline = (lifeline: 'fiftyFifty' | 'audience' | 'skip') => {
+                    if (!isGo || alreadyAnsweredOrSkipped || lifelinesUsed[lifeline]) return;
+                    playerAudio.playClick();
+                    sendEvent('nagahhoot:use_lifeline', {
+                      lifeline,
+                      questionIndex: currentQIndex,
+                      playerId: myPlayerId,
+                      traineeId: presetStudent?.traineeId,
+                      traineeCode: effectiveCode || undefined
+                    });
+                  };
+                  return (
+                    <div className="bg-gradient-to-l from-indigo-950 via-slate-900 to-amber-950/90 border border-amber-400/50 rounded-2xl p-2.5 sm:p-3 space-y-2 shrink-0 text-white shadow-md">
+                      {ladder.length > 0 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          <span className="text-[11px] font-black text-amber-300 shrink-0">
+                            🛡️ الرصيد الآمن: {Number(myPlayerRecord?.safeScore || 0).toLocaleString()}
+                          </span>
+                          <span className="text-white/30">·</span>
+                          {ladder.map((rung, rIdx) => {
+                            const isCurr = rIdx === currentQIndex;
+                            const isPassed = rIdx < currentQIndex;
+                            return (
+                              <span
+                                key={rung.stepNumber}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] sm:text-xs font-mono font-black whitespace-nowrap shrink-0 border ${
+                                  isCurr
+                                    ? 'bg-amber-400 text-slate-950 border-white shadow-xs'
+                                    : isPassed
+                                    ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                                    : rung.isSafeCheckpoint
+                                    ? 'bg-indigo-500/35 text-amber-200 border-amber-400/60'
+                                    : 'bg-white/10 text-slate-300 border-white/15'
+                                }`}
+                              >
+                                {rung.isSafeCheckpoint ? '🛡️ ' : ''}{Number(rung.prize).toLocaleString()}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {isGo && (
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[11px] font-bold text-amber-200">
+                            {activeLifeline?.skipped
+                              ? '✓ تم تخطي هذا السؤال بأمان مع الحفاظ على رصيدك'
+                              : 'وسائل المساعدة المتاحة:'}
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              disabled={alreadyAnsweredOrSkipped || Boolean(lifelinesUsed.fiftyFifty)}
+                              onClick={() => triggerLifeline('fiftyFifty')}
+                              className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 text-xs font-black cursor-pointer disabled:cursor-not-allowed transition-colors"
+                            >
+                              50:50 حذف إجابتين
+                            </button>
+                            <button
+                              type="button"
+                              disabled={alreadyAnsweredOrSkipped || Boolean(lifelinesUsed.audience)}
+                              onClick={() => triggerLifeline('audience')}
+                              className="px-3 py-1 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 text-xs font-black cursor-pointer disabled:cursor-not-allowed transition-colors"
+                            >
+                              👥 رأي الجمهور
+                            </button>
+                            <button
+                              type="button"
+                              disabled={alreadyAnsweredOrSkipped || Boolean(lifelinesUsed.skip)}
+                              onClick={() => triggerLifeline('skip')}
+                              className="px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 text-xs font-black cursor-pointer disabled:cursor-not-allowed transition-colors"
+                            >
+                              ⏭️ تخطي السؤال
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -2090,7 +2219,16 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                     <div className="min-h-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 content-stretch">
                     {(currentQ.options || []).map((opt: string, idx: number) => {
                       const st = OPTION_STYLES[idx % 4];
-                      const lockedByPhase = isReadOpts;
+                      const activeLifeline =
+                        myPlayerRecord?.activeLifelineResult?.questionIndex === currentQIndex
+                          ? myPlayerRecord.activeLifelineResult
+                          : localLifelineRes?.questionIndex === currentQIndex
+                          ? localLifelineRes
+                          : null;
+                      const isHiddenBy5050 = Array.isArray(activeLifeline?.hiddenOptions) && activeLifeline!.hiddenOptions!.includes(idx);
+                      const isSkippedQ = Boolean(activeLifeline?.skipped);
+                      const audiencePct = Array.isArray(activeLifeline?.audienceVotes) ? activeLifeline!.audienceVotes![idx] : undefined;
+                      const lockedByPhase = isReadOpts || isHiddenBy5050 || isSkippedQ;
                       const isPicked = isGo && selectedOption === idx;
                       const optDir = getTextDirection(opt);
                       return (
@@ -2100,18 +2238,25 @@ export const NagahHootPlayerArena: React.FC<NagahHootPlayerArenaProps> = ({
                           disabled={lockedByPhase}
                           onClick={() => handleAnswer(idx)}
                           className={`relative ${st.bg} text-white ${
-                            lockedByPhase
+                            isHiddenBy5050
+                              ? 'opacity-20 grayscale line-through'
+                              : lockedByPhase
                               ? 'opacity-70 grayscale-[20%]'
                               : 'hover:brightness-105 active:scale-[0.98]'
                           } shadow-lg p-3 sm:p-4 rounded-2xl border-b-[4px] border-black/30 flex items-center gap-3 transition-all duration-100 cursor-pointer disabled:cursor-default min-h-[56px] sm:min-h-[68px] lg:min-h-[78px] h-full overflow-hidden`}
                         >
                           <span className="w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14 rounded-xl sm:rounded-2xl bg-black/25 flex items-center justify-center text-xl sm:text-2xl lg:text-3xl font-black shrink-0">
-                            {lockedByPhase ? <Lock className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 opacity-85" /> : st.shape}
+                            {isReadOpts ? <Lock className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 opacity-85" /> : st.shape}
                           </span>
                           <div className={`flex-1 min-w-0 ${optDir === 'ltr' ? 'text-left' : 'text-right'}`}>
                             <div className={`${getOptionSizeClass(opt)} font-black break-words leading-snug text-white`} dir={optDir}>
                               {opt}
                             </div>
+                            {typeof audiencePct === 'number' && !isHiddenBy5050 && (
+                              <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-black/35 text-[11px] font-mono font-black text-amber-200">
+                                <span>👥 الجمهور: {audiencePct}%</span>
+                              </div>
+                            )}
                             {showTranslation &&
                               assistLevel !== 'exam_strict' &&
                               currentQ.optionsAr?.[idx] &&

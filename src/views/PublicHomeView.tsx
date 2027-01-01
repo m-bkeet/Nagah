@@ -270,12 +270,14 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   return (
     <div
+      data-no-autofit="true"
       className="fixed inset-0 h-[100dvh] max-h-[100dvh] w-full text-slate-900 dark:text-slate-100 flex flex-col overflow-hidden transition-colors duration-300 font-sans"
       dir="rtl"
     >
       {/* Full-Page Soft Artistic Celebration Wallpaper (Light + Dark Adaptive) */}
       <div
         aria-hidden="true"
+        data-no-autofit="true"
         className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
       >
         <img
@@ -288,12 +290,12 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       </div>
 
       {/* 1. FIXED Top Header + Fixed Quick Portals Bar (Never scrolls away) */}
-      <header className="shrink-0 bg-white/95 dark:bg-slate-900/95 border-b border-amber-200/70 dark:border-slate-800 backdrop-blur-md px-2.5 sm:px-4 lg:px-6 pt-2 pb-1.5 shadow-xs z-40 safe-top">
+      <header className="shrink-0 bg-white/95 dark:bg-slate-900/95 border-b border-amber-200/70 dark:border-slate-800 px-2.5 sm:px-4 lg:px-6 pt-2 pb-1.5 shadow-xs z-40 safe-top">
         <div className="max-w-[1440px] w-full mx-auto flex flex-col gap-1.5">
           <div className="w-full flex items-center justify-between gap-2 sm:gap-4">
             {/* Far Right (RTL Start): Logo + Brand Name + Nagah Book (keeps 5-tap hidden gate + live silent update ring) */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
-              <LogoUpdateProgressRing size={42} strokeWidth={2.5} showTopBanner={false}>
+              <LogoUpdateProgressRing size={42} strokeWidth={2.5}>
                 <div
                   onClick={handleLogoTap}
                   className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white p-0.5 border-2 shadow-xs flex items-center justify-center shrink-0 cursor-pointer select-none active:scale-95 transition-all overflow-hidden ${

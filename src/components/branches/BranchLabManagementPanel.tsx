@@ -1080,7 +1080,6 @@ export const BranchLabManagementPanel: React.FC<BranchLabManagementPanelProps> =
                           <LogoUpdateProgressRing
                             size={36}
                             strokeWidth={2.5}
-                            showTopBanner={false}
                             progressOverride={{
                               updatePhase: phase,
                               downloadProgressPct: pct

@@ -873,7 +873,42 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   // Session Celebration & Real-Time Event State for Parent
   const [showCelebrationOverlay, setShowCelebrationOverlay] = useState(false);
   const [celebrationData, setCelebrationData] = useState<{ title?: string; winnerName?: string; winnerPoints?: number }>({});
-  const [parentNotifications, setParentNotifications] = useState<Array<{ id: string; title: string; message: string; time: string; type: string }>>([]);
+  const [parentNotifications, setParentNotifications] = useState<Array<{ id: string; title: string; message: string; time: string; type: string; createdAt?: string }>>([]);
+  const [parentNotifLastReadAt, setParentNotifLastReadAt] = useState<number>(0);
+
+  const loadParentNotifications = async (childObj: any) => {
+    const childKey = String(childObj?.id || childObj?.code || '').trim();
+    if (!childKey) return;
+    try {
+      const savedRead = Number(localStorage.getItem(`nagah_parent_notif_read_at_${childKey}`) || 0);
+      setParentNotifLastReadAt(Number.isFinite(savedRead) ? savedRead : 0);
+    } catch {}
+    try {
+      const res = await fetch(`/api/public/parent-notifications/${encodeURIComponent(childKey)}`);
+      if (!res.ok) return;
+      const json = await res.json();
+      const fetched = Array.isArray(json?.notifications) ? json.notifications : [];
+      setParentNotifications((prev) => {
+        const mergedMap = new Map<string, any>();
+        for (const item of [...prev, ...fetched]) {
+          if (item?.id) mergedMap.set(String(item.id), item);
+        }
+        return Array.from(mergedMap.values())
+          .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+          .slice(0, 40);
+      });
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!selectedChild) return;
+    loadParentNotifications(selectedChild);
+  }, [selectedChild?.id, selectedChild?.code]);
+
+  const unreadParentNotifCount = parentNotifications.filter((n) => {
+    const ts = n.createdAt ? new Date(n.createdAt).getTime() : Date.now();
+    return Number.isFinite(ts) && ts > parentNotifLastReadAt;
+  }).length;
 
   useEffect(() => {
     const groupId = selectedChild?.groupDetails?.id || selectedChild?.groupId;
@@ -1282,11 +1317,27 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 </button>
 
                 <button
-                  onClick={() => setIsNotificationsOpen(true)}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
+                  onClick={() => {
+                    setIsNotificationsOpen(true);
+                    const nowTs = Date.now();
+                    setParentNotifLastReadAt(nowTs);
+                    const childKey = String(selectedChild?.id || selectedChild?.code || '').trim();
+                    if (childKey) {
+                      try {
+                        localStorage.setItem(`nagah_parent_notif_read_at_${childKey}`, String(nowTs));
+                      } catch {}
+                    }
+                    if (selectedChild) loadParentNotifications(selectedChild);
+                  }}
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-600 dark:text-amber-400 border border-slate-200 dark:border-slate-700 relative shrink-0 cursor-pointer"
                   title="التنبيهات"
                 >
                   <Bell className="w-4 h-4" />
+                  {unreadParentNotifCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-rose-600 text-white text-[9px] font-black rounded-full flex items-center justify-center tabular-nums">
+                      {unreadParentNotifCount > 9 ? '9+' : unreadParentNotifCount}
+                    </span>
+                  )}
                 </button>
 
                 <button
@@ -3389,10 +3440,36 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
             </div>
 
             <div className="space-y-2.5 max-h-80 overflow-y-auto">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1 text-xs">
-                <p className="font-bold text-amber-600 dark:text-amber-400">🎉 أهلاً بك في بوابة ولي الأمر الرسمية</p>
-                <p className="text-slate-600 dark:text-slate-300">يمكنك الآن متابعة نسبة حضور الأبناء، الدرجات، والمصروفات أولاً بأول.</p>
-              </div>
+              {parentNotifications.length > 0 ? (
+                parentNotifications.map((notif) => {
+                  const accentClass =
+                    notif.type === 'warning'
+                      ? 'border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10'
+                      : notif.type === 'exam'
+                      ? 'border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/60 dark:bg-indigo-500/10'
+                      : notif.type === 'payment'
+                      ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950';
+                  return (
+                    <div key={notif.id} className={`p-3 rounded-xl border space-y-1 text-xs ${accentClass}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900 dark:text-white">{notif.title}</p>
+                        {notif.time && (
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                            {notif.time}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{notif.message}</p>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1 text-xs">
+                  <p className="font-bold text-amber-600 dark:text-amber-400">🎉 أهلاً بك في بوابة ولي الأمر الرسمية</p>
+                  <p className="text-slate-600 dark:text-slate-300">يمكنك الآن متابعة نسبة حضور الأبناء، نتائج الاختبارات، والواجبات أولاً بأول.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>

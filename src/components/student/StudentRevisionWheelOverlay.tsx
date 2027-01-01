@@ -8,7 +8,7 @@ import {
   XCircle,
   HelpCircle,
   ThumbsUp,
-  Heart,
+  Star,
   PartyPopper,
   Dices
 } from 'lucide-react';
@@ -22,7 +22,7 @@ interface StudentRevisionWheelOverlayProps {
   myStudentName: string;
   myAvailablePoints: number;
   cheerBursts: Array<{ id: string; fromStudentName: string; emoji: string; giftPoints: number }>;
-  onSendCheer: (emoji: string, giftPoints?: 0 | 1 | 2) => void;
+  onSendCheer: (emoji: string, giftPoints?: 0 | 1 | 2 | 3) => void;
   onSubmitSpotlightAnswer: (answer: string) => void;
   onSubmitPeerRescueAnswer: (answer: string) => void;
 }
@@ -114,7 +114,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
   // Item 2: «التشجيع» and «مكافأة الزملاء» are each locked after a single use per round
   const lockedForCheers = cheeredThisRound;
   const lockedForGifts = giftedThisRound;
-  const sendCheerOnce = (emoji: string, giftPoints: 0 | 1 | 2 = 0) => {
+  const sendCheerOnce = (emoji: string, giftPoints: 0 | 1 | 2 | 3 = 0) => {
     if (giftPoints > 0) {
       if (giftedThisRound) return;
       setGiftedThisRound(true);
@@ -288,20 +288,20 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
         </div>
       )}
 
-      <div className="w-full max-w-3xl max-h-[96dvh] bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-500/40 rounded-3xl shadow-2xl overflow-y-auto overflow-x-hidden">
-        {/* Crisp Header Bar */}
-        <div className="px-5 py-3.5 bg-gradient-to-l from-indigo-600 via-violet-600 to-blue-600 text-white flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+      <div className="w-full max-w-3xl max-h-[97dvh] bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-500/40 rounded-2xl sm:rounded-3xl shadow-2xl overflow-y-auto overflow-x-hidden">
+        {/* Crisp Compact Header Bar */}
+        <div className="px-4 py-2 bg-gradient-to-l from-indigo-600 via-violet-600 to-blue-600 text-white flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             {isWheelPhase ? (
-              <Dices className={`w-5 h-5 text-amber-300 shrink-0 ${phase === 'spinning' ? 'animate-spin' : ''}`} />
+              <Dices className={`w-4 h-4 text-amber-300 shrink-0 ${phase === 'spinning' ? 'animate-spin' : ''}`} />
             ) : (
-              <Trophy className="w-5 h-5 text-amber-300 shrink-0" />
+              <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
             )}
             <div>
-              <div className="text-xs font-bold text-indigo-100">
+              <div className="text-[11px] font-bold text-indigo-100 leading-tight">
                 بث مباشر · {arenaState.lessonTitleAr || 'عجلة الأبطال'}
               </div>
-              <div className="text-sm sm:text-base font-black">
+              <div className="text-xs sm:text-sm font-black leading-tight">
                 {phase === 'wheel_ready'
                   ? '🎡 عجلة الحظ المباشرة — استعدوا يا أبطال!'
                   : phase === 'spinning'
@@ -313,10 +313,10 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             {/* Compact Shrunken Mini 3D Wheel Docked at Top During Question Phase */}
             {!isWheelPhase && wheelStudents.length > 0 && (
-              <div className="relative w-11 h-11 shrink-0 select-none" title="عجلة الأبطال (مصغّرة)">
+              <div className="relative w-9 h-9 shrink-0 select-none" title="عجلة الأبطال (مصغّرة)">
                 <svg viewBox="0 0 240 240" className="w-full h-full drop-shadow" style={{ transform: `rotate(${wheelRotation}deg)` }}>
                   <circle cx="120" cy="120" r="116" fill="#f59e0b" />
                   {wheelStudents.map((st, idx) => {
@@ -335,17 +335,17 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                 </svg>
               </div>
             )}
-            <div className="px-3 py-1 rounded-xl bg-white/15 text-xs font-black text-amber-200">
+            <div className="px-2.5 py-0.5 rounded-lg bg-white/15 text-xs font-black text-amber-200">
               نقاطك: {myAvailablePoints} ⭐
             </div>
           </div>
         </div>
 
         {/* Main Body */}
-        <div className="p-5 sm:p-6 space-y-5 bg-white dark:bg-slate-900">
+        <div className="p-3 sm:p-4 space-y-2.5 bg-white dark:bg-slate-900">
           {/* PHASE 0: LIVE ANIMATED FORTUNE WHEEL ON ALL STUDENT SCREENS */}
           {isWheelPhase && (
-            <div className="flex flex-col items-center justify-center py-3 space-y-4">
+            <div className="flex flex-col items-center justify-center py-2 space-y-3">
               <div className="relative w-64 h-64 sm:w-80 sm:h-80 select-none">
                 <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[13px] border-l-transparent border-r-[13px] border-r-transparent border-t-[24px] border-t-amber-500 drop-shadow-md" />
                 <svg
@@ -467,7 +467,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                     أرسل له تحية وتشجيعاً الآن قبل ظهور السؤال!
                   </p>
                   <div className="flex items-center justify-center gap-2 pt-2">
-                    {['👏', '🔥', '❤️', '⭐'].map((em) => (
+                    {['👏', '🔥', '🌹', '⭐'].map((em) => (
                       <button
                         key={em}
                         type="button"
@@ -493,57 +493,66 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
             </div>
           )}
 
-          {/* PHASE 2+: QUESTION CARD */}
+          {/* PHASE 2+: QUESTION CARD (Compact Zero-Scroll Layout) */}
           {question && !isWheelPhase && phase !== 'picked' && (
-            <div className="space-y-4">
-              {/* Spotlight Correct Celebration Banner + 👍 Like (+1) / ❤️ Heart (+2) */}
+            <div className="space-y-2.5">
+              {/* Spotlight Correct Celebration Banner + 👍 Like (+1) / 🌹 Rose (+2) / ⭐ Star (+3) */}
               {phase === 'spotlight_correct' && (
-                <div className="p-4 rounded-2xl bg-emerald-600 text-white space-y-3 shadow-md">
+                <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-600 text-white space-y-2 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-7 h-7 text-amber-300 shrink-0" />
+                      <CheckCircle2 className="w-6 h-6 text-amber-300 shrink-0" />
                       <div>
-                        <div className="text-base sm:text-lg font-black">
+                        <div className="text-sm sm:text-base font-black">
                           {isMeSpotlight
                             ? `🏆 أحسنت يا بطل! حصلت على +${spotlightPointsValue} نقاط تلقائياً!`
                             : `🏆 أبدع زميلكم ${spotlightName} وأجاب إجابة صحيحة (+${spotlightPointsValue} نقاط)!`}
                         </div>
                         {arenaState.giftedPointsTotal > 0 && (
-                          <div className="text-xs font-bold text-emerald-100">
-                            🎁 مكافآت الإعجاب والقلوب من الزملاء: +{arenaState.giftedPointsTotal} نقطة إضافية!
+                          <div className="text-[11px] font-bold text-emerald-100">
+                            🎁 مكافآت الإعجاب والورود والنجوم من الزملاء: +{arenaState.giftedPointsTotal} نقطة إضافية!
                           </div>
                         )}
                       </div>
                     </div>
                   </div>
 
-                  {/* Classmates 👍 Like (+1) & ❤️ Heart (+2) Rewards */}
+                  {/* Classmates 👍 Like (+1), 🌹 Rose (+2) & ⭐ Star (+3) Rewards */}
                   {!isMeSpotlight && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/20">
-                      <span className="text-xs font-bold text-emerald-100">كافئ زميلك بنقاط إضافية:</span>
+                    <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-white/20">
+                      <span className="text-[11px] font-bold text-emerald-100">كافئ زميلك بنقاط إضافية:</span>
                       {!giftedThisRound ? (
                         <>
                           <button
                             type="button"
                             disabled={lockedForGifts}
                             onClick={() => sendCheerOnce('👍', 1)}
-                            className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer shadow-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            <ThumbsUp className="w-4 h-4" />
-                            <span>👍 لايك (+1 نقطة)</span>
+                            <ThumbsUp className="w-3.5 h-3.5" />
+                            <span>👍 لايك (+1)</span>
                           </button>
                           <button
                             type="button"
                             disabled={lockedForGifts}
-                            onClick={() => sendCheerOnce('❤️', 2)}
-                            className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
+                            onClick={() => sendCheerOnce('🌹', 2)}
+                            className="px-3 py-1 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center gap-1 cursor-pointer shadow-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            <Heart className="w-4 h-4 fill-white" />
-                            <span>❤️ قلب (+2 نقطة)</span>
+                            <span>🌹</span>
+                            <span>وردة (+2)</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={lockedForGifts}
+                            onClick={() => sendCheerOnce('⭐', 3)}
+                            className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-amber-300/60 text-amber-200 text-xs font-black flex items-center gap-1 cursor-pointer shadow-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+                            <span>نجمة (+3)</span>
                           </button>
                         </>
                       ) : (
-                        <span className="px-3 py-1 rounded-xl bg-white/20 text-xs font-black text-amber-200">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-white/20 text-[11px] font-black text-amber-200">
                           ✓ تم إرسال مكافأتك لزميلك بنجاح!
                         </span>
                       )}
@@ -555,7 +564,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
               {/* Rescue Open / Countdown Banner OR Round Summary Banner */}
               {(phase === 'rescue_open' || phase === 'rescue_countdown') && (
                 <div
-                  className={`p-4 rounded-2xl text-white flex flex-wrap items-center justify-between gap-3 shadow-md ${
+                  className={`px-3.5 py-2.5 rounded-2xl text-white flex flex-wrap items-center justify-between gap-2 shadow-sm ${
                     isRescueCountdown
                       ? 'bg-amber-600 border-2 border-amber-300'
                       : isMeSpotlight
@@ -568,26 +577,24 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                   }`}
                 >
                   {isRescueCountdown ? (
-                    <div className="w-full flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <span className="text-3xl sm:text-4xl animate-bounce" aria-hidden="true">😢</span>
-                        <div>
-                          <div className="text-sm sm:text-base font-black">
-                            {isMeSpotlight
-                              ? 'للأسف إجابة غير صحيحة (0 نقطة) — انتقل السؤال الآن لزملائك!'
-                              : `أخطأ زميلك ${spotlightName} — ستُفتح الإجابات للزملاء بنصف الدرجة (+${rescuePointsValue} نقاط) بعد:`}
-                          </div>
+                    <div className="w-full flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xl animate-bounce" aria-hidden="true">😢</span>
+                        <div className="text-xs sm:text-sm font-black">
+                          {isMeSpotlight
+                            ? 'للأسف إجابة غير صحيحة (0 نقطة) — انتقل السؤال الآن لزملائك!'
+                            : `أخطأ زميلك ${spotlightName} — ستُفتح الإجابات للزملاء بنصف الدرجة (+${rescuePointsValue} نقاط) بعد:`}
                         </div>
                       </div>
-                      <div className="w-12 h-12 rounded-2xl bg-slate-950/40 border-2 border-amber-200 flex items-center justify-center text-2xl font-black tabular-nums shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-slate-950/40 border-2 border-amber-200 flex items-center justify-center text-xl font-black tabular-nums shrink-0">
                         {rescueCountdownSec}
                       </div>
                     </div>
                   ) : (
-                    <div className="w-full flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-sm sm:text-base font-black">
+                    <div className="w-full flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs sm:text-sm font-black">
                         {isMeSpotlight
-                          ? `🔒 للأسف إجابة غير صحيحة (0 نقطة) — أُغلقت محاولتك وانتقل السؤال الآن لزملائك لفرصة الإنقاذ بنصف الدرجة (+${rescuePointsValue} نقاط)!`
+                          ? `🔒 للأسف إجابة غير صحيحة (0 نقطة) — أُغلقت محاولتك وانتقل السؤال الآن لزملائك بنصف الدرجة (+${rescuePointsValue} نقاط)!`
                           : myRescueEntry
                           ? myRescueEntry.isCorrect
                             ? `🎈 برافو يا بطل! إجابة صحيحة — حصلت على نصف الدرجة (+${rescuePointsValue} ${rescuePointsValue === 1 ? 'نقطة' : 'نقاط'}) تلقائياً!`
@@ -596,7 +603,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       </div>
                       {rescueAnswerCountdownSec > 0 && (
                         <div
-                          className={`px-3 py-1.5 rounded-xl font-black text-sm tabular-nums border shrink-0 ${
+                          className={`px-2.5 py-1 rounded-lg font-black text-xs tabular-nums border shrink-0 ${
                             rescueAnswerCountdownSec <= 5
                               ? 'bg-rose-500 border-rose-200 text-white animate-pulse'
                               : 'bg-slate-950/35 border-white/30 text-white'
@@ -613,8 +620,8 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
               {phase === 'round_summary' && (() => {
                 const winners = Object.values(rescueMap).filter((a: any) => a?.isCorrect);
                 return (
-                  <div className="p-4 rounded-2xl bg-indigo-700 text-white shadow-md space-y-2">
-                    <div className="text-sm sm:text-base font-black flex items-center justify-between flex-wrap gap-2">
+                  <div className="px-3.5 py-2.5 rounded-2xl bg-indigo-700 text-white shadow-sm space-y-1.5">
+                    <div className="text-xs sm:text-sm font-black flex items-center justify-between flex-wrap gap-2">
                       <span>
                         {winners.length > 0
                           ? `🎉 انتهى وقت الإنقاذ! فاز ${winners.length} من الزملاء بنصف الدرجة (+${rescuePointsValue} نقاط)`
@@ -622,11 +629,11 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       </span>
                     </div>
                     {winners.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1">
                         {winners.map((w: any) => (
                           <span
                             key={w.studentCode}
-                            className="px-2.5 py-0.5 rounded-lg bg-emerald-500 text-white text-xs font-black"
+                            className="px-2 py-0.5 rounded-lg bg-emerald-500 text-white text-[11px] font-black"
                           >
                             ⭐ {w.studentName} (+{rescuePointsValue})
                           </span>
@@ -638,16 +645,16 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
               })()}
 
               {/* Question Prompt Box with Working Bilingual Read Mode */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-black">
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-black">
                       {question.type === 'mcq' ? 'اختيار من متعدد' : 'صح وخطأ'}
                     </span>
 
                     {phase === 'question_spotlight' && Number(arenaState?.questionCountdownSec || 0) > 0 && (
                       <span
-                        className={`px-2.5 py-1 rounded-lg text-xs font-black tabular-nums border ${
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-black tabular-nums border ${
                           Number(arenaState.questionCountdownSec) <= 5
                             ? 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 animate-pulse'
                             : 'bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
@@ -659,7 +666,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
 
                     {phase === 'rescue_open' && rescueAnswerCountdownSec > 0 && (
                       <span
-                        className={`px-2.5 py-1 rounded-lg text-xs font-black tabular-nums border ${
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-black tabular-nums border ${
                           rescueAnswerCountdownSec <= 5
                             ? 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 animate-pulse'
                             : 'bg-violet-100 dark:bg-violet-950/60 border-violet-300 dark:border-violet-700 text-violet-900 dark:text-violet-200'
@@ -673,10 +680,10 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       <button
                         type="button"
                         onClick={() => setLocalDisplayLang(activeLang === 'ar' ? 'en' : 'ar')}
-                        className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <HelpCircle className="w-3.5 h-3.5" />
-                        <span>{activeLang === 'ar' ? 'النص بالإنجليزية' : 'الترجمة بالعربية'}</span>
+                        <HelpCircle className="w-3 h-3" />
+                        <span>{activeLang === 'ar' ? 'بالإنجليزية' : 'بالعربية'}</span>
                       </button>
                     )}
 
@@ -684,9 +691,9 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       <button
                         type="button"
                         onClick={() => setShowHintBox((v) => !v)}
-                        className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-0.5 rounded-lg bg-sky-100 hover:bg-sky-200 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Sparkles className="w-3 h-3" />
                         <span>{showHintBox ? 'إخفاء التلميح' : 'تلميح'}</span>
                       </button>
                     )}
@@ -695,30 +702,30 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                   <button
                     type="button"
                     onClick={handleReadAloud}
-                    className={`px-3 py-1.5 rounded-xl text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-white text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors ${
                       isSpeaking ? 'bg-emerald-600 animate-pulse' : 'bg-sky-600 hover:bg-sky-500'
                     }`}
                   >
-                    <Volume2 className="w-4 h-4" />
+                    <Volume2 className="w-3.5 h-3.5" />
                     <span>{isSpeaking ? 'جاري القراءة...' : 'استمع للسؤال'}</span>
                   </button>
                 </div>
 
                 <h3
                   dir={activeLang === 'ar' ? 'rtl' : 'ltr'}
-                  className={`font-black text-slate-900 dark:text-white leading-relaxed whitespace-pre-wrap break-words ${
-                    promptText.length > 180
+                  className={`font-black text-slate-900 dark:text-white leading-snug whitespace-pre-wrap break-words ${
+                    promptText.length > 160
+                      ? 'text-sm sm:text-base'
+                      : promptText.length > 85
                       ? 'text-base sm:text-lg'
-                      : promptText.length > 90
-                      ? 'text-lg sm:text-xl'
-                      : 'text-xl sm:text-2xl'
+                      : 'text-lg sm:text-xl'
                   } ${activeLang === 'ar' ? 'text-right' : 'text-left'}`}
                 >
                   {promptText}
                 </h3>
 
                 {showHintBox && (question.hintAr || question.explanationAr) && (
-                  <div className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-xs sm:text-sm font-bold text-sky-900 dark:text-sky-200">
+                  <div className="p-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-xs font-bold text-sky-900 dark:text-sky-200">
                     💡 {question.hintAr || (question.textAr ? `تلميح: ${question.textAr}` : 'فكّر في الكلمة المفتاحية في السؤال!')}
                   </div>
                 )}
@@ -726,19 +733,19 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
 
               {/* Lock Notice for Classmates While Spotlight Answers */}
               {phase === 'question_spotlight' && !isMeSpotlight && (
-                <div className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <div className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
                   <div className="flex items-center gap-1.5">
-                    <Lock className="w-4 h-4 text-amber-500 shrink-0" />
-                    <span>الإجابات مقفولة الآن — البطل <strong>{spotlightName}</strong> فقط يختار! فكّر في الإجابة وشجّعه:</span>
+                    <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>الإجابات مقفولة — البطل <strong>{spotlightName}</strong> فقط يختار! شجّعه:</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    {['👏', '🔥', '❤️'].map((em) => (
+                  <div className="flex items-center gap-1">
+                    {['👏', '🔥', '🌹', '⭐'].map((em) => (
                       <button
                         key={em}
                         type="button"
                         disabled={lockedForCheers}
                         onClick={() => sendCheerOnce(em, 0)}
-                        className={`px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base transition-transform ${
+                        className={`px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm transition-transform ${
                           lockedForCheers
                             ? 'opacity-50 cursor-not-allowed'
                             : 'hover:scale-110 cursor-pointer'
@@ -748,7 +755,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       </button>
                     ))}
                     {lockedForCheers && (
-                      <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-300">
+                      <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-300">
                         ✓ تم التشجيع
                       </span>
                     )}
@@ -756,8 +763,8 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                 </div>
               )}
 
-              {/* Answer Option Buttons — NEVER leaks spotlight choice on wrong answer / True-False */}
-              <div dir={activeLang === 'ar' ? 'rtl' : 'ltr'} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Answer Option Buttons — Compact 2x2 Grid Fits Without Scrolling */}
+              <div dir={activeLang === 'ar' ? 'rtl' : 'ltr'} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {rawOptions.map((canonicalOpt: string, idx: number) => {
                   const displayOpt =
                     activeLang === 'ar'
@@ -782,11 +789,10 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                     'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-slate-700';
 
                   if (isWinnerReveal || isMyRescueCorrect || isSpotWin) {
-                    btnStyle = 'bg-emerald-600 border-emerald-500 text-white shadow-lg';
+                    btnStyle = 'bg-emerald-600 border-emerald-500 text-white shadow-md';
                   } else if (isMyRescueWrong) {
                     btnStyle = 'bg-rose-600 border-rose-500 text-white';
                   } else if (isMyRescueSelected) {
-                    // Anti-cheat: keep card styling neutral before reveal, only show subtle dot
                     btnStyle = 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white cursor-not-allowed';
                   } else if (!canAnswerNow) {
                     btnStyle =
@@ -799,7 +805,7 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       type="button"
                       disabled={!canAnswerNow}
                       onClick={() => handleOptionClick(canonicalOpt)}
-                      className={`relative p-3.5 sm:p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-between gap-2 ${
+                      className={`relative px-3 py-2.5 sm:py-3 rounded-xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-between gap-2 ${
                         activeLang === 'ar' ? 'text-right' : 'text-left'
                       } ${canAnswerNow ? 'cursor-pointer active:scale-[0.98]' : ''} ${btnStyle}`}
                     >
@@ -811,15 +817,15 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
                       )}
                       <span className="flex items-start gap-1.5 min-w-0 flex-1 text-start">
                         {!canAnswerNow && !isWinnerReveal && !myRescueEntry && (
-                          <Lock className="w-3.5 h-3.5 opacity-60 shrink-0 mt-1" />
+                          <Lock className="w-3.5 h-3.5 opacity-60 shrink-0 mt-0.5" />
                         )}
                         <span className="break-words whitespace-pre-wrap leading-snug min-w-0">
                           {question.type === 'mcq' ? `${String.fromCharCode(97 + idx)}. ` : ''}
                           {displayOpt}
                         </span>
                       </span>
-                      {(isWinnerReveal || isMyRescueCorrect) && <CheckCircle2 className="w-5 h-5 shrink-0" />}
-                      {isMyRescueWrong && <XCircle className="w-5 h-5 shrink-0" />}
+                      {(isWinnerReveal || isMyRescueCorrect) && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                      {isMyRescueWrong && <XCircle className="w-4 h-4 shrink-0" />}
                     </button>
                   );
                 })}
@@ -827,8 +833,8 @@ export const StudentRevisionWheelOverlay: React.FC<StudentRevisionWheelOverlayPr
 
               {/* Educational Arabic Explanation after Round Reveal */}
               {(phase === 'spotlight_correct' || phase === 'round_summary' || Boolean(myRescueEntry?.isCorrect)) && question.explanationAr && (
-                <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-xs sm:text-sm font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                <div className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-xs font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                   <span>لماذا هذه الإجابة صحيحة؟ {question.explanationAr}</span>
                 </div>
               )}

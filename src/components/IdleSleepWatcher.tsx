@@ -6,6 +6,8 @@ const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes of complete inactivity
 
 export const IdleSleepWatcher: React.FC = () => {
   const [isAsleep, setIsAsleep] = useState(false);
+  const isAsleepRef = useRef(false);
+  isAsleepRef.current = isAsleep;
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { refreshCoreData } = useCenter();
 
@@ -18,7 +20,7 @@ export const IdleSleepWatcher: React.FC = () => {
     };
 
     const handleUserActivity = () => {
-      if (isAsleep) {
+      if (isAsleepRef.current) {
         setIsAsleep(false);
         refreshCoreData(false);
       }
@@ -37,7 +39,7 @@ export const IdleSleepWatcher: React.FC = () => {
       });
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     };
-  }, [isAsleep, refreshCoreData]);
+  }, [refreshCoreData]);
 
   if (!isAsleep) return null;
 

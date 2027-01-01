@@ -241,6 +241,8 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const traineesCountRef = useRef(trainees.length);
+  traineesCountRef.current = trainees.length;
 
   // Automatic LocalStorage sync when core entities change
   useEffect(() => {
@@ -855,12 +857,13 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const now = Date.now();
     const lastFetch = (window as any).lastCoreDataFetchTime || 0;
+    const currentTraineesCount = traineesCountRef.current;
 
-    if (!force && trainees.length > 0 && (now - lastFetch < 60000)) {
+    if (!force && currentTraineesCount > 0 && (now - lastFetch < 60000)) {
       return;
     }
 
-    setIsLoadingData(trainees.length === 0);
+    setIsLoadingData(currentTraineesCount === 0);
     try {
       const traineeParams = force ? { fresh: 'true' } : undefined;
       const [traineesRes, coursesRes, groupsRes, trainersRes] = await Promise.all([
@@ -983,7 +986,7 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } finally {
       setIsLoadingData(false);
     }
-  }, [trainees.length]);
+  }, []);
 
   const refreshAll = useCallback(async () => {
     try {

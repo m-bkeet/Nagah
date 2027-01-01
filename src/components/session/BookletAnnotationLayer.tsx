@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { PenTool, Highlighter, Eraser, Undo2, Trash2, X } from 'lucide-react';
+import { PenTool, Highlighter, Eraser, Undo2, Trash2, X, Smile } from 'lucide-react';
 
-type StrokeTool = 'pen' | 'highlighter' | 'eraser';
+type StrokeTool = 'pen' | 'highlighter' | 'eraser' | 'sticker';
 
 interface Point {
   x: number; // normalized 0..1 relative to canvas width
@@ -9,10 +9,19 @@ interface Point {
 }
 
 interface Stroke {
-  tool: StrokeTool;
+  tool: 'pen' | 'highlighter' | 'eraser';
   color: string;
   size: number;
   points: Point[];
+  ts?: number;
+}
+
+interface StickerMark {
+  id: string;
+  emoji: string;
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  ts?: number;
 }
 
 interface BookletAnnotationLayerProps {
@@ -29,6 +38,8 @@ const INK_COLORS = [
   { id: 'green', value: '#059669', label: 'أخضر' },
   { id: 'black', value: '#0f172a', label: 'أسود' }
 ];
+
+const STUDY_STICKERS = ['⭐', '🏆', '📌', '✅', '💡', '🎯', '🔥', '👏'];
 
 const getStorageKey = (fileKey: string, page: number) =>
   `nagah_booklet_notes_v1:${encodeURIComponent(fileKey || 'default')}:p${Math.max(1, page || 1)}`;
@@ -47,11 +58,13 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
 
   const [tool, setTool] = useState<StrokeTool>('pen');
   const [color, setColor] = useState<string>(INK_COLORS[0].value);
+  const [activeSticker, setActiveSticker] = useState<string>(STUDY_STICKERS[0]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [stickers, setStickers] = useState<StickerMark[]>([]);
 
   const storageKey = getStorageKey(fileKey, page);
 
-  // Load saved strokes for this booklet file & page
+  // Load saved strokes & stickers for this booklet file & page
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -59,21 +72,33 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           setStrokes(parsed);
+          setStickers([]);
+          return;
+        }
+        if (parsed && typeof parsed === 'object') {
+          setStrokes(Array.isArray(parsed.strokes) ? parsed.strokes : []);
+          setStickers(Array.isArray(parsed.stickers) ? parsed.stickers : []);
           return;
         }
       }
     } catch {}
     setStrokes([]);
+    setStickers([]);
   }, [storageKey]);
 
-  const persistStrokes = useCallback(
-    (next: Stroke[]) => {
+  const persistNotes = useCallback(
+    (nextStrokes: Stroke[], nextStickers: StickerMark[]) => {
       try {
-        if (next.length === 0) {
+        if (nextStrokes.length === 0 && nextStickers.length === 0) {
           localStorage.removeItem(storageKey);
         } else {
-          // Keep storage compact (~250 strokes max per page)
-          localStorage.setItem(storageKey, JSON.stringify(next.slice(-250)));
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({
+              strokes: nextStrokes.slice(-250),
+              stickers: nextStickers.slice(-80)
+            })
+          );
         }
       } catch {}
     },
@@ -117,20 +142,17 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
     ctx.restore();
   };
 
-  const redraw = useCallback(
-    (list: Stroke[], live?: Stroke | null) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-      for (const s of list) drawStroke(ctx, s, w, h);
-      if (live) drawStroke(ctx, live, w, h);
-    },
-    []
-  );
+  const redraw = useCallback((list: Stroke[], live?: Stroke | null) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    for (const s of list) drawStroke(ctx, s, w, h);
+    if (live) drawStroke(ctx, live, w, h);
+  }, []);
 
   // Sync canvas resolution cleanly with container size
   useEffect(() => {
@@ -174,6 +196,24 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.stopPropagation();
+    const pt = getNormPoint(e);
+
+    if (tool === 'sticker') {
+      const newMark: StickerMark = {
+        id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        emoji: activeSticker,
+        x: pt.x,
+        y: pt.y,
+        ts: Date.now()
+      };
+      setStickers((prev) => {
+        const next = [...prev, newMark];
+        persistNotes(strokes, next);
+        return next;
+      });
+      return;
+    }
+
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -183,7 +223,8 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
       tool,
       color: tool === 'highlighter' ? '#facc15' : color,
       size: Math.round((tool === 'pen' ? 3 : 4) * dpr),
-      points: [getNormPoint(e)]
+      points: [pt],
+      ts: Date.now()
     };
     currentStrokeRef.current = stroke;
     redraw(strokes, stroke);
@@ -205,30 +246,46 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
     currentStrokeRef.current = null;
     setStrokes((prev) => {
       const next = [...prev, finished];
-      persistStrokes(next);
+      persistNotes(next, stickers);
       return next;
     });
   };
 
   const handleUndo = () => {
-    setStrokes((prev) => {
-      if (prev.length === 0) return prev;
-      const next = prev.slice(0, -1);
-      persistStrokes(next);
+    const lastStrokeTs = strokes.length > 0 ? Number(strokes[strokes.length - 1].ts || 0) : -1;
+    const lastStickerTs = stickers.length > 0 ? Number(stickers[stickers.length - 1].ts || 0) : -1;
+    if (stickers.length > 0 && lastStickerTs >= lastStrokeTs) {
+      const nextStickers = stickers.slice(0, -1);
+      setStickers(nextStickers);
+      persistNotes(strokes, nextStickers);
+    } else if (strokes.length > 0) {
+      const nextStrokes = strokes.slice(0, -1);
+      setStrokes(nextStrokes);
+      persistNotes(nextStrokes, stickers);
+    }
+  };
+
+  const handleRemoveSticker = (id: string) => {
+    setStickers((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      persistNotes(strokes, next);
       return next;
     });
   };
 
   const handleClear = () => {
     setStrokes([]);
-    persistStrokes([]);
+    setStickers([]);
+    persistNotes([], []);
   };
+
+  const hasAnyNotes = strokes.length > 0 || stickers.length > 0;
 
   return (
     <div
       ref={containerRef}
       className="absolute inset-0 z-20 pointer-events-none"
-      aria-label="طبقة الحل والرسم على الملزمة"
+      aria-label="طبقة الحل والرسم والستيكر على الملزمة"
     >
       <canvas
         ref={canvasRef}
@@ -238,9 +295,36 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
         onPointerCancel={finishStroke}
         style={{ touchAction: isAnnotating && !disabled ? 'none' : 'auto' }}
         className={`w-full h-full block ${
-          isAnnotating && !disabled ? 'pointer-events-auto cursor-crosshair' : 'pointer-events-none'
+          isAnnotating && !disabled
+            ? tool === 'sticker'
+              ? 'pointer-events-auto cursor-copy'
+              : 'pointer-events-auto cursor-crosshair'
+            : 'pointer-events-none'
         }`}
       />
+
+      {/* Saved Study Stickers Overlay */}
+      {stickers.map((stk) => (
+        <button
+          key={stk.id}
+          type="button"
+          disabled={!isAnnotating || disabled}
+          onClick={() => {
+            if (isAnnotating && !disabled && (tool === 'eraser' || tool === 'sticker')) {
+              handleRemoveSticker(stk.id);
+            }
+          }}
+          style={{ left: `${stk.x * 100}%`, top: `${stk.y * 100}%` }}
+          title={isAnnotating && !disabled ? 'اضغط لإزالة الستيكر' : undefined}
+          className={`absolute -translate-x-1/2 -translate-y-1/2 text-2xl sm:text-3xl select-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)] transition-transform ${
+            isAnnotating && !disabled
+              ? 'pointer-events-auto hover:scale-125 cursor-pointer'
+              : 'pointer-events-none'
+          }`}
+        >
+          {stk.emoji}
+        </button>
+      ))}
 
       {isAnnotating && !disabled && (
         <div
@@ -271,6 +355,17 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setTool('sticker')}
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              tool === 'sticker' ? 'bg-violet-500 text-white font-black' : 'bg-white/10 hover:bg-white/20'
+            }`}
+            title="وضع ستيكر على الصفحة"
+          >
+            <Smile className="w-3.5 h-3.5" />
+            <span>ستيكر</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTool('eraser')}
             className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
               tool === 'eraser' ? 'bg-rose-500 text-white font-black' : 'bg-white/10 hover:bg-white/20'
@@ -298,10 +393,28 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
             </div>
           )}
 
+          {tool === 'sticker' && (
+            <div className="flex items-center gap-1 px-1.5 border-x border-white/15">
+              {STUDY_STICKERS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setActiveSticker(em)}
+                  title={`اختيار ${em}`}
+                  className={`w-6 h-6 rounded-lg text-sm flex items-center justify-center cursor-pointer transition-transform ${
+                    activeSticker === em ? 'bg-violet-500 scale-110 ring-1 ring-white' : 'hover:bg-white/15'
+                  }`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleUndo}
-            disabled={strokes.length === 0}
+            disabled={!hasAnyNotes}
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 cursor-pointer"
             title="تراجع"
           >
@@ -310,7 +423,7 @@ export const BookletAnnotationLayer: React.FC<BookletAnnotationLayerProps> = ({
           <button
             type="button"
             onClick={handleClear}
-            disabled={strokes.length === 0}
+            disabled={!hasAnyNotes}
             className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 disabled:opacity-35 cursor-pointer"
             title="مسح حل الصفحة"
           >

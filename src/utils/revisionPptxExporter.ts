@@ -984,7 +984,8 @@ export function renderRevisionSlideToDataUrl(
   annotationCanvas?: HTMLCanvasElement | null,
   slideIndex?: number,
   totalSlides?: number,
-  laserCanvas?: HTMLCanvasElement | null
+  laserCanvas?: HTMLCanvasElement | null,
+  options?: { broadcastScale?: number; quality?: number }
 ): string {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -1004,5 +1005,23 @@ export function renderRevisionSlideToDataUrl(
     ctx.drawImage(laserCanvas, 0, 0, width, height);
   }
 
-  return canvas.toDataURL('image/jpeg', 0.88);
+  const quality = typeof options?.quality === 'number' ? options.quality : 0.88;
+  const scale = typeof options?.broadcastScale === 'number' && options.broadcastScale > 0 && options.broadcastScale < 1
+    ? options.broadcastScale
+    : 1;
+
+  if (scale < 1) {
+    const out = document.createElement('canvas');
+    out.width = Math.max(640, Math.round(width * scale));
+    out.height = Math.max(360, Math.round(height * scale));
+    const outCtx = out.getContext('2d');
+    if (outCtx) {
+      outCtx.imageSmoothingEnabled = true;
+      outCtx.imageSmoothingQuality = 'high';
+      outCtx.drawImage(canvas, 0, 0, out.width, out.height);
+      return out.toDataURL('image/jpeg', quality);
+    }
+  }
+
+  return canvas.toDataURL('image/jpeg', quality);
 }

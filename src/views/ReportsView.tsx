@@ -30,6 +30,10 @@ export const ReportsView: React.FC = () => {
   const [radarGroupFilter, setRadarGroupFilter] = useState<string>('all');
   const [radarRiskFilter, setRadarRiskFilter] = useState<'all' | 'followup' | 'critical'>('followup');
 
+  // Exams Report Filters (read-only dropdowns)
+  const [examReportExamFilter, setExamReportExamFilter] = useState<string>('all');
+  const [examReportGroupFilter, setExamReportGroupFilter] = useState<string>('all');
+
   // 18 reports catalog
   const reportCatalog = [
     { id: 'financial_summary', title: '1. التقرير المالي الشامل والأرباح', category: 'مالي' },
@@ -111,6 +115,31 @@ export const ReportsView: React.FC = () => {
     if (radarRiskFilter === 'critical' && (item.riskCount || 0) < 2) return false;
     return true;
   });
+
+  const examAnalytics = reportData?.examAnalytics || null;
+  const examModules: any[] = Array.isArray(examAnalytics?.moduleSummaries) ? examAnalytics.moduleSummaries : [];
+  const notSubmittedGroups: any[] = Array.isArray(examAnalytics?.notSubmittedByGroup) ? examAnalytics.notSubmittedByGroup : [];
+  const hardestQuestions: any[] = Array.isArray(examAnalytics?.hardestQuestions) ? examAnalytics.hardestQuestions : [];
+  const examFilterOptions = Array.from(
+    new Map(
+      (Array.isArray(examAnalytics?.examsSummary) ? examAnalytics.examsSummary : []).map((ex: any) => [ex.examId, ex.examTitle])
+    ).entries()
+  ) as Array<[string, string]>;
+  const examGroupFilterOptions = Array.from(
+    new Map(
+      notSubmittedGroups
+        .filter((g) => examReportExamFilter === 'all' || g.examId === examReportExamFilter)
+        .map((g) => [g.groupId, g.groupName])
+    ).entries()
+  ) as Array<[string, string]>;
+  const filteredNotSubmittedGroups = notSubmittedGroups.filter((g) => {
+    if (examReportExamFilter !== 'all' && g.examId !== examReportExamFilter) return false;
+    if (examReportGroupFilter !== 'all' && g.groupId !== examReportGroupFilter) return false;
+    return true;
+  });
+  const filteredHardestQuestions = hardestQuestions.filter(
+    (q) => examReportExamFilter === 'all' || q.examId === examReportExamFilter
+  );
 
   const summaryLabels: Record<string, string> = {
     totalRevenue: 'إجمالي الإيرادات',
@@ -232,6 +261,206 @@ export const ReportsView: React.FC = () => {
                       </span>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {/* Exams Analytics Panel: Unified Module Time/Attempts, Not-Submitted By Group, Hardest Questions */}
+              {selectedReport === 'exams_results_summary' && examAnalytics && (
+                <div className="space-y-4">
+                  {/* 1. Unified Duration & Attempts Per Module */}
+                  {examModules.length > 0 && (
+                    <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <div>
+                          <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                            توحيد الزمن وعدد المحاولات لكل موديول / دورة
+                          </h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            متوسط زمن الحل الفعلي مقارنة بالمدة المحددة وعدد المحاولات لكل متدرب
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {examModules.map((mod, idx) => (
+                          <div
+                            key={`${mod.moduleName}-${idx}`}
+                            className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-black text-xs text-slate-900 dark:text-white truncate">
+                                {mod.moduleName}
+                              </span>
+                              <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 shrink-0">
+                                نجاح {mod.passRate}%
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 dark:bg-slate-950 rounded-xl p-2 border border-slate-100 dark:border-slate-800 tabular-nums">
+                              <div>
+                                <span className="text-[10px] text-slate-500 block">متوسط الزمن</span>
+                                <span className="text-xs font-black text-slate-900 dark:text-white">{mod.avgDurationLabel}</span>
+                                <span className="text-[9px] text-slate-400 block">
+                                  المحدد: {mod.unifiedDurationMin > 0 ? `${mod.unifiedDurationMin} د` : 'مفتوح'}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-500 block">المحاولات</span>
+                                <span className="text-xs font-black text-slate-900 dark:text-white">{mod.totalAttempts}</span>
+                                <span className="text-[9px] text-slate-400 block">
+                                  المسموح: {mod.unifiedMaxAttempts}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-slate-500 block">متوسط/طالب</span>
+                                <span className="text-xs font-black text-slate-900 dark:text-white">{mod.avgAttemptsPerStudent}</span>
+                                <span className="text-[9px] text-slate-400 block">
+                                  {mod.examsCount} اختبار
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. Not Submitted Yet Per Group */}
+                  <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <div>
+                          <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                            كشف "لم يختبروا بعد" لكل مجموعة
+                          </h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            الطلاب النشطون المسجلون بالمجموعة ولم يقوموا بتسليم الاختبار حتى الآن
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={examReportExamFilter}
+                          onChange={(e) => {
+                            setExamReportExamFilter(e.target.value);
+                            setExamReportGroupFilter('all');
+                          }}
+                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200"
+                        >
+                          <option value="all">كل الاختبارات</option>
+                          {examFilterOptions.map(([id, title]) => (
+                            <option key={id} value={id}>{title}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={examReportGroupFilter}
+                          onChange={(e) => setExamReportGroupFilter(e.target.value)}
+                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200"
+                        >
+                          <option value="all">كل المجموعات</option>
+                          {examGroupFilterOptions.map(([id, name]) => (
+                            <option key={id} value={id}>{name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {filteredNotSubmittedGroups.length === 0 ? (
+                      <div className="p-5 text-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                        جميع الطلاب المستهدفين في هذا النطاق أتموا الاختبار بنجاح ✅
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[340px] overflow-y-auto pr-1">
+                        {filteredNotSubmittedGroups.map((grp, gIdx) => (
+                          <div
+                            key={`${grp.examId}-${grp.groupId}-${gIdx}`}
+                            className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 space-y-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-black text-xs text-slate-900 dark:text-white truncate">
+                                  {grp.groupName}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {grp.examTitle}
+                                </p>
+                              </div>
+                              <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 shrink-0 tabular-nums">
+                                لم يختبر: {grp.notSubmittedCount} / {grp.eligibleCount}
+                              </span>
+                            </div>
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto text-[11px]">
+                              {(grp.students || []).map((stu: any, sIdx: number) => (
+                                <div key={`${stu.id}-${sIdx}`} className="py-1.5 flex items-center justify-between gap-2">
+                                  <div className="min-w-0 truncate">
+                                    <span className="font-bold text-slate-800 dark:text-slate-200">{stu.name}</span>
+                                    <span className="text-[10px] font-mono text-slate-400 mr-1.5">({stu.code})</span>
+                                  </div>
+                                  {stu.phone && (
+                                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                                      {stu.phone}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Hardest Questions Analysis */}
+                  <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                          تحليل الأسئلة الأكثر خطأً
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          الأسئلة التي سجلت أعلى نسبة إجابات خاطئة للمساعدة في المراجعة داخل المعمل
+                        </p>
+                      </div>
+                    </div>
+
+                    {filteredHardestQuestions.length === 0 ? (
+                      <div className="p-5 text-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-500">
+                        لا توجد إجابات خاطئة مسجلة كافية للتحليل في هذا النطاق حتى الآن.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                        {filteredHardestQuestions.map((q, qIdx) => (
+                          <div
+                            key={`${q.questionId}-${qIdx}`}
+                            className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 dark:text-white leading-relaxed">
+                                  {qIdx + 1}. {q.questionText}
+                                </p>
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  {q.examTitle} • {q.courseName}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 shrink-0 tabular-nums">
+                                خطأ {q.errorRate}% ({q.wrongCount}/{q.attempts})
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  q.errorRate >= 65 ? 'bg-rose-500' : q.errorRate >= 40 ? 'bg-amber-500' : 'bg-indigo-500'
+                                }`}
+                                style={{ width: `${Math.min(100, Math.max(5, q.errorRate))}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

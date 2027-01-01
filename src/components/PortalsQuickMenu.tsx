@@ -383,6 +383,16 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
     }
   };
 
+  const handleDownloadInstallerBat = () => {
+    const link = document.createElement('a');
+    link.href = '/api/download/installer-bat';
+    link.download = 'Install-Nagah-MS.bat';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast('تم بدء تنزيل اختصار المنصة الكامل بملء الشاشة (Install-Nagah-MS.bat) — خفيف وسريع ويفتح المتصفح كبرنامج مستقل بدون ملفات EXE ثقيلة!', 'success');
+  };
+
   return (
     <div
       ref={menuRef}
@@ -595,6 +605,16 @@ export const PortalsQuickMenu: React.FC<PortalsQuickMenuProps> = ({ isOpen, onCl
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
           <span>تنزيل ملف تثبيت معمل LAN للطلاب (Nagah-Lab-Student.bat)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleDownloadInstallerBat}
+          className="w-full py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer bg-sky-600 hover:bg-sky-700 text-white border-sky-700 shadow-sm"
+          title="اختصار خفيف يثبت أيقونة منصة النجاح على سطح المكتب بملء الشاشة للمدرب/الإدارة (بديل سريع وخفيف لتطبيق الديسكتوب)"
+        >
+          <Download className="w-3.5 h-3.5 shrink-0" />
+          <span>تنزيل اختصار المنصة السريع للمدرب/الإدارة (Install-Nagah-MS.bat)</span>
         </button>
 
         <button

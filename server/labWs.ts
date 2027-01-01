@@ -32,7 +32,7 @@ export type { BroadcastTargetScope, StudentBroadcastScope };
 export { normalizeBroadcastGradeKey, doesBroadcastTargetMatchStudent, hasBroadcastTargetScope };
 
 import { shouldSyncLabToCloud, patchLabCloudState } from './firestoreStorage.ts';
-import { authenticateLabAgentToken, signLabPayload, deriveDeviceCommandKey } from './labAgentHub.ts';
+import { authenticateLabAgentToken, signLabPayload, deriveDeviceCommandKey, findLabAgentByStudentOrId, normalizeDesktopAppRole } from './labAgentHub.ts';
 
 interface LabAgentSocketEntry {
   ws: WebSocket;
@@ -914,7 +914,23 @@ export function applyRevisionTrainerAction(event: string, rawData: any = {}) {
     };
     broadcastRevisionState(closeTs);
     broadcastLabEvent('lab:wheel', null);
-    if (currentScreenState.isSharing) {
+    if (data?.stopScreen) {
+      setLabScreenState({
+        isSharing: false,
+        sourceType: null,
+        title: '',
+        slideIndex: undefined,
+        totalSlides: undefined,
+        groupId: undefined,
+        groupName: undefined,
+        courseId: undefined,
+        courseName: undefined,
+        gradeKey: undefined,
+        allowStudentAnnotations: false,
+        updatedAt: closeTs
+      });
+      broadcastLabEvent('lab:screen_laser', { pos: null }, 'student');
+    } else if (currentScreenState.isSharing) {
       broadcastLabEvent('lab:screen_state', { ...currentScreenState, updatedAt: closeTs }, 'student');
       if (latestScreenFrame) {
         broadcastLabEvent(
@@ -984,8 +1000,10 @@ export function applyRevisionStudentAction(
     const fromCode = String(data.studentCode || fallback?.studentCode || 'GUEST').trim().toUpperCase();
     const fromName = String(data.studentName || fallback?.studentName || fromCode).trim().slice(0, 60);
     const emoji = String(data.emoji || 'ðŸ‘').slice(0, 8);
+    const cleanEmoji = emoji === '❤️' || emoji === '❤' ? '🌹' : emoji;
     const rawGift = Number(data.giftPoints || 0);
-    let giftPoints: 1 | 2 | undefined = rawGift === 1 || rawGift === 2 ? rawGift : undefined;
+    let giftPoints: 1 | 2 | 3 | undefined =
+      rawGift === 1 || rawGift === 2 || rawGift === 3 ? rawGift : undefined;
     // Item 2: lock BOTH Â«Ø§Ù„ØªØ´Ø¬ÙŠØ¹Â» (plain cheer) and Â«Ù…ÙƒØ§ÙØ£Ø© Ø§Ù„Ø²Ù…Ù„Ø§Ø¡Â» (point gift)
     // to a single send per sender per question round (cheers reset each new round).
     const alreadySentFromSender = revisionRoom.cheers.some((c) => c.fromCode === fromCode);
@@ -996,7 +1014,7 @@ export function applyRevisionStudentAction(
       id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       fromCode,
       fromName,
-      emoji,
+      emoji: cleanEmoji,
       giftPoints,
       ts: Date.now()
     };
@@ -1123,6 +1141,7 @@ export interface LabScreenState {
   allowUnassignedLab?: boolean;
   broadcastToAllLab?: boolean;
   allowStudentAnnotations?: boolean;
+  studyMode?: boolean;
   groupName?: string;
   courseId?: string;
   courseName?: string;
@@ -1131,7 +1150,32 @@ export interface LabScreenState {
 }
 
 export type NagahHootAssistLevel = 'training' | 'exam_open' | 'exam_strict';
-export type NagahHootGameMode = 'accuracy' | 'balanced' | 'speed' | 'teams' | 'mastery' | 'trainer_paced';
+export type NagahHootGameMode = 'accuracy' | 'balanced' | 'speed' | 'teams' | 'mastery' | 'trainer_paced' | 'millionaire';
+
+export const MILLIONAIRE_PRIZE_LADDER = [
+  100, 200, 300, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 125000, 250000, 500000, 1000000
+];
+
+export function resolveMillionaireRung(qIndex: number, totalQuestions: number) {
+  const total = Math.max(1, Number(totalQuestions) || 1);
+  const clamped = Math.max(0, Math.min(total - 1, Number(qIndex) || 0));
+  const ladderIdx =
+    total === MILLIONAIRE_PRIZE_LADDER.length
+      ? clamped
+      : total <= 1
+      ? 0
+      : Math.min(
+          MILLIONAIRE_PRIZE_LADDER.length - 1,
+          Math.round((clamped / (total - 1)) * (MILLIONAIRE_PRIZE_LADDER.length - 1))
+        );
+  const stepNumber = clamped + 1;
+  return {
+    stepNumber,
+    prize: MILLIONAIRE_PRIZE_LADDER[ladderIdx],
+    isSafeCheckpoint: stepNumber % 3 === 0
+  };
+}
+
 export type NagahHootStage =
   | 'lobby'
   | 'get_ready'
@@ -1209,6 +1253,14 @@ export interface NagahHootPlayer {
   rankDelta?: number;
   starsEarned?: number;
   isBot?: boolean;
+  safeScore?: number;
+  lifelinesUsed?: { fiftyFifty?: boolean; audience?: boolean; skip?: boolean };
+  activeLifelineResult?: {
+    questionIndex: number;
+    hiddenOptions?: number[];
+    audienceVotes?: number[];
+    skipped?: boolean;
+  };
   missedTopics?: string[];
   missedQuestions?: Array<{ questionText: string; topic?: string }>;
 }
@@ -1872,6 +1924,7 @@ const prevPlayerAnswerSnapshots = new Map<
   string,
   {
     score: number;
+    safeScore: number;
     streak: number;
     correctCount: number;
     answeredCount: number;
@@ -2394,6 +2447,14 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
     stage: r.stage,
     assistLevel: r.assistLevel,
     gameMode: r.gameMode,
+    millionaireLadder:
+      r.gameMode === 'millionaire'
+        ? r.questions.map((_, qIdx) => resolveMillionaireRung(qIdx, r.questions.length))
+        : undefined,
+    currentMillionaireRung:
+      r.gameMode === 'millionaire'
+        ? resolveMillionaireRung(r.currentQuestionIndex, r.questions.length)
+        : undefined,
     phasedModeEnabled: r.phasedModeEnabled,
     phaseDurations: r.phaseDurations,
     maxStarsPerMatch: r.maxStarsPerMatch,
@@ -2705,6 +2766,7 @@ function startQuestionServer(qIndex: number) {
     p.lastAnswerCorrect = undefined;
     p.lastAnswerPartial = undefined;
     p.lastResponseMs = undefined;
+    p.activeLifelineResult = undefined;
   });
 
   const rawReadQ = Number(r.phaseDurations?.readQuestion ?? 4);
@@ -2868,6 +2930,7 @@ function applyPlayerAnswerServer(
   const existingSnap = prevPlayerAnswerSnapshots.get(playerKey);
   if (existingSnap) {
     player.score = existingSnap.score;
+    player.safeScore = existingSnap.safeScore;
     player.streak = existingSnap.streak;
     player.correctCount = existingSnap.correctCount;
     player.answeredCount = existingSnap.answeredCount;
@@ -2877,6 +2940,7 @@ function applyPlayerAnswerServer(
   }
 
   const baseScore = player.score;
+  const baseSafeScore = Number(player.safeScore || 0);
   const baseStreak = player.streak;
   const baseCorrect = player.correctCount;
   const baseAnswered = player.answeredCount;
@@ -2950,6 +3014,7 @@ function applyPlayerAnswerServer(
 
   prevPlayerAnswerSnapshots.set(playerKey, {
     score: baseScore,
+    safeScore: baseSafeScore,
     streak: baseStreak,
     correctCount: baseCorrect,
     answeredCount: baseAnswered,
@@ -2978,6 +3043,29 @@ function applyPlayerAnswerServer(
     earned = q.pointsType === 'no_points' ? 0 : Math.round(250 * mult);
     player.score += earned;
     player.correctCount += 1;
+  } else if (r.gameMode === 'millionaire') {
+    const rung = resolveMillionaireRung(r.currentQuestionIndex, r.questions.length);
+    if (scoreRatio > 0) {
+      if (isCorrect) {
+        player.streak += 1;
+        player.correctCount += 1;
+        player.maxStreak = Math.max(player.maxStreak || 0, player.streak);
+      } else {
+        player.streak = 0;
+      }
+      const nextScore = Math.max(baseScore, Math.round(rung.prize * (isCorrect ? 1 : scoreRatio)));
+      earned = nextScore - baseScore;
+      player.score = nextScore;
+      if (isCorrect && rung.isSafeCheckpoint) {
+        player.safeScore = Math.max(baseSafeScore, nextScore);
+      }
+    } else {
+      player.streak = 0;
+      const rollback = Math.max(0, baseSafeScore);
+      earned = rollback - baseScore;
+      player.score = rollback;
+      player.safeScore = rollback;
+    }
   } else if (scoreRatio > 0) {
     if (isCorrect) {
       player.streak += 1;
@@ -3846,6 +3934,109 @@ export function handleNagahHootPlayerAnswer(
   return applyPlayerAnswerServer(resolvedKey, payload);
 }
 
+export function handleNagahHootPlayerLifeline(
+  playerKeyRaw: string,
+  payload: {
+    lifeline: 'fiftyFifty' | 'audience' | 'skip';
+    questionIndex?: number;
+    traineeCode?: string;
+    traineeId?: string;
+  }
+) {
+  const r = nagahHootRoom;
+  if (!r.isActive || r.gameMode !== 'millionaire' || r.stage !== 'question') return null;
+  const q = r.questions[r.currentQuestionIndex];
+  if (!q) return null;
+  if (typeof payload.questionIndex === 'number' && payload.questionIndex !== r.currentQuestionIndex) {
+    return null;
+  }
+
+  const cleanKey = String(playerKeyRaw || '').trim();
+  const upperKey = cleanKey.toUpperCase();
+  const upperCode = String(payload.traineeCode || '').trim().toUpperCase();
+  const traineeId = String(payload.traineeId || '').trim();
+
+  let resolvedKey = '';
+  if (cleanKey && r.players[cleanKey]) resolvedKey = cleanKey;
+  else if (upperKey && r.players[upperKey]) resolvedKey = upperKey;
+  else if (upperCode && r.players[upperCode]) resolvedKey = upperCode;
+  else {
+    for (const [k, p] of Object.entries(r.players)) {
+      const kUp = k.toUpperCase();
+      const pCode = String(p.traineeCode || '').trim().toUpperCase();
+      if (
+        (upperCode && (kUp === upperCode || pCode === upperCode)) ||
+        (upperKey && pCode === upperKey) ||
+        (traineeId && (k === traineeId || p.traineeId === traineeId))
+      ) {
+        resolvedKey = k;
+        break;
+      }
+    }
+  }
+  const player = resolvedKey ? r.players[resolvedKey] : undefined;
+  if (!player) return null;
+
+  const lifeline = payload.lifeline;
+  if (!['fiftyFifty', 'audience', 'skip'].includes(lifeline)) return null;
+  const used = player.lifelinesUsed || {};
+  if (used[lifeline]) return null;
+  if (r.answeredThisQuestion[resolvedKey] !== undefined) return null;
+
+  player.lifelinesUsed = { ...used, [lifeline]: true };
+  const prevRes =
+    player.activeLifelineResult && player.activeLifelineResult.questionIndex === r.currentQuestionIndex
+      ? player.activeLifelineResult
+      : { questionIndex: r.currentQuestionIndex };
+
+  if (lifeline === 'fiftyFifty') {
+    const optCount = Math.max(0, Array.isArray(q.options) ? q.options.length : 0);
+    const wrongIndices: number[] = [];
+    for (let i = 0; i < optCount; i++) {
+      if (i !== Number(q.correctIndex)) wrongIndices.push(i);
+    }
+    for (let i = wrongIndices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [wrongIndices[i], wrongIndices[j]] = [wrongIndices[j], wrongIndices[i]];
+    }
+    const removeCount = Math.min(2, Math.max(0, wrongIndices.length - (optCount <= 2 ? 1 : 0)));
+    prevRes.hiddenOptions = wrongIndices.slice(0, removeCount);
+  } else if (lifeline === 'audience') {
+    const optCount = Math.max(2, Array.isArray(q.options) ? q.options.length : 4);
+    const correctIdx = Math.max(0, Math.min(optCount - 1, Number(q.correctIndex) || 0));
+    const weights = Array.from({ length: optCount }, (_, idx) => {
+      const liveVotes = Number(r.answerBreakdown?.[idx] || 0);
+      return idx === correctIdx ? 58 + liveVotes * 8 + Math.random() * 14 : 10 + liveVotes * 4 + Math.random() * 12;
+    });
+    const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+    const pcts = weights.map((w) => Math.round((w / sumW) * 100));
+    const diff = 100 - pcts.reduce((a, b) => a + b, 0);
+    pcts[correctIdx] = Math.max(0, pcts[correctIdx] + diff);
+    prevRes.audienceVotes = pcts;
+  } else if (lifeline === 'skip') {
+    prevRes.skipped = true;
+    r.answeredThisQuestion[resolvedKey] = -2;
+    player.answeredCount += 1;
+    player.lastEarnedPoints = 0;
+    player.lastAnswerCorrect = true;
+    player.lastAnswerPartial = false;
+  }
+
+  player.activeLifelineResult = prevRes;
+  touchNagahHootUpdatedAt();
+
+  const targetCode = String(player.traineeCode || player.id || resolvedKey).trim().toUpperCase();
+  const lifelinePayload = {
+    lifeline,
+    questionIndex: r.currentQuestionIndex,
+    lifelinesUsed: player.lifelinesUsed,
+    activeLifelineResult: prevRes
+  };
+  sendToStudentByCode(targetCode, 'nagahhoot:lifeline_result', lifelinePayload);
+  broadcastNagahHootState();
+  return lifelinePayload;
+}
+
 export function handleNagahHootHostCommand(event: string, data: any = {}, branchId = 'global'): boolean {
   if (event === 'nagahhoot:host_open' && data) {
     clearNagahHootTimers();
@@ -3885,7 +4076,8 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
         }))
       : [];
 
-    const resetScores = Boolean(d.resetPlayers);
+    // Default to clean room on fresh open so students from previous sessions/groups never accumulate
+    const resetScores = d.resetPlayers !== false;
     const preservedPlayers: Record<string, NagahHootPlayer> = resetScores
       ? {}
       : Object.fromEntries(
@@ -3911,7 +4103,8 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     const autoPull = d.autoPullConnected !== false;
     if (autoPull) {
       const targetBranch = d.branchId && d.branchId !== 'all' ? String(d.branchId) : branchId;
-      const onlineStudents = getLabConnectedStudents(targetBranch);
+      const useScopedOnly = Boolean(d.scopedExtraStudentsOnly);
+      const onlineStudents = useScopedOnly ? [] : getLabConnectedStudents(targetBranch);
       onlineStudents.forEach((st, idx) => {
         const key = st.studentCode.toUpperCase();
         if (!preservedPlayers[key]) {
@@ -3970,7 +4163,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       assistLevel: ['training', 'exam_open', 'exam_strict'].includes(d.assistLevel)
         ? d.assistLevel
         : 'exam_open',
-      gameMode: ['accuracy', 'balanced', 'speed', 'teams', 'mastery', 'trainer_paced'].includes(d.gameMode)
+      gameMode: ['accuracy', 'balanced', 'speed', 'teams', 'mastery', 'trainer_paced', 'millionaire'].includes(d.gameMode)
         ? d.gameMode
         : nagahHootRoom.gameMode || 'trainer_paced',
       phasedModeEnabled: typeof d.phasedModeEnabled === 'boolean'
@@ -4126,6 +4319,9 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     currQuestionSlotMap.clear();
     Object.values(nagahHootRoom.players).forEach((p) => {
       p.score = 0;
+      p.safeScore = 0;
+      p.lifelinesUsed = {};
+      p.activeLifelineResult = undefined;
       p.streak = 0;
       p.maxStreak = 0;
       p.correctCount = 0;
@@ -4438,7 +4634,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
   }
 
   if (event === 'nagahhoot:set_game_mode' && data?.gameMode) {
-    if (['accuracy', 'balanced', 'speed', 'teams', 'mastery', 'trainer_paced'].includes(data.gameMode)) {
+    if (['accuracy', 'balanced', 'speed', 'teams', 'mastery', 'trainer_paced', 'millionaire'].includes(data.gameMode)) {
       const prevMode = nagahHootRoom.gameMode;
       nagahHootRoom.gameMode = data.gameMode;
       if (typeof data?.phasedModeEnabled === 'boolean') {
@@ -4582,6 +4778,21 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     const item = (nagahHootRoom.suspiciousActivity || []).find((a) => a.id === String(data.anomalyId));
     if (!item) return false;
     item.reviewed = true;
+    touchNagahHootUpdatedAt();
+    broadcastNagahHootState();
+    return true;
+  }
+
+  if (event === 'nagahhoot:clear_players') {
+    if (!nagahHootRoom.isActive) return false;
+    nagahHootRoom.players = {};
+    nagahHootRoom.kickedPlayerIds = [];
+    nagahHootRoom.answeredThisQuestion = {};
+    nagahHootRoom.answerBreakdown = [0, 0, 0, 0];
+    prevPlayerAnswerSnapshots.clear();
+    currQuestionOutcomeMap.clear();
+    currQuestionSlotMap.clear();
+    playerAnswerFlipCounts.clear();
     touchNagahHootUpdatedAt();
     broadcastNagahHootState();
     return true;
@@ -5657,6 +5868,21 @@ export function initLabWebSocket(server: HttpServer) {
         return;
       }
 
+      if (msg.event === 'nagahhoot:use_lifeline' && msg.data?.lifeline) {
+        const playerKey =
+          String(msg.data.playerId || msg.data.traineeCode || meta.studentCode || '').trim() || '';
+        const res = handleNagahHootPlayerLifeline(playerKey, {
+          lifeline: msg.data.lifeline,
+          questionIndex: msg.data.questionIndex !== undefined ? Number(msg.data.questionIndex) : undefined,
+          traineeCode: msg.data.traineeCode || meta.studentCode,
+          traineeId: msg.data.traineeId
+        });
+        if (res) {
+          safeSend(ws, { event: 'nagahhoot:lifeline_result', data: res, ts: Date.now() });
+        }
+        return;
+      }
+
       if (msg.event === 'nagahhoot:react' && msg.data?.emoji) {
         if (!nagahHootRoom.isActive) return;
         const allowed = ['ðŸ‘', 'ðŸŽ‰', 'ðŸ”¥', 'ðŸ†', 'â­', 'ðŸ’ª', 'â¤ï¸'];
@@ -5807,17 +6033,31 @@ export function initLabWebSocket(server: HttpServer) {
         const frame = String(msg.data.frame);
         if (!frame.startsWith('data:image/') || frame.length > 1_200_000) return;
         const devId = meta.agentDeviceId;
-        const code = String(msg.data.studentCode || devId).trim().toUpperCase();
+        const devAgent = findLabAgentByStudentOrId(devId);
+        const nowTs = Date.now();
+        const roleNorm = normalizeDesktopAppRole(devAgent?.appRole);
+        const activeCode = String(msg.data.studentCode || devAgent?.currentStudentCode || '').trim().toUpperCase();
+        const recentlyCleared = Boolean(devAgent?.lastClearedAt && nowTs - devAgent.lastClearedAt < 25_000);
+        if (
+          roleNorm === 'nagah_tr' ||
+          !activeCode ||
+          activeCode === devId.toUpperCase() ||
+          recentlyCleared ||
+          (devAgent && !devAgent.currentStudentCode && !devAgent.remoteControlActive)
+        ) {
+          safeSend(ws, { event: 'lab:stop_screen_share', data: { reason: 'no_active_student_or_cleared' }, ts: nowTs });
+          return;
+        }
         const preview: LabStudentScreenPreview = {
-          studentCode: code,
-          studentName: String(msg.data.studentName || code).trim().slice(0, 60),
+          studentCode: activeCode,
+          studentName: String(msg.data.studentName || devAgent?.currentStudentName || activeCode).trim().slice(0, 60),
           frame,
           isLive: true,
           deviceId: devId,
           isAutoPreview: Boolean(msg.data.isAutoPreview),
-          updatedAt: Date.now()
+          updatedAt: nowTs
         };
-        labStudentScreens.set(code, preview);
+        labStudentScreens.set(activeCode, preview);
         broadcastLabEvent('lab:student_screen_frame', preview, 'trainer');
         return;
       }
@@ -5983,11 +6223,20 @@ export function initLabWebSocket(server: HttpServer) {
           allowStudentAnnotations:
             msg.data?.allowStudentAnnotations !== undefined
               ? Boolean(msg.data.allowStudentAnnotations)
-              : Boolean(currentScreenState.allowStudentAnnotations)
+              : Boolean(currentScreenState.allowStudentAnnotations),
+          studyMode:
+            msg.data?.studyMode !== undefined
+              ? Boolean(msg.data.studyMode)
+              : msg.data?.allowStudentAnnotations !== undefined
+              ? Boolean(msg.data.allowStudentAnnotations)
+              : Boolean(currentScreenState.studyMode)
         });
       } else if (msg.event === 'trainer:screen_student_tools') {
+        const allow = Boolean(msg.data?.allowStudentAnnotations);
+        const study = msg.data?.studyMode !== undefined ? Boolean(msg.data.studyMode) : allow;
         setLabScreenState({
-          allowStudentAnnotations: Boolean(msg.data?.allowStudentAnnotations)
+          allowStudentAnnotations: allow,
+          studyMode: study
         });
       } else if (msg.event === 'trainer:screen_frame') {
         const frame = typeof msg.data?.frame === 'string' ? msg.data.frame : '';
@@ -6172,7 +6421,8 @@ export function initLabWebSocket(server: HttpServer) {
           courseId: undefined,
           courseName: undefined,
           gradeKey: undefined,
-          allowStudentAnnotations: false
+          allowStudentAnnotations: false,
+          studyMode: false
         });
         broadcastLabEvent('lab:screen_laser', { pos: null }, 'student');
         if (activeWebrtcTrainerPeerId === meta.peerId) {

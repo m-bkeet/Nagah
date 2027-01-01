@@ -3,6 +3,7 @@ import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
 import zlib from 'zlib';
+import { isCloudflareD1Available, loadLabStateFromD1, saveLabStateToD1 } from './cloudflareD1.js';
 
 let firebaseConfig: any = null;
 try {
@@ -106,6 +107,10 @@ function resolveServiceAccountCredentials(): { clientEmail: string; privateKey: 
     console.warn('[FirestoreStorage] Failed to parse service account credentials:', err);
   }
   return null;
+}
+
+export function hasFirestoreServiceAccountCredentials(): boolean {
+  return Boolean(resolveServiceAccountCredentials());
 }
 
 export async function getFirestoreAdminAccessToken(customScope?: string): Promise<string | null> {
@@ -4072,8 +4077,8 @@ export interface LabCloudState {
 }
 
 const LAB_CLOUD_DOC_ID = 'devices';
-const LAB_CLOUD_READ_CACHE_MS = 2000;
-const LAB_CLOUD_PREWRITE_REFRESH_MS = 1500;
+const LAB_CLOUD_READ_CACHE_MS = 5000;
+const LAB_CLOUD_PREWRITE_REFRESH_MS = 30000;
 const LAB_CLOUD_DEVICE_STALE_MS = 12 * 60 * 60 * 1000;
 const LAB_RECENT_PULSE_TTL_MS = 180 * 1000;
 const LAB_LEFT_STUDENT_TTL_MS = 30 * 60 * 1000;
@@ -4081,6 +4086,7 @@ const LAB_INBOX_TTL_MS = 2 * 60 * 60 * 1000;
 const LAB_GLOBAL_NONURGENT_WRITE_MS = 15 * 1000;
 
 let cachedLabCloudState: LabCloudState | null = null;
+let inflightLabCloudRead: Promise<LabCloudState | null> | null = null;
 let lastLabCloudReadAt = 0;
 let lastLabCloudWriteAt = 0;
 let lastLabCloudNonUrgentWriteAt = 0;
@@ -4453,27 +4459,48 @@ export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ
   if (!force && cachedLabCloudState && now - lastLabCloudReadAt < maxAgeMs) {
     return cachedLabCloudState;
   }
-  if (isFirestoreReadBlocked()) {
+  const useD1 = isCloudflareD1Available();
+  if (!useD1 && isFirestoreReadBlocked()) {
     return cachedLabCloudState;
   }
-  try {
-    let res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
-    if (res.status !== 'ok' && res.status !== 'not_found' && !cachedLabCloudState && !isFirestoreReadBlocked()) {
-      res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
-    }
-    lastLabCloudReadAt = Date.now();
-    if (res.status === 'ok') {
-      cachedLabCloudState = normalizeLabCloudPayload(res.data);
-      return cachedLabCloudState;
-    }
-    if (res.status === 'not_found') {
-      cachedLabCloudState = createEmptyLabCloudState();
-      return cachedLabCloudState;
-    }
-    return cachedLabCloudState;
-  } catch {
-    return cachedLabCloudState;
+  if (inflightLabCloudRead) {
+    return inflightLabCloudRead;
   }
+  inflightLabCloudRead = (async () => {
+    try {
+      if (useD1) {
+        const d1State = await loadLabStateFromD1(LAB_CLOUD_DOC_ID).catch(() => null);
+        if (d1State) {
+          lastLabCloudReadAt = Date.now();
+          cachedLabCloudState = normalizeLabCloudPayload(d1State);
+          return cachedLabCloudState;
+        }
+        // D1 returned null (outage or empty): fall back transparently to Firebase Firestore ONLY if read quota is open
+        if (isFirestoreReadBlocked()) {
+          return cachedLabCloudState || createEmptyLabCloudState();
+        }
+      }
+      let res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
+      if (res.status !== 'ok' && res.status !== 'not_found' && !cachedLabCloudState && !isFirestoreReadBlocked()) {
+        res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
+      }
+      lastLabCloudReadAt = Date.now();
+      if (res.status === 'ok') {
+        cachedLabCloudState = normalizeLabCloudPayload(res.data);
+        return cachedLabCloudState;
+      }
+      if (res.status === 'not_found') {
+        cachedLabCloudState = createEmptyLabCloudState();
+        return cachedLabCloudState;
+      }
+      return cachedLabCloudState;
+    } catch {
+      return cachedLabCloudState;
+    } finally {
+      inflightLabCloudRead = null;
+    }
+  })();
+  return inflightLabCloudRead;
 }
 
 export function shouldSyncLabPresenceToCloud(): boolean {
@@ -4532,7 +4559,8 @@ async function executePatchLabCloudState(
   if (!opts?.forceWrite && !isAllowedThrottledWrite) {
     return false;
   }
-  if (isFirestoreWriteBlocked()) return false;
+  const useD1 = isCloudflareD1Available();
+  if (!useD1 && isFirestoreWriteBlocked()) return false;
 
   const now = Date.now();
   const defaultMinInterval = isThrottledPresenceWrite
@@ -4559,22 +4587,22 @@ async function executePatchLabCloudState(
   }
 
   // SAFETY: Never overwrite nagah_store/devices with an empty doc when read quota is exhausted
-  // on a cold Lambda that has no cached state â€” doing so would wipe active students, exams, and NagahHoot!
-  if (isFirestoreReadBlocked() && !cachedLabCloudState) {
+  // on a cold Lambda that has no cached state — doing so would wipe active students, exams, and NagahHoot!
+  if (!useD1 && isFirestoreReadBlocked() && !cachedLabCloudState) {
     return false;
   }
 
-  // On forceWrite (logins, launches, answers, ACKs), refresh latest doc from Firestore
-  // so concurrent Cloud Lambda invocations never overwrite each other's changes.
+  // On forceWrite (logins, launches, answers, ACKs), refresh latest doc from D1/Firestore
+  // so concurrent serverless invocations never overwrite each other's changes.
   const mustPullFresh =
-    !isFirestoreReadBlocked() &&
+    (useD1 || !isFirestoreReadBlocked()) &&
     (Boolean(opts?.forceWrite) ||
       !cachedLabCloudState ||
       now - lastLabCloudReadAt > LAB_CLOUD_PREWRITE_REFRESH_MS);
   const loaded = mustPullFresh
     ? await loadLabCloudState(true, opts?.forceWrite ? 0 : LAB_CLOUD_PREWRITE_REFRESH_MS)
     : cachedLabCloudState;
-  if (!loaded && isFirestoreReadBlocked()) {
+  if (!loaded && !useD1 && isFirestoreReadBlocked()) {
     return false;
   }
   const current = loaded || createEmptyLabCloudState();
@@ -4825,10 +4853,20 @@ async function executePatchLabCloudState(
     return true;
   }
 
-  let ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, 'devices', false);
-  if (!ok && opts?.forceWrite && !isFirestoreWriteBlocked()) {
-    // One clean retry on transient network blip during critical broadcast/login mutations
+  let ok = false;
+  if (useD1) {
+    ok = await saveLabStateToD1(LAB_CLOUD_DOC_ID, draft).catch(() => false);
+    // Hot failover: if Cloudflare D1 write fails during an outage, immediately persist critical exam/lab state to Firebase Firestore
+    if (!ok && opts?.forceWrite && !isFirestoreWriteBlocked()) {
+      console.warn('[LabCloud] Cloudflare D1 write failed — failing over to Firebase Firestore');
+      ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, 'devices', false);
+    }
+  } else {
     ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, 'devices', false);
+    if (!ok && opts?.forceWrite && !isFirestoreWriteBlocked()) {
+      // One clean retry on transient network blip during critical broadcast/login mutations
+      ok = await writeDeltaDoc(LAB_CLOUD_DOC_ID, draft, 'devices', false);
+    }
   }
   if (ok) {
     cachedLabCloudState = draft;

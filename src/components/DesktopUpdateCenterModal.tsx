@@ -304,12 +304,13 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
           progress: Number(payload.downloadProgressPct) || 0,
           statusText: payload.tooltipText || 'جارٍ تنزيل التحديث...'
         }));
-      } else if (payload.updatePhase === 'installed') {
+      } else if (payload.updatePhase === 'ready_to_install' || payload.updatePhase === 'installed') {
+        setIsUpdating(false);
         setUpdateStatus((prev) => ({
           ...prev,
           type: 'installed',
           progress: 100,
-          statusText: payload.tooltipText || 'اكتمل التنزيل — جارٍ التثبيت وإعادة التشغيل الآن...'
+          statusText: payload.tooltipText || 'اكتمل التنزيل — جاهز لإعادة التشغيل والتثبيت الآن'
         }));
       } else if (payload.updatePhase === 'failed') {
         setIsUpdating(false);

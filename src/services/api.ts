@@ -1221,6 +1221,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data)
     }),
+  getPublicExamStudentReview: (examId: string, studentCode: string) =>
+    request<{
+      success: boolean;
+      readOnlyReview?: boolean;
+      alreadySubmitted?: boolean;
+      allowRetake?: boolean;
+      result?: any;
+      score: number;
+      totalMarks: number;
+      percentage: number;
+      rating: string;
+      passed: boolean;
+      behavioralReport?: any;
+      answerReview: any[];
+      traineeName: string;
+      traineeCode: string;
+      submittedAt?: string;
+    }>(`/public/exams/${encodeURIComponent(examId)}/student-review?code=${encodeURIComponent(studentCode)}`),
   getExamQuestions: (examId: string) => request<ExamQuestion[]>(`/exams/${examId}/questions`),
   addExamQuestion: (examId: string, qData: Partial<ExamQuestion>) =>
     request<{ success: boolean; question: ExamQuestion }>(`/exams/${examId}/questions`, {
@@ -1292,6 +1310,36 @@ export const api = {
     request<{ success: boolean; message: string; result: ExamResult }>(`/exams/${examId}/results/${resultId}/grant-retake`, {
       method: 'POST',
       body: JSON.stringify(options || {})
+    }),
+  updateExamActivation: (
+    examId: string,
+    activation: {
+      active: boolean;
+      mode: 'exam' | 'study';
+      targetScope: 'all' | 'course' | 'group' | 'student';
+      targetCourseIds?: string[];
+      targetGroupIds?: string[];
+      targetStudentCodes?: string[];
+    }
+  ) =>
+    request<{ success: boolean; examId: string; activationMeta: any; message?: string }>(`/exams/${encodeURIComponent(examId)}/activation`, {
+      method: 'POST',
+      body: JSON.stringify(activation)
+    }),
+  updateBookActivation: (
+    itemId: string,
+    activation: {
+      active: boolean;
+      mode: 'exam' | 'study';
+      targetScope: 'all' | 'course' | 'group' | 'student';
+      targetCourseIds?: string[];
+      targetGroupIds?: string[];
+      targetStudentCodes?: string[];
+    }
+  ) =>
+    request<{ success: boolean; itemId: string; activationMeta: any; message?: string }>('/lab/books/activation', {
+      method: 'POST',
+      body: JSON.stringify({ itemId, ...activation })
     }),
   resetExamResult: (examId: string, resultId: string) =>
     request<{ success: boolean; message: string }>(`/exams/${examId}/results/${resultId}/reset`, {

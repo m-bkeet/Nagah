@@ -2,10 +2,14 @@ import React, { useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import {
+  appendLocalBackupHistoryLog,
+  getBackupUpdatedAtMs,
   getStoredDirectoryHandle,
+  isMinimalSeedBackup,
   readSilentDeviceBackup,
   requestPersistentBrowserStorage,
   saveFullBackupToLaptop,
+  scoreBackupRichness,
   verifyDirectoryPermission
 } from '../services/laptopLocalStorage';
 import {
@@ -113,6 +117,7 @@ export const AutoLocalBackupWatcher: React.FC = () => {
   const reauthAttemptedRef = useRef(false);
   const reauthListenerActiveRef = useRef(false);
   const bootMergedRef = useRef(false);
+  const hasPendingMutationRef = useRef(false);
 
   useEffect(() => {
     if (!isAuthenticated || !user) return;
@@ -165,6 +170,8 @@ export const AutoLocalBackupWatcher: React.FC = () => {
           if (!handle) return;
           const granted = await verifyDirectoryPermission(handle, true);
           if (granted) {
+            // Re-enable boot merge now that the real Windows folder is readable!
+            bootMergedRef.current = false;
             await runSilentSyncAndSave(true, true);
           } else {
             window.dispatchEvent(new Event('nagah-local-vault-updated'));
@@ -202,24 +209,52 @@ export const AutoLocalBackupWatcher: React.FC = () => {
         let backupData = await api.getBackupData();
         if (!backupData || typeof backupData !== 'object') return;
 
-        // Automatic Two-Way Reconciliation on boot (Zero clicks, non-destructive)
-        if (allowBootMerge && !bootMergedRef.current) {
-          bootMergedRef.current = true;
+        // Automatic Two-Way Reconciliation on boot OR whenever server is stuck on minimal 3-trainee default seed
+        const serverLooksLikeDefaultSeed = isMinimalSeedBackup(backupData);
+        if ((allowBootMerge && !bootMergedRef.current) || serverLooksLikeDefaultSeed) {
           try {
             const localSnap = await readSilentDeviceBackup();
-            if (localSnap?.data && hasMissingOrNewerRecords(localSnap.data, backupData)) {
+            const localTs = localSnap ? (localSnap.updatedAtMs || getBackupUpdatedAtMs(localSnap.data)) : 0;
+            const serverTs = getBackupUpdatedAtMs(backupData);
+            const localIsNewer = localTs > serverTs + 1500;
+            const localIsRicher =
+              localSnap?.data &&
+              (scoreBackupRichness(localSnap.data) > scoreBackupRichness(backupData) ||
+                hasMissingOrNewerRecords(localSnap.data, backupData) ||
+                localIsNewer);
+            if (localSnap?.data && !isMinimalSeedBackup(localSnap.data) && localIsRicher) {
               const mergeRes: any = await api.restoreBackupData({ ...localSnap.data, merge: true });
-              if (mergeRes?.success && Number(mergeRes?.addedOrUpdated || 0) > 0) {
+              if (mergeRes?.success) {
+                bootMergedRef.current = true;
+                const restoredAt = new Date().toISOString();
+                await appendLocalBackupHistoryLog({
+                  action: 'restore',
+                  source: localSnap.source,
+                  timestamp: restoredAt,
+                  trainees: Array.isArray(localSnap.data.trainees) ? localSnap.data.trainees.length : 0,
+                  exams: Array.isArray(localSnap.data.exams) ? localSnap.data.exams.length : 0,
+                  results: Array.isArray(localSnap.data.examResults) ? localSnap.data.examResults.length : 0,
+                  note: serverLooksLikeDefaultSeed
+                    ? 'ترحيل واستعادة تلقائية لقاعدة D1 (النسخة المحلية أحدث وأكمل)'
+                    : 'دمج تلقائي لأحدث التعديلات المحلية إلى قاعدة D1'
+                }).catch(() => {});
                 window.dispatchEvent(new Event('refresh-center-data'));
                 const refreshed = await api.getBackupData();
                 if (refreshed && typeof refreshed === 'object') {
                   backupData = refreshed;
                 }
               }
+            } else if (!serverLooksLikeDefaultSeed) {
+              bootMergedRef.current = true;
             }
           } catch {
-            // Non-fatal: continue saving current server state to device
+            // Non-fatal: continue safely without wiping device backups
           }
+        }
+
+        // CRITICAL SAFETY GUARD: Never overwrite the user's laptop/browser vault with the 3-trainee default seed!
+        if (isMinimalSeedBackup(backupData)) {
+          return;
         }
 
         const hasData =
@@ -229,6 +264,7 @@ export const AutoLocalBackupWatcher: React.FC = () => {
         if (!hasData) return;
 
         const res = await saveFullBackupToLaptop(backupData, false);
+        if (res.skippedDowngrade) return;
         const savedAt = new Date().toISOString();
 
         // Non-blocking cloud mirror backup + student media inbox archiving to Google Drive (only when session OAuth token exists)
@@ -280,10 +316,25 @@ export const AutoLocalBackupWatcher: React.FC = () => {
         }
 
         try {
+          const saveChannels: string[] = [];
+          if (res.savedToDiskBridge) saveChannels.push('disk_bridge');
+          if (res.savedToFolder) saveChannels.push('folder');
+          if (res.savedToOpfs) saveChannels.push('opfs');
+          if (res.savedToIndexedDb) saveChannels.push('indexeddb');
+          await appendLocalBackupHistoryLog({
+            action: 'save',
+            source: saveChannels.join('+') || 'indexeddb',
+            timestamp: savedAt,
+            trainees: Array.isArray(backupData.trainees) ? backupData.trainees.length : 0,
+            exams: Array.isArray(backupData.exams) ? backupData.exams.length : 0,
+            results: Array.isArray(backupData.examResults) ? backupData.examResults.length : 0
+          }).catch(() => {});
+
           localStorage.setItem(
             'nagah_auto_vault_meta',
             JSON.stringify({
               savedAt,
+              lastRestoredAt: localStorage.getItem('last_local_restore_iso') || null,
               savedToDiskBridge: res.savedToDiskBridge,
               diskBridgeDir: res.diskBridgeDir || null,
               savedToFolder: res.savedToFolder,
@@ -311,6 +362,7 @@ export const AutoLocalBackupWatcher: React.FC = () => {
           }
           window.dispatchEvent(new Event('nagah-local-vault-updated'));
         } catch {}
+        hasPendingMutationRef.current = false;
       } catch {
         // Silent background sync — never interrupts user workflow
       } finally {
@@ -332,14 +384,20 @@ export const AutoLocalBackupWatcher: React.FC = () => {
       }, MUTATION_DEBOUNCE_MS);
     };
 
-    // 1. Reconcile device <-> server/cloud & save shortly after login/boot
+    // 1. Reconcile device <-> server/cloud & save shortly after login/boot (delayed on preview hosts so initial render stays crisp)
+    const isPreviewHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname.includes('ais-dev') || window.location.hostname.includes('ais-pre'));
     const bootTimer = setTimeout(() => {
       triggerBootOutboxDrain();
       runSilentSyncAndSave(true, true);
-    }, 2500);
+    }, isPreviewHost ? 8000 : 2500);
 
     // 2. Save automatically after every create/update/delete across the entire app
-    const onDataMutated = () => scheduleBackup();
+    const onDataMutated = () => {
+      hasPendingMutationRef.current = true;
+      scheduleBackup();
+    };
     window.addEventListener('nagah-data-mutated', onDataMutated);
 
     const triggerKeepaliveServerSyncFlush = (reason: string) => {
@@ -362,11 +420,12 @@ export const AutoLocalBackupWatcher: React.FC = () => {
       } catch {}
     };
 
-    // 3. Flush immediately before logout, window blur, tab hide, or page close so edits never drop
+    // 3. Flush before logout, window blur, tab hide, or page close ONLY when there are unsaved local mutations
     let lastBlurFlushAt = 0;
     const onWindowBlur = () => {
+      if (!hasPendingMutationRef.current) return;
       const now = Date.now();
-      if (now - lastBlurFlushAt < 15000) return;
+      if (now - lastBlurFlushAt < 30000) return;
       lastBlurFlushAt = now;
       runSilentSyncAndSave(true, false);
       triggerKeepaliveServerSyncFlush('window_blur');
@@ -378,14 +437,19 @@ export const AutoLocalBackupWatcher: React.FC = () => {
         clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
       }
-      runSilentSyncAndSave(true, false);
-      triggerKeepaliveServerSyncFlush('before_unload');
+      if (hasPendingMutationRef.current) {
+        runSilentSyncAndSave(true, false);
+        triggerKeepaliveServerSyncFlush('before_unload');
+      }
     };
     window.addEventListener('nagah-before-logout', onBeforeLogout);
     window.addEventListener('pagehide', onBeforeLogout);
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'hidden' && hasPendingMutationRef.current) {
+        const now = Date.now();
+        if (now - lastBlurFlushAt < 30000) return;
+        lastBlurFlushAt = now;
         runSilentSyncAndSave(true, false);
         triggerKeepaliveServerSyncFlush('visibility_hidden');
       }

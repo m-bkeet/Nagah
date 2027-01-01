@@ -21,6 +21,7 @@ export const ModalAutoFitController: React.FC = () => {
   const activeDialogRef = useRef<HTMLElement | null>(null);
   const isApplyingRef = useRef(false);
   const rafTimerRef = useRef<number | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
   const lastViewportRef = useRef<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720
@@ -374,23 +375,58 @@ export const ModalAutoFitController: React.FC = () => {
       setIsModalFullscreen(effectiveFs);
       setHasActiveModal(true);
     } finally {
-      isApplyingRef.current = false;
+      if (typeof queueMicrotask === 'function') {
+        queueMicrotask(() => {
+          isApplyingRef.current = false;
+        });
+      } else {
+        window.setTimeout(() => {
+          isApplyingRef.current = false;
+        }, 0);
+      }
     }
   };
 
   const scheduleApply = (reason: 'init' | 'mutation' | 'resize' | 'manual' = 'mutation') => {
-    if (rafTimerRef.current !== null) {
-      window.cancelAnimationFrame(rafTimerRef.current);
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
-    rafTimerRef.current = window.requestAnimationFrame(() => {
-      rafTimerRef.current = null;
-      applyModalLayout(reason);
-    });
+    const runRaf = () => {
+      if (rafTimerRef.current !== null) {
+        window.cancelAnimationFrame(rafTimerRef.current);
+      }
+      rafTimerRef.current = window.requestAnimationFrame(() => {
+        rafTimerRef.current = null;
+        applyModalLayout(reason);
+      });
+    };
+    if (reason === 'mutation') {
+      debounceTimerRef.current = window.setTimeout(() => {
+        debounceTimerRef.current = null;
+        runRaf();
+      }, 60);
+    } else {
+      runRaf();
+    }
   };
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
     syncVisualViewportHeight();
+
+    const isPotentialModalNode = (node: Node): boolean => {
+      if (!(node instanceof HTMLElement)) return false;
+      if (node.dataset?.nagahZoomBar === 'true' || node.dataset?.noAutofit === 'true') return false;
+      if (
+        node.getAttribute('role') === 'dialog' ||
+        node.getAttribute('aria-modal') === 'true' ||
+        (typeof node.className === 'string' && node.className.includes('fixed') && node.className.includes('inset-0'))
+      ) {
+        return true;
+      }
+      return Boolean(node.querySelector?.('[role="dialog"], [aria-modal="true"], div.fixed.inset-0'));
+    };
 
     const observer = new MutationObserver((mutations) => {
       if (isApplyingRef.current) return;
@@ -398,21 +434,33 @@ export const ModalAutoFitController: React.FC = () => {
 
       for (const m of mutations) {
         const target = m.target as HTMLElement;
-        if (target?.dataset?.nagahZoomBar === 'true') continue;
-        if (m.type === 'attributes' && m.attributeName === 'style') {
+        if (target?.dataset?.nagahZoomBar === 'true' || target?.dataset?.noAutofit === 'true') continue;
+        // Check if modal itself changed its fullscreen/open/aria-hidden attribute
+        if (m.type === 'attributes') {
+          if (
+            m.attributeName === 'data-modal-fullscreen' ||
+            m.attributeName === 'open' ||
+            (m.attributeName === 'aria-hidden' && (target.getAttribute('role') === 'dialog' || target.classList?.contains('fixed')))
+          ) {
+            scheduleApply('mutation');
+            break;
+          }
           continue;
         }
-        // Check if modal itself changed its fullscreen attribute
-        if (m.type === 'attributes' && m.attributeName === 'data-modal-fullscreen') {
-          scheduleApply('mutation');
-          break;
-        }
-        // Ignore mutations inside an already-open modal so typing/filtering never disrupts scroll
+        // Ignore mutations inside an already-open modal or main scrolling content unless a dialog node was added/removed
         if (currentDialog && currentDialog.isConnected && target && currentDialog.contains(target)) {
           continue;
         }
-        scheduleApply('mutation');
-        break;
+        if (m.type === 'childList') {
+          const addedRelevant = Array.from(m.addedNodes).some(isPotentialModalNode);
+          const removedRelevant =
+            Boolean(activeBackdropRef.current && !activeBackdropRef.current.isConnected) ||
+            Array.from(m.removedNodes).some(isPotentialModalNode);
+          if (addedRelevant || removedRelevant) {
+            scheduleApply('mutation');
+            break;
+          }
+        }
       }
     });
 
@@ -420,7 +468,7 @@ export const ModalAutoFitController: React.FC = () => {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'open', 'aria-hidden', 'data-modal-fullscreen']
+      attributeFilter: ['open', 'aria-hidden', 'data-modal-fullscreen']
     });
 
     const handleResize = () => scheduleApply('resize');
@@ -467,6 +515,9 @@ export const ModalAutoFitController: React.FC = () => {
       window.visualViewport?.removeEventListener('resize', handleVisualViewportResize);
       document.removeEventListener('focusin', handleFocusIn, true);
       window.removeEventListener('wheel', handleWheel);
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
       if (rafTimerRef.current !== null) {
         window.cancelAnimationFrame(rafTimerRef.current);
       }

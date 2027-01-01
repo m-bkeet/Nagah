@@ -11,6 +11,8 @@ import { migrationManager } from './migrationManager';
 import { db } from './db';
 import { getSystemQuotaStatus } from './systemQuotaService';
 import { registerOgPreviewRoutes } from './ogPreviewService';
+import { getCloudQuotaStatus, hasFirestoreServiceAccountCredentials } from './firestoreStorage';
+import { getD1RuntimeStatus } from './cloudflareD1';
 
 import { authMiddleware, requireRole, getAllowedCorsOrigin, STAFF_ROLES } from './securityMiddleware';
 
@@ -59,12 +61,20 @@ if (!isServerless) {
 
 // Fast zero-hydration pulse endpoint for connectivity probes and Cloudflare Worker verification
 app.get(['/pulse', '/api/pulse'], (_req, res) => {
+  const data = db.getData() || ({} as any);
   res.json({
     success: true,
     ok: true,
     service: 'Nagah Core Backend',
     runtime: isCloudflareWorker ? 'cloudflare-workers' : isServerless ? 'serverless' : 'node',
     hydrated: db.isHydrated(),
+    hasRealData: db.hasRealData(),
+    traineesCount: Array.isArray(data.trainees) ? data.trainees.length : 0,
+    examsCount: Array.isArray(data.exams) ? data.exams.length : 0,
+    primaryDatabase: getD1RuntimeStatus().enabled ? 'cloudflare-d1' : 'local-disk+firestore',
+    d1: getD1RuntimeStatus(),
+    firestoreServiceAccountConfigured: hasFirestoreServiceAccountCredentials(),
+    quota: getCloudQuotaStatus(),
     timestamp: new Date().toISOString()
   });
 });
@@ -76,6 +86,8 @@ app.get(['/health', '/api/health'], async (_req, res) => {
   let tmpDataSize = 0;
   let bundledDataSize = 0;
   let memDataKeys: string[] = [];
+  let traineesCount = 0;
+  let examsCount = 0;
 
   try {
     if (!isCloudflareWorker) {
@@ -86,7 +98,10 @@ app.get(['/health', '/api/health'], async (_req, res) => {
     }
 
     if (db) {
-      memDataKeys = Object.keys(db.getData() || {});
+      const data = db.getData() || ({} as any);
+      memDataKeys = Object.keys(data);
+      traineesCount = Array.isArray(data.trainees) ? data.trainees.length : 0;
+      examsCount = Array.isArray(data.exams) ? data.exams.length : 0;
     }
   } catch {
     // ignore
@@ -99,6 +114,14 @@ app.get(['/health', '/api/health'], async (_req, res) => {
     runtime: isCloudflareWorker ? 'cloudflare-workers' : isServerless ? 'serverless' : 'node',
     serverless: isServerless,
     database: 'active',
+    hydrated: db.isHydrated(),
+    hasRealData: db.hasRealData(),
+    traineesCount,
+    examsCount,
+    primaryDatabase: getD1RuntimeStatus().enabled ? 'cloudflare-d1' : 'local-disk+firestore',
+    d1: getD1RuntimeStatus(),
+    firestoreServiceAccountConfigured: hasFirestoreServiceAccountCredentials(),
+    quota: getCloudQuotaStatus(),
     hasBundledData,
     bundledDataSize,
     hasTmpData,
@@ -210,7 +233,9 @@ app.use(async (req, res, next) => {
       urlPath.startsWith('/agent/student-refresh') ||
       urlPath.startsWith('/lab/trainer-preview-accounts') ||
       urlPath.startsWith('/lab/trainer-student-portal-login') ||
-      urlPath.startsWith('/lab/active-activity/broadcast');
+      urlPath.startsWith('/lab/active-activity/broadcast') ||
+      urlPath.startsWith('/public/exams/') ||
+      urlPath.startsWith('/public/trainees/');
     const isLocalOnlyRoute =
       !needsColdHydrationForLab && (
         urlPath.startsWith('/health') ||
@@ -227,8 +252,6 @@ app.use(async (req, res, next) => {
         urlPath.startsWith('/audit-logs') ||
         urlPath.startsWith('/backup') ||
         urlPath.startsWith('/notifications') ||
-        urlPath.startsWith('/public/exams/') ||
-        urlPath.startsWith('/public/trainees/') ||
         urlPath.startsWith('/student/messages/')
       );
 
