@@ -183,20 +183,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const allNavItems = [
-    { id: 'dashboard', label: 'لوحة التحكم', icon: LayoutDashboard, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist'] },
+    { id: 'dashboard', label: 'الرئيسية', icon: LayoutDashboard, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist'] },
     { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant', 'receptionist', 'trainer'] },
     { id: 'trainers', label: 'المدربون', icon: GraduationCap, roles: ['super_admin', 'branch_manager', 'admin_staff'] },
     { id: 'trainees', label: 'المتدربون', icon: Users, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist', 'trainer'] },
-    { id: 'programs', label: 'البرامج التدريبية', icon: Layers, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
-    { id: 'courses', label: 'الدورات التدريبية', icon: BookOpen, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist', 'trainer'] },
-    { id: 'groups', label: 'المجموعات التدريبية', icon: Users2, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist', 'trainer'] },
-    { id: 'interactive', label: 'الجلسات التفاعلية', icon: CalendarCheck2, roles: ['super_admin', 'branch_manager', 'admin_staff', 'trainer', 'general_manager'] },
-    { id: 'finance', label: 'الخزنة والحسابات', icon: Wallet, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant'] },
-    { id: 'exams', label: 'الملخصات والاختبارات', icon: FileSpreadsheet, roles: ['super_admin', 'branch_manager', 'admin_staff', 'trainer'] },
-    { id: 'messages', label: 'الرسائل والتواصل', icon: MessageSquare, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
+    { id: 'programs', label: 'البرامج', icon: Layers, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
+    { id: 'courses', label: 'الدورات', icon: BookOpen, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist', 'trainer'] },
+    { id: 'groups', label: 'المجموعات', icon: Users2, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist', 'trainer'] },
+    { id: 'interactive', label: 'الجلسات', icon: CalendarCheck2, roles: ['super_admin', 'branch_manager', 'admin_staff', 'trainer', 'general_manager'] },
+    { id: 'exams', label: 'المراجعات', icon: FileSpreadsheet, roles: ['super_admin', 'branch_manager', 'admin_staff', 'trainer'] },
+    { id: 'messages', label: 'التواصل', icon: MessageSquare, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
+    { id: 'finance', label: 'الحسابات', icon: Wallet, roles: ['super_admin', 'branch_manager', 'admin_staff', 'accountant'] },
     { id: 'certificates', label: 'الشهادات', icon: Award, roles: ['super_admin', 'branch_manager', 'admin_staff', 'receptionist'] },
     { id: 'branches', label: 'الفروع', icon: Building, roles: ['super_admin'] },
-    { id: 'settings', label: 'إعدادات النظام', icon: Settings, roles: ['super_admin'] }
+    { id: 'settings', label: 'الإعدادات', icon: Settings, roles: ['super_admin'] }
   ];
 
   const visibleItems = allNavItems.filter(item => hasPermission(user, settings, item.id));

@@ -262,13 +262,16 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     if (isFlushingOutbox) return;
     setIsFlushingOutbox(true);
     try {
-      const res = await offlineSyncQueue.flushOutbox(undefined, { forceRetryAll: true });
+      const pruned = offlineSyncQueue.pruneStaleFailed();
+      const res = await offlineSyncQueue.flushOutbox(undefined, { forceRetryAll: true, forceRetryAuthFailed: true });
       if (res.synced > 0) {
-        showToast(`تمت مزامنة ${res.synced} عملية معلّقة مع الخادم بنجاح`, 'success');
+        showToast(`تمت مزامنة ${res.synced} عملية مع الخادم تلقائياً بنجاح`, 'success');
       } else if (res.failed > 0) {
-        showToast(`تعذرت مزامنة ${res.failed} عملية — تحقق من الاتصال وأعد المحاولة`, 'error');
+        showToast(`تعذرت مزامنة ${res.failed} عملية قديمة — جاري إعادة الفحص أو يمكنك مسحها`, 'error');
+      } else if (pruned > 0) {
+        showToast(`تم تنظيف ${pruned} عملية قديمة متوقفة — المزامنة الآن سليمة`, 'success');
       } else {
-        showToast('لا توجد عمليات معلّقة حالياً', 'info');
+        showToast('كل البيانات متزامنة ولا توجد عمليات معلّقة حالياً', 'info');
       }
     } catch {
       showToast('تعذرت مزامنة العمليات المعلّقة حالياً', 'error');
@@ -779,9 +782,20 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                   <h1 className="font-black text-[clamp(12px,3.1vw,15px)] text-slate-900 dark:text-slate-100 tracking-tight leading-[1.08] whitespace-nowrap">
                     {primaryLine}
                   </h1>
-                  <p className="font-bold text-[clamp(8px,2vw,10.5px)] text-amber-600 dark:text-amber-400 leading-[1.15] mt-0.5 truncate max-w-full">
-                    {secondaryLine}
-                  </p>
+                  <div className="flex items-center gap-1 mt-0.5 min-w-0">
+                    <p className="font-bold text-[clamp(8px,2vw,10.5px)] text-amber-600 dark:text-amber-400 leading-[1.15] truncate max-w-full">
+                      {secondaryLine}
+                    </p>
+                    {typeof window !== 'undefined' && Boolean((window as any).nagahDesktop) && (
+                      <span
+                        className="shrink-0 inline-flex items-center gap-1 px-1.5 py-[1px] rounded bg-emerald-500/15 border border-emerald-500/35 text-[8.5px] font-black text-emerald-700 dark:text-emerald-300 leading-tight"
+                        title="أنت تعمل الآن داخل تطبيق سطح المكتب المحلي (Electron)"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        سطح المكتب
+                      </span>
+                    )}
+                  </div>
                 </>
               );
             })()}
@@ -1003,8 +1017,8 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           type="button"
           onClick={() => setIsQuotaModalOpen(true)}
           className="w-8 h-8 rounded-lg border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/90 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-300 flex items-center justify-center transition-all cursor-pointer shadow-2xs"
-          title="مراقب الكوتا والسحابة"
-          aria-label="مراقب الكوتا والسحابة"
+          title="الكوتا"
+          aria-label="الكوتا"
         >
           <Cloud className="w-3.5 h-3.5" />
         </button>
@@ -1032,23 +1046,39 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </button>
         ) : null}
 
-        {/* Outbox Pending/Failed Manual Sync Badge (shown only when offline items are queued) */}
+        {/* Outbox Pending/Failed Auto-Sync Badge (shown only when offline items are queued) */}
         {outboxSummary.totalActive > 0 && (
-          <button
-            type="button"
-            onClick={handleManualOutboxSync}
-            disabled={isFlushingOutbox}
-            className={`h-8 px-2 rounded-lg border text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
-              outboxSummary.failed > 0
-                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-700'
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-700'
-            }`}
-            title={`عمليات غير متزامنة: ${outboxSummary.pending} قيد الانتظار، ${outboxSummary.failed} فشلت — اضغط للمزامنة الآن`}
-          >
-            <RefreshCw className={`w-3 h-3 ${isFlushingOutbox ? 'animate-spin' : ''}`} />
-            <span>{outboxSummary.totalActive}</span>
-            <span className="hidden xl:inline">مزامنة الآن</span>
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={handleManualOutboxSync}
+              disabled={isFlushingOutbox}
+              className={`h-8 px-2 rounded-lg border text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+                outboxSummary.failed > 0
+                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-700'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-700'
+              }`}
+              title={`عمليات غير متزامنة: ${outboxSummary.pending} قيد الانتظار، ${outboxSummary.failed} فشلت — اضغط للمزامنة الآن`}
+            >
+              <RefreshCw className={`w-3 h-3 ${isFlushingOutbox ? 'animate-spin' : ''}`} />
+              <span>{outboxSummary.totalActive}</span>
+              <span className="hidden xl:inline">مزامنة الآن</span>
+            </button>
+            {outboxSummary.failed > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const removed = offlineSyncQueue.clearFailed();
+                  if (removed > 0) showToast(`تم مسح ${removed} عملية قديمة فاشلة`, 'info');
+                }}
+                className="h-8 w-6 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-900 hover:bg-rose-50 text-rose-600 flex items-center justify-center cursor-pointer"
+                title="مسح العمليات القديمة الفاشلة"
+                aria-label="مسح العمليات الفاشلة"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -1266,6 +1296,10 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                     };
                     return list.slice(0, 40).map((n) => {
                       const isUnread = !n.read && (n as any).isRead !== true;
+                      const nMeta = (n as any)?.metadata || {};
+                      const isPerfectScore = Boolean(
+                        nMeta.isPerfectScore || /درجة نهائية\s*\(100%\)|🏆/.test(`${n.title || ''} ${n.message || ''}`)
+                      );
                       const badge = typeMeta[String(n.type || 'system')] || typeMeta.system;
                       const fullDate = n.createdAt && !Number.isNaN(new Date(n.createdAt).getTime())
                         ? new Date(n.createdAt).toLocaleString('ar-EG', {
@@ -1281,7 +1315,9 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                         <div
                           key={n.id}
                           className={`rounded-xl border p-3 transition-all ${
-                            isUnread
+                            isPerfectScore
+                              ? 'bg-gradient-to-l from-amber-50 via-yellow-50/75 to-emerald-50/70 dark:from-amber-950/45 dark:via-slate-900 dark:to-emerald-950/35 border-amber-400 dark:border-amber-500/70 shadow-sm'
+                              : isUnread
                               ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-300 dark:border-amber-600/50 shadow-xs'
                               : 'bg-slate-50/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800'
                           }`}
@@ -1289,6 +1325,11 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {isUnread && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
+                              {isPerfectScore && (
+                                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/40">
+                                  🏆 100% مرشح لشهادة تفوق
+                                </span>
+                              )}
                               <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border ${badge.cls}`}>
                                 {badge.label}
                               </span>
@@ -1330,7 +1371,9 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
                             <div className="flex items-center justify-between gap-2 mt-2 text-[10px] text-slate-500 dark:text-slate-400">
                               <span className="font-mono">{fullDate}</span>
                               {n.linkView && (
-                                <span className="font-bold text-amber-700 dark:text-amber-400">فتح التفاصيل ←</span>
+                                <span className={`font-bold ${isPerfectScore ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-400'}`}>
+                                  {isPerfectScore ? 'فتح الاختبارات / إصدار شهادة ←' : 'فتح التفاصيل ←'}
+                                </span>
                               )}
                             </div>
                           </button>

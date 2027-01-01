@@ -724,10 +724,13 @@ export interface PortalCertificatePrintInput {
   awardTitle?: string;
   customPraise?: string;
   customPraiseEn?: string;
+  customMessage?: string;
   certificateText?: string;
   durationText?: string;
   durationTextEn?: string;
   lectureTitle?: string;
+  gradeLabel?: string;
+  percentage?: number | string;
   issueDate?: string;
   serialNumber?: string;
   certificateNumber?: string;
@@ -793,7 +796,12 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
       ? 'CERTIFICATE OF COMPLETION'
       : 'CERTIFICATE OF APPRECIATION & EXCELLENCE';
 
-  const customPraiseRaw = cert.customPraiseEn || cert.customPraise || cert.certificateText || '';
+  const customPraiseRaw =
+    cert.customPraiseEn ||
+    cert.customPraise ||
+    cert.certificateText ||
+    cert.customMessage ||
+    '';
   const safeEnglishPraise =
     customPraiseRaw && !hasArabicChars(customPraiseRaw)
       ? customPraiseRaw
@@ -839,14 +847,15 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
       : cert.groupName
     : '';
 
-  const resolvedAwardDisplay = (cert.awardTitle || cert.grade)
+  const rawAwardVal = cert.awardTitle || cert.gradeLabel || cert.grade;
+  const resolvedAwardDisplay = rawAwardVal
     ? isEn
       ? (cert.gradeEn && !hasArabicChars(cert.gradeEn)
           ? cert.gradeEn
-          : hasArabicChars(cert.awardTitle || cert.grade)
-          ? translateGradeToEnglish(String(cert.awardTitle || cert.grade))
-          : String(cert.awardTitle || cert.grade))
-      : String(cert.awardTitle || cert.grade)
+          : hasArabicChars(rawAwardVal)
+          ? translateGradeToEnglish(String(rawAwardVal))
+          : String(rawAwardVal))
+      : String(rawAwardVal)
     : '';
 
   const resolvedDetailsDisplay = isEn
@@ -954,7 +963,7 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
           ` : ''}
           <p style="margin: 0; font-size: ${cert.traineePhoto ? '14.5px' : '16px'}; font-weight: 800; color: ${th.introText};">${escapeHtml(introLine)}</p>
           <div>
-            <div style="font-size: ${cert.traineePhoto ? '34px' : '38px'}; font-weight: 900; font-family: ${titleFontFamily}; color: ${th.nameColor}; border-bottom: 3px solid ${th.nameRule}; display: inline-block; margin: 0 auto; padding: 2px 38px;">
+            <div style="font-size: ${cert.traineePhoto ? (String(resolvedTraineeNameDisplay || '').length > 30 ? '27px' : '34px') : (String(resolvedTraineeNameDisplay || '').length > 32 ? '29px' : String(resolvedTraineeNameDisplay || '').length > 22 ? '34px' : '38px')}; font-weight: 900; font-family: ${titleFontFamily}; color: ${th.nameColor}; border-bottom: 3px solid ${th.nameRule}; display: inline-block; max-width: 96%; margin: 0 auto; padding: 2px 38px;">
               ${escapeHtml(resolvedTraineeNameDisplay)}
             </div>
             <div style="font-size: 12.5px; font-weight: 700; color: ${th.metaText}; margin-top: 5px;">
@@ -963,9 +972,9 @@ export function buildA4CertificateStandaloneHtml(cert: PortalCertificatePrintInp
               ${resolvedGroupDisplay ? `${isEn ? 'Group' : 'المجموعة'}: <strong style="color: ${th.metaStrong};">${escapeHtml(resolvedGroupDisplay)}</strong>` : ''}
             </div>
           </div>
-          <p style="margin: 0 auto; max-width: 820px; font-size: ${cert.traineePhoto ? '14px' : '15px'}; font-weight: 700; line-height: 1.65; color: ${th.praiseText};">${escapeHtml(certStatement)}</p>
+          <p style="margin: 0 auto; max-width: 820px; font-size: ${cert.traineePhoto ? '14px' : '15px'}; font-weight: 700; line-height: 1.65; color: ${th.praiseText}; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(certStatement)}</p>
           ${resolvedAwardDisplay ? `
-            <div style="margin: 0 auto; padding: 7px 36px; border: 2px solid ${th.plaqueBorder}; background: ${th.plaqueBg}; font-size: 16px; font-weight: 900; color: ${th.plaqueText}; display: inline-block; border-radius: ${th.layoutVariant === 'amethyst_creative' || isVipMat || isRoseBlossom ? '999px' : '6px'}; box-shadow: 0 3px 10px rgba(0,0,0,0.06);">
+            <div style="margin: 0 auto; padding: 7px 36px; border: 2px solid ${th.plaqueBorder}; background: ${th.plaqueBg}; font-size: 16px; font-weight: 900; color: ${th.plaqueText}; display: inline-block; max-width: 840px; border-radius: ${th.layoutVariant === 'amethyst_creative' || isVipMat || isRoseBlossom ? '999px' : '6px'}; box-shadow: 0 3px 10px rgba(0,0,0,0.06);">
               ${isRoseBlossom ? '✿' : '★'} &nbsp; ${escapeHtml(resolvedAwardDisplay)} &nbsp; ${isRoseBlossom ? '✿' : '★'}
             </div>` : ''}
           <div style="margin: 0 auto; width: 100%; max-width: 860px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">

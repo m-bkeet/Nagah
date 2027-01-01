@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { User, Phone, MapPin, Briefcase, Mail, Send, CheckCircle2, Sparkles, Building, ArrowRight, Activity, Percent } from 'lucide-react';
+import { User, Phone, MapPin, Briefcase, Mail, Send, CheckCircle2, Sparkles, Building, ArrowRight, Activity, Percent, Home } from 'lucide-react';
 import { api } from '../services/api';
 import { Branch } from '../types';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
+import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 
 interface PublicTrainerRegistrationViewProps {
   onBack?: () => void;
@@ -108,11 +109,20 @@ export const PublicTrainerRegistrationView: React.FC<PublicTrainerRegistrationVi
       <div className="w-full max-w-xl flex items-center justify-between mb-4 z-20">
         {onBack ? (
           <button
+            type="button"
             onClick={onBack}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white text-xs font-bold transition-colors shadow-xs"
+            className="relative group shrink-0 cursor-pointer focus:outline-none"
+            title="الرجوع للصفحة الرئيسية"
+            aria-label="الرجوع للصفحة الرئيسية"
           >
-            <ArrowRight className="w-4 h-4" />
-            <span>العودة للرئيسية</span>
+            <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
+              <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
+                <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain rounded-full" />
+              </div>
+            </LogoUpdateProgressRing>
+            <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
+              <Home className="w-2.5 h-2.5" />
+            </span>
           </button>
         ) : <div />}
         <ThemeQuickSwitcher />

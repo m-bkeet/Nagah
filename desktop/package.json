@@ -33,6 +33,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "hotUpdater.cjs",
       "googleOAuthLoopback.cjs",
       "installer.nsh",
       "settings.html",

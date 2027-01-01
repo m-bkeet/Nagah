@@ -4,6 +4,12 @@
  * Grade 4, Grade 5, and Grade 6 exams while keeping grading keys 100% aligned.
  */
 
+import {
+  lookupPrebakedBilingual,
+  cleanRedundantExplanation,
+  normBilingualStemKey
+} from '../data/prebakedBilingualExams';
+
 export interface BilingualQuestionPair {
   questionTextEn: string;
   questionTextAr: string;
@@ -567,13 +573,110 @@ const TITLE_TRANSLATIONS: Array<{ arMatch: RegExp; enTitle: string; arTitle: str
     arSub: 'تقييم المهارات الأساسي'
   },
   {
+    arMatch: /رابع|grade\s*4/i,
+    enTitle: 'ICT Final Revision — Primary Grade 4',
+    arTitle: 'مراجعة تكنولوجيا المعلومات — الصف الرابع الابتدائي',
+    enSub: 'Grade 4 · Information & Communication Technology',
+    arSub: 'الصف الرابع الابتدائي · تكنولوجيا المعلومات والاتصالات'
+  },
+  {
     arMatch: /سادس|grade\s*6/i,
-    enTitle: 'ICT Assessment — Primary Grade 6',
-    arTitle: 'اختبار تكنولوجيا المعلومات والاتصالات — الصف السادس الابتدائي',
+    enTitle: 'ICT Final Revision — Primary Grade 6',
+    arTitle: 'مراجعة تكنولوجيا المعلومات — الصف السادس الابتدائي',
     enSub: 'Grade 6 · Information & Communication Technology',
     arSub: 'الصف السادس الابتدائي · تكنولوجيا المعلومات والاتصالات'
+  },
+  {
+    arMatch: /أول\s*إعدادي|الاول\s*الاعدادي|prep\s*1/i,
+    enTitle: 'ICT Final Revision — Prep 1',
+    arTitle: 'مراجعة تكنولوجيا المعلومات — الصف الأول الإعدادي',
+    enSub: 'Prep 1 · Information & Communication Technology',
+    arSub: 'الصف الأول الإعدادي · تكنولوجيا المعلومات والاتصالات'
+  },
+  {
+    arMatch: /ثاني\s*إعدادي|الثاني\s*الاعدادي|prep\s*2/i,
+    enTitle: 'ICT Final Revision — Prep 2',
+    arTitle: 'مراجعة تكنولوجيا المعلومات — الصف الثاني الإعدادي',
+    enSub: 'Prep 2 · Information & Communication Technology',
+    arSub: 'الصف الثاني الإعدادي · تكنولوجيا المعلومات والاتصالات'
+  },
+  {
+    arMatch: /ثالث\s*إعدادي|الثالث\s*الاعدادي|prep\s*3/i,
+    enTitle: 'ICT Final Revision — Prep 3',
+    arTitle: 'مراجعة تكنولوجيا المعلومات — الصف الثالث الإعدادي',
+    enSub: 'Prep 3 · Programming & Information Technology',
+    arSub: 'الصف الثالث الإعدادي · البرمجة وتكنولوجيا المعلومات'
+  },
+  {
+    arMatch: /أول\s*ثانوي|الاول\s*الثانوي|sec\s*1|برمجة.*أول/i,
+    enTitle: 'Programming & AI Assessment — Secondary 1',
+    arTitle: 'اختبار البرمجة والذكاء الاصطناعي — الصف الأول الثانوي',
+    enSub: 'Secondary 1 · Programming & AI',
+    arSub: 'الصف الأول الثانوي · البرمجة والذكاء الاصطناعي'
+  },
+  {
+    arMatch: /ثاني\s*ثانوي|الثاني\s*الثانوي|sec\s*2|بكالوريا/i,
+    enTitle: 'Baccalaureate ICT & Informatics — Secondary 2',
+    arTitle: 'اختبار التكنولوجيا والمعلوماتية — الصف الثاني الثانوي (بكالوريا)',
+    enSub: 'Secondary 2 · Baccalaureate Curriculum',
+    arSub: 'الصف الثاني الثانوي · منهج البكالوريا'
   }
 ];
+
+function translateTitleForLang(rawTitle: string, targetLang: 'en' | 'ar'): string {
+  const title = String(rawTitle || '').trim();
+  if (!title) return targetLang === 'en' ? 'Interactive Assessment' : 'اختبار تفاعلي';
+  const modelMatch = title.match(/(?:نموذج|model)\s*(?:رقم\s*)?(\d+)/i);
+  const modelSuffixEn = modelMatch ? ` — Model ${modelMatch[1]}` : '';
+  const modelSuffixAr = modelMatch ? ` — نموذج ${modelMatch[1]}` : '';
+
+  const matchedMeta = TITLE_TRANSLATIONS.find(m => m.arMatch.test(title));
+  if (matchedMeta) {
+    const base = targetLang === 'en' ? matchedMeta.enTitle : matchedMeta.arTitle;
+    if (modelMatch && !base.toLowerCase().includes('model') && !base.includes('نموذج')) {
+      return `${base}${targetLang === 'en' ? modelSuffixEn : modelSuffixAr}`;
+    }
+    return base;
+  }
+
+  if (targetLang === 'en' && /[\u0600-\u06FF]/.test(title)) {
+    return title
+      .replace(/مراجعة\s*نهائية/gi, 'Final Revision')
+      .replace(/امتحان\s*شامل|اختبار\s*شامل/gi, 'Comprehensive Exam')
+      .replace(/اختبار\s*تفاعلي/gi, 'Interactive Exam')
+      .replace(/نموذج\s*(?:رقم\s*)?(\d+)/gi, 'Model $1')
+      .replace(/الصف\s*الرابع(?:\s*الابتدائي)?/gi, 'Grade 4')
+      .replace(/الصف\s*الخامس(?:\s*الابتدائي)?/gi, 'Grade 5')
+      .replace(/الصف\s*السادس(?:\s*الابتدائي)?/gi, 'Grade 6')
+      .replace(/الصف\s*الأول\s*الإعدادي/gi, 'Prep 1')
+      .replace(/الصف\s*الثاني\s*الإعدادي/gi, 'Prep 2')
+      .replace(/الصف\s*الثالث\s*الإعدادي/gi, 'Prep 3')
+      .replace(/الصف\s*الأول\s*الثانوي/gi, 'Sec 1')
+      .replace(/الصف\s*الثاني\s*الثانوي/gi, 'Sec 2')
+      .replace(/الترم\s*الأول/gi, 'Term 1')
+      .replace(/الترم\s*الثاني/gi, 'Term 2')
+      .trim();
+  }
+  if (targetLang === 'ar' && !/[\u0600-\u06FF]/.test(title)) {
+    return title
+      .replace(/Final\s*Revision/gi, 'المراجعة النهائية')
+      .replace(/Comprehensive\s*Exam/gi, 'اختبار شامل')
+      .replace(/Interactive\s*Exam/gi, 'اختبار تفاعلي')
+      .replace(/Model\s*(\d+)/gi, 'نموذج $1')
+      .replace(/Grade\s*4/gi, 'الصف الرابع الابتدائي')
+      .replace(/Grade\s*5/gi, 'الصف الخامس الابتدائي')
+      .replace(/Grade\s*6/gi, 'الصف السادس الابتدائي')
+      .replace(/Prep\s*1/gi, 'الأول الإعدادي')
+      .replace(/Prep\s*2/gi, 'الثاني الإعدادي')
+      .replace(/Prep\s*3/gi, 'الثالث الإعدادي')
+      .replace(/Sec\s*1/gi, 'الأول الثانوي')
+      .replace(/Sec\s*2/gi, 'الثاني الثانوي')
+      .replace(/Term\s*1/gi, 'الترم الأول')
+      .replace(/Term\s*2/gi, 'الترم الثاني')
+      .trim();
+  }
+  return title;
+}
 
 function stripMixedParentheticalTermsForLang(text: string, targetLang: 'en' | 'ar'): string {
   if (!text) return text;
@@ -748,26 +851,34 @@ export function extractQuestionSourceMeta(q: {
 
 export function parseDualExplanation(
   rawExplanation?: string,
-  explicitTranslation?: string
+  explicitTranslation?: string,
+  questionTextAr?: string,
+  questionTextEn?: string
 ): { translationPart: string; explanationPart: string } {
   const exp = String(rawExplanation || '').trim();
   let translationPart = String(explicitTranslation || '').trim();
-  let explanationPart = exp;
+  let explanationPart = cleanRedundantExplanation(exp, questionTextAr, questionTextEn);
 
   if (exp) {
-    // Support formats like "الترجمة الكاملة: ... | الشرح والتوضيح: ..." or multi-line labelled blocks
+    // Extract standalone explanation without repeating the question stem
     const splitMatch = exp.match(
       /(?:الترجمة(?:\s+الكاملة)?(?:\s+للسؤال)?\s*[:：]\s*)([\s\S]+?)(?:\s*(?:\||—|\n)+\s*(?:الشرح(?:\s+والتوضيح)?|التوضيح|تفسير\s+الإجابة)\s*[:：]\s*)([\s\S]+)/i
     );
     if (splitMatch) {
       if (!translationPart) translationPart = splitMatch[1].trim();
-      explanationPart = splitMatch[2].trim();
+      explanationPart = cleanRedundantExplanation(splitMatch[2].trim(), questionTextAr, questionTextEn);
     } else {
       const onlyTransMatch = exp.match(/^(?:ترجمة\s+السؤال|الترجمة(?:\s+الكاملة)?)\s*[:：]\s*([\s\S]+)$/i);
-      if (onlyTransMatch && !translationPart) {
-        translationPart = onlyTransMatch[1].trim();
+      if (onlyTransMatch) {
+        if (!translationPart) translationPart = onlyTransMatch[1].trim();
+        explanationPart = '';
       }
     }
+  }
+
+  // Never repeat the verbatim question translation as the explanation
+  if (translationPart && explanationPart && normBilingualStemKey(translationPart) === normBilingualStemKey(explanationPart)) {
+    translationPart = '';
   }
 
   return { translationPart, explanationPart };
@@ -776,96 +887,213 @@ export function parseDualExplanation(
 export function translateTechnicalEnglishToArabic(rawText?: string): string {
   const text = String(rawText || '').trim();
   if (!text) return '';
-  // Already predominantly Arabic
   const arChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
   const enChars = (text.match(/[A-Za-z]/g) || []).length;
-  if (arChars >= enChars || enChars < 4) return text;
+  if (arChars >= enChars || enChars < 3) return text;
 
-  // Short option / single term: clean glossary match or pure phrase replacement
-  if (text.length <= 45 && !text.includes('?')) {
-    if (/^true$/i.test(text)) return 'صح (True)';
-    if (/^false$/i.test(text)) return 'خطأ (False)';
-    for (const [pattern, arLabel] of SEC2_CONCEPT_GLOSSARY_AR) {
-      if (pattern.test(text)) {
-        return `${arLabel} — ${text}`;
-      }
+  const trimmed = text.trim();
+  if (/^true$/i.test(trimmed)) return 'صح';
+  if (/^false$/i.test(trimmed)) return 'خطأ';
+
+  for (const [pattern, arLabel] of SEC2_CONCEPT_GLOSSARY_AR) {
+    if (trimmed.length <= 50 && pattern.test(trimmed)) {
+      return arLabel;
     }
-    return text;
   }
 
-  // Keep English question stem intact, clean, and unified without injecting Arabic prefix banners
-  return extractQuestionSourceMeta(text).cleanQuestionText;
+  let translated = extractQuestionSourceMeta(text).cleanQuestionText;
+  for (const [pattern, arLabel] of TECHNICAL_PHRASE_MAP_EN_TO_AR) {
+    translated = translated.replace(pattern, arLabel);
+  }
+  return translated.replace(/\s+/g, ' ').trim();
+}
+
+export function translateTechnicalArabicToEnglish(rawText?: string): string {
+  const text = String(rawText || '').trim();
+  if (!text) return '';
+  const arChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  if (arChars === 0) return text;
+
+  if (/^(صح|صواب)$/i.test(text)) return 'True';
+  if (/^(خطأ|خطا)$/i.test(text)) return 'False';
+
+  let out = extractQuestionSourceMeta(text).cleanQuestionText;
+  const arToEn: Array<[RegExp, string]> = [
+    [/الذكاء الاصطناعي/gi, 'Artificial Intelligence (AI)'],
+    [/تعلم الآلة/gi, 'Machine Learning (ML)'],
+    [/التعلم العميق/gi, 'Deep Learning (DL)'],
+    [/الشبكات العصبية/gi, 'Neural Networks'],
+    [/الحوسبة السحابية/gi, 'Cloud Computing'],
+    [/الحوسبة الطرفية/gi, 'Edge Computing'],
+    [/الراوتر|جهاز التوجيه/gi, 'Router'],
+    [/بنك المعرفة المصري/gi, 'Egyptian Knowledge Bank (EKB)'],
+    [/وحدة المعالجة المركزية/gi, 'CPU'],
+    [/لوحة المفاتيح/gi, 'Keyboard'],
+    [/الفأرة/gi, 'Mouse'],
+    [/الشاشة/gi, 'Monitor'],
+    [/الماسح الضوئي/gi, 'Scanner'],
+    [/الطابعة/gi, 'Printer'],
+    [/مكبرات الصوت/gi, 'Speakers'],
+    [/الميكروفون/gi, 'Microphone'],
+    [/نظام تحديد المواقع العالمي/gi, 'GPS'],
+    [/الرادار المخترق للأرض/gi, 'GPR'],
+    [/مقياس المغناطيسية/gi, 'Magnetometer'],
+    [/طريقة برايل/gi, 'Braille system'],
+    [/التنمر الإلكتروني/gi, 'Cyberbullying'],
+    [/التصيد الاحتيالي/gi, 'Phishing'],
+    [/الرسائل المزعجة/gi, 'Spam'],
+    [/حقوق النشر|الملكية الفكرية/gi, 'Copyright'],
+    [/كلمة المرور/gi, 'Password'],
+    [/جدار الحماية/gi, 'Firewall'],
+    [/التشفير/gi, 'Encryption'],
+    [/قاعدة البيانات/gi, 'Database'],
+    [/المفتاح الأساسي/gi, 'Primary Key'],
+    [/النسخ الاحتياطي/gi, 'Backup'],
+    [/الإنترانت/gi, 'Intranet'],
+    [/الإنترنت/gi, 'Internet'],
+    [/البلوتوث/gi, 'Bluetooth'],
+    [/كابل الإيثرنت/gi, 'Ethernet cable'],
+    [/ذاكرة الوصول العشوائي/gi, 'RAM'],
+    [/القرص الصلب/gi, 'Hard Disk'],
+    [/نظام التشغيل/gi, 'Operating System']
+  ];
+  for (const [pat, en] of arToEn) {
+    out = out.replace(pat, en);
+  }
+  return out;
+}
+
+function resolveBilingualFieldsForQuestion(q: any) {
+  const qId = String(q?.id || '').trim();
+  const legacyPair = BILINGUAL_QUESTION_BANK[qId];
+  const prebakedPair = lookupPrebakedBilingual(q);
+
+  const rawText = String(q?.questionText || '').trim();
+  const isRawAr = /[\u0600-\u06FF]/.test(rawText);
+
+  const questionTextAr = String(
+    q?.questionTextAr ||
+    q?.questionTranslationAr ||
+    legacyPair?.questionTextAr ||
+    prebakedPair?.questionTextAr ||
+    (isRawAr ? rawText : translateTechnicalEnglishToArabic(rawText))
+  ).trim();
+
+  const questionTextEn = String(
+    q?.questionTextEn ||
+    legacyPair?.questionTextEn ||
+    prebakedPair?.questionTextEn ||
+    (!isRawAr ? rawText : translateTechnicalArabicToEnglish(rawText))
+  ).trim();
+
+  const isTf = String(q?.questionType || '').toLowerCase() === 'true_false';
+  const rawOptions = Array.isArray(q?.options) ? q.options.map((o: any) => String(o || '').trim()) : [];
+
+  const optionsAr: string[] = isTf
+    ? ['صح', 'خطأ']
+    : Array.isArray(q?.optionsAr) && q.optionsAr.length > 0
+      ? q.optionsAr
+      : Array.isArray(legacyPair?.optionsAr) && legacyPair.optionsAr.length > 0
+        ? legacyPair.optionsAr
+        : Array.isArray(prebakedPair?.optionsAr) && prebakedPair.optionsAr.length > 0
+          ? prebakedPair.optionsAr
+          : rawOptions.map((o: string) => translateTechnicalEnglishToArabic(o));
+
+  const optionsEn: string[] = isTf
+    ? ['True', 'False']
+    : Array.isArray(q?.optionsEn) && q.optionsEn.length > 0
+      ? q.optionsEn
+      : Array.isArray(legacyPair?.optionsEn) && legacyPair.optionsEn.length > 0
+        ? legacyPair.optionsEn
+        : Array.isArray(prebakedPair?.optionsEn) && prebakedPair.optionsEn.length > 0
+          ? prebakedPair.optionsEn
+          : rawOptions.map((o: string) => translateTechnicalArabicToEnglish(o));
+
+  const correctAnswerAr = String(
+    q?.correctAnswerAr ||
+    legacyPair?.correctAnswerAr ||
+    prebakedPair?.correctAnswerAr ||
+    (isTf && /^true$/i.test(String(q?.correctAnswer || '').trim()) ? 'صح'
+      : isTf && /^false$/i.test(String(q?.correctAnswer || '').trim()) ? 'خطأ'
+      : q?.correctAnswer || '')
+  ).trim();
+
+  const correctAnswerEn = String(
+    q?.correctAnswerEn ||
+    legacyPair?.correctAnswerEn ||
+    prebakedPair?.correctAnswerEn ||
+    (isTf && /^(صح|صواب)$/i.test(String(q?.correctAnswer || '').trim()) ? 'True'
+      : isTf && /^(خطأ|خطا)$/i.test(String(q?.correctAnswer || '').trim()) ? 'False'
+      : q?.correctAnswer || '')
+  ).trim();
+
+  const explanationAr = cleanRedundantExplanation(
+    q?.explanationAr || legacyPair?.explanationAr || prebakedPair?.explanationAr || (q?.explanation && /[\u0600-\u06FF]/.test(String(q.explanation)) ? q.explanation : ''),
+    questionTextAr,
+    questionTextEn
+  );
+  const explanationEn = cleanRedundantExplanation(
+    q?.explanationEn || legacyPair?.explanationEn || prebakedPair?.explanationEn || (q?.explanation && !/[\u0600-\u06FF]/.test(String(q.explanation)) ? q.explanation : ''),
+    questionTextAr,
+    questionTextEn
+  );
+
+  return {
+    legacyPair,
+    prebakedPair,
+    questionTextAr,
+    questionTextEn,
+    optionsAr,
+    optionsEn,
+    correctAnswerAr,
+    correctAnswerEn,
+    explanationAr,
+    explanationEn,
+    keywordsAr: q?.keywordsAr || legacyPair?.keywordsAr || prebakedPair?.keywordsAr || q?.keywords,
+    keywordsEn: q?.keywordsEn || legacyPair?.keywordsEn || prebakedPair?.keywordsEn || q?.keywords
+  };
 }
 
 export function localizeSingleQuestion(q: any, targetLang: 'en' | 'ar'): any {
   if (!q) return q;
-  const qId = String(q.id || '').trim();
-  const pair = BILINGUAL_QUESTION_BANK[qId];
+  const resolved = resolveBilingualFieldsForQuestion(q);
 
-  if (pair) {
-    const localizedText = targetLang === 'en' ? pair.questionTextEn : pair.questionTextAr;
-    const localizedOpts = targetLang === 'en'
-      ? (pair.optionsEn || q.options || [])
-      : (pair.optionsAr || q.options || []);
-    const localizedCorrect = targetLang === 'en'
-      ? (pair.correctAnswerEn ?? q.correctAnswer)
-      : (pair.correctAnswerAr ?? q.correctAnswer);
-    const localizedKeywords = targetLang === 'en'
-      ? (pair.keywordsEn || q.keywords)
-      : (pair.keywordsAr || q.keywords);
-    const localizedExp = targetLang === 'en'
-      ? (pair.explanationEn || pair.explanationAr || q.explanation || '')
-      : (pair.explanationAr || pair.explanationEn || q.explanation || '');
+  const localizedText = targetLang === 'en'
+    ? (resolved.questionTextEn || stripMixedParentheticalTermsForLang(q.questionText, 'en'))
+    : (resolved.questionTextAr || stripMixedParentheticalTermsForLang(q.questionText, 'ar'));
 
-    return {
-      ...q,
-      questionText: localizedText,
-      options: localizedOpts,
-      correctAnswer: q.correctAnswer ? localizedCorrect : q.correctAnswer,
-      keywords: localizedKeywords,
-      explanation: q.explanation || localizedExp ? localizedExp : q.explanation,
-      _bilingualPair: pair
-    };
-  }
+  const localizedOpts = targetLang === 'en'
+    ? (resolved.optionsEn.length > 0 ? resolved.optionsEn : (q.options || []))
+    : (resolved.optionsAr.length > 0 ? resolved.optionsAr : (q.options || []));
 
-  // Fallback for True/False options, custom bilingual fields (Prep 2 / Sec 1), and clean bilingual Sec 2 display
-  const localized: any = { ...q };
-  if (targetLang === 'en' && q.questionTextEn) {
-    localized.questionText = q.questionTextEn;
-  } else if (targetLang === 'ar' && q.questionTextAr) {
-    localized.questionText = q.questionTextAr;
-  } else if (targetLang === 'ar') {
-    localized.questionText = translateTechnicalEnglishToArabic(
-      stripMixedParentheticalTermsForLang(q.questionText, targetLang)
-    );
-  } else {
-    localized.questionText = stripMixedParentheticalTermsForLang(q.questionText, targetLang);
-  }
+  const localizedCorrect = targetLang === 'en'
+    ? (resolved.correctAnswerEn || q.correctAnswer)
+    : (resolved.correctAnswerAr || q.correctAnswer);
 
-  if (String(q.questionType || '').toLowerCase() === 'true_false') {
-    localized.options = targetLang === 'en' ? ['True', 'False'] : ['صح', 'خطأ'];
-    if (targetLang === 'ar' && q.correctAnswerAr) {
-      localized.correctAnswer = q.correctAnswerAr;
-    } else if (targetLang === 'ar' && typeof q.correctAnswer === 'string') {
-      if (/^true$/i.test(q.correctAnswer.trim())) localized.correctAnswer = 'صح';
-      else if (/^false$/i.test(q.correctAnswer.trim())) localized.correctAnswer = 'خطأ';
-    }
-  } else if (targetLang === 'en' && Array.isArray(q.optionsEn)) {
-    localized.options = q.optionsEn;
-  } else if (targetLang === 'ar' && Array.isArray(q.optionsAr)) {
-    localized.options = q.optionsAr;
-    if (q.correctAnswerAr) localized.correctAnswer = q.correctAnswerAr;
-  } else if (targetLang === 'ar' && Array.isArray(q.options)) {
-    localized.options = q.options.map((opt: string) => translateTechnicalEnglishToArabic(opt));
-  }
+  const localizedKeywords = targetLang === 'en' ? resolved.keywordsEn : resolved.keywordsAr;
 
-  if (targetLang === 'ar' && q.explanationAr) {
-    localized.explanation = q.explanationAr;
-  } else if (targetLang === 'ar' && q.explanation && !/[\u0600-\u06FF]/.test(String(q.explanation))) {
-    localized.explanation = translateTechnicalEnglishToArabic(q.explanation);
-  }
+  const localizedExp = targetLang === 'en'
+    ? (resolved.explanationEn || resolved.explanationAr || cleanRedundantExplanation(q.explanation, resolved.questionTextAr, resolved.questionTextEn))
+    : (resolved.explanationAr || resolved.explanationEn || cleanRedundantExplanation(q.explanation, resolved.questionTextAr, resolved.questionTextEn));
 
-  return localized;
+  return {
+    ...q,
+    questionText: localizedText,
+    questionTextAr: resolved.questionTextAr,
+    questionTextEn: resolved.questionTextEn,
+    questionTranslationAr: resolved.questionTextAr,
+    options: localizedOpts,
+    optionsAr: resolved.optionsAr,
+    optionsEn: resolved.optionsEn,
+    correctAnswer: q.correctAnswer ? localizedCorrect : q.correctAnswer,
+    correctAnswerAr: q.correctAnswer ? resolved.correctAnswerAr : q.correctAnswerAr,
+    correctAnswerEn: q.correctAnswer ? resolved.correctAnswerEn : q.correctAnswerEn,
+    keywords: localizedKeywords,
+    explanation: localizedExp,
+    explanationAr: resolved.explanationAr,
+    explanationEn: resolved.explanationEn,
+    _bilingualPair: resolved.legacyPair || resolved.prebakedPair
+  };
 }
 
 export function localizeExamQuestionsAndMeta<T extends any>(
@@ -878,12 +1106,11 @@ export function localizeExamQuestionsAndMeta<T extends any>(
   instructions: string;
   questions: T[];
   wordBank?: string[];
+  wordBankTranslations?: Record<string, string>;
 } {
   const rawTitle = String(examData?.title || '');
   const matchedMeta = TITLE_TRANSLATIONS.find(m => m.arMatch.test(rawTitle));
-  const title = matchedMeta
-    ? (targetLang === 'en' ? matchedMeta.enTitle : matchedMeta.arTitle)
-    : rawTitle;
+  const title = translateTitleForLang(rawTitle, targetLang);
   const subtitle = matchedMeta
     ? (targetLang === 'en' ? (matchedMeta.enSub || examData?.courseName || '') : (matchedMeta.arSub || examData?.courseName || ''))
     : String(examData?.courseName || '');
@@ -896,24 +1123,43 @@ export function localizeExamQuestionsAndMeta<T extends any>(
 
   const localizedQuestions = (questions || []).map(q => localizeSingleQuestion(q, targetLang)) as T[];
 
-  // Build localized wordBank from localized completion questions so Word Bank matches targetLang!
+  // Build localized wordBank + exact counterpart translations map for hover tooltips
   const wbSet = new Set<string>();
+  const wordBankTranslations: Record<string, string> = {};
+  const addBankTranslation = (primaryWord?: string, counterpartWord?: string) => {
+    const p = String(primaryWord || '').trim();
+    const c = String(counterpartWord || '').trim();
+    if (!p || p.length > 50) return;
+    wbSet.add(p);
+    if (c && c.toLowerCase() !== p.toLowerCase()) {
+      wordBankTranslations[p] = c;
+      wordBankTranslations[p.toLowerCase()] = c;
+    }
+  };
+
   for (const lq of localizedQuestions as any[]) {
     const qt = String(lq?.questionType || '').toLowerCase();
-    const isBlank = qt === 'fill_blanks' || qt === 'short_answer' || /(\.{3,}|_{2,})/.test(String(lq?.questionText || ''));
-    if (isBlank) {
-      const pair = BILINGUAL_QUESTION_BANK[String(lq?.id || '')];
-      if (pair) {
-        const w = targetLang === 'en' ? pair.correctAnswerEn : pair.correctAnswerAr;
-        if (w && w.length <= 45) wbSet.add(w);
-      } else if (lq?.correctAnswer && String(lq.correctAnswer).length <= 45 && !/model answer|إجابة مقالية/i.test(String(lq.correctAnswer))) {
-        wbSet.add(String(lq.correctAnswer).trim());
+    const isBlank = qt === 'fill_blanks' || qt === 'fill_in_blanks' || qt === 'short_answer' || /(\.{3,}|_{2,})/.test(String(lq?.questionText || ''));
+    if (!isBlank) continue;
+
+    const optsAr: string[] = Array.isArray(lq?.optionsAr) ? lq.optionsAr : [];
+    const optsEn: string[] = Array.isArray(lq?.optionsEn) ? lq.optionsEn : [];
+    const caAr = String(lq?.correctAnswerAr || '').trim();
+    const caEn = String(lq?.correctAnswerEn || '').trim();
+
+    if (caAr || caEn) {
+      const p = targetLang === 'en' ? caEn : caAr;
+      const c = targetLang === 'en' ? caAr : caEn;
+      if (p && !/model answer|إجابة مقالية/i.test(p)) {
+        addBankTranslation(p, c);
       }
-      if (Array.isArray(lq?.options)) {
-        for (const o of lq.options) {
-          if (o && String(o).length <= 45) wbSet.add(String(o).trim());
-        }
-      }
+    }
+    if (Array.isArray(lq?.options)) {
+      lq.options.forEach((o: string, idx: number) => {
+        const primary = String(o || '').trim();
+        const counter = targetLang === 'en' ? (optsAr[idx] || '') : (optsEn[idx] || '');
+        if (primary) addBankTranslation(primary, counter || (targetLang === 'en' ? translateTechnicalEnglishToArabic(primary) : translateTechnicalArabicToEnglish(primary)));
+      });
     }
   }
 
@@ -922,17 +1168,20 @@ export function localizeExamQuestionsAndMeta<T extends any>(
     subtitle,
     instructions,
     questions: localizedQuestions,
-    wordBank: wbSet.size > 0 ? Array.from(wbSet) : examData?.wordBank
+    wordBank: wbSet.size > 0 ? Array.from(wbSet) : examData?.wordBank,
+    wordBankTranslations
   };
 }
 
 /**
- * Remaps student answers cleanly when toggling EN <-> AR so selections remain intact!
+ * Remaps student answers cleanly when toggling EN <-> AR so selections remain intact across ALL exams!
  */
 export function translateStudentAnswersForLang(
   answers: Record<string, string>,
-  targetLang: 'en' | 'ar'
+  targetLang: 'en' | 'ar',
+  questions?: any[]
 ): Record<string, string> {
+  const qById = new Map<string, any>((questions || []).map(q => [String(q?.id || ''), q]));
   const next: Record<string, string> = {};
   for (const [qId, rawVal] of Object.entries(answers || {})) {
     const val = String(rawVal || '').trim();
@@ -951,23 +1200,30 @@ export function translateStudentAnswersForLang(
       continue;
     }
 
-    const pair = BILINGUAL_QUESTION_BANK[qId];
-    if (pair) {
-      if (pair.optionsAr && pair.optionsEn) {
-        const fromArr = targetLang === 'en' ? pair.optionsAr : pair.optionsEn;
-        const toArr = targetLang === 'en' ? pair.optionsEn : pair.optionsAr;
-        const idx = fromArr.findIndex(o => o.trim().toLowerCase() === low);
-        if (idx >= 0 && toArr[idx]) {
-          next[qId] = toArr[idx];
-          continue;
-        }
-      }
-      const fromAns = targetLang === 'en' ? pair.correctAnswerAr : pair.correctAnswerEn;
-      const toAns = targetLang === 'en' ? pair.correctAnswerEn : pair.correctAnswerAr;
-      if (fromAns && toAns && fromAns.trim().toLowerCase() === low) {
-        next[qId] = toAns;
+    const origQ = qById.get(qId);
+    const resolved = resolveBilingualFieldsForQuestion(origQ || { id: qId });
+
+    if (resolved.optionsAr.length > 0 && resolved.optionsEn.length > 0) {
+      const fromArr = targetLang === 'en' ? resolved.optionsAr : resolved.optionsEn;
+      const toArr = targetLang === 'en' ? resolved.optionsEn : resolved.optionsAr;
+      const idx = fromArr.findIndex(o => String(o || '').trim().toLowerCase() === low);
+      if (idx >= 0 && toArr[idx]) {
+        next[qId] = toArr[idx];
         continue;
       }
+      // Also check counterpart array in case the answer wasn't converted previously
+      const alreadyIdx = toArr.findIndex(o => String(o || '').trim().toLowerCase() === low);
+      if (alreadyIdx >= 0 && toArr[alreadyIdx]) {
+        next[qId] = toArr[alreadyIdx];
+        continue;
+      }
+    }
+
+    const fromAns = targetLang === 'en' ? resolved.correctAnswerAr : resolved.correctAnswerEn;
+    const toAns = targetLang === 'en' ? resolved.correctAnswerEn : resolved.correctAnswerAr;
+    if (fromAns && toAns && fromAns.trim().toLowerCase() === low) {
+      next[qId] = toAns;
+      continue;
     }
 
     next[qId] = val;
@@ -1008,50 +1264,40 @@ export function mapAnswersToServerCanonical(
     const valLow = val.toLowerCase();
     const strippedLow = strippedVal.toLowerCase();
 
-    const pair = BILINGUAL_QUESTION_BANK[qId];
     const origQ = qById.get(qId);
+    const resolved = resolveBilingualFieldsForQuestion(origQ || { id: qId });
     const origIsAr = origQ ? /[\u0600-\u06FF]/.test(String(origQ.questionText || '')) : false;
+    const targetIsAr = origIsAr || String(qId).startsWith('q-1787') || String(qId).startsWith('q-pre-');
 
-    if (pair) {
-      const targetIsAr = origIsAr || String(qId).startsWith('q-1787') || String(qId).startsWith('q-pre-');
-      if (targetIsAr && pair.optionsEn && pair.optionsAr) {
-        const idx = pair.optionsEn.findIndex(o => {
-          const ol = o.trim().toLowerCase();
-          return ol === valLow || ol === strippedLow;
-        });
-        if (idx >= 0 && pair.optionsAr[idx]) {
-          mapped[qId] = pair.optionsAr[idx];
-          continue;
-        }
-      } else if (!targetIsAr && pair.optionsAr && pair.optionsEn) {
-        const idx = pair.optionsAr.findIndex(o => {
-          const ol = o.trim().toLowerCase();
-          return ol === valLow || ol === strippedLow;
-        });
-        if (idx >= 0 && pair.optionsEn[idx]) {
-          mapped[qId] = pair.optionsEn[idx];
-          continue;
-        }
-      }
-      if (targetIsAr && pair.correctAnswerEn && pair.correctAnswerAr) {
-        const ce = pair.correctAnswerEn.trim().toLowerCase();
-        if (ce === valLow || ce === strippedLow) {
-          mapped[qId] = pair.correctAnswerAr;
-          continue;
-        }
-      }
-      if (!targetIsAr && pair.correctAnswerAr && pair.correctAnswerEn) {
-        const ca = pair.correctAnswerAr.trim().toLowerCase();
-        if (ca === valLow || ca === strippedLow) {
-          mapped[qId] = pair.correctAnswerEn;
-          continue;
-        }
+    if (resolved.optionsEn.length > 0 && resolved.optionsAr.length > 0) {
+      const sourceOpts = targetIsAr ? resolved.optionsEn : resolved.optionsAr;
+      const targetOpts = targetIsAr ? resolved.optionsAr : resolved.optionsEn;
+      const idx = sourceOpts.findIndex(o => {
+        const ol = String(o || '').trim().toLowerCase();
+        return ol === valLow || ol === strippedLow;
+      });
+      if (idx >= 0 && targetOpts[idx]) {
+        mapped[qId] = targetOpts[idx];
+        continue;
       }
     }
 
-    // Fallback for custom bilingual questions not in BILINGUAL_QUESTION_BANK
+    if (targetIsAr && resolved.correctAnswerEn && resolved.correctAnswerAr) {
+      const ce = resolved.correctAnswerEn.trim().toLowerCase();
+      if (ce === valLow || ce === strippedLow) {
+        mapped[qId] = resolved.correctAnswerAr;
+        continue;
+      }
+    }
+    if (!targetIsAr && resolved.correctAnswerAr && resolved.correctAnswerEn) {
+      const ca = resolved.correctAnswerAr.trim().toLowerCase();
+      if (ca === valLow || ca === strippedLow) {
+        mapped[qId] = resolved.correctAnswerEn;
+        continue;
+      }
+    }
+
     if (origQ && Array.isArray(origQ.options) && origQ.options.length > 0) {
-      // Check exact match to original option after stripping glossary prefix
       const exactOrig = origQ.options.find((o: any) => {
         const ol = String(o || '').trim().toLowerCase();
         return ol === valLow || ol === strippedLow;
@@ -1061,17 +1307,6 @@ export function mapAnswersToServerCanonical(
         continue;
       }
 
-      // Check glossary-translated original options
-      const byGlossary = origQ.options.find((o: any) => {
-        const tr = translateTechnicalEnglishToArabic(String(o || '')).trim().toLowerCase();
-        return tr === valLow;
-      });
-      if (byGlossary !== undefined) {
-        mapped[qId] = String(byGlossary).trim();
-        continue;
-      }
-
-      // Check optionsAr / optionsEn cross-index mapping
       if (Array.isArray(origQ.optionsAr) && origQ.optionsAr.length === origQ.options.length) {
         const arIdx = origQ.optionsAr.findIndex((o: any) => {
           const ol = String(o || '').trim().toLowerCase();

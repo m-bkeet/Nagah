@@ -1051,6 +1051,7 @@ export interface CenterSettings {
   driveMasterLinkedAt?: string;
   driveMasterFolderId?: string;
   allowTrainerStudentPortalInLab?: boolean;
+  paymentReminderEnabled?: boolean;
 }
 
 export interface PromotionRuleMapping {

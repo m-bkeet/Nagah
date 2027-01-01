@@ -49,6 +49,45 @@ type OutboxListener = (summary: OutboxSummary, items: OutboxItem[]) => void;
 const listeners = new Set<OutboxListener>();
 let isFlushing = false;
 let onlineListenerAttached = false;
+let autoFlushTimer: ReturnType<typeof setTimeout> | null = null;
+const STALE_FAILED_MS = 48 * 60 * 60 * 1000;
+
+function getStoredAuthToken(): string {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const sTok = sessionStorage.getItem('success_v7_token') || sessionStorage.getItem('token') || '';
+      if (sTok) return sTok;
+    }
+    if (typeof localStorage !== 'undefined') {
+      return (
+        localStorage.getItem('success_v7_token') ||
+        localStorage.getItem('nagah_auth_token') ||
+        localStorage.getItem('token') ||
+        ''
+      );
+    }
+  } catch {}
+  return '';
+}
+
+function isUnrecoverableStaleItem(item: OutboxItem, nowMs = Date.now()): boolean {
+  if (item.status !== 'failed') return false;
+  const err = String(item.lastError || '').toLowerCase();
+  if (/\b(404|410)\b/.test(err) || err.includes('not found')) return true;
+  const updatedMs = Date.parse(item.updatedAt || item.createdAt || '');
+  if (Number.isFinite(updatedMs) && nowMs - updatedMs > STALE_FAILED_MS) return true;
+  return false;
+}
+
+function scheduleAutoFlush(delayMs = 1200) {
+  if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (autoFlushTimer) clearTimeout(autoFlushTimer);
+  autoFlushTimer = setTimeout(() => {
+    autoFlushTimer = null;
+    offlineSyncQueue.flushOutbox().catch(() => {});
+  }, delayMs);
+}
 
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -197,16 +236,24 @@ function attachOnlineFlushListener() {
   });
 }
 
-// Auto-attach on browser startup and flush any previously queued items if already online
+// Auto-attach on browser startup: prune unrecoverable stale failures and flush queued items automatically
 if (typeof window !== 'undefined') {
   attachOnlineFlushListener();
   setTimeout(() => {
     try {
-      if (navigator.onLine && offlineSyncQueue.getQueue().some((i) => i.status === 'pending')) {
-        offlineSyncQueue.flushOutbox().catch(() => {});
+      offlineSyncQueue.pruneStaleFailed();
+      if (navigator.onLine) {
+        const hasAuthToken = Boolean(getStoredAuthToken());
+        const q = offlineSyncQueue.getQueue();
+        const shouldFlush = q.some(
+          (i) => i.status === 'pending' || (hasAuthToken && i.status === 'failed' && /401|unauthor|token|auth/i.test(String(i.lastError || '')))
+        );
+        if (shouldFlush) {
+          offlineSyncQueue.flushOutbox(undefined, { forceRetryAuthFailed: hasAuthToken }).catch(() => {});
+        }
       }
     } catch {}
-  }, 2500);
+  }, 2000);
 }
 
 export const offlineSyncQueue = {
@@ -297,6 +344,7 @@ export const offlineSyncQueue = {
     };
     queue.push(created);
     saveQueue(queue);
+    scheduleAutoFlush(1200);
     return created;
   },
 
@@ -322,6 +370,23 @@ export const offlineSyncQueue = {
     saveQueue(queue);
   },
 
+  pruneStaleFailed(): number {
+    const queue = this.getQueue();
+    const nowMs = Date.now();
+    const kept = queue.filter((item) => !isUnrecoverableStaleItem(item, nowMs));
+    const removed = queue.length - kept.length;
+    if (removed > 0) saveQueue(kept);
+    return removed;
+  },
+
+  clearFailed(): number {
+    const queue = this.getQueue();
+    const kept = queue.filter((item) => item.status !== 'failed' && item.status !== 'conflict');
+    const removed = queue.length - kept.length;
+    if (removed > 0) saveQueue(kept);
+    return removed;
+  },
+
   clearQueue() {
     if (typeof localStorage === 'undefined') return;
     try {
@@ -332,7 +397,7 @@ export const offlineSyncQueue = {
 
   async flushOutbox(
     customFetcher?: (endpoint: string, init: RequestInit) => Promise<{ ok: boolean; status: number; statusText?: string; errorText?: string }>,
-    options?: { forceRetryAll?: boolean; apiBase?: string }
+    options?: { forceRetryAll?: boolean; forceRetryAuthFailed?: boolean; apiBase?: string }
   ): Promise<{ synced: number; failed: number; remaining: number }> {
     if (isFlushing) {
       const current = this.getQueue();
@@ -348,21 +413,29 @@ export const offlineSyncQueue = {
     let failedCount = 0;
 
     try {
-      const queue = this.getQueue();
+      const rawQueue = this.getQueue();
       const now = Date.now();
+      // Drop permanently unrecoverable 404/410 or >48h stale failures before retrying
+      const queue = rawQueue.filter((item) => !isUnrecoverableStaleItem(item, now));
       const apiBase = options?.apiBase ?? '/api';
-      const token =
-        typeof localStorage !== 'undefined'
-          ? localStorage.getItem('nagah_auth_token') || localStorage.getItem('token') || ''
-          : '';
+      const token = getStoredAuthToken();
 
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i];
         if (item.status === 'synced' || item.status === 'conflict') continue;
-        if (!options?.forceRetryAll && item.nextRetryAt > now) continue;
-        if (item.attempts >= item.maxAttempts && !options?.forceRetryAll) {
+        const isAuthFailure =
+          item.status === 'failed' && /401|unauthor|token|auth/i.test(String(item.lastError || ''));
+        const forceThis = Boolean(options?.forceRetryAll || (options?.forceRetryAuthFailed && isAuthFailure && token));
+        if (!forceThis && item.nextRetryAt > now) continue;
+        if (item.attempts >= item.maxAttempts && !forceThis) {
           item.status = 'failed';
           item.syncStatus = 'failed';
+          continue;
+        }
+        if (isAuthFailure && !token && !customFetcher) {
+          // Wait until user signs in rather than hammering 401 failures
+          item.status = 'pending';
+          item.syncStatus = 'pending';
           continue;
         }
 
@@ -416,6 +489,22 @@ export const offlineSyncQueue = {
             item.updatedAt = new Date().toISOString();
             syncedCount++;
           } else {
+            // Auto-drop dead 404/410 targets since retrying can never succeed
+            if (res.status === 404 || res.status === 410) {
+              item.status = 'synced';
+              item.syncStatus = 'synced';
+              item.lastError = undefined;
+              item.errorDetails = undefined;
+              continue;
+            }
+            // If 401 and no token is present, keep pending until authenticated
+            if (res.status === 401 && !token) {
+              item.status = 'pending';
+              item.syncStatus = 'pending';
+              item.lastError = 'بانتظار تسجيل الدخول';
+              item.errorDetails = item.lastError;
+              continue;
+            }
             item.attempts += 1;
             item.retryCount = item.attempts;
             const permanentClientError = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;

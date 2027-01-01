@@ -13,8 +13,17 @@ import {
 } from 'lucide-react';
 import {
   buildA4CertificateStandaloneHtml,
-  PortalCertificatePrintInput
+  PortalCertificatePrintInput,
+  resolveLightCertificateTheme
 } from '../utils/certificatePrintHelper';
+import {
+  translateCourseToEnglish,
+  translateTrainerToEnglish,
+  translateHoursToEnglish,
+  translateGradeToEnglish,
+  transliterateArabicToEnglish
+} from '../utils/certificateHelpers';
+import { generateQrSvgDataUri } from '../utils/qrHelper';
 import {
   formatFileSizeLabel,
   generatePdfSlidePreviews,
@@ -134,16 +143,184 @@ export const WallCertificateFrame: React.FC<{
   };
 
   const isEn = Boolean(cert.isEnglish || cert.language === 'en');
+  const th = useMemo(
+    () => resolveLightCertificateTheme(cert.templateTheme, cert.customAccentColor),
+    [cert.templateTheme, cert.customAccentColor]
+  );
+  const hasArabicChars = (v: unknown) => /[\u0600-\u06FF]/.test(String(v || ''));
+
+  const isAppreciation =
+    cert.type === 'appreciation' ||
+    cert.type === 'excellence' ||
+    cert.type === 'honor' ||
+    cert.certificateType === 'appreciation' ||
+    String(cert.grade || '').includes('وسام');
+
+  const isVipMat = th.layoutVariant === 'vip_navy_frame';
+  const hasTopBanner = ['sapphire_banner', 'amethyst_creative', 'tech_grid'].includes(th.layoutVariant);
+  const hasSidePillar = th.layoutVariant === 'emerald_pillar';
+  const isRoseBlossom = th.layoutVariant === 'rose_blossom';
+
   const displayTitle = isEn
-    ? cert.certificateTitleEn || cert.certificateTitle || cert.awardTitle || 'Certificate of Excellence'
-    : cert.certificateTitle || cert.awardTitle || 'شهادة تقدير وتفوق معتمدة';
+    ? cert.certificateTitleEn ||
+      (cert.type === 'excellence' || String(cert.grade || '').includes('وسام')
+        ? 'Medal of Excellence'
+        : cert.type === 'achievement' || cert.certificateType === 'achievement'
+        ? 'Certificate of Completion'
+        : 'Certificate of Appreciation')
+    : cert.certificateTitle ||
+      cert.title ||
+      cert.titleArabic ||
+      (cert.type === 'excellence' || String(cert.grade || '').includes('وسام')
+        ? 'وسام تميز وتفوق'
+        : cert.type === 'appreciation' || cert.certificateType === 'appreciation'
+        ? 'شهادة شكر وتقدير'
+        : 'شهادة إتمام برنامج تدريبي');
+
+  const resolvedSubEn =
+    cert.type === 'excellence'
+      ? 'HONORARY MEDAL OF EXCELLENCE'
+      : cert.type === 'achievement' || cert.certificateType === 'achievement'
+      ? 'CERTIFICATE OF COMPLETION'
+      : 'CERTIFICATE OF APPRECIATION & EXCELLENCE';
+
   const displayCenter = cert.centerName || effectiveCenterName || 'النجاح للتدريب والاستشارات';
-  const displayLogo = cert.logoUrl || effectiveCenterLogo;
+  const displayLogo = cert.logoUrl || effectiveCenterLogo || '/logo.png';
+
+  const introLine = isEn
+    ? cert.type === 'excellence'
+      ? 'Nagah Training & Consulting Center proudly awards the Honorary Medal of Excellence to:'
+      : isAppreciation
+      ? 'Nagah Training & Consulting Center extends sincere appreciation to the distinguished trainee:'
+      : 'Nagah Training & Consulting Center proudly certifies that the trainee:'
+    : 'تتقدم إدارة مركز النجاح للتدريب والاستشارات بخالص الشكر والتقدير إلى المتدرب:';
+
+  const resolvedTraineeNameDisplay = isEn
+    ? (cert.traineeNameEn && !hasArabicChars(cert.traineeNameEn)
+        ? cert.traineeNameEn
+        : cert.studentNameEn && !hasArabicChars(cert.studentNameEn)
+        ? cert.studentNameEn
+        : hasArabicChars(cert.traineeName)
+        ? transliterateArabicToEnglish(cert.traineeName)
+        : cert.traineeName)
+    : (cert.traineeName || 'المتدرب المتميز');
+
+  const rawPraise =
+    cert.customPraiseEn ||
+    cert.customPraise ||
+    cert.certificateText ||
+    cert.customMessage ||
+    '';
+
+  const praiseLine = isEn
+    ? (rawPraise && !hasArabicChars(rawPraise)
+        ? rawPraise
+        : isAppreciation
+        ? 'In recognition of outstanding performance, exceptional dedication, and successful evaluations.'
+        : 'In recognition of successfully completing all training program requirements and practical assessments with distinction.')
+    : (rawPraise ||
+        (isAppreciation
+          ? 'وذلك تقديراً لأدائه المتميز وتفوقه الاستثنائي واجتيازه التقييمات المقررة، متمنين له دوام التوفيق والنجاح.'
+          : 'قد أتم/ت بنجاح متطلبات البرنامج التدريبي التخصصي واجتاز كافة التقييمات العملية بكفاءة.'));
+
+  const rawAward = cert.awardTitle || cert.gradeLabel || cert.grade || '';
+  const awardText = rawAward
+    ? isEn
+      ? (cert.gradeEn && !hasArabicChars(cert.gradeEn)
+          ? cert.gradeEn
+          : hasArabicChars(rawAward)
+          ? translateGradeToEnglish(String(rawAward))
+          : String(rawAward))
+      : String(rawAward)
+    : (isEn ? 'Academic Excellence' : 'تفوق وتميز');
+
+  const resolvedCourseDisplay = isEn
+    ? (cert.courseNameEn && !hasArabicChars(cert.courseNameEn)
+        ? cert.courseNameEn
+        : translateCourseToEnglish(cert.courseName || 'Information & Communication Technology (ICT)'))
+    : (cert.courseName || 'البرنامج التدريبي المعتمد');
+
+  const resolvedGroupDisplay = cert.groupName
+    ? isEn && hasArabicChars(cert.groupName)
+      ? transliterateArabicToEnglish(cert.groupName)
+      : cert.groupName
+    : '';
+
+  const resolvedDetailsDisplay = isEn
+    ? (cert.durationTextEn && !hasArabicChars(cert.durationTextEn)
+        ? cert.durationTextEn
+        : cert.lectureTitle && !hasArabicChars(cert.lectureTitle)
+        ? cert.lectureTitle
+        : cert.durationText
+        ? translateHoursToEnglish(cert.durationText)
+        : awardText)
+    : (cert.lectureTitle || cert.durationText || cert.grade || (cert.percentage !== undefined ? `${cert.percentage}%` : 'تفوق وتميز'));
+
+  const trainerLabel = isEn
+    ? (cert.trainerNameEn && !hasArabicChars(cert.trainerNameEn)
+        ? cert.trainerNameEn
+        : cert.trainerName
+        ? translateTrainerToEnglish(cert.trainerName)
+        : 'Certified Instructor')
+    : (cert.trainerName || 'المحاضر المشرف');
+
+  const managerLabel = isEn
+    ? (cert.managerName && !hasArabicChars(cert.managerName) ? cert.managerName : 'Dr. M. Ramadan Bkeet')
+    : (cert.managerName || 'د. محمد رمضان بخيت');
+
+  const serialDisplay = cert.serialNumber || cert.certificateNumber || cert.id || 'NAGAH-CERT';
+  const issueDateDisplay = cert.issueDate || '';
+  const stars = Math.min(5, Math.max(3, Number(cert.starsCount) || 5));
+  const pointsLabel = cert.pointsEarned
+    ? isEn
+      ? `+${cert.pointsEarned} Pts`
+      : `+${cert.pointsEarned} نقطة تميز`
+    : cert.percentage !== undefined
+    ? `${cert.percentage}%`
+    : isEn
+    ? 'Excellence'
+    : 'امتياز وتفوق';
+
+  const qrDataUri = useMemo(
+    () => generateQrSvgDataUri(verifyFullUrl || cert.verifyUrl || serialDisplay, th.qrDarkHex, '#ffffff'),
+    [verifyFullUrl, cert.verifyUrl, serialDisplay, th.qrDarkHex]
+  );
+
+  // Proportionally scale the canonical 1123x794 A4 certificate frame to fit any feed container width cleanly
+  const stageHostRef = useRef<HTMLDivElement>(null);
+  const [cardScale, setCardScale] = useState<number>(0.55);
+
+  useEffect(() => {
+    const el = stageHostRef.current;
+    if (!el) return;
+    const recalc = () => {
+      const w = el.clientWidth;
+      if (w > 40) {
+        setCardScale(w / 1123);
+      }
+    };
+    recalc();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(recalc);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', recalc);
+    return () => window.removeEventListener('resize', recalc);
+  }, []);
+
+  const nameLen = String(resolvedTraineeNameDisplay || '').trim().length;
+  const namePx = cert.traineePhoto
+    ? nameLen > 30 ? 27 : 34
+    : nameLen > 32 ? 29 : nameLen > 22 ? 34 : 38;
+  const titleFont = isEn ? "'Georgia', 'Times New Roman', serif" : "'Amiri', 'Cairo', serif";
+  const bodyFont = isEn ? "'Georgia', 'Times New Roman', serif" : "'Cairo', 'Tajawal', sans-serif";
 
   return (
-    <div className="px-3.5 sm:px-4 pb-3 space-y-2.5">
+    <div className="px-3 sm:px-4 pb-3 space-y-2.5">
       <div
-        dir={isEn ? 'ltr' : 'rtl'}
+        ref={stageHostRef}
+        dir="ltr"
         onClick={handleOpenCert}
         role="button"
         tabIndex={0}
@@ -154,55 +331,306 @@ export const WallCertificateFrame: React.FC<{
           }
         }}
         title={isEn ? 'Click to enlarge certificate' : 'اضغط لعرض الشهادة الأصلية بالحجم الكامل'}
-        className="group relative w-full aspect-[1123/794] rounded-xl overflow-hidden border-2 border-amber-300/80 dark:border-amber-500/40 bg-gradient-to-br from-amber-50/90 via-white to-sky-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/60 shadow-sm cursor-pointer p-2.5 sm:p-4 flex"
+        className="group relative w-full aspect-[1123/794] rounded-2xl overflow-hidden border border-amber-400/70 dark:border-amber-500/45 bg-white shadow-md hover:shadow-xl cursor-pointer transition-shadow select-none"
+        style={{ colorScheme: 'light' }}
       >
-        <div className="w-full h-full rounded-lg border-2 border-double border-amber-400/75 dark:border-amber-500/45 bg-white/90 dark:bg-slate-950/70 px-4 py-3 sm:px-6 sm:py-5 flex flex-col items-center justify-between text-center relative overflow-hidden">
-          <div className="w-full flex items-center justify-between gap-2 text-[10px] sm:text-xs font-extrabold text-slate-600 dark:text-slate-300">
-            <div className="flex items-center gap-2 min-w-0">
-              {displayLogo && (
+        {/* Proportionally Scaled Canonical 1123x794 A4 Landscape Certificate Sheet */}
+        <div
+          dir={isEn ? 'ltr' : 'rtl'}
+          style={{
+            width: '1123px',
+            height: '794px',
+            transform: `scale(${cardScale})`,
+            transformOrigin: 'top left',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            padding: isVipMat ? '14px' : '12px',
+            background: isVipMat ? th.outerMatBg : '#ffffff',
+            boxSizing: 'border-box',
+            fontFamily: bodyFont
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              border: hasTopBanner ? `3px solid ${th.outerBorder}` : `6px double ${th.outerBorder}`,
+              borderRadius: isRoseBlossom ? '18px' : '4px',
+              background: th.paperGradient,
+              color: th.nameColor,
+              padding: hasSidePillar ? '18px 42px' : '20px 34px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              textAlign: 'center',
+              position: 'relative',
+              boxSizing: 'border-box',
+              overflow: 'hidden'
+            }}
+          >
+            {hasSidePillar ? (
+              <>
+                <div style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: '16px', background: th.bannerBg, borderLeft: `3px solid ${th.innerBorder}` }} />
+                <div style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '16px', background: th.bannerBg, borderRight: `3px solid ${th.innerBorder}` }} />
+              </>
+            ) : (
+              <div style={{ position: 'absolute', inset: '10px', border: `1.5px solid ${th.innerBorder}`, borderRadius: isRoseBlossom ? '12px' : '2px', opacity: 0.55, pointerEvents: 'none' }} />
+            )}
+
+            {/* Corner ornaments */}
+            <div style={{ position: 'absolute', top: '8px', right: hasSidePillar ? '24px' : '12px', fontSize: '20px', color: th.rosetteColor }}>{th.cornerSymbol}</div>
+            <div style={{ position: 'absolute', top: '8px', left: hasSidePillar ? '24px' : '12px', fontSize: '20px', color: th.rosetteColor }}>{th.cornerSymbol}</div>
+            <div style={{ position: 'absolute', bottom: '8px', right: hasSidePillar ? '24px' : '12px', fontSize: '20px', color: th.rosetteColor }}>{th.cornerSymbol}</div>
+            <div style={{ position: 'absolute', bottom: '8px', left: hasSidePillar ? '24px' : '12px', fontSize: '20px', color: th.rosetteColor }}>{th.cornerSymbol}</div>
+
+            {/* Header */}
+            {hasTopBanner ? (
+              <div
+                style={{
+                  position: 'relative',
+                  zIndex: 2,
+                  background: th.bannerBg,
+                  color: th.bannerText,
+                  padding: '12px 26px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderRadius: th.layoutVariant === 'amethyst_creative' ? '14px 14px 28px 28px' : '4px',
+                  boxShadow: '0 4px 14px rgba(15,23,42,0.12)'
+                }}
+              >
+                <div style={{ textAlign: isEn ? 'left' : 'right', fontFamily: 'Georgia, serif', fontSize: '11px', fontWeight: 900, lineHeight: 1.35, color: th.bannerText }}>
+                  <div>Nagah</div>
+                  <div>Training &amp; Consulting</div>
+                  <div style={{ color: th.bannerSubText }}>Nagah-TC</div>
+                </div>
+                <div style={{ textAlign: 'center', padding: '0 14px' }}>
+                  <h4 style={{ margin: 0, fontSize: '31px', fontWeight: 900, color: th.bannerText, fontFamily: titleFont, lineHeight: 1.15 }}>
+                    {displayTitle}
+                  </h4>
+                  <div style={{ fontSize: '10px', letterSpacing: '2.8px', fontWeight: 800, color: th.bannerSubText, marginTop: '3px', fontFamily: 'monospace' }}>
+                    {resolvedSubEn}
+                  </div>
+                </div>
                 <img
                   src={displayLogo}
                   alt={displayCenter}
-                  loading="lazy"
-                  className="w-7 h-7 sm:w-9 sm:h-9 rounded-full object-cover border border-amber-300 bg-white shrink-0"
+                  onError={(e) => { e.currentTarget.src = '/icon-512.png'; }}
+                  style={{ width: '60px', height: '60px', borderRadius: '50%', objectFit: 'contain', background: '#ffffff', padding: '4px', border: `3px solid ${th.bannerSubText}` }}
                 />
+              </div>
+            ) : (
+              <div
+                style={{
+                  position: 'relative',
+                  zIndex: 2,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderBottom: `2px solid ${th.innerBorder}`,
+                  paddingBottom: '10px'
+                }}
+              >
+                <div style={{ textAlign: isEn ? 'left' : 'right', fontFamily: 'Georgia, serif', fontSize: '11px', fontWeight: 900, lineHeight: 1.35, color: th.headerTitle }}>
+                  <div>Nagah</div>
+                  <div>Training &amp; Consulting</div>
+                  <div style={{ color: th.headerSub }}>Nagah-TC</div>
+                </div>
+                <div
+                  style={{
+                    textAlign: 'center',
+                    ...(isVipMat
+                      ? { background: th.bannerBg, padding: '8px 34px', borderRadius: '999px', border: '2px solid #f59e0b' }
+                      : th.layoutVariant === 'crimson_medallion'
+                      ? { background: th.bannerBg, padding: '8px 36px', borderRadius: '8px', border: '2px solid #f59e0b' }
+                      : isRoseBlossom
+                      ? { background: 'linear-gradient(90deg, #fff1f5 0%, #fce7f3 50%, #fff1f5 100%)', padding: '8px 36px', borderRadius: '999px', border: `2px solid ${th.innerBorder}` }
+                      : {})
+                  }}
+                >
+                  <h4
+                    style={{
+                      margin: 0,
+                      fontSize: '31px',
+                      fontWeight: 900,
+                      color: isVipMat || th.layoutVariant === 'crimson_medallion' ? th.bannerText : th.titleText,
+                      fontFamily: titleFont,
+                      lineHeight: 1.15
+                    }}
+                  >
+                    {isRoseBlossom ? `✿ ${displayTitle} ✿` : displayTitle}
+                  </h4>
+                  <div
+                    style={{
+                      fontSize: '10px',
+                      letterSpacing: '2.5px',
+                      fontWeight: 800,
+                      color: isVipMat || th.layoutVariant === 'crimson_medallion' ? th.bannerSubText : th.titleSub,
+                      marginTop: '2px',
+                      fontFamily: 'monospace'
+                    }}
+                  >
+                    {resolvedSubEn}
+                  </div>
+                </div>
+                <img
+                  src={displayLogo}
+                  alt={displayCenter}
+                  onError={(e) => { e.currentTarget.src = '/icon-512.png'; }}
+                  style={{ width: '60px', height: '60px', borderRadius: '50%', objectFit: 'contain', background: '#ffffff', padding: '3px', border: `2px solid ${th.outerBorder}` }}
+                />
+              </div>
+            )}
+
+            {/* Main Body */}
+            <div style={{ position: 'relative', zIndex: 2, flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-evenly', alignItems: 'center', padding: '6px 20px' }}>
+              {cert.traineePhoto && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '18px', width: '100%', maxWidth: '760px' }}>
+                  <div style={{ flex: 1, height: '1.5px', background: `linear-gradient(${isEn ? 'to right' : 'to left'}, transparent, ${th.innerBorder})`, opacity: 0.65 }} />
+                  <div style={{ width: '78px', height: '78px', borderRadius: '50%', padding: '3px', background: `linear-gradient(135deg, ${th.rosetteColor}, #f59e0b, ${th.innerBorder})`, boxShadow: '0 6px 16px rgba(15,23,42,0.16)', flexShrink: 0 }}>
+                    <div style={{ width: '100%', height: '100%', borderRadius: '50%', overflow: 'hidden', border: '2px solid #ffffff', background: '#ffffff' }}>
+                      <img
+                        src={cert.traineePhoto}
+                        alt=""
+                        className="w-full h-full object-cover object-top"
+                        onError={(e) => {
+                          const row = e.currentTarget.parentElement?.parentElement?.parentElement;
+                          if (row) (row as HTMLElement).style.display = 'none';
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ flex: 1, height: '1.5px', background: `linear-gradient(${isEn ? 'to left' : 'to right'}, transparent, ${th.innerBorder})`, opacity: 0.65 }} />
+                </div>
               )}
-              <span className="truncate">{displayCenter}</span>
+
+              <p style={{ margin: 0, fontSize: cert.traineePhoto ? '14.5px' : '16px', fontWeight: 800, color: th.introText }}>
+                {introLine}
+              </p>
+
+              <div>
+                <div style={{ fontSize: `${namePx}px`, fontWeight: 900, fontFamily: titleFont, color: th.nameColor, borderBottom: `3px solid ${th.nameRule}`, display: 'inline-block', margin: '0 auto', padding: '2px 38px', maxWidth: '920px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {resolvedTraineeNameDisplay}
+                </div>
+                {(cert.traineeCode || resolvedGroupDisplay) && (
+                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: th.metaText, marginTop: '5px' }}>
+                    {cert.traineeCode ? (
+                      <>
+                        {isEn ? 'Trainee ID' : 'كود المتدرب'}: <strong style={{ color: th.metaStrong, fontFamily: 'monospace' }}>{cert.traineeCode}</strong>
+                      </>
+                    ) : null}
+                    {cert.traineeCode && resolvedGroupDisplay ? '  |  ' : null}
+                    {resolvedGroupDisplay ? (
+                      <>
+                        {isEn ? 'Group' : 'المجموعة'}: <strong style={{ color: th.metaStrong }}>{resolvedGroupDisplay}</strong>
+                      </>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
+              <p style={{ margin: '0 auto', maxWidth: '820px', fontSize: cert.traineePhoto ? '14px' : '15px', fontWeight: 700, lineHeight: 1.65, color: th.praiseText, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                {praiseLine}
+              </p>
+
+              {awardText && (
+                <div
+                  style={{
+                    margin: '0 auto',
+                    padding: '7px 36px',
+                    border: `2px solid ${th.plaqueBorder}`,
+                    background: th.plaqueBg,
+                    fontSize: '16px',
+                    fontWeight: 900,
+                    color: th.plaqueText,
+                    display: 'inline-block',
+                    maxWidth: '840px',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    borderRadius: th.layoutVariant === 'amethyst_creative' || isVipMat || isRoseBlossom ? '999px' : '6px',
+                    boxShadow: '0 3px 10px rgba(0,0,0,0.06)'
+                  }}
+                >
+                  {isRoseBlossom ? '✿' : '★'} &nbsp; {awardText} &nbsp; {isRoseBlossom ? '✿' : '★'}
+                </div>
+              )}
+
+              <div style={{ margin: '0 auto', width: '100%', maxWidth: '860px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+                <div style={{ padding: '7px 12px', border: `1.5px solid ${th.cardBorder}`, background: th.cardBg, borderRadius: '10px', minWidth: 0 }}>
+                  <div style={{ fontSize: '10.5px', color: th.cardLabel, fontWeight: 800 }}>{isEn ? 'Training Program' : 'الدورة التدريبية'}</div>
+                  <div style={{ fontSize: '13.5px', color: th.cardValue, fontWeight: 900, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resolvedCourseDisplay}</div>
+                </div>
+                <div style={{ padding: '7px 12px', border: `1.5px solid ${th.cardBorder}`, background: th.cardBg, borderRadius: '10px', minWidth: 0 }}>
+                  <div style={{ fontSize: '10.5px', color: th.cardLabel, fontWeight: 800 }}>{isEn ? 'Assessment & Details' : 'التفاصيل والاستحقاق'}</div>
+                  <div style={{ fontSize: '12.5px', color: th.cardValue, fontWeight: 900, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resolvedDetailsDisplay}</div>
+                </div>
+                <div style={{ padding: '7px 12px', border: `1.5px solid ${th.cardBorder}`, background: th.cardBg, borderRadius: '10px', minWidth: 0 }}>
+                  <div style={{ fontSize: '10.5px', color: th.cardLabel, fontWeight: 800 }}>{isEn ? 'Rating & Distinction' : 'التقييم والتميز'}</div>
+                  <div style={{ fontSize: '13.5px', color: '#f59e0b', fontWeight: 900, marginTop: '2px' }}>
+                    {'★'.repeat(stars)}{' '}
+                    <span style={{ fontSize: '11px', color: th.cardValue, marginInlineStart: '4px' }}>{pointsLabel}</span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 shrink-0">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Verified' : 'معتمدة'}</span>
-            </span>
-          </div>
 
-          <div className="my-auto space-y-1.5 sm:space-y-2 max-w-md">
-            <p className="text-[11px] sm:text-sm font-black uppercase tracking-wide text-amber-700 dark:text-amber-300 line-clamp-1">
-              {displayTitle}
-            </p>
-            <h4 className="text-base sm:text-2xl font-black text-slate-900 dark:text-white line-clamp-1">
-              {cert.traineeName}
-            </h4>
-            {cert.courseName && (
-              <p className="text-xs sm:text-sm font-bold text-sky-700 dark:text-sky-300 line-clamp-1">
-                {cert.courseName}
-              </p>
-            )}
-            {(cert.gradeLabel || cert.percentage !== undefined) && (
-              <p className="text-[11px] sm:text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
-                {[cert.gradeLabel, cert.percentage !== undefined ? `${cert.percentage}%` : ''].filter(Boolean).join(' · ')}
-              </p>
-            )}
-          </div>
+            {/* Footer */}
+            <div style={{ position: 'relative', zIndex: 2, display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', alignItems: 'end', paddingTop: '9px', borderTop: `2px solid ${th.footerBorder}` }}>
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontSize: '11px', color: th.footerLabel, fontWeight: 700 }}>{isEn ? 'Course Instructor' : 'المدرب المشرف'}</div>
+                <div style={{ fontSize: '13.5px', fontWeight: 900, color: th.footerSign, marginTop: '2px' }}>{trainerLabel}</div>
+                {cert.trainerSignatureUrl ? (
+                  <img src={cert.trainerSignatureUrl} alt="" style={{ height: '28px', margin: '3px auto 0', objectFit: 'contain', mixBlendMode: 'multiply' }} />
+                ) : (
+                  <div style={{ width: '110px', borderBottom: '1px solid #cbd5e1', margin: '14px auto 0' }} />
+                )}
+              </div>
 
-          <div className="w-full flex items-center justify-between text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-semibold border-t border-amber-200/70 dark:border-slate-800 pt-2">
-            <span className="font-mono">{cert.serialNumber ? `#${cert.serialNumber}` : ''}</span>
-            <span>{cert.issueDate || ''}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                {qrDataUri && (
+                  <img src={qrDataUri} alt="QR" style={{ width: '54px', height: '54px', background: '#fff', padding: '2px', border: `1.5px solid ${th.innerBorder}`, borderRadius: '6px' }} />
+                )}
+                <div style={{ fontSize: '10px', color: th.footerLabel, fontWeight: 700, fontFamily: 'monospace' }}>
+                  {serialDisplay}{issueDateDisplay ? ` • ${issueDateDisplay}` : ''}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: '14px' }}>
+                <div style={{ textAlign: 'center' }}>
+                  <div style={{ fontSize: '11px', color: th.footerLabel, fontWeight: 700 }}>{isEn ? 'Approved by' : 'يعتمد / مدير عام المركز'}</div>
+                  <div style={{ fontSize: '13.5px', fontWeight: 900, color: th.footerSign, marginTop: '2px' }}>{managerLabel}</div>
+                  {cert.signatureImageUrl ? (
+                    <img src={cert.signatureImageUrl} alt="" style={{ height: '28px', margin: '3px auto 0', objectFit: 'contain', mixBlendMode: 'multiply' }} />
+                  ) : (
+                    <div style={{ width: '110px', borderBottom: '1px solid #cbd5e1', margin: '14px auto 0' }} />
+                  )}
+                </div>
+                {cert.sealImageUrl ? (
+                  <img src={cert.sealImageUrl} alt="Seal" style={{ width: '62px', height: '62px', objectFit: 'contain', mixBlendMode: 'multiply' }} />
+                ) : (
+                  <div style={{ width: '62px', height: '62px', borderRadius: '50%', border: `2px dashed ${th.rosetteColor}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.85)' }}>
+                    <span style={{ fontSize: '17px', color: th.rosetteColor, lineHeight: 1 }}>{th.cornerSymbol}</span>
+                    <span style={{ fontSize: '8px', color: th.footerLabel, fontWeight: 900, marginTop: '2px' }}>{isEn ? 'VERIFIED' : 'معتمد'}</span>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="absolute bottom-3 left-3 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/85 text-white text-[11px] font-bold shadow">
-            <Maximize2 className="w-3.5 h-3.5" />
+        {/* Floating Top-Left Verified Pill + Hover Enlarge Pill */}
+        <div className="absolute top-2.5 left-2.5 z-10 pointer-events-none">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600/90 text-white text-[10px] font-black shadow-sm backdrop-blur-xs">
+            <ShieldCheck className="w-3 h-3" />
+            <span>{isEn ? 'Verified' : 'معتمدة'}</span>
+          </span>
+        </div>
+
+        <div className="absolute bottom-2.5 left-2.5 z-10 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/88 text-white text-[11px] font-bold shadow">
+            <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
             <span>{isEn ? 'View Full' : 'عرض الشهادة'}</span>
           </span>
         </div>
@@ -583,26 +1011,32 @@ export const WallLightboxModal: React.FC<{
 export const FullscreenScaledCertIframe: React.FC<{ srcDoc: string; title: string }> = ({ srcDoc, title }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0.5;
-    const availW = Math.max(240, window.innerWidth - 36);
-    const availH = Math.max(180, window.innerHeight - 130);
-    return Math.max(0.2, Math.min(availW / 1123, availH / 794, 1));
+    if (typeof window === 'undefined') return 0.65;
+    const availW = Math.max(280, window.innerWidth - 48);
+    const availH = Math.max(240, window.innerHeight - 160);
+    return Math.max(0.25, Math.min(availW / 1123, availH / 794, 1));
   });
 
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     const recalc = () => {
-      const w = el.clientWidth || (typeof window !== 'undefined' ? window.innerWidth - 32 : 360);
-      const h = el.clientHeight || (typeof window !== 'undefined' ? window.innerHeight - 120 : 520);
+      const parentRect = el.parentElement?.getBoundingClientRect();
+      const rawW = el.clientWidth || parentRect?.width || (typeof window !== 'undefined' ? window.innerWidth - 48 : 800);
+      const rawH = el.clientHeight || parentRect?.height || 0;
+      const fallbackH = typeof window !== 'undefined' ? Math.max(300, Math.round(window.innerHeight * 0.7)) : 560;
+      // Guard against shrink-wrapped flex ancestors collapsing clientHeight to min-h
+      const h = rawH > 320 ? rawH : Math.max(rawH, fallbackH);
+      const w = Math.max(260, rawW);
       const s = Math.min(w / 1123, h / 794, 1);
-      if (Number.isFinite(s) && s > 0.08) setScale(s);
+      if (Number.isFinite(s) && s > 0.1) setScale(s);
     };
     recalc();
     const raf = typeof requestAnimationFrame !== 'undefined' ? requestAnimationFrame(recalc) : 0;
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(recalc);
       ro.observe(el);
+      if (el.parentElement) ro.observe(el.parentElement);
       return () => {
         if (raf) cancelAnimationFrame(raf);
         ro.disconnect();

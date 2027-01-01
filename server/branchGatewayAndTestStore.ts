@@ -248,7 +248,7 @@ function loadStore(): BranchGatewayStoreState {
             ? {
                 code: String(parsed.quickUnlock.code).trim().toUpperCase(),
                 enabled: parsed.quickUnlock.enabled !== false,
-                label: String(parsed.quickUnlock.label || 'ÙƒÙˆØ¯ Ø§Ù„ÙØªØ­ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø§Ù„Ø¯Ø§Ø¦Ù… Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„'),
+                label: String(parsed.quickUnlock.label || 'كود الفتح السريع الدائم لأجهزة المعمل'),
                 updatedAt: String(parsed.quickUnlock.updatedAt || new Date().toISOString()),
                 updatedByName: parsed.quickUnlock.updatedByName ? String(parsed.quickUnlock.updatedByName) : undefined,
                 lastUsedAt: parsed.quickUnlock.lastUsedAt ? String(parsed.quickUnlock.lastUsedAt) : undefined,
@@ -257,7 +257,7 @@ function loadStore(): BranchGatewayStoreState {
             : {
                 code: 'X900',
                 enabled: true,
-                label: 'ÙƒÙˆØ¯ Ø§Ù„ÙØªØ­ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø§Ù„Ø¯Ø§Ø¦Ù… Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„',
+                label: 'كود الفتح السريع الدائم لأجهزة المعمل',
                 maintenanceCode: 'X700',
                 maintenanceEnabled: true,
                 testCode: 'X800',
@@ -280,7 +280,7 @@ function loadStore(): BranchGatewayStoreState {
     quickUnlock: {
       code: 'X900',
       enabled: true,
-      label: 'ÙƒÙˆØ¯ Ø§Ù„ÙØªØ­ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø§Ù„Ø¯Ø§Ø¦Ù… Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„',
+      label: 'كود الفتح السريع الدائم لأجهزة المعمل',
       maintenanceCode: 'X700',
       maintenanceEnabled: true,
       testCode: 'X800',
@@ -352,7 +352,7 @@ export function provisionBranchEcosystem(params: {
     branchName: String(params.branchName || existing?.branchName || cleanId).trim(),
     labIds,
     branchKeyHash: existing?.branchKeyHash || hashBranchKey(rawBranchKey!),
-    branchKeyHint: existing?.branchKeyHint || `${rawBranchKey!.slice(0, 10)}â€¢â€¢â€¢â€¢${rawBranchKey!.slice(-4)}`,
+    branchKeyHint: existing?.branchKeyHint || `${rawBranchKey!.slice(0, 10)}••••${rawBranchKey!.slice(-4)}`,
     strictBranchKeyRequired: params.strictBranchKeyRequired ?? existing?.strictBranchKeyRequired ?? false,
     connectionMode: params.connectionMode || existing?.connectionMode || 'dual',
     localServerUrl: String(params.localServerUrl || existing?.localServerUrl || process.env.NAGAH_LOCAL_LAN_URL || 'http://localhost:3000').replace(/\/+$/, ''),
@@ -405,7 +405,7 @@ export function rotateBranchApiKey(branchId: string) {
   const rawBranchKey = generateRawBranchKey(branchId);
   const nowIso = new Date().toISOString();
   profile.branchKeyHash = hashBranchKey(rawBranchKey);
-  profile.branchKeyHint = `${rawBranchKey.slice(0, 10)}â€¢â€¢â€¢â€¢${rawBranchKey.slice(-4)}`;
+  profile.branchKeyHint = `${rawBranchKey.slice(0, 10)}••••${rawBranchKey.slice(-4)}`;
   profile.rotatedAt = nowIso;
   profile.updatedAt = nowIso;
   s.branches[branchId] = profile;
@@ -425,7 +425,7 @@ export function verifyBranchPairingKey(branchId: string, providedKey?: string): 
   }
   if (!providedKey) {
     if (profile.strictBranchKeyRequired) {
-      return { valid: false, reason: 'Ù‡Ø°Ø§ Ø§Ù„ÙØ±Ø¹ ÙŠØªØ·Ù„Ø¨ Ù…ÙØªØ§Ø­ Ø±Ø¨Ø· Ø§Ù„ÙØ±Ø¹ Ø§Ù„ÙØ±ÙŠØ¯ (Per-Branch API Key).' };
+      return { valid: false, reason: 'هذا الفرع يتطلب مفتاح ربط الفرع الفريد (Per-Branch API Key).' };
     }
     return { valid: true };
   }
@@ -433,7 +433,7 @@ export function verifyBranchPairingKey(branchId: string, providedKey?: string): 
   const a = Buffer.from(computed, 'utf8');
   const b = Buffer.from(profile.branchKeyHash, 'utf8');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { valid: false, reason: 'Ù…ÙØªØ§Ø­ Ø§Ù„ÙØ±Ø¹ ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ ØªØ§Ø¨Ø¹ Ù„ÙØ±Ø¹ Ø¢Ø®Ø± (Cross-Branch Key Rejected).' };
+    return { valid: false, reason: 'مفتاح الفرع غير صالح أو تابع لفرع آخر (Cross-Branch Key Rejected).' };
   }
   return { valid: true };
 }
@@ -452,7 +452,7 @@ export function startRemoteBranchGatewaySession(params: {
   if (!['super_admin', 'admin'].includes(params.actor.role)) {
     return {
       statusCode: 403,
-      error: '403 Forbidden: Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø¹Ù† Ø¨ÙØ¹Ø¯ Ù„Ù…Ø¹Ø§Ù…Ù„ Ø§Ù„ÙØ±ÙˆØ¹ Ø§Ù„Ø£Ø®Ø±Ù‰ Ù…Ù‚ØªØµØ± Ø­ØµØ±ÙŠØ§Ù‹ Ø¹Ù„Ù‰ Ù…Ø¯ÙŠØ± Ø§Ù„Ù†Ø¸Ø§Ù… / Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…ØµØ±Ø­ Ù„Ù‡Ø§.'
+      error: '403 Forbidden: الدخول عن بُعد لمعامل الفروع الأخرى مقتصر حصرياً على مدير النظام / الإدارة المصرح لها.'
     };
   }
   const s = loadStore();
@@ -518,11 +518,11 @@ const TEMP_ROLE_PREFIX: Record<TemporaryAccessRole, string> = {
 };
 
 const TEMP_ROLE_AR_LABEL: Record<TemporaryAccessRole, string> = {
-  student: 'Ø·Ø§Ù„Ø¨ Ù…Ø¤Ù‚Øª',
-  parent: 'ÙˆÙ„ÙŠ Ø£Ù…Ø± Ù…Ø¤Ù‚Øª',
-  trainer: 'Ù…Ø¯Ø±Ø¨ Ù…Ø¤Ù‚Øª',
-  accountant: 'Ù…Ø­Ø§Ø³Ø¨ Ù…Ø¤Ù‚Øª',
-  temp_lab_user: 'Ø¬Ù‡Ø§Ø² Ù…Ø¹Ù…Ù„ Ù…Ø¤Ù‚Øª'
+  student: 'طالب مؤقت',
+  parent: 'ولي أمر مؤقت',
+  trainer: 'مدرب مؤقت',
+  accountant: 'محاسب مؤقت',
+  temp_lab_user: 'جهاز معمل مؤقت'
 };
 
 function generateUniqueSingleLetterCode(
@@ -545,7 +545,7 @@ export function getQuickUnlockConfig(): QuickUnlockConfig {
     s.quickUnlock = {
       code: 'X900',
       enabled: true,
-      label: 'ÙƒÙˆØ¯ Ø§Ù„ÙØªØ­ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø§Ù„Ø¯Ø§Ø¦Ù… Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ù…Ø¹Ù…Ù„',
+      label: 'كود الفتح السريع الدائم لأجهزة المعمل',
       maintenanceCode: 'X700',
       maintenanceEnabled: true,
       testCode: 'X800',
@@ -637,27 +637,27 @@ export function updateQuickUnlockConfig(params: {
   if (params.code !== undefined) {
     const cleaned = normalizeTempDigits(params.code).toUpperCase().replace(/\s+/g, '');
     if (!/^[A-Z]\d{3}$/.test(cleaned)) {
-      return { error: 'ÙƒÙˆØ¯ Ø§Ù„ÙØªØ­ Ø§Ù„Ø³Ø±ÙŠØ¹ Ø§Ù„Ø¯Ø§Ø¦Ù… ÙŠØ¬Ø¨ Ø£Ù† ÙŠÙƒÙˆÙ† Ø­Ø±ÙØ§Ù‹ ÙˆØ§Ø­Ø¯Ø§Ù‹ Ù…ØªØ¨ÙˆØ¹Ø§Ù‹ Ø¨Ù€ 3 Ø£Ø±Ù‚Ø§Ù… (Ù…Ø«Ø§Ù„: X900).' };
+      return { error: 'كود الفتح السريع الدائم يجب أن يكون حرفاً واحداً متبوعاً بـ 3 أرقام (مثال: X900).' };
     }
     nextCode = cleaned;
   }
   if (params.maintenanceCode !== undefined) {
     const cleaned = normalizeTempDigits(params.maintenanceCode).toUpperCase().replace(/\s+/g, '');
     if (!/^[A-Z]\d{3}$/.test(cleaned)) {
-      return { error: 'ÙƒÙˆØ¯ Ø§Ù„ØµÙŠØ§Ù†Ø© ÙŠØ¬Ø¨ Ø£Ù† ÙŠÙƒÙˆÙ† Ø­Ø±ÙØ§Ù‹ ÙˆØ§Ø­Ø¯Ø§Ù‹ Ù…ØªØ¨ÙˆØ¹Ø§Ù‹ Ø¨Ù€ 3 Ø£Ø±Ù‚Ø§Ù… (Ù…Ø«Ø§Ù„: X700).' };
+      return { error: 'كود الصيانة يجب أن يكون حرفاً واحداً متبوعاً بـ 3 أرقام (مثال: X700).' };
     }
     nextMaintCode = cleaned;
   }
   if (params.testCode !== undefined) {
     const cleaned = normalizeTempDigits(params.testCode).toUpperCase().replace(/\s+/g, '');
     if (!/^[A-Z]\d{3}$/.test(cleaned)) {
-      return { error: 'ÙƒÙˆØ¯ Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„Ù…Ø¹Ù…Ù„ ÙŠØ¬Ø¨ Ø£Ù† ÙŠÙƒÙˆÙ† Ø­Ø±ÙØ§Ù‹ ÙˆØ§Ø­Ø¯Ø§Ù‹ Ù…ØªØ¨ÙˆØ¹Ø§Ù‹ Ø¨Ù€ 3 Ø£Ø±Ù‚Ø§Ù… (Ù…Ø«Ø§Ù„: X800).' };
+      return { error: 'كود اختبار المعمل يجب أن يكون حرفاً واحداً متبوعاً بـ 3 أرقام (مثال: X800).' };
     }
     nextTestCode = cleaned;
   }
 
   if (nextCode === nextMaintCode || nextCode === nextTestCode || nextMaintCode === nextTestCode) {
-    return { error: 'ÙŠØ¬Ø¨ Ø£Ù† ØªÙƒÙˆÙ† Ø£ÙƒÙˆØ§Ø¯ Ø§Ù„ÙØªØ­ Ø§Ù„Ø³Ø±ÙŠØ¹ ÙˆØ§Ù„Ø§Ø®ØªØ¨Ø§Ø± ÙˆØ§Ù„ØµÙŠØ§Ù†Ø© Ù…Ø®ØªÙ„ÙØ© Ø¹Ù† Ø¨Ø¹Ø¶Ù‡Ø§.' };
+    return { error: 'يجب أن تكون أكواد الفتح السريع والاختبار والصيانة مختلفة عن بعضها.' };
   }
 
   s.quickUnlock = {
@@ -811,7 +811,7 @@ export function setLabLockPauseState(params: {
 
   if (cleanBranch === 'all') {
     s.lockPause = next;
-    // Also clear branch overrides when globally re-enabling so "Ø¥Ø¹Ø§Ø¯Ø© ØªÙØ¹ÙŠÙ„ Ø§Ù„Ù‚ÙÙ„" truly locks everything
+    // Also clear branch overrides when globally re-enabling so "إعادة تفعيل القفل" truly locks everything
     if (!next.active && s.lockPauseByBranch) {
       for (const bId of Object.keys(s.lockPauseByBranch)) {
         s.lockPauseByBranch[bId] = { ...next, branchId: bId };
@@ -898,7 +898,7 @@ export function createExpiringTestAccessAccount(params: {
   actor: { id: string; name: string; role: string };
 }): ExpiringTestAccessAccount | { error: string } {
   if (!['super_admin', 'admin', 'branch_manager'].includes(params.actor.role)) {
-    return { error: 'Ø¥Ù†Ø´Ø§Ø¡ ØªØµØ§Ø±ÙŠØ­ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚ØªØ© Ù…Ù‚ØªØµØ± Ø¹Ù„Ù‰ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø© ÙÙ‚Ø·.' };
+    return { error: 'إنشاء تصاريح الدخول المؤقتة مقتصر على الإدارة المعتمدة فقط.' };
   }
   const s = loadStore();
   const now = Date.now();
@@ -912,14 +912,14 @@ export function createExpiringTestAccessAccount(params: {
   const ttlMin = Math.max(5, Math.min(10080, Number(params.expiresInMinutes) || (passMode === 'one_lecture' ? 180 : 180)));
   const code = generateShortTempCode(roleType, passMode, s.testAccessAccounts, params.forbiddenCodes);
   const requireAdminApproval = Boolean(params.requireAdminApproval);
-  const roleLabel = TEMP_ROLE_AR_LABEL[roleType] || 'Ø¯Ø®ÙˆÙ„ Ù…Ø¤Ù‚Øª';
+  const roleLabel = TEMP_ROLE_AR_LABEL[roleType] || 'دخول مؤقت';
   const autoContextLabel = params.groupName || params.lectureTitle || params.branchName || params.branchId;
 
   const account: ExpiringTestAccessAccount = {
     id: `tst-${now}-${crypto.randomBytes(2).toString('hex')}`,
     code,
     label: String(
-      params.label || (autoContextLabel ? `${roleLabel} â€” ${autoContextLabel}` : roleLabel)
+      params.label || (autoContextLabel ? `${roleLabel} — ${autoContextLabel}` : roleLabel)
     ).trim(),
     roleType,
     passMode,
@@ -1116,7 +1116,7 @@ export function revokeTestAccessAccount(idOrCode: string) {
 
 export function normalizeTempDigits(raw?: string): string {
   return String(raw || '')
-    .replace(/[Ù -Ù©]/g, (d) => String('Ù Ù¡Ù¢Ù£Ù¤Ù¥Ù¦Ù§Ù¨Ù©'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[Û°-Û¹]/g, (d) => String('Û°Û±Û²Û³Û´ÛµÛ¶Û·Û¸Û¹'.indexOf(d)))
     .trim();
 }
@@ -1214,7 +1214,7 @@ export function verifyTemporaryAccessCode(
   if (!isTempCodeSyntax(needle)) return { valid: false };
 
   const found = s.testAccessAccounts.find((a) => a.code.toUpperCase() === needle);
-  if (!found) return { valid: false, reason: 'ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯.' };
+  if (!found) return { valid: false, reason: 'كود الدخول المؤقت غير موجود.' };
 
   if (!found.roleType) found.roleType = 'student';
   if (!found.passMode) found.passMode = 'standard_trial';
@@ -1224,7 +1224,7 @@ export function verifyTemporaryAccessCode(
     return {
       valid: false,
       account: found,
-      reason: `ØªÙ…Øª ØªØ±Ù‚ÙŠØ© Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ø¥Ù„Ù‰ ÙƒÙˆØ¯ Ø·Ø§Ù„Ø¨ Ø¯Ø§Ø¦Ù… (${found.promotedStudentCode || 'Ø«Ø§Ø¨Øª'}) â€” ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø¨Ø§Ù„ÙƒÙˆØ¯ Ø§Ù„Ø«Ø§Ø¨Øª Ø§Ù„Ø¬Ø¯ÙŠØ¯.`
+      reason: `تمت ترقية هذا التصريح إلى كود طالب دائم (${found.promotedStudentCode || 'ثابت'}) — يرجى الدخول بالكود الثابت الجديد.`
     };
   }
 
@@ -1234,42 +1234,42 @@ export function verifyTemporaryAccessCode(
     if (!labCompat) {
       return {
         valid: false,
-        reason: `Ù‡Ø°Ø§ Ø§Ù„ÙƒÙˆØ¯ Ù…Ø®ØµØµ Ù„Ø¯ÙˆØ± (${TEMP_ROLE_AR_LABEL[found.roleType] || found.roleType}) ÙˆÙ„Ø§ ÙŠÙØ³Ù…Ø­ Ø¨Ø§Ø³ØªØ®Ø¯Ø§Ù…Ù‡ Ù‡Ù†Ø§.`
+        reason: `هذا الكود مخصص لدور (${TEMP_ROLE_AR_LABEL[found.roleType] || found.roleType}) ولا يُسمح باستخدامه هنا.`
       };
     }
   }
 
-  if (found.status === 'revoked') return { valid: false, reason: 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª Ù…Ù† Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©.' };
-  if (found.status === 'disabled') return { valid: false, reason: 'ØªÙ… Ø¥ÙŠÙ‚Ø§Ù ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª Ù…Ø¤Ù‚ØªØ§Ù‹ Ù…Ù† Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©.' };
+  if (found.status === 'revoked') return { valid: false, reason: 'تم إلغاء كود الدخول المؤقت من الإدارة.' };
+  if (found.status === 'disabled') return { valid: false, reason: 'تم إيقاف كود الدخول المؤقت مؤقتاً من الإدارة.' };
   if (found.approvalStatus === 'pending' || found.status === 'pending_approval') {
-    return { valid: false, reason: 'Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ù…ÙˆØ§ÙÙ‚Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø³Ø¨Ù‚Ø© Ù‚Ø¨Ù„ Ø§Ù„ØªÙØ¹ÙŠÙ„.' };
+    return { valid: false, reason: 'هذا التصريح بانتظار موافقة الإدارة المسبقة قبل التفعيل.' };
   }
   if (found.approvalStatus === 'rejected') {
-    return { valid: false, reason: 'ØªÙ… Ø±ÙØ¶ Ø·Ù„Ø¨ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø³Ø¨Ù‚ Ù„Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­.' };
+    return { valid: false, reason: 'تم رفض طلب الدخول المسبق لهذا التصريح.' };
   }
 
   if (new Date(found.expiresAt).getTime() < Date.now()) {
     found.status = 'expired';
     persistStore();
-    return { valid: false, reason: 'Ø§Ù†ØªÙ‡Øª ØµÙ„Ø§Ø­ÙŠØ© ÙƒÙˆØ¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ù…Ø¤Ù‚Øª.' };
+    return { valid: false, reason: 'انتهت صلاحية كود الدخول المؤقت.' };
   }
 
   if (opts.expectedBranchId && found.branchId && opts.expectedBranchId !== 'all' && found.branchId !== opts.expectedBranchId) {
-    return { valid: false, reason: `Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ù…Ù‚ÙŠØ¯ Ø¨Ø§Ù„ÙØ±Ø¹ (${found.branchName || found.branchId}) ÙÙ‚Ø·.` };
+    return { valid: false, reason: `هذا التصريح مقيد بالفرع (${found.branchName || found.branchId}) فقط.` };
   }
   if (opts.expectedGroupId && found.groupId && found.groupId !== opts.expectedGroupId) {
-    return { valid: false, reason: `Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ù…Ù‚ÙŠØ¯ Ø¨Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© (${found.groupName || found.groupId}) ÙÙ‚Ø·.` };
+    return { valid: false, reason: `هذا التصريح مقيد بالمجموعة (${found.groupName || found.groupId}) فقط.` };
   }
   if (opts.expectedLectureId && found.lectureId && found.lectureId !== opts.expectedLectureId) {
-    return { valid: false, reason: `Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ù…Ù‚ÙŠØ¯ Ø¨Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© (${found.lectureTitle || found.lectureId}) ÙÙ‚Ø·.` };
+    return { valid: false, reason: `هذا التصريح مقيد بالمحاضرة (${found.lectureTitle || found.lectureId}) فقط.` };
   }
 
   if (found.maxUses && found.usageCount >= found.maxUses) {
-    return { valid: false, reason: 'ØªÙ… Ø§Ø³ØªÙ†ÙØ§Ø¯ Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ø§Ø³ØªØ®Ø¯Ø§Ù… Ù‡Ø°Ø§ Ø§Ù„ÙƒÙˆØ¯ Ø§Ù„Ù…Ø¤Ù‚Øª.' };
+    return { valid: false, reason: 'تم استنفاد الحد الأقصى لاستخدام هذا الكود المؤقت.' };
   }
 
   if (found.singleSession && found.activeSessionId && opts.sessionId && found.activeSessionId !== opts.sessionId) {
-    return { valid: false, reason: 'Ù‡Ø°Ø§ Ø§Ù„ØªØµØ±ÙŠØ­ Ù…ÙØªÙˆØ­ Ø­Ø§Ù„ÙŠØ§Ù‹ Ø¹Ù„Ù‰ Ø¬Ù‡Ø§Ø² Ø¢Ø®Ø±.' };
+    return { valid: false, reason: 'هذا التصريح مفتوح حالياً على جهاز آخر.' };
   }
 
   const nowIso = new Date().toISOString();
@@ -1387,7 +1387,7 @@ export function reconcileEntitySync(input: {
       const newAmt = Number(input.payload?.amount);
       if (oldAmt !== newAmt || collision.payload?.date !== input.payload?.date) {
         isConflict = true;
-        reason = 'ØªØ¹Ø§Ø±Ø¶ Ù…Ø§Ù„ÙŠ: Ø³Ø¬Ù„ Ø¯ÙØ¹ Ø¨Ù†ÙØ³ Ø§Ù„Ù…Ø±Ø¬Ø¹ Ø¨Ù…Ø¨Ù„Øº Ø£Ùˆ ØªØ§Ø±ÙŠØ® Ù…Ø®ØªÙ„Ù â€” Ù…ÙÙ†Ø¹ Ø§Ù„ÙƒØªØ§Ø¨Ø© Ø§Ù„ÙÙˆÙ‚ÙŠØ© Ø§Ù„ØµØ§Ù…ØªØ© ÙˆØ­ÙÙˆÙ‘Ù„ Ù„Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„ÙŠØ¯ÙˆÙŠØ©.';
+        reason = 'تعارض مالي: سجل دفع بنفس المرجع بمبلغ أو تاريخ مختلف — مُنع الكتابة الفوقية الصامتة وحُوّل للمراجعة اليدوية.';
       }
     } else if (input.entityType === 'grade' || input.entityType === 'exam') {
       policyApplied = 'grade_preserve_highest_or_review';
@@ -1395,13 +1395,13 @@ export function reconcileEntitySync(input: {
       const newScore = Number(input.payload?.score ?? input.payload?.percentage ?? 0);
       if (Math.abs(oldScore - newScore) > 0.001) {
         isConflict = true;
-        reason = `ØªØ¹Ø§Ø±Ø¶ Ø¯Ø±Ø¬Ø§Øª/Ø§Ø®ØªØ¨Ø§Ø±: Ø§Ù„Ø¯Ø±Ø¬Ø© Ø§Ù„Ù…Ø³Ø¬Ù„Ø© (${oldScore}) ØªØ®ØªÙ„Ù Ø¹Ù† Ø§Ù„ÙˆØ§Ø±Ø¯Ø© (${newScore}) â€” Ø¨Ø§Ù†ØªØ¸Ø§Ø± Ø§Ø¹ØªÙ…Ø§Ø¯ Ø§Ù„Ù…Ø¯Ø±Ø¨.`;
+        reason = `تعارض درجات/اختبار: الدرجة المسجلة (${oldScore}) تختلف عن الواردة (${newScore}) — بانتظار اعتماد المدرب.`;
       }
     } else if (input.entityType === 'submission' || input.entityType === 'homework') {
       policyApplied = 'submission_version_preserve';
       if (collision.payload?.sha256 && input.payload?.sha256 && collision.payload.sha256 !== input.payload.sha256) {
         isConflict = true;
-        reason = 'ØªØ¹Ø§Ø±Ø¶ ØªØ³Ù„ÙŠÙ… Ù…Ù„Ù: ÙŠÙˆØ¬Ø¯ Ù…Ù„Ù Ø³Ø§Ø¨Ù‚ Ø¨Ø¨ØµÙ…Ø© Ù…Ø®ØªÙ„ÙØ© â€” ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø§Ø­ØªÙØ§Ø¸ Ø¨Ø§Ù„Ù†Ø³Ø®ØªÙŠÙ† Ø£Ùˆ Ø§Ø³ØªØ¨Ø¯Ø§Ù„ Ø§Ù„Ù†Ø³Ø®Ø©.';
+        reason = 'تعارض تسليم ملف: يوجد ملف سابق ببصمة مختلفة — يرجى اختيار الاحتفاظ بالنسختين أو استبدال النسخة.';
       }
     } else if (input.entityType === 'attendance') {
       policyApplied = 'attendance_idempotent_union';
@@ -1490,7 +1490,7 @@ export function resolveSyncConflictRecord(
 }
 
 // =========================================================================
-// LAB WORKSPACE SUBMISSIONS (Â«Ø­ÙØ¸ ÙˆØªØ³Ù„ÙŠÙ… Ø¥Ù„Ù‰ Ø§Ù„Ù†Ø¬Ø§Ø­Â»)
+// LAB WORKSPACE SUBMISSIONS («حفظ وتسليم إلى النجاح»)
 // =========================================================================
 export function recordLabSubmission(input: Omit<LabSubmissionRecord, 'submissionId' | 'submittedAt' | 'updatedAt' | 'version'>) {
   const s = loadStore();

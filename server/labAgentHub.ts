@@ -234,7 +234,7 @@ function getSigningKey(): string {
   } catch {
     // SECURITY: never fall back to a predictable/hardcoded key. Use an ephemeral random secret for this process
     // and require LAB_COMMAND_SIGNING_SECRET (>= 24 chars) in serverless environments.
-    console.error('[LabAgentHub] LAB_COMMAND_SIGNING_SECRET is not configured and no writable data dir exists â€” using an ephemeral per-process signing key. Set LAB_COMMAND_SIGNING_SECRET in the environment.');
+    console.error('[LabAgentHub] LAB_COMMAND_SIGNING_SECRET is not configured and no writable data dir exists — using an ephemeral per-process signing key. Set LAB_COMMAND_SIGNING_SECRET in the environment.');
     const ephemeral = crypto.randomBytes(48).toString('hex');
     if (hubState && !hubState.hubSigningSecret) hubState.hubSigningSecret = ephemeral;
     return hubState?.hubSigningSecret || ephemeral;
@@ -545,7 +545,7 @@ export function registerLabAgentDevice(params: {
       status: 'denied',
       details: branchCheck.reason || 'Branch key mismatch'
     });
-    return { error: branchCheck.reason || 'Ù…ÙØªØ§Ø­ Ø§Ù„ÙØ±Ø¹ ØºÙŠØ± ØµØ§Ù„Ø­', statusCode: 403 };
+    return { error: branchCheck.reason || 'مفتاح الفرع غير صالح', statusCode: 403 };
   }
 
   const h = loadHub();
@@ -562,7 +562,7 @@ export function registerLabAgentDevice(params: {
   // Prevent cross-branch hijacking of an existing deviceId bound to a different branch
   if (existingByName && existingByName.branchId && existingByName.branchId !== params.branchId) {
     return {
-      error: `403 Forbidden: Ù…Ø¹Ø±Ù Ø§Ù„Ø¬Ù‡Ø§Ø² (${existingByName.deviceId}) Ù…Ø³Ø¬Ù„ Ù„ÙØ±Ø¹ Ø¢Ø®Ø± (${existingByName.branchId}) ÙˆÙ„Ø§ ÙŠÙ…ÙƒÙ† Ø§Ø³ØªØ®Ø¯Ø§Ù…Ù‡ Ù‡Ù†Ø§.`,
+      error: `403 Forbidden: معرف الجهاز (${existingByName.deviceId}) مسجل لفرع آخر (${existingByName.branchId}) ولا يمكن استخدامه هنا.`,
       statusCode: 403
     };
   }
@@ -581,7 +581,7 @@ export function registerLabAgentDevice(params: {
     labSeatLabel: params.labSeatLabel || existingByName?.labSeatLabel || cleanMachine,
     branchId: params.branchId,
     branchName: params.branchName || existingByName?.branchName,
-    labName: params.labName || 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
+    labName: params.labName || 'المعمل الرئيسي',
     macAddress: params.macAddress || existingByName?.macAddress,
     ipAddress: params.ipAddress || existingByName?.ipAddress,
     osVersion: params.osVersion || existingByName?.osVersion || 'Windows 10/11 x64',
@@ -690,7 +690,7 @@ export async function autoEnrollLabAgentDevice(params: {
       existing.macAddress.toLowerCase() === normMac
     );
     if (!params.isAuthorizedStaff && !validBranchKey && !sameMacOnTrustedLan) {
-      const authErr: any = new Error('Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø² Ù…Ø³Ø¬Ù„ Ù…Ø³Ø¨Ù‚Ø§Ù‹ â€” ÙŠÙ„Ø²Ù… ØªÙ‚Ø¯ÙŠÙ… Ø±Ù…Ø² Ø§Ù„Ø¬Ù‡Ø§Ø² Ø§Ù„Ø­Ø§Ù„ÙŠ Ø£Ùˆ Ù…ÙØªØ§Ø­ Ø¥Ù‚Ø±Ø§Ù† Ø§Ù„ÙØ±Ø¹ Ù„Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ø±Ø¨Ø·.');
+      const authErr: any = new Error('هذا الجهاز مسجل مسبقاً — يلزم تقديم رمز الجهاز الحالي أو مفتاح إقران الفرع لإعادة الربط.');
       authErr.statusCode = 403;
       throw authErr;
     }
@@ -703,8 +703,8 @@ export async function autoEnrollLabAgentDevice(params: {
     machineName: existing?.machineName || cleanMachine,
     labSeatLabel: existing?.labSeatLabel || cleanMachine,
     branchId: existing?.branchId || params.branchId || 'branch-1',
-    branchName: existing?.branchName || params.branchName || 'Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
-    labName: existing?.labName || params.labName || 'Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
+    branchName: existing?.branchName || params.branchName || 'الفرع الرئيسي',
+    labName: existing?.labName || params.labName || 'المعمل الرئيسي',
     macAddress: params.macAddress || existing?.macAddress || '',
     ipAddress: params.ipAddress || existing?.ipAddress || '',
     osVersion: params.osVersion || existing?.osVersion || 'Windows 10/11 x64',
@@ -1202,7 +1202,7 @@ export function enqueueSignedLabCommand(params: {
   const h = loadHub();
   const dev = h.devices[params.deviceId];
   if (!dev || dev.status === 'revoked') {
-    return { error: 'Ø§Ù„Ø¬Ù‡Ø§Ø² ØºÙŠØ± Ù…Ø³Ø¬Ù„ Ø£Ùˆ ØªÙ… Ø¥Ù„ØºØ§Ø¡ ØªØ³Ø¬ÙŠÙ„Ù‡' };
+    return { error: 'الجهاز غير مسجل أو تم إلغاء تسجيله' };
   }
 
   const idempotencyKey =
@@ -1287,12 +1287,12 @@ export function acknowledgeLabCommandExecution(
 ): SignedLabCommand | { error: string } {
   const h = loadHub();
   const cmd = h.commands.find((c) => c.commandId === commandId && c.deviceId === deviceId);
-  if (!cmd) return { error: 'Ø§Ù„Ø£Ù…Ø± ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø²' };
+  if (!cmd) return { error: 'الأمر غير موجود لهذا الجهاز' };
   if (cmd.status === 'executed' || cmd.status === 'failed' || cmd.status === 'rejected') {
-    return cmd; // Idempotent ACK â€” prevent replay
+    return cmd; // Idempotent ACK — prevent replay
   }
   if (ack.nonce && ack.nonce !== cmd.nonce) {
-    return { error: 'Nonce ØºÙŠØ± Ù…Ø·Ø§Ø¨Ù‚ â€” ØªÙ… Ø±ÙØ¶ Ø§Ù„ØªØ£ÙƒÙŠØ¯ Ù„Ù…Ù†Ø¹ Replay Attack' };
+    return { error: 'Nonce غير مطابق — تم رفض التأكيد لمنع Replay Attack' };
   }
 
   const nowIso = new Date().toISOString();
@@ -1404,18 +1404,18 @@ const CANONICAL_APP_DEFS: Record<
 > = {
   nagah: {
     product: 'Nagah',
-    productAr: 'Ù†Ø¬Ø§Ø­',
-    subtitleAr: 'ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„ÙƒØ§Ù…Ù„ Ù„Ù„ÙˆÙŠÙ†Ø¯ÙˆØ² â€” Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„ÙØ±ÙˆØ¹ ÙˆØ§Ù„Ù…Ø§Ù„ÙŠØ© ÙˆØ³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø­Ù„ÙŠ LAN ÙˆØ§Ù„Ø³Ø­Ø§Ø¨Ø©',
-    shortcutName: 'Ø§Ù„Ù†Ø¬Ø§Ø­ Ù„Ù„ØªØ¯Ø±ÙŠØ¨ ÙˆØ§Ù„Ø§Ø³ØªØ´Ø§Ø±Ø§Øª',
-    triggerLocation: 'Ø´Ø¹Ø§Ø± ØµÙØ­Ø© ØªØ³Ø¬ÙŠÙ„ Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© (5 Ø¶ØºØ·Ø§Øª Ù…ØªØªØ§Ù„ÙŠØ© Ø¨Ø¹Ø¯ Ø¥Ø¯Ø®Ø§Ù„ Ø±Ù…Ø² Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©)',
+    productAr: 'نجاح',
+    subtitleAr: 'تطبيق الإدارة الكامل للويندوز — إدارة الفروع والمالية وسيرفر المعمل المحلي LAN والسحابة',
+    shortcutName: 'النجاح للتدريب والاستشارات',
+    triggerLocation: 'شعار صفحة تسجيل دخول الإدارة (5 ضغطات متتالية بعد إدخال رمز الإدارة)',
     filePrefix: 'Nagah-Setup',
     legacyPrefixes: ['Nagah-Admin-Desktop-Setup'],
     packageJsonRel: 'desktop/package.json',
     defaultVersion: '1.2.0',
     notesAr: [
-      'Ù„ÙˆØ­Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„ÙƒØ§Ù…Ù„Ø© Ù…Ø¹ Ø£ÙˆØ¶Ø§Ø¹ Ø§Ù„ØªØ´ØºÙŠÙ„ Ø§Ù„Ù…Ø­Ù„ÙŠ LAN ÙˆØ§Ù„Ø³Ø­Ø§Ø¨ÙŠ ÙˆØ§Ù„Ù…Ø²Ø¯ÙˆØ¬ Hybrid',
-      'Ø­ÙØ¸ Ù‚ÙˆØ§Ø¹Ø¯ Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª ÙˆØ§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø­Ù„ÙŠØ© ÙÙŠ Ù…Ø¬Ù„Ø¯ Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù… Ø§Ù„Ø¯Ø§Ø¦Ù… Ù…Ø¹ Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ù‚Ø¨Ù„ Ø§Ù„ØªØ­Ø¯ÙŠØ«',
-      'ØªØ´ØºÙŠÙ„ ÙˆØ¥Ø¯Ø§Ø±Ø© Ø¨ÙˆØ§Ø¨Ø§Øª Ø§Ù„ÙØ±ÙˆØ¹ ÙˆØ³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø­Ù„ÙŠ ÙˆÙ…ØªØ§Ø¨Ø¹Ø© Ø£Ø³Ø·ÙˆÙ„ Ø§Ù„Ø£Ø¬Ù‡Ø²Ø© ÙˆØ§Ù„ØªØ­Ø¯ÙŠØ«Ø§Øª'
+      'لوحة الإدارة الكاملة مع أوضاع التشغيل المحلي LAN والسحابي والمزدوج Hybrid',
+      'حفظ قواعد البيانات والبيانات المحلية في مجلد المستخدم الدائم مع نسخة احتياطية قبل التحديث',
+      'تشغيل وإدارة بوابات الفروع وسيرفر المعمل المحلي ومتابعة أسطول الأجهزة والتحديثات'
     ],
     notesEn: [
       'Full Nagah Admin desktop app with Local LAN, Cloud, and Hybrid DUAL modes',
@@ -1431,18 +1431,18 @@ const CANONICAL_APP_DEFS: Record<
   },
   nagah_lab: {
     product: 'Nagah Lab',
-    productAr: 'Ù†Ø¬Ø§Ø­ Ù„Ø§Ø¨',
-    subtitleAr: 'ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø·Ù„Ø§Ø¨ â€” Ø§Ù„Ø±Ø¨Ø· Ø¨Ø§Ù„ÙØ±Ø¹ ÙˆØ§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø­Ù„ÙŠ ÙˆÙ…Ø³Ø§Ø­Ø© Ø§Ù„Ø¹Ù…Ù„ ÙˆØ§Ù„ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¢Ù…Ù†',
-    shortcutName: 'Ù†Ø¬Ø§Ø­ Ù„Ø§Ø¨',
-    triggerLocation: 'Ø´Ø¹Ø§Ø± Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„Ø·Ù„Ø§Ø¨ (/lab)',
+    productAr: 'نجاح لاب',
+    subtitleAr: 'تطبيق المعمل وأجهزة الطلاب — الربط بالفرع والمعمل والوضع المحلي ومساحة العمل والتحديث الآمن',
+    shortcutName: 'نجاح لاب',
+    triggerLocation: 'شعار بوابة المعمل والطلاب (/lab)',
     filePrefix: 'Nagah-Lab-Setup',
     legacyPrefixes: ['Nagah-Student-Companion-Setup', 'Nagah-Lab-Agent-Setup'],
     packageJsonRel: 'windows-lab-agent/package.json',
     defaultVersion: '1.4.0',
     notesAr: [
-      'Ø´Ø§Ø´Ø© Ø·Ø§Ù„Ø¨ Ù…Ø®ØµØµØ© Ù„Ù„Ù…Ø¹Ù…Ù„ Ù…Ø¹ Ø¯Ø¹Ù… Ø§Ù„ÙƒÙˆØ¯ Ø§Ù„Ø¹Ø§Ø¯ÙŠ ÙˆÙƒÙˆØ¯ Ø§Ù„Ù…Ø­Ø§Ø¶Ø±Ø© Ø§Ù„ÙˆØ§Ø­Ø¯Ø© ÙˆØ­Ø³Ø§Ø¨ Ø§Ù„Ø·Ø§Ù„Ø¨ Ø§Ù„Ù…Ø¤Ù‚Øª',
-      'Ù…Ø²Ø§Ù…Ù†Ø© Ø°ÙƒÙŠØ© Ù„Ù„Ù…Ù†Ø§Ù‡Ø¬ ÙˆØ§Ù„ØªØ¯Ø±ÙŠØ¨Ø§Øª ÙˆØ§Ù„ØªØ³Ù„ÙŠÙ…Ø§Øª Ù…Ø¹ Ø¹Ù…Ù„ Ø¨Ø¯ÙˆÙ† Ø¥Ù†ØªØ±Ù†Øª Ø¯Ø§Ø®Ù„ Ø§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ù…Ø­Ù„ÙŠØ©',
-      'Ø¨Ø« Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ØŒ Ø¥Ø±Ø³Ø§Ù„ ÙˆØ§Ø³ØªÙ„Ø§Ù… Ø§Ù„Ù…Ù„ÙØ§ØªØŒ Ù‚ÙÙ„ Ø§Ù„ØªØ±ÙƒÙŠØ²ØŒ ÙˆØªØ­Ø¯ÙŠØ« ØªÙ„Ù‚Ø§Ø¦ÙŠ ØµØ§Ù…Øª Ù‚Ø§Ø¨Ù„ Ù„Ù„Ø§Ø³ØªÙƒÙ…Ø§Ù„ ÙˆØ§Ù„ØªØ±Ø§Ø¬Ø¹'
+      'شاشة طالب مخصصة للمعمل مع دعم الكود العادي وكود المحاضرة الواحدة وحساب الطالب المؤقت',
+      'مزامنة ذكية للمناهج والتدريبات والتسليمات مع عمل بدون إنترنت داخل الشبكة المحلية',
+      'بث شاشة المدرب، إرسال واستلام الملفات، قفل التركيز، وتحديث تلقائي صامت قابل للاستكمال والتراجع'
     ],
     notesEn: [
       'Dedicated Student & Lab Desktop shell with branch/seat binding and session login',
@@ -1450,7 +1450,7 @@ const CANONICAL_APP_DEFS: Record<
       'Screen broadcast, file distribution/collection, focus lock, and SHA-256 auto-update'
     ],
     components: [
-      'NagahLabService (Background IPC â€” Never closes student files on stop)',
+      'NagahLabService (Background IPC — Never closes student files on stop)',
       'Nagah Lab Student Shell + Focus Lock & Broadcast Viewer',
       'Nagah Local Workspace (Nagah/) & Offline Sync Queue',
       'NagahUpdateManager (Resumable SHA-256 + Rollback)'
@@ -1458,18 +1458,18 @@ const CANONICAL_APP_DEFS: Record<
   },
   nagah_tr: {
     product: 'Nagah TR',
-    productAr: 'Ù†Ø¬Ø§Ø­ TR',
-    subtitleAr: 'ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØ§Ù„Ù…Ø­Ø§Ø³Ø¨ Ø§Ù„Ù…ÙˆØ­Ø¯ â€” Ø¹Ø²Ù„ ØµÙ„Ø§Ø­ÙŠØ§Øª ØµØ§Ø±Ù… Ù…Ù† Ø§Ù„Ø®Ø§Ø¯Ù… (Ù…Ø¯Ø±Ø¨ Â· Ù…Ø­Ø§Ø³Ø¨ Â· ØµÙ„Ø§Ø­ÙŠØ© Ù…Ø²Ø¯ÙˆØ¬Ø©)',
-    shortcutName: 'Ù†Ø¬Ø§Ø­ TR',
-    triggerLocation: 'Ø´Ø¹Ø§Ø± Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ÙŠÙ† ÙˆØ§Ù„Ù…Ø­Ø§Ø³Ø¨ÙŠÙ†',
+    productAr: 'نجاح TR',
+    subtitleAr: 'تطبيق المدرب والمحاسب الموحد — عزل صلاحيات صارم من الخادم (مدرب · محاسب · صلاحية مزدوجة)',
+    shortcutName: 'نجاح TR',
+    triggerLocation: 'شعار بوابة المدربين والمحاسبين',
     filePrefix: 'Nagah-TR-Setup',
     legacyPrefixes: ['Nagah-Teacher-Companion-Setup', 'Nagah-Accountant-Desktop-Setup'],
     packageJsonRel: 'windows-lab-agent/package.json',
     defaultVersion: '1.4.0',
     notesAr: [
-      'ØªØ·Ø¨ÙŠÙ‚ ÙˆÙŠÙ†Ø¯ÙˆØ² ÙˆØ§Ø­Ø¯ ÙŠØ¬Ù…Ø¹ Ø£Ø¯ÙˆØ§Øª Ø§Ù„Ù…Ø¯Ø±Ø¨ ÙˆØ§Ù„Ù…Ø­Ø§Ø³Ø¨ Ù…Ø¹ ØªØ­Ù‚Ù‘Ù‚ ØµÙ„Ø§Ø­ÙŠØ§Øª ØµØ§Ø±Ù… Ù…Ù† Ø§Ù„Ø³ÙŠØ±ÙØ±',
-      'Ø´Ø±ÙŠØ· Ø£Ø¯ÙˆØ§Øª Ø§Ù„Ù…Ø¹Ù„Ù… Ø§Ù„Ø¹Ø§Ø¦Ù… + Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ ÙˆØ§Ù„Ø¯Ø±Ø¬Ø§Øª ÙˆØ§Ù„ÙˆØ§Ø¬Ø¨Ø§Øª ÙˆØ§Ù„Ø­ØµØµ Ø§Ù„ØªÙØ§Ø¹Ù„ÙŠØ©',
-      'ØªØ¨ÙˆÙŠØ¨ Ø§Ù„Ù…Ø­Ø§Ø³Ø¨ Ø§Ù„Ù…Ø¹Ø²ÙˆÙ„ Ù„Ù„ØªØ­ØµÙŠÙ„ ÙˆØ§Ù„Ø¥ÙŠØµØ§Ù„Ø§Øª ÙˆØ§Ù„Ù…ØªØ£Ø®Ø±Ø§Øª ÙˆØ§Ù„Ù…ØµØ±ÙˆÙØ§Øª ÙˆØªÙ‚Ø§Ø±ÙŠØ± Ø§Ù„ÙØ±Ø¹'
+      'تطبيق ويندوز واحد يجمع أدوات المدرب والمحاسب مع تحقّق صلاحيات صارم من السيرفر',
+      'شريط أدوات المعلم العائم + إدارة المعمل والدرجات والواجبات والحصص التفاعلية',
+      'تبويب المحاسب المعزول للتحصيل والإيصالات والمتأخرات والمصروفات وتقارير الفرع'
     ],
     notesEn: [
       'Unified Trainer & Accountant Windows app with server-enforced RBAC boundary',
@@ -1479,7 +1479,7 @@ const CANONICAL_APP_DEFS: Record<
     components: [
       'Unified Role Router (Trainer / Accountant / Dual via Server Token)',
       'FloatingTeachingToolsOverlay + Live Lab Control Grid',
-      'Finance, Collection & Receipt Audit Workspace (Ù…Ø­Ø§Ø³Ø¨)',
+      'Finance, Collection & Receipt Audit Workspace (محاسب)',
       'NagahUpdateManager (Resumable SHA-256 + Rollback)'
     ]
   }

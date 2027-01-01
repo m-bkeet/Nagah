@@ -201,12 +201,15 @@ registerOgPreviewRoutes(app);
 // Instant non-blocking Health & Pulse Endpoints (MUST run before /api hydration middleware so local LAN, Cloudflare & Electron detect startup in <50ms)
 app.get("/api/health", (_req, res) => {
   const data = db.getData() || ({} as any);
+  const hasRealData = db.hasRealData();
   sendResponse(res, true, {
     service: "Nagah Core Backend",
     status: "healthy",
     database: "active",
     hydrated: db.isHydrated(),
-    hasRealData: db.hasRealData(),
+    hasRealData,
+    degradedSeedFallback: !hasRealData,
+    authoritativeProductionUrl: "https://t.nagah.workers.dev",
     traineesCount: Array.isArray(data.trainees) ? data.trainees.length : 0,
     examsCount: Array.isArray(data.exams) ? data.exams.length : 0,
     firestoreServiceAccountConfigured: hasFirestoreServiceAccountCredentials(),

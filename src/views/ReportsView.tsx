@@ -18,6 +18,7 @@ import {
   MessageCircle,
   Copy
 } from 'lucide-react';
+import { ExamBroadcastReportsPanel } from '../components/ExamBroadcastReportsPanel';
 
 export const ReportsView: React.FC = () => {
   const { branches, activeBranchId, setPrintData, showToast, refreshKey } = useCenter();
@@ -53,10 +54,15 @@ export const ReportsView: React.FC = () => {
     { id: 'interactive_sessions_log', title: '15. تقرير الجلسات التفاعلية والمسابقات', category: 'تقني' },
     { id: 'user_activity_audit', title: '16. سجل تدقيق العمليات الأمنية (Audit Log)', category: 'إداري' },
     { id: 'monthly_executive', title: '17. التقرير التنفيذي الشهري للإدارة العليا', category: 'إداري' },
-    { id: 'midterm_readiness_radar', title: '18. رادار المتعثرين والاستعداد لنصف السنة', category: 'أكاديمي' }
+    { id: 'midterm_readiness_radar', title: '18. رادار المتعثرين والاستعداد لنصف السنة', category: 'أكاديمي' },
+    { id: 'exam_broadcast_reports', title: '19. تقارير الاختبارات وبثوث المجموعات', category: 'أكاديمي' }
   ];
 
   useEffect(() => {
+    if (selectedReport === 'exam_broadcast_reports') {
+      setIsLoading(false);
+      return;
+    }
     loadReport();
   }, [selectedReport, activeBranchId, refreshKey]);
 
@@ -163,7 +169,7 @@ export const ReportsView: React.FC = () => {
             <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-200 dark:border-amber-500/30">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
-            <span>مركز التقارير الشاملة والتحليلات البيانية (18 تقريراً تفصيلياً)</span>
+            <span>مركز التقارير الشاملة والتحليلات البيانية (19 تقريراً تفصيلياً)</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
             تقارير مالية، أكاديمية، إدارية، وتقنية + رادار المتعثرين مع دعم الطباعة والتصدير
@@ -239,7 +245,9 @@ export const ReportsView: React.FC = () => {
             </span>
           </div>
 
-          {isLoading ? (
+          {selectedReport === 'exam_broadcast_reports' ? (
+            <ExamBroadcastReportsPanel />
+          ) : isLoading ? (
             <div className="py-20 text-center text-slate-500 dark:text-slate-400 font-bold text-sm">
               <div className="w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
               جاري تجميع وحساب بيانات التقرير...

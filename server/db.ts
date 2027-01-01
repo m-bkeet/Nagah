@@ -616,39 +616,6 @@ const initialData: DatabaseSchema = {
         "billingType": "monthly",
         "trainerSharePercentage": 50,
         "centerSharePercentage": 50
-    },
-    {
-        "id": "crs-1787502480417-0ggk",
-        "name": "الصف الأول الإعدادي لغات",
-        "code": "ICT-p1-L",
-        "branchId": "branch-1",
-        "category": "المدارس",
-        "hoursCount": 20,
-        "lecturesCount": 10,
-        "feeAmount": 500,
-        "status": "active"
-    },
-    {
-        "id": "crs-1787502489944-bf2a",
-        "name": "الصف الثاني الإعدادي",
-        "code": "ICT-p1",
-        "branchId": "branch-1",
-        "category": "المدارس",
-        "hoursCount": 20,
-        "lecturesCount": 10,
-        "feeAmount": 500,
-        "status": "active"
-    },
-    {
-        "id": "crs-1787502587826-q429",
-        "name": "الصف الثالث الإعدادي لغات",
-        "code": "ICT-p3-L",
-        "branchId": "branch-1",
-        "category": "المدارس",
-        "hoursCount": 20,
-        "lecturesCount": 10,
-        "feeAmount": 500,
-        "status": "active"
     }
 ],
   programs: [],
@@ -1059,45 +1026,6 @@ const initialData: DatabaseSchema = {
         "whatsappGroupLink": "https://chat.whatsapp.com/GTFUoMgvlkQ413pntoZAT9",
         "notes": "",
         "feeAmount": 250
-    },
-    {
-        "id": "grp-1787502480417-ltuf",
-        "name": "ICT-p1-L - 1",
-        "branchId": "branch-1",
-        "courseId": "crs-1787502480417-0ggk",
-        "maxStudents": 10,
-        "maxCapacity": 10,
-        "status": "active",
-        "days": [
-            "الجمعة"
-        ],
-        "timeSlot": "04:00 م - 06:00 م"
-    },
-    {
-        "id": "grp-1787502489945-o2sh",
-        "name": "ICT-p1 - 1",
-        "branchId": "branch-1",
-        "courseId": "crs-1787502489944-bf2a",
-        "maxStudents": 12,
-        "maxCapacity": 12,
-        "status": "active",
-        "days": [
-            "الجمعة"
-        ],
-        "timeSlot": "04:00 م - 06:00 م"
-    },
-    {
-        "id": "grp-1787502587826-wvu7",
-        "name": "ICT-p3-L - 1",
-        "branchId": "branch-1",
-        "courseId": "crs-1787502587826-q429",
-        "maxStudents": 10,
-        "maxCapacity": 10,
-        "status": "active",
-        "days": [
-            "الجمعة"
-        ],
-        "timeSlot": "04:00 م - 06:00 م"
     }
 ],
   attendance: [
@@ -4378,9 +4306,9 @@ class DatabaseManager {
     const attRes = this.archiveOldAttendanceRecords(attendanceDays);
     const auditTrimmed = this.trimAuditLogs(auditKeep);
 
-    // Trim oversized notifications > 50 and stale device commands
-    if (Array.isArray(this.data.notifications) && this.data.notifications.length > 50) {
-      this.data.notifications = this.data.notifications.slice(0, 50);
+    // Trim oversized notifications > 80 and stale device commands
+    if (Array.isArray(this.data.notifications) && this.data.notifications.length > 80) {
+      this.data.notifications = this.data.notifications.slice(0, 80);
     }
     if (Array.isArray((this.data as any).deviceCommands)) {
       (this.data as any).deviceCommands = this.pruneStaleDeviceCommands((this.data as any).deviceCommands);
@@ -4512,7 +4440,18 @@ class DatabaseManager {
   }
 
   public async markCollectionsDirty(collections: string[], immediate = false): Promise<boolean> {
-    const valid = (collections || []).filter(c => c && (CORE_COLLECTION_SET.has(c) || c === 'notifications' || c === 'wallPosts'));
+    const valid = (collections || []).filter(c =>
+      c && (
+        CORE_COLLECTION_SET.has(c) ||
+        c === 'notifications' ||
+        c === 'wallPosts' ||
+        c === 'deletedCourseIds' ||
+        c === 'deletedGroupIds' ||
+        c === 'deletedProgramIds' ||
+        c === 'deletedTraineeIds' ||
+        c === 'examBroadcastReports'
+      )
+    );
     if (valid.length === 0) return true;
 
     // PRIMARY ON CLOUDFLARE WORKERS: persist changed collections directly to Cloudflare D1 immediately!
@@ -4522,7 +4461,8 @@ class DatabaseManager {
         'trainees', 'groups', 'courses', 'programs', 'exams', 'questions', 'examResults',
         'sessionGrades', 'attendance', 'assignments', 'homeworkSubmissions',
         'payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals',
-        'certificates', 'notifications', 'settings', 'users', 'trainers', 'branches'
+        'certificates', 'notifications', 'settings', 'users', 'trainers', 'branches',
+        'deletedCourseIds', 'deletedGroupIds', 'deletedProgramIds', 'examBroadcastReports'
       ]);
       const colsWithSettings = valid.includes('settings') ? valid : [...valid, 'settings'];
       const d1Ok = await this.persistToPrimaryD1(false, immediate ? 'mutation_immediate' : 'mutation', colsWithSettings).catch(() => false);
@@ -4885,6 +4825,48 @@ class DatabaseManager {
       // Even when daily READ quota is exhausted, opportunistically flush pending zero-read writes if writes are open
       if ((this.dirtyCollections.size > 0 || this.pendingWallSync) && !isFirestoreWriteBlocked()) {
         this.flushDirtyCollectionsToCloud().catch(() => {});
+      }
+      // If we are still on the minimal 3-trainee fallback seed and running on a Node disk runtime,
+      // periodically re-scan local database/backup files so a restored backup is picked up automatically without restart.
+      if (!this.hasRealData() && !isCloudflareWorkerRuntime() && !isCloudflareD1Available()) {
+        const lastScanMs = (this as any)._lastDiskFallbackScanMs || 0;
+        if (now - lastScanMs > 10 * 1000) {
+          (this as any)._lastDiskFallbackScanMs = now;
+          try {
+            const candidates: Array<{ filePath: string; label: string }> = [
+              { filePath: DB_FILE, label: 'DB_FILE' },
+              { filePath: BACKUP_FILE, label: 'BACKUP_FILE' }
+            ];
+            if (fs.existsSync(BACKUPS_DIR)) {
+              const backupFiles = fs
+                .readdirSync(BACKUPS_DIR)
+                .filter((f) => f.endsWith('.json'))
+                .sort()
+                .reverse()
+                .slice(0, 5);
+              for (const bf of backupFiles) {
+                candidates.push({ filePath: path.join(BACKUPS_DIR, bf), label: `BACKUPS_DIR/${bf}` });
+              }
+            }
+            const hasRicherOnDisk = candidates.some(({ filePath, label }) => {
+              const parsed = this.tryParseDatabaseCandidate(filePath, label);
+              return Boolean(parsed && !isMinimalSeedDataForD1(parsed));
+            });
+            if (hasRicherOnDisk) {
+              const reloaded = this.loadData();
+              if (!isMinimalSeedDataForD1(reloaded)) {
+                this.data = reloaded;
+                this.hasLocalDbFile = true;
+                this.hasSyncedDeltasSinceBoot = true;
+                console.log(
+                  `[DB SafeGuard] Recovered real dataset from local disk while Firestore read-blocked (${Array.isArray(reloaded.trainees) ? reloaded.trainees.length : 0} trainees).`
+                );
+              }
+            }
+          } catch (scanErr) {
+            console.warn('[DB SafeGuard] Local disk backup rescan notice:', scanErr);
+          }
+        }
       }
       // Do NOT mark initialData as hydrated when Firestore read is blocked on cold boot;
       // this allows automatic recovery the moment quota resets or a backup is restored.
@@ -5654,18 +5636,70 @@ class DatabaseManager {
   private purgeObsoleteDemoRecords(data: any): void {
     if (!data || typeof data !== 'object') return;
     const purgedTrainerIds = new Set(['tr-1']);
-    const purgedGroupIds = new Set(['grp-1']);
-    const purgedCourseIds = new Set(['crs-1']);
+    const purgedGroupIds = new Set([
+      'grp-1',
+      'grp-1787502480417-ltuf',
+      'grp-1787502489945-o2sh',
+      'grp-1787502587826-wvu7'
+    ]);
+    const purgedCourseIds = new Set([
+      'crs-1',
+      'crs-1787502480417-0ggk',
+      'crs-1787502489944-bf2a',
+      'crs-1787502587826-q429'
+    ]);
     const purgedTraineeIds = new Set(['st-1', 'tr-perm-1', 'trainee-1787347401956-karm']);
+
+    // Respect permanent admin deletion tombstones for courses, groups, and programs
+    const deletedCourseSet = new Set<string>(
+      (Array.isArray(data.deletedCourseIds) ? data.deletedCourseIds : []).map((x: any) => String(x || '').trim()).filter(Boolean)
+    );
+    const deletedGroupSet = new Set<string>(
+      (Array.isArray(data.deletedGroupIds) ? data.deletedGroupIds : []).map((x: any) => String(x || '').trim()).filter(Boolean)
+    );
+    const deletedProgramSet = new Set<string>(
+      (Array.isArray(data.deletedProgramIds) ? data.deletedProgramIds : []).map((x: any) => String(x || '').trim()).filter(Boolean)
+    );
+
+    // Safety guard: never drop a duplicate Prep course/group if any active trainee/exam references it
+    const activeTrainees = Array.isArray(data.trainees) ? data.trainees : [];
+    const activeExams = Array.isArray(data.exams) ? data.exams : [];
+    const safeCoursePurge = new Set<string>();
+    purgedCourseIds.forEach((cid) => {
+      const hasRef = activeTrainees.some((t: any) => t && (t.courseId === cid || (Array.isArray(t.courseIds) && t.courseIds.includes(cid)))) ||
+        activeExams.some((e: any) => e && e.courseId === cid);
+      if (!hasRef) safeCoursePurge.add(cid);
+    });
+    const safeGroupPurge = new Set<string>();
+    purgedGroupIds.forEach((gid) => {
+      const hasRef = activeTrainees.some((t: any) => t && (t.groupId === gid || (Array.isArray(t.groupIds) && t.groupIds.includes(gid)))) ||
+        activeExams.some((e: any) => e && e.groupId === gid);
+      if (!hasRef) safeGroupPurge.add(gid);
+    });
+
+    safeCoursePurge.forEach((id) => deletedCourseSet.add(id));
+    safeGroupPurge.forEach((id) => deletedGroupSet.add(id));
 
     if (Array.isArray(data.trainers)) {
       data.trainers = data.trainers.filter((t: any) => t && !purgedTrainerIds.has(String(t.id || '').trim()));
     }
     if (Array.isArray(data.groups)) {
-      data.groups = data.groups.filter((g: any) => g && !purgedGroupIds.has(String(g.id || '').trim()) && !purgedCourseIds.has(String(g.courseId || '').trim()));
+      data.groups = data.groups.filter((g: any) =>
+        g &&
+        !deletedGroupSet.has(String(g.id || '').trim()) &&
+        !safeCoursePurge.has(String(g.courseId || '').trim()) &&
+        !deletedCourseSet.has(String(g.courseId || '').trim())
+      );
     }
     if (Array.isArray(data.courses)) {
-      data.courses = data.courses.filter((c: any) => c && !purgedCourseIds.has(String(c.id || '').trim()) && !/^python basics$/i.test(String(c.name || '').trim()));
+      data.courses = data.courses.filter((c: any) =>
+        c &&
+        !deletedCourseSet.has(String(c.id || '').trim()) &&
+        !/^python basics$/i.test(String(c.name || '').trim())
+      );
+    }
+    if (Array.isArray(data.programs)) {
+      data.programs = data.programs.filter((p: any) => p && !deletedProgramSet.has(String(p.id || '').trim()));
     }
     if (Array.isArray(data.trainees)) {
       data.trainees = data.trainees.filter((t: any) => t && !purgedTraineeIds.has(String(t.id || '').trim()));
@@ -5674,6 +5708,12 @@ class DatabaseManager {
     const mergedDeleted = new Set<string>(existingDeleted.map((x: any) => String(x || '').trim()).filter(Boolean));
     purgedTraineeIds.forEach((id) => mergedDeleted.add(id));
     data.deletedTraineeIds = Array.from(mergedDeleted);
+    data.deletedCourseIds = Array.from(deletedCourseSet);
+    data.deletedGroupIds = Array.from(deletedGroupSet);
+    data.deletedProgramIds = Array.from(deletedProgramSet);
+    if (!Array.isArray(data.examBroadcastReports)) {
+      data.examBroadcastReports = [];
+    }
   }
 
   private ensureDataDir() {
@@ -6238,6 +6278,17 @@ class DatabaseManager {
       } catch (mediaErr) {
         console.warn('[DB] Media extraction notice:', mediaErr);
       }
+      // SafeGuard: never allow the minimal 3-trainee fallback seed to overwrite an existing populated database.json on disk
+      if (isMinimalSeedDataForD1(data) && fs.existsSync(DB_FILE)) {
+        const existingDiskDb = this.tryParseDatabaseCandidate(DB_FILE, 'SafeGuard_ExistingDB');
+        if (existingDiskDb && !isMinimalSeedDataForD1(existingDiskDb)) {
+          const existingCount = Array.isArray(existingDiskDb.trainees) ? existingDiskDb.trainees.length : 0;
+          console.warn(
+            `[DB SafeGuard] Blocked minimal seed write (${Array.isArray(data.trainees) ? data.trainees.length : 0} trainees) from overwriting populated DB_FILE (${existingCount} trainees).`
+          );
+          return;
+        }
+      }
       // Compact JSON cuts file size & serialization/disk I/O overhead ~22% without losing any field
       const jsonStr = JSON.stringify(data);
       const uniqueSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
@@ -6390,8 +6441,18 @@ class DatabaseManager {
       activeTier = 'local_disk';
     }
 
+    const degradedSeedFallback = activeTier === 'seed_only';
+    const degradedReasonAr = degradedSeedFallback
+      ? !d1Status.enabled && readBlocked
+        ? 'بيئة المعاينة الحالية غير متصلة بقاعدة Cloudflare D1، وملفات البيانات المحلية غير موجودة، وكوتا قراءة Firebase اليومية ممتلئة مؤقتاً — لذا تُعرض 3 بيانات تجريبية فقط. بياناتك الحقيقية محفوظة وآمنة بالكامل على المنصة الرئيسية.'
+        : 'تعمل هذه النسخة مؤقتاً على البيانات التجريبية الافتراضية لعدم توفر اتصال بقاعدة البيانات الرئيسية في هذه البيئة.'
+      : null;
+
     return {
       activeTier,
+      degradedSeedFallback,
+      degradedReasonAr,
+      authoritativeProductionUrl: 'https://t.nagah.workers.dev',
       tiers: {
         tier1_cloudflareD1: {
           role: 'primary',
@@ -6452,8 +6513,8 @@ class DatabaseManager {
       read: false
     };
     this.data.notifications.unshift(newNotif);
-    if (this.data.notifications.length > 50) {
-      this.data.notifications = this.data.notifications.slice(0, 50);
+    if (this.data.notifications.length > 80) {
+      this.data.notifications = this.data.notifications.slice(0, 80);
     }
     this.scheduleLocalSave(500);
     // On Cloudflare D1 / Workers, persist notifications immediately so the bell center survives cold starts

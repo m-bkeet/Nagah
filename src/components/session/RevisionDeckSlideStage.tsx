@@ -314,7 +314,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
       ws?.send('trainer:screen_student_tools', { allowStudentAnnotations: next, studyMode: next });
       ws?.send('trainer:browse_control', {
         mode: next ? 'student' : 'trainer',
-        currentPage: activeIndex + 1,
+        currentPage: safeIndex + 1,
         totalPages: Math.max(1, slides.length),
         zoom: 100
       });
@@ -328,7 +328,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
         headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           mode: next ? 'student' : 'trainer',
-          currentPage: activeIndex + 1,
+          currentPage: safeIndex + 1,
           totalPages: Math.max(1, slides.length),
           zoom: 100
         })
@@ -341,7 +341,7 @@ export const RevisionDeckSlideStage: React.FC<RevisionDeckSlideStageProps> = ({
       window.setTimeout(() => setBroadcastFeedback(''), 2800);
       return next;
     });
-  }, [ensureInternalWs, activeIndex, slides.length]);
+  }, [ensureInternalWs, safeIndex, slides.length]);
 
   const stopSlideBroadcast = useCallback(() => {
     try {

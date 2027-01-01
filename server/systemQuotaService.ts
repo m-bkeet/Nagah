@@ -16,6 +16,7 @@ import {
 import { db } from './db.ts';
 import { getAiQuotaMetrics } from './gemini.ts';
 import { localFirstSyncEngine, resolveLabStoragePaths } from './localFirstSyncEngine.ts';
+import { getD1QuotaMetrics } from './cloudflareD1.ts';
 
 let totalInvocations = 0;
 let lastResetDate = new Date().toISOString().split('T')[0];
@@ -143,6 +144,7 @@ export interface QuotaStatusResponse {
     memoryRssMB: number;
     heapUsedMB: number;
   };
+  cloudflareD1?: ReturnType<typeof getD1QuotaMetrics>;
   firestore: ReturnType<typeof getFirestoreQuotaMetrics> & {
     resetCountdownHours: number;
     resetCountdownMinutes: number;
@@ -250,7 +252,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false): Promise<Off
         code: 'MISSING_SERVICE_ACCOUNT',
         envVarsNeeded: ['FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY'],
         iamRoleNeeded: 'roles/monitoring.viewer',
-        instructionsAr: 'Ù„Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ù…Ù† Google Cloud MonitoringØŒ ÙŠÙ„Ø²Ù… Ø¶Ø¨Ø· Ù…ØªØºÙŠØ±Ø§Øª Ø§Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ø®Ø¯Ù…ÙŠ (FIREBASE_CLIENT_EMAIL Ùˆ FIREBASE_PRIVATE_KEY) ÙˆÙ…Ù†Ø­Ù‡ ØµÙ„Ø§Ø­ÙŠØ© Monitoring Viewer.'
+        instructionsAr: 'لقراءة الاستهلاك الرسمي المباشر من Google Cloud Monitoring، يلزم ضبط متغيرات الحساب الخدمي (FIREBASE_CLIENT_EMAIL و FIREBASE_PRIVATE_KEY) ومنحه صلاحية Monitoring Viewer.'
       },
       checkedAt: new Date().toISOString()
     };
@@ -275,7 +277,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false): Promise<Off
       missingRequirement: {
         code: 'MONITORING_API_ERROR',
         serviceAccountEmail: saEmail,
-        instructionsAr: 'ØªØ¹Ø°Ø± Ø¥ØµØ¯Ø§Ø± Ø±Ù…Ø² OAuth2 Ù„Ù†Ø·Ø§Ù‚ monitoring.read Ø¨Ø§Ø³ØªØ®Ø¯Ø§Ù… Ù…ÙØªØ§Ø­ Ø§Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ø®Ø¯Ù…ÙŠ Ø§Ù„Ø­Ø§Ù„ÙŠ.'
+        instructionsAr: 'تعذر إصدار رمز OAuth2 لنطاق monitoring.read باستخدام مفتاح الحساب الخدمي الحالي.'
       },
       checkedAt: new Date().toISOString()
     };
@@ -370,7 +372,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false): Promise<Off
         code: 'MISSING_IAM_MONITORING_VIEWER',
         iamRoleNeeded: 'roles/monitoring.viewer',
         serviceAccountEmail: saEmail,
-        instructionsAr: `Ø§Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ø®Ø¯Ù…ÙŠ (${saEmail}) Ù…ØªØµÙ„ Ø¨Ù€ Firestore Admin Ø¨Ù†Ø¬Ø§Ø­ (${databaseEdition || 'ENTERPRISE'} / FreeTier)ØŒ Ù„ÙƒÙ† ÙŠÙ†Ù‚ØµÙ‡ Ø¯ÙˆØ± IAM "Monitoring Viewer" (roles/monitoring.viewer) ÙÙŠ Google Cloud IAM Ù„Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„Ø¹Ø¯Ø§Ø¯ Ø§Ù„Ù…Ø¬Ù…Ù‘Ø¹ Ø§Ù„Ø±Ø³Ù…ÙŠ.`
+        instructionsAr: `الحساب الخدمي (${saEmail}) متصل بـ Firestore Admin بنجاح (${databaseEdition || 'ENTERPRISE'} / FreeTier)، لكن ينقصه دور IAM "Monitoring Viewer" (roles/monitoring.viewer) في Google Cloud IAM لقراءة العداد المجمّع الرسمي.`
       },
       checkedAt: new Date().toISOString()
     };
@@ -433,7 +435,7 @@ async function fetchOfficialGcpFirestoreUsage(forceRefresh = false): Promise<Off
       code: 'MONITORING_API_ERROR',
       iamRoleNeeded: 'roles/monitoring.viewer',
       serviceAccountEmail: saEmail,
-      instructionsAr: 'ØªØ¹Ø°Ø± Ø§Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Google Cloud Monitoring API Ø­Ø§Ù„ÙŠØ§Ù‹Ø› ÙŠØªÙ… Ø¹Ø±Ø¶ Ø§Ù„Ø¹Ø¯Ø§Ø¯ Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠ Ø§Ù„Ø¯Ù‚ÙŠÙ‚ Ù„Ù‡Ø°Ù‡ Ø§Ù„Ù†Ø³Ø®Ø©.'
+      instructionsAr: 'تعذر الوصول إلى Google Cloud Monitoring API حالياً؛ يتم عرض العداد الداخلي الدقيق لهذه النسخة.'
     },
     checkedAt: new Date().toISOString()
   };
@@ -471,7 +473,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
     const fallback = {
       ok: false,
       httpStatus: 0,
-      statusLabel: 'Ø¥Ø¹Ø¯Ø§Ø¯ ØºÙŠØ± Ù…ØªØ§Ø­ Ù…Ø­Ù„ÙŠØ§Ù‹',
+      statusLabel: 'إعداد غير متاح محلياً',
       projectId,
       databaseId,
       consoleUrl,
@@ -492,7 +494,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
       const result = {
         ok: false,
         httpStatus: res.status,
-        statusLabel: res.status === 429 ? 'ÙˆØµÙ„ Ù„Ù„Ø­Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ Ø¹Ù„Ù‰ Google (429)' : `Ø§Ø³ØªØ¬Ø§Ø¨Ø© ØºÙŠØ± Ù…ØªÙˆÙ‚Ø¹Ø© (${res.status})`,
+        statusLabel: res.status === 429 ? 'وصل للحد اليومي على Google (429)' : `استجابة غير متوقعة (${res.status})`,
         projectId,
         databaseId,
         consoleUrl,
@@ -541,7 +543,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
     const result = {
       ok: true,
       httpStatus: 200,
-      statusLabel: 'Ù…ØªØµÙ„ ÙˆÙŠØ¹Ù…Ù„ (200 OK)',
+      statusLabel: 'متصل ويعمل (200 OK)',
       projectId,
       databaseId,
       consoleUrl,
@@ -565,7 +567,7 @@ async function fetchLiveFirestoreSyncMeta(forceRefresh = false): Promise<QuotaSt
     const result = {
       ok: false,
       httpStatus: 0,
-      statusLabel: 'ØªØ¹Ø°Ø± Ø§Ù„ÙØ­Øµ Ø§Ù„Ù„Ø­Ø¸ÙŠ',
+      statusLabel: 'تعذر الفحص اللحظي',
       projectId,
       databaseId,
       consoleUrl,
@@ -659,7 +661,7 @@ export async function fetchLiveVercelUsage(forceRefresh = false): Promise<Vercel
     });
 
     if (!projectRes.ok) {
-      internalOnlyUsage.errorNotice = `Ø±ÙØ¶ Ø±Ù…Ø² Cloud API (HTTP ${projectRes.status}) â€” ØªØ£ÙƒØ¯ Ù…Ù† ØµØ­Ø© VERCEL_TOKEN ÙˆØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„Ù‚Ø±Ø§Ø¡Ø© Ù„Ù„Ù…Ø´Ø±ÙˆØ¹.`;
+      internalOnlyUsage.errorNotice = `رفض رمز Cloud API (HTTP ${projectRes.status}) — تأكد من صحة VERCEL_TOKEN وصلاحية القراءة للمشروع.`;
       cachedVercelData = internalOnlyUsage;
       lastVercelFetchTime = now;
       return internalOnlyUsage;
@@ -719,7 +721,7 @@ export async function fetchLiveVercelUsage(forceRefresh = false): Promise<Vercel
         billingPeriod = {
           start: uJson.period.start,
           end: uJson.period.end,
-          resetDateFormatted: `ØªØªØ¬Ø¯Ø¯ ÙŠÙˆÙ… ${endFormatted} (${daysRemaining}ÙŠ ${hoursRemaining}Ø³)`,
+          resetDateFormatted: `تتجدد يوم ${endFormatted} (${daysRemaining}ي ${hoursRemaining}س)`,
           daysRemaining,
           hoursRemaining
         };
@@ -750,14 +752,14 @@ export async function fetchLiveVercelUsage(forceRefresh = false): Promise<Vercel
         invocationsPercentage: Number(((invUsed / 100000) * 100).toFixed(2)),
         invocationsRemaining: Math.max(0, 100000 - invUsed)
       },
-      errorNotice: !hasOfficialUsage ? `Ù…ØªØµÙ„ Ø¨Ø§Ù„Ù…Ø´Ø±ÙˆØ¹ (${projectName})ØŒ Ù„ÙƒÙ† Ù†Ù‚Ø·Ø© /v2/usage ØªØªØ·Ù„Ø¨ ØµÙ„Ø§Ø­ÙŠØ© Team/Account Usage ÙÙŠ Ø§Ù„Ø±Ù…Ø².` : undefined
+      errorNotice: !hasOfficialUsage ? `متصل بالمشروع (${projectName})، لكن نقطة /v2/usage تتطلب صلاحية Team/Account Usage في الرمز.` : undefined
     };
 
     cachedVercelData = result;
     lastVercelFetchTime = now;
     return result;
   } catch (err: any) {
-    internalOnlyUsage.errorNotice = 'ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ù€ Cloud API: ' + (err?.message || 'Ø®Ø·Ø£ Ø§ØªØµØ§Ù„');
+    internalOnlyUsage.errorNotice = 'تعذر الاتصال بـ Cloud API: ' + (err?.message || 'خطأ اتصال');
     cachedVercelData = internalOnlyUsage;
     lastVercelFetchTime = now;
     return internalOnlyUsage;
@@ -834,7 +836,7 @@ function buildLocalSyncAndStorageTelemetry(rawDb: any): LocalSyncAndStorageTelem
     }
   }
 
-  const primaryBackupCandidate = 'H:\\Ù…Ù†ØµØ©\\NAGAH\\Nagah_MS_Fixed_Backup.json';
+  const primaryBackupCandidate = 'H:\\منصة\\NAGAH\\Nagah_MS_Fixed_Backup.json';
   const primaryBackupFound = !Boolean(process.env.Cloud) && fs.existsSync(primaryBackupCandidate);
 
   return {
@@ -950,7 +952,7 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
     resetCountdownHours,
     resetCountdownMinutes,
     storageUsageNote:
-      'Ù†Ø³Ø®Ø© Firestore Enterprise Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ©: 50,000 ÙˆØ­Ø¯Ø© Ù‚Ø±Ø§Ø¡Ø© (4KiB) Ùˆ20,000 ÙˆØ­Ø¯Ø© ÙƒØªØ§Ø¨Ø© (1KiB) ÙŠÙˆÙ…ÙŠØ§Ù‹ â€” Ø§Ù„Ù…Ø¹Ù…Ù„ LAN ÙŠØ¹Ù…Ù„ Ø¨Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø³Ø­Ø§Ø¨ÙŠ 0%.'
+      'نسخة Firestore Enterprise المجانية: 50,000 وحدة قراءة (4KiB) و20,000 وحدة كتابة (1KiB) يومياً — المعمل LAN يعمل باستهلاك سحابي 0%.'
   };
 
   const publicFallbackUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://t.nagah.workers.dev').replace(/\/+$/, '');
@@ -1006,6 +1008,7 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
       memoryRssMB: Math.round(mem.rss / (1024 * 1024)),
       heapUsedMB: Math.round(mem.heapUsed / (1024 * 1024))
     },
+    cloudflareD1: getD1QuotaMetrics(),
     firestore: firestoreMetrics,
     geminiAi: getAiQuotaMetrics(),
     Cloud: vercelUsage,
@@ -1017,12 +1020,12 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
       estimatedInvocationsToday: dailyInvocations,
       totalTrackedInvocations: totalInvocations,
       accountCycleNote:
-        'ØªØªØ¬Ø¯Ø¯ ÙƒÙˆØªØ§ Cloud Hobby ÙƒÙ„ 30 ÙŠÙˆÙ…Ø§Ù‹ Ù…Ù† ØªØ§Ø±ÙŠØ® Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ø­Ø³Ø§Ø¨. Ù„Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ø£Ø¶Ù VERCEL_TOKEN.',
+        'تتجدد كوتا Cloud Hobby كل 30 يوماً من تاريخ إنشاء الحساب. لقراءة الاستهلاك الرسمي المباشر أضف VERCEL_TOKEN.',
       commonBlockReasons: [
         {
           code: '402_PAYMENT_REQUIRED',
-          reason: 'ØªØ¬Ø§ÙˆØ² Ø­Ø¯ Ø§Ù„Ø§Ø³ØªØ¯Ø¹Ø§Ø¡Ø§Øª Ø£Ùˆ Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„Ù…Ø¹Ø§Ù„Ø¬ Ø§Ù„Ø´Ù‡Ø±ÙŠ',
-          solution: 'ØªØ´ØºÙŠÙ„ ÙˆØ¶Ø¹ Ø§Ù„Ù…Ø¹Ù…Ù„ Ø§Ù„Ù…Ø­Ù„ÙŠ (LAN) Ù„ØªØ®ÙÙŠÙ Ø§Ù„Ø§Ø³ØªØ¯Ø¹Ø§Ø¡Ø§Øª Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠØ© Ø¨Ù†Ø³Ø¨Ø© 95%.'
+          reason: 'تجاوز حد الاستدعاءات أو استهلاك المعالج الشهري',
+          solution: 'تشغيل وضع المعمل المحلي (LAN) لتخفيف الاستدعاءات السحابية بنسبة 95%.'
         }
       ]
     },
@@ -1036,11 +1039,11 @@ export async function getSystemQuotaStatus(forceRefresh = false): Promise<QuotaS
     localDbSummary,
     actions: {
       howToUnpauseVercel: [
-        'Ø§Ø¯Ø®Ù„ Ø¥Ù„Ù‰ Ù„ÙˆØ­Ø© ØªØ­ÙƒÙ… Cloud ÙˆØªØ£ÙƒØ¯ Ù…Ù† Ø­Ø§Ù„Ø© Ø§Ù„Ù†Ø´Ø± ÙˆØªØ§Ø±ÙŠØ® ØªØ¬Ø¯ÙŠØ¯ Ø§Ù„Ø¯ÙˆØ±Ø© Ø§Ù„Ø´Ù‡Ø±ÙŠØ© ÙÙŠ ØªØ¨ÙˆÙŠØ¨ Usage.'
+        'ادخل إلى لوحة تحكم Cloud وتأكد من حالة النشر وتاريخ تجديد الدورة الشهرية في تبويب Usage.'
       ],
       howToReduceVercelQuota: [
-        'ØªØ´ØºÙŠÙ„ Ø§Ù„Ø­ØµØµ Ø¯Ø§Ø®Ù„ Ø§Ù„Ù…Ø¹Ù…Ù„ Ø¹Ø¨Ø± Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ù…Ø­Ù„ÙŠ (LAN 0% Ø³Ø­Ø§Ø¨Ø©).',
-        'ØªØ£Ø¬ÙŠÙ„ Ø§Ù„ÙˆØ³Ø§Ø¦Ø· Ø§Ù„Ø«Ù‚ÙŠÙ„Ø© ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¥Ù„Ù‰ Ø·Ø§Ø¨ÙˆØ± Ù†Ù‡Ø§ÙŠØ© Ø§Ù„ÙŠÙˆÙ… / Ø§Ù„Ø¬Ù…Ø¹Ø© ÙˆØªØ®Ø²ÙŠÙ†Ù‡Ø§ ÙÙŠ E:\\NagahLab ÙˆGoogle Drive.'
+        'تشغيل الحصص داخل المعمل عبر السيرفر المحلي (LAN 0% سحابة).',
+        'تأجيل الوسائط الثقيلة تلقائياً إلى طابور نهاية اليوم / الجمعة وتخزينها في E:\\NagahLab وGoogle Drive.'
       ]
     }
   };

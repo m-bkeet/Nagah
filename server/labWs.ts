@@ -999,12 +999,12 @@ export function applyRevisionStudentAction(
     if (!revisionRoom.isActive) return sanitizeRevisionStateForRole('student');
     const fromCode = String(data.studentCode || fallback?.studentCode || 'GUEST').trim().toUpperCase();
     const fromName = String(data.studentName || fallback?.studentName || fromCode).trim().slice(0, 60);
-    const emoji = String(data.emoji || 'ðŸ‘').slice(0, 8);
+    const emoji = String(data.emoji || '👍').slice(0, 8);
     const cleanEmoji = emoji === '❤️' || emoji === '❤' ? '🌹' : emoji;
     const rawGift = Number(data.giftPoints || 0);
     let giftPoints: 1 | 2 | 3 | undefined =
       rawGift === 1 || rawGift === 2 || rawGift === 3 ? rawGift : undefined;
-    // Item 2: lock BOTH Â«Ø§Ù„ØªØ´Ø¬ÙŠØ¹Â» (plain cheer) and Â«Ù…ÙƒØ§ÙØ£Ø© Ø§Ù„Ø²Ù…Ù„Ø§Ø¡Â» (point gift)
+    // Item 2: lock BOTH «التشجيع» (plain cheer) and «مكافأة الزملاء» (point gift)
     // to a single send per sender per question round (cheers reset each new round).
     const alreadySentFromSender = revisionRoom.cheers.some((c) => c.fromCode === fromCode);
     if (alreadySentFromSender) {
@@ -1406,7 +1406,7 @@ let labBrowseControl: LabBrowseControlState = {
   updatedAt: 0
 };
 
-// Zero-Firestore Ephemeral LAN Student Interaction Hub (RAM only â€” never touches database)
+// Zero-Firestore Ephemeral LAN Student Interaction Hub (RAM only — never touches database)
 export interface LabRaisedHand {
   studentCode: string;
   studentName: string;
@@ -1507,7 +1507,7 @@ export function syncPendingScreenRequestsFromCloud(
     const existing = labPendingScreenRequests.get(code);
     if (!existing || reqTs > existing.requestedAt) {
       labPendingScreenRequests.set(code, {
-        trainerName: String(req.trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨').trim().slice(0, 60),
+        trainerName: String(req.trainerName || 'المدرب').trim().slice(0, 60),
         requestedAt: reqTs
       });
     }
@@ -1604,10 +1604,10 @@ export async function stopStudentScreenHttpAsync(studentCode: string): Promise<b
   return existed;
 }
 
-export function requestStudentScreenHttp(studentCode: string, trainerName = 'Ø§Ù„Ù…Ø¯Ø±Ø¨') {
+export function requestStudentScreenHttp(studentCode: string, trainerName = 'المدرب') {
   const code = String(studentCode || '').trim().toUpperCase();
   if (!code) return;
-  const cleanTrainer = String(trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨').trim().slice(0, 60);
+  const cleanTrainer = String(trainerName || 'المدرب').trim().slice(0, 60);
   labPendingScreenRequests.set(code, { trainerName: cleanTrainer, requestedAt: Date.now() });
   sendToStudentByCode(code, 'lab:request_screen_share', {
     trainerName: cleanTrainer,
@@ -1647,7 +1647,7 @@ export function setStudentHandRaisedHttp(
   studentCode: string,
   studentName: string,
   raised: boolean,
-  reason = 'Ø·Ù„Ø¨ Ù…Ø³Ø§Ø¹Ø¯Ø© Ù…Ù† Ø§Ù„Ù…Ø¹Ù…Ù„',
+  reason = 'طلب مساعدة من المعمل',
   branchId = 'global'
 ): LabRaisedHand[] {
   const code = String(studentCode || '').trim().toUpperCase();
@@ -1657,7 +1657,7 @@ export function setStudentHandRaisedHttp(
     labRaisedHands.set(code, {
       studentCode: code,
       studentName: name,
-      reason: String(reason || 'Ø·Ù„Ø¨ Ù…Ø³Ø§Ø¹Ø¯Ø© Ù…Ù† Ø§Ù„Ù…Ø¹Ù…Ù„').trim().slice(0, 120),
+      reason: String(reason || 'طلب مساعدة من المعمل').trim().slice(0, 120),
       raisedAt: Date.now(),
       branchId: branchId || 'global'
     });
@@ -1689,7 +1689,7 @@ export function addLabHelpMessageHttp(
     fromRole: 'student',
     studentCode: code,
     studentName: name,
-    text: cleanText || 'ðŸ“¸ Ù„Ù‚Ø·Ø© Ø´Ø§Ø´Ø© Ù„Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©',
+    text: cleanText || '📸 لقطة شاشة للمساعدة',
     screenshot: cleanShot,
     createdAt: Date.now(),
     branchId: branchId || 'global',
@@ -1742,7 +1742,7 @@ export function ackStudentHandHttp(
     sendToStudentByCode(code, 'lab:trainer_reply', replyEntry);
     broadcastLabEvent('lab:student_message', replyEntry, 'trainer');
   }
-  sendToStudentByCode(code, 'lab:hand_status', { raised: false, acked: true, reply: replyText || 'ØªÙ… Ø§Ù„Ø§Ø³ØªÙ„Ø§Ù… ðŸ‘' });
+  sendToStudentByCode(code, 'lab:hand_status', { raised: false, acked: true, reply: replyText || 'تم الاستلام 👍' });
   broadcastRaisedHandsToTrainers();
   return { raisedHands: getLabRaisedHands(), replyEntry };
 }
@@ -1794,7 +1794,7 @@ export function syncLabInboxFromCloud(
       labRaisedHands.set(code, {
         studentCode: code,
         studentName: String(h.studentName || code).slice(0, 60),
-        reason: String(h.reason || 'Ø·Ù„Ø¨ Ù…Ø³Ø§Ø¹Ø¯Ø©').slice(0, 120),
+        reason: String(h.reason || 'طلب مساعدة').slice(0, 120),
         raisedAt: Number(h.raisedAt || Date.now()),
         branchId: h.branchId || 'global'
       });
@@ -1997,12 +1997,12 @@ function computeSpecialAwards(players: NagahHootPlayer[], questionsPlayed: numbe
     const st = Math.max(streakLeader.maxStreak || 0, streakLeader.streak || 0);
     awards.push({
       key: 'streak',
-      title: 'Ø£Ø·ÙˆÙ„ Ø³Ù„Ø³Ù„Ø© Ù…ØªØªØ§Ù„ÙŠØ©',
-      emoji: 'ðŸ”¥',
+      title: 'أطول سلسلة متتالية',
+      emoji: '🔥',
       playerId: streakLeader.id,
       nickname: streakLeader.nickname,
       avatar: streakLeader.avatar,
-      detail: `${st} Ø¥Ø¬Ø§Ø¨Ø§Øª ØµØ­ÙŠØ­Ø© Ù…ØªØªØ§Ù„ÙŠØ©`
+      detail: `${st} إجابات صحيحة متتالية`
     });
   }
 
@@ -2013,12 +2013,12 @@ function computeSpecialAwards(players: NagahHootPlayer[], questionsPlayed: numbe
     const sec = (getAvgResponseMs(speedLeader) / 1000).toFixed(1);
     awards.push({
       key: 'speed',
-      title: 'Ø£Ø³Ø±Ø¹ Ø¥Ø¬Ø§Ø¨Ø© Ø°ÙƒÙŠØ©',
+      title: 'أسرع إجابة ذكية',
       emoji: 'âš¡',
       playerId: speedLeader.id,
       nickname: speedLeader.nickname,
       avatar: speedLeader.avatar,
-      detail: `Ù…ØªÙˆØ³Ø· ${sec} Ø«Ø§Ù†ÙŠØ© Ù„Ù„Ø³Ø¤Ø§Ù„`
+      detail: `متوسط ${sec} ثانية للسؤال`
     });
   }
 
@@ -2033,12 +2033,12 @@ function computeSpecialAwards(players: NagahHootPlayer[], questionsPlayed: numbe
     const pct = Math.min(100, Math.round(((accuracyLeader.correctCount || 0) / Math.max(1, accuracyLeader.answeredCount || totalQ)) * 100));
     awards.push({
       key: 'accuracy',
-      title: 'Ù‚Ù†Ø§Øµ Ø§Ù„Ø¯Ù‚Ø©',
-      emoji: 'ðŸŽ¯',
+      title: 'قناص الدقة',
+      emoji: '🎯',
       playerId: accuracyLeader.id,
       nickname: accuracyLeader.nickname,
       avatar: accuracyLeader.avatar,
-      detail: `Ø¯Ù‚Ø© ${pct}% (${accuracyLeader.correctCount}/${Math.max(1, accuracyLeader.answeredCount || totalQ)})`
+      detail: `دقة ${pct}% (${accuracyLeader.correctCount}/${Math.max(1, accuracyLeader.answeredCount || totalQ)})`
     });
   }
 
@@ -2048,12 +2048,12 @@ function computeSpecialAwards(players: NagahHootPlayer[], questionsPlayed: numbe
   if (climber) {
     awards.push({
       key: 'climber',
-      title: 'Ø§Ù„Ø£ÙƒØ«Ø± ØµØ¹ÙˆØ¯Ø§Ù‹',
-      emoji: 'ðŸš€',
+      title: 'الأكثر صعوداً',
+      emoji: '🚀',
       playerId: climber.id,
       nickname: climber.nickname,
       avatar: climber.avatar,
-      detail: `ØªÙ‚Ø¯Ù… +${climber.rankDelta} Ù…Ø±Ø§ÙƒØ²`
+      detail: `تقدم +${climber.rankDelta} مراكز`
     });
   }
 
@@ -2112,7 +2112,7 @@ function snapshotCurrentQuestionStats(r: NagahHootRoom) {
       : q.type === 'ordering' || q.type === 'puzzle'
       ? (Array.isArray(q.orderItems) ? q.orderItems.join(' â† ') : '')
       : q.type === 'poll'
-      ? 'Ø§Ø³ØªØ·Ù„Ø§Ø¹ Ø±Ø£ÙŠ'
+      ? 'استطلاع رأي'
       : (q.options?.[q.correctIndex] || '');
   r.questionStats[q.id] = {
     questionId: q.id,
@@ -2400,7 +2400,7 @@ function sanitizeNagahHootState(role: 'trainer' | 'student') {
   });
   const teamMap = new Map<string, { teamName: string; totalScore: number; playersCount: number; correctCount: number }>();
   playersArray.forEach((p) => {
-    const teamName = (p.groupName || r.groupName || 'ÙØ±ÙŠÙ‚ Ø§Ù„Ù†Ø¬Ø§Ø­').trim();
+    const teamName = (p.groupName || r.groupName || 'فريق النجاح').trim();
     const prev = teamMap.get(teamName) || { teamName, totalScore: 0, playersCount: 0, correctCount: 0 };
     prev.totalScore += Number(p.score) || 0;
     prev.playersCount += 1;
@@ -2560,9 +2560,9 @@ function finalizeMatchCupStandingsIfNeeded() {
 
     if (playersList.some((p) => (p.answeredCount || 0) > 0 || (p.score || 0) > 0)) {
       recordNagahHootMatch({
-        title: r.endedEarly ? `${r.title || 'ØªØ­Ø¯ÙŠ Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª'} (Ø¥Ù†Ù‡Ø§Ø¡ Ù…Ø¨ÙƒØ±)` : (r.title || 'ØªØ­Ø¯ÙŠ Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø§Ù„Ù…Ø¨Ø§Ø´Ø±'),
+        title: r.endedEarly ? `${r.title || 'تحدي نجاح هوت'} (إنهاء مبكر)` : (r.title || 'تحدي نجاح هوت المباشر'),
         groupId: r.groupId || 'general',
-        groupName: r.groupName || 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù†Ø´Ø·Ø©',
+        groupName: r.groupName || 'المجموعة النشطة',
         courseId: r.courseId,
         courseName: r.courseName || r.subject,
         grade: r.grade,
@@ -3130,7 +3130,7 @@ function applyPlayerAnswerServer(
         reasonCode: 'rapid_answer_flips',
         playerId: player.id,
         playerName: player.realName || player.nickname,
-        reason: `ØªØºÙŠÙŠØ± Ù…ØªÙƒØ±Ø± Ù„Ù„Ø¥Ø¬Ø§Ø¨Ø© (${nextFlips} Ù…Ø±Ø§Øª) ÙÙŠ Ù†ÙØ³ Ø§Ù„Ø³Ø¤Ø§Ù„`,
+        reason: `تغيير متكرر للإجابة (${nextFlips} مرات) في نفس السؤال`,
         severity: 'medium',
         questionIndex: r.currentQuestionIndex,
         reactionMs: Math.round(rawElapsedMs)
@@ -3141,7 +3141,7 @@ function applyPlayerAnswerServer(
         reasonCode: 'inhuman_speed',
         playerId: player.id,
         playerName: player.realName || player.nickname,
-        reason: `Ø§Ø³ØªØ¬Ø§Ø¨Ø© ÙØ§Ø¦Ù‚Ø© Ø§Ù„Ø³Ø±Ø¹Ø© Ø£Ù‚Ù„ Ù…Ù† 350ms (${Math.round(rawElapsedMs)}ms)`,
+        reason: `استجابة فائقة السرعة أقل من 350ms (${Math.round(rawElapsedMs)}ms)`,
         severity: 'high',
         questionIndex: r.currentQuestionIndex,
         reactionMs: Math.round(rawElapsedMs)
@@ -3151,7 +3151,7 @@ function applyPlayerAnswerServer(
         reasonCode: 'suspicious_fast_streak',
         playerId: player.id,
         playerName: player.realName || player.nickname,
-        reason: `ØªØªØ§Ø¨Ø¹ ${player.streak} Ø¥Ø¬Ø§Ø¨Ø§Øª ØµØ­ÙŠØ­Ø© Ø¨Ø³Ø±Ø¹Ø© ${Math.round(rawElapsedMs)}ms`,
+        reason: `تتابع ${player.streak} إجابات صحيحة بسرعة ${Math.round(rawElapsedMs)}ms`,
         severity: 'medium',
         questionIndex: r.currentQuestionIndex,
         reactionMs: Math.round(rawElapsedMs)
@@ -3693,7 +3693,7 @@ export function importNagahHootSnapshot(snap: any): boolean {
     isActive: true,
     roomId: String(snap.roomId || nagahHootRoom.roomId || ''),
     pin: String(snap.pin || nagahHootRoom.pin || '849 201'),
-    title: String(snap.title || 'ØªØ­Ø¯ÙŠ Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø§Ù„Ù…Ø¨Ø§Ø´Ø±'),
+    title: String(snap.title || 'تحدي نجاح هوت المباشر'),
     subject: String(snap.subject || ''),
     grade: String(snap.grade || ''),
     courseId: snap.courseId,
@@ -3913,8 +3913,8 @@ export function handleNagahHootPlayerAnswer(
     const newKey = upperCode || cleanKey;
     r.players[newKey] = {
       id: newKey,
-      nickname: String(payload.nickname || upperCode || 'Ø¨Ø·Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­').trim().slice(0, 36),
-      avatar: String(payload.avatar || 'ðŸš€').slice(0, 10),
+      nickname: String(payload.nickname || upperCode || 'بطل النجاح').trim().slice(0, 36),
+      avatar: String(payload.avatar || '🚀').slice(0, 10),
       hat: String(payload.hat || '').slice(0, 10),
       traineeId: traineeId || undefined,
       traineeCode: upperCode || undefined,
@@ -4098,8 +4098,8 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
             ])
         );
 
-    const avatarPool = ['ðŸš€', 'ðŸ¦', 'ðŸ¦Š', 'ðŸ¦‰', 'ðŸ¼', 'ðŸ‰', 'ðŸ¤–', 'ðŸ¦„', 'ðŸ¯', 'ðŸ¦…', 'ðŸ±', 'ðŸº', 'ðŸ¦–', 'ðŸ™', 'ðŸ§ ', 'âš¡'];
-    const hatPool = ['ðŸ‘‘', 'ðŸŽ“', 'ðŸ•¶ï¸', 'ðŸŽ§', 'ðŸŽ©', 'ðŸ§¢', 'â­', 'ðŸ”¥', ''];
+    const avatarPool = ['🚀', '🦁', '🦊', '🦉', '🐼', '🐉', '🤖', '🦄', '🐯', '🦅', '🐱', '🐺', '🦖', '🐙', '🧠', '⚡'];
+    const hatPool = ['👑', '🎓', '🕶️', '🎧', '🎩', '🧢', '⭐', '🔥', ''];
     const autoPull = d.autoPullConnected !== false;
     if (autoPull) {
       const targetBranch = d.branchId && d.branchId !== 'all' ? String(d.branchId) : branchId;
@@ -4151,9 +4151,9 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       isActive: true,
       roomId: d.roomId || `nh-${Date.now()}`,
       pin: String(d.pin || nagahHootRoom.pin || '849 201'),
-      title: String(d.title || 'ØªØ­Ø¯ÙŠ Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø§Ù„Ù…Ø¨Ø§Ø´Ø±'),
-      subject: String(d.subject || 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT'),
-      grade: String(d.grade || 'Ø¹Ø§Ù…'),
+      title: String(d.title || 'تحدي نجاح هوت المباشر'),
+      subject: String(d.subject || 'تكنولوجيا المعلومات ICT'),
+      grade: String(d.grade || 'عام'),
       courseId: d.courseId,
       courseName: d.courseName,
       groupId: d.groupId,
@@ -4219,8 +4219,8 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
 
   if (event === 'nagahhoot:pull_connected_students') {
     if (!nagahHootRoom.isActive) return false;
-    const avatarPool = ['ðŸš€', 'ðŸ¦', 'ðŸ¦Š', 'ðŸ¦‰', 'ðŸ¼', 'ðŸ‰', 'ðŸ¤–', 'ðŸ¦„', 'ðŸ¯', 'ðŸ¦…', 'ðŸ±', 'ðŸº', 'ðŸ¦–', 'ðŸ™', 'ðŸ§ ', 'âš¡'];
-    const hatPool = ['ðŸ‘‘', 'ðŸŽ“', 'ðŸ•¶ï¸', 'ðŸŽ§', 'ðŸŽ©', 'ðŸ§¢', 'â­', 'ðŸ”¥', ''];
+    const avatarPool = ['🚀', '🦁', '🦊', '🦉', '🐼', '🐉', '🤖', '🦄', '🐯', '🦅', '🐱', '🐺', '🦖', '🐙', '🧠', '⚡'];
+    const hatPool = ['👑', '🎓', '🕶️', '🎧', '🎩', '🧢', '⭐', '🔥', ''];
     const targetBranch = data?.branchId && data.branchId !== 'all' ? String(data.branchId) : branchId;
     const onlineStudents = getLabConnectedStudents(targetBranch);
     let added = 0;
@@ -4582,7 +4582,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       roomId: nagahHootRoom.roomId,
       playerId: rawId || rawCode,
       traineeCode: rawCode || rawId,
-      message: 'ØªÙ… Ø¥Ø®Ø±Ø§Ø¬Ùƒ Ù…Ù† Ù…Ø³Ø§Ø¨Ù‚Ø© Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨'
+      message: 'تم إخراجك من مسابقة نجاح هوت بواسطة المدرب'
     };
     notifiedCodes.forEach((code) => {
       sendToStudentByCode(code, 'nagahhoot:kicked', kickPayload);
@@ -4600,7 +4600,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
     const targetCode = String(data?.studentCode || data?.traineeCode || '').trim().toUpperCase();
     const targetName = String(data?.studentName || targetCode).trim().slice(0, 60);
     if (!targetCode) return false;
-    const quizTitle = String(data?.quizTitle || data?.title || 'Ø§Ø®ØªØ¨Ø§Ø± Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø§Ù„Ù…Ø®ØµØµ').trim().slice(0, 120);
+    const quizTitle = String(data?.quizTitle || data?.title || 'اختبار نجاح هوت المخصص').trim().slice(0, 120);
     const quizQuestions = Array.isArray(data?.questions) ? data.questions : [];
     const payload = {
       id: `tq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -4610,7 +4610,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
       title: quizTitle,
       questions: quizQuestions,
       timeLimitSec: Number(data?.timeLimitSec || 0) || undefined,
-      message: String(data?.message || `Ø£Ø±Ø³Ù„ Ù„Ùƒ Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ø®ØªØ¨Ø§Ø± Â«${quizTitle}Â» Ø®ØµÙŠØµØ§Ù‹ Ù„Ùƒ`).slice(0, 200),
+      message: String(data?.message || `أرسل لك المدرب اختبار «${quizTitle}» خصيصاً لك`).slice(0, 200),
       sentByHost: true,
       ts: Date.now()
     };
@@ -4623,7 +4623,7 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
         fromRole: 'trainer',
         studentCode: targetCode,
         studentName: targetName,
-        text: `ðŸ“ Ø§Ø®ØªØ¨Ø§Ø± Ù…Ø®ØµØµ: ${quizTitle} (${quizQuestions.length || 1} Ø³Ø¤Ø§Ù„) â€” ${payload.message}`,
+        text: `📝 اختبار مخصص: ${quizTitle} (${quizQuestions.length || 1} سؤال) — ${payload.message}`,
         createdAt: Date.now(),
         branchId: 'global',
         acked: false
@@ -4749,10 +4749,10 @@ export function handleNagahHootHostCommand(event: string, data: any = {}, branch
   if (event === 'nagahhoot:add_demo_bots') {
     if (!nagahHootRoom.isActive) return false;
     const botPresets = [
-      { nickname: 'Ø£Ø­Ù…Ø¯ Ø§Ù„Ø¹Ø¨Ù‚Ø±ÙŠ', avatar: 'ðŸ¦Š', hat: 'ðŸ‘‘' },
-      { nickname: 'Ù…Ø±ÙŠÙ… Ø§Ù„Ù…Ø¨Ø±Ù…Ø¬Ø©', avatar: 'ðŸ¦‰', hat: 'ðŸŽ“' },
-      { nickname: 'Ø¹Ù…Ø± Ø§Ù„ØµØ§Ø±ÙˆØ®', avatar: 'ðŸš€', hat: 'ðŸ•¶ï¸' },
-      { nickname: 'Ø³Ø§Ø±Ø© Ø§Ù„Ø³Ø±ÙŠØ¹Ø©', avatar: 'ðŸ±', hat: 'ðŸŽ§' }
+      { nickname: 'أحمد العبقري', avatar: '🦊', hat: '👑' },
+      { nickname: 'مريم المبرمجة', avatar: '🦉', hat: '🎓' },
+      { nickname: 'عمر الصاروخ', avatar: '🚀', hat: '🕶️' },
+      { nickname: 'سارة السريعة', avatar: '🐱', hat: '🎧' }
     ];
     botPresets.forEach((b, idx) => {
       const id = `BOT-${Date.now()}-${idx}`;
@@ -5046,10 +5046,10 @@ export function broadcastSessionEndedCelebration(payload: {
   broadcastLabEvent(
     'lab:session_ended_celebration',
     {
-      trainerName: payload.trainerName || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø±',
-      roomName: payload.roomName || 'Ø§Ù„Ù…Ø¹Ù…Ù„',
+      trainerName: payload.trainerName || 'المحاضر',
+      roomName: payload.roomName || 'المعمل',
       branchId: payload.branchId || 'global',
-      message: payload.message || 'Ø£Ø­Ø³Ù†ØªÙ… ÙŠØ§ Ø£Ø¨Ø·Ø§Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­! Ø§Ù†ØªÙ‡Øª Ø§Ù„Ø­ØµØ© Ø¨Ù†Ø¬Ø§Ø­ ÙˆØªÙÙˆÙ‚ ðŸŒŸðŸŽ‰',
+      message: payload.message || 'أحسنتم يا أبطال النجاح! انتهت الحصة بنجاح وتفوق 🌟🎉',
       endedAt: payload.endedAt || Date.now()
     },
     'student'
@@ -5698,7 +5698,7 @@ export function initLabWebSocket(server: HttpServer) {
       // ====================================================
       if (msg.event === 'lab:confusion_toggle' && meta.role === 'student') {
         const code = String(msg.data?.studentCode || meta.studentCode || '').trim().toUpperCase();
-        const name = String(msg.data?.studentName || meta.studentName || code || 'Ø·Ø§Ù„Ø¨').trim().slice(0, 60);
+        const name = String(msg.data?.studentName || meta.studentName || code || 'طالب').trim().slice(0, 60);
         const slideKey = String(msg.data?.slideKey || currentScreenState.title || 'current').trim().slice(0, 80);
         if (!code) return;
         const explicitState = typeof msg.data?.active === 'boolean' ? msg.data.active : !labConfusionMap.has(code);
@@ -5744,7 +5744,7 @@ export function initLabWebSocket(server: HttpServer) {
       }
 
       // ====================================================
-      // Feature 3: Private Audio Whisper â€” Student Answer / ICE
+      // Feature 3: Private Audio Whisper — Student Answer / ICE
       // ====================================================
       if ((msg.event === 'whisper:answer' || msg.event === 'whisper:ice') && meta.role === 'student') {
         const targetPeer = String(msg.data?.targetPeerId || msg.data?.toPeerId || activeWhisperState.trainerPeerId || '').trim();
@@ -5762,7 +5762,7 @@ export function initLabWebSocket(server: HttpServer) {
       }
 
       // ====================================================
-      // Feature 5: One-Click Lab Portfolio Snapshot â€” Student Reply
+      // Feature 5: One-Click Lab Portfolio Snapshot — Student Reply
       // ====================================================
       if (msg.event === 'student:portfolio_snapshot_reply' && meta.role === 'student') {
         const frame = typeof msg.data?.frame === 'string' ? msg.data.frame : '';
@@ -5780,7 +5780,7 @@ export function initLabWebSocket(server: HttpServer) {
       }
 
       // ====================================================
-      // Final Revision Live Wheel Arena â€” Student Actions
+      // Final Revision Live Wheel Arena — Student Actions
       // ====================================================
       if (
         (msg.event === 'revision:cheer' ||
@@ -5827,7 +5827,7 @@ export function initLabWebSocket(server: HttpServer) {
             data: {
               roomId: joinRes.roomId || nagahHootRoom.roomId,
               traineeCode: rawCode,
-              message: 'ØªÙ… Ø¥Ø®Ø±Ø§Ø¬Ùƒ Ù…Ù† Ù…Ø³Ø§Ø¨Ù‚Ø© Ù†Ø¬Ø§Ø­ Ù‡ÙˆØª Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨'
+              message: 'تم إخراجك من مسابقة نجاح هوت بواسطة المدرب'
             },
             ts: Date.now()
           });
@@ -5885,10 +5885,10 @@ export function initLabWebSocket(server: HttpServer) {
 
       if (msg.event === 'nagahhoot:react' && msg.data?.emoji) {
         if (!nagahHootRoom.isActive) return;
-        const allowed = ['ðŸ‘', 'ðŸŽ‰', 'ðŸ”¥', 'ðŸ†', 'â­', 'ðŸ’ª', 'â¤ï¸'];
+        const allowed = ['👏', '🎉', '🔥', '🏆', '⭐', '💪', '❤️'];
         const emoji = String(msg.data.emoji).trim();
         if (!allowed.includes(emoji)) return;
-        const fromName = String(msg.data.nickname || meta.studentName || 'Ø¨Ø·Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­').trim().slice(0, 24);
+        const fromName = String(msg.data.nickname || meta.studentName || 'بطل النجاح').trim().slice(0, 24);
         broadcastLabEvent('nagahhoot:reaction', {
           id: `rx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           emoji,
@@ -5902,7 +5902,7 @@ export function initLabWebSocket(server: HttpServer) {
       // ====================================================
       if (msg.event === 'student:raise_hand' && msg.data) {
         const code = String(msg.data.studentCode || meta.studentCode || '').trim().toUpperCase();
-        const name = String(msg.data.studentName || meta.studentName || code || 'Ø·Ø§Ù„Ø¨').trim().slice(0, 60);
+        const name = String(msg.data.studentName || meta.studentName || code || 'طالب').trim().slice(0, 60);
         if (!code) return;
         if (!meta.studentCode) meta.studentCode = code;
         if (!meta.studentName) meta.studentName = name;
@@ -5911,7 +5911,7 @@ export function initLabWebSocket(server: HttpServer) {
           labRaisedHands.set(code, {
             studentCode: code,
             studentName: name,
-            reason: String(msg.data.reason || 'Ø·Ù„Ø¨ Ù…Ø³Ø§Ø¹Ø¯Ø©').trim().slice(0, 120),
+            reason: String(msg.data.reason || 'طلب مساعدة').trim().slice(0, 120),
             raisedAt: Date.now(),
             branchId: meta.branchId
           });
@@ -5925,7 +5925,7 @@ export function initLabWebSocket(server: HttpServer) {
 
       if (msg.event === 'student:help_message' && msg.data) {
         const code = String(msg.data.studentCode || meta.studentCode || '').trim().toUpperCase();
-        const name = String(msg.data.studentName || meta.studentName || code || 'Ø·Ø§Ù„Ø¨').trim().slice(0, 60);
+        const name = String(msg.data.studentName || meta.studentName || code || 'طالب').trim().slice(0, 60);
         const text = String(msg.data.text || '').trim().slice(0, 500);
         const screenshot =
           typeof msg.data.screenshot === 'string' &&
@@ -5942,7 +5942,7 @@ export function initLabWebSocket(server: HttpServer) {
           fromRole: 'student',
           studentCode: code,
           studentName: name,
-          text: text || 'ðŸ“¸ Ù„Ù‚Ø·Ø© Ø´Ø§Ø´Ø© Ù„Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©',
+          text: text || '📸 لقطة شاشة للمساعدة',
           screenshot,
           createdAt: Date.now(),
           branchId: meta.branchId,
@@ -5970,7 +5970,7 @@ export function initLabWebSocket(server: HttpServer) {
 
       if (msg.event === 'student:screen_frame' && msg.data) {
         const code = String(msg.data.studentCode || meta.studentCode || '').trim().toUpperCase();
-        const name = String(msg.data.studentName || meta.studentName || code || 'Ø·Ø§Ù„Ø¨').trim().slice(0, 60);
+        const name = String(msg.data.studentName || meta.studentName || code || 'طالب').trim().slice(0, 60);
         const frame = typeof msg.data.frame === 'string' ? msg.data.frame : '';
         if (!code || !frame.startsWith('data:image/') || frame.length > 2_500_000) return;
         const preview: LabStudentScreenPreview = {
@@ -6118,7 +6118,7 @@ export function initLabWebSocket(server: HttpServer) {
           sendToStudentByCode(code, 'lab:trainer_reply', replyEntry);
           broadcastLabEvent('lab:student_message', replyEntry, 'trainer');
         }
-        sendToStudentByCode(code, 'lab:hand_status', { raised: false, acked: true, reply: replyText || 'ØªÙ… Ø§Ù„Ø§Ø³ØªÙ„Ø§Ù… ðŸ‘' });
+        sendToStudentByCode(code, 'lab:hand_status', { raised: false, acked: true, reply: replyText || 'تم الاستلام 👍' });
         broadcastRaisedHandsToTrainers();
         return;
       }
@@ -6147,7 +6147,7 @@ export function initLabWebSocket(server: HttpServer) {
       if (msg.event === 'trainer:request_student_screen' && msg.data?.studentCode) {
         requestStudentScreenHttp(
           String(msg.data.studentCode),
-          String(msg.data.trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨')
+          String(msg.data.trainerName || 'المدرب')
         );
         return;
       }
@@ -6184,7 +6184,7 @@ export function initLabWebSocket(server: HttpServer) {
           nonce,
           issuedAt: new Date().toISOString(),
           expiresAt: new Date(Date.now() + 10_000).toISOString(),
-          issuedByName: meta.studentName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨',
+          issuedByName: meta.studentName || 'المدرب',
           fastWs: true
         };
         cmdObj.signature = signLabPayload(
@@ -6209,8 +6209,8 @@ export function initLabWebSocket(server: HttpServer) {
         setLabScreenState({
           isSharing: true,
           sourceType: msg.data?.sourceType || 'screen',
-          title: String(msg.data?.title || 'Ø´Ø§Ø´Ø© Ø§Ù„Ù…Ø¯Ø±Ø¨ Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø©').slice(0, 120),
-          trainerName: String(msg.data?.trainerName || 'Ø§Ù„Ù…Ø­Ø§Ø¶Ø±').slice(0, 80),
+          title: String(msg.data?.title || 'شاشة المدرب المباشرة').slice(0, 120),
+          trainerName: String(msg.data?.trainerName || 'المحاضر').slice(0, 80),
           slideIndex: msg.data?.slideIndex,
           totalSlides: msg.data?.totalSlides,
           groupId: msg.data?.groupId ? String(msg.data.groupId) : undefined,
@@ -6328,7 +6328,7 @@ export function initLabWebSocket(server: HttpServer) {
         broadcastStudentSpotlightState();
       } else if (msg.event === 'whisper:start' && msg.data?.studentCode) {
         const targetCode = String(msg.data.studentCode).trim().toUpperCase();
-        const trainerLabel = String(msg.data.trainerName || 'Ø§Ù„Ù…Ø¯Ø±Ø¨').trim().slice(0, 60);
+        const trainerLabel = String(msg.data.trainerName || 'المدرب').trim().slice(0, 60);
         let matchedPeerId = '';
         clients.forEach((c) => {
           if (c.role === 'student' && c.studentCode === targetCode && c.ws.readyState === WebSocket.OPEN) {

@@ -493,27 +493,56 @@ export const RevisionSummariesHubPanel: React.FC<RevisionSummariesHubPanelProps>
             </span>
           </div>
 
-          {/* Actions */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Full Memo / Booklet Sharing Toolbar */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
             <button
               type="button"
-              onClick={handleExportFullDeck}
-              disabled={exportingFullPptx}
-              className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-300 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              disabled={Boolean(broadcastingModelId) || activePack.models.length === 0}
+              onClick={() => {
+                const firstModel = activePack.models[0];
+                if (firstModel) handleBroadcastModelNow(firstModel);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+              title="بث المذكرة / النموذج مباشرة لشاشات الطلاب في المعمل"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>{exportingFullPptx ? 'جاري التجهيز...' : 'تنزيل PPTX كامل'}</span>
+              <Radio className="w-3.5 h-3.5 shrink-0" />
+              <span>بث لمعمل الطالب</span>
             </button>
+
+            <a
+              href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                `السلام عليكم ورحمة الله وبركاته 🌟\nإليكم مذكرة وملخصات المراجعة النهائية — ${activePack.titleAr}\n📄 رابط المذكرة PDF:\n${activePack.sourcePdfUrl.startsWith('http') ? activePack.sourcePdfUrl : `${getPublicBaseUrl()}${activePack.sourcePdfUrl}`}\nبالتوفيق لأبطالنا!`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black flex items-center justify-center gap-1.5"
+              title="مشاركة رابط المذكرة مباشرة عبر واتساب"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span>مشاركة واتساب</span>
+            </a>
 
             <a
               href={activePack.sourcePdfUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black flex items-center justify-center gap-1.5"
+              title="فتح أو تحميل أو طباعة المذكرة بصيغة PDF"
             >
-              <FileText className="w-3.5 h-3.5" />
-              <span>PDF الأصلية</span>
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>تحميل / طباعة PDF</span>
             </a>
+
+            <button
+              type="button"
+              onClick={handleExportFullDeck}
+              disabled={exportingFullPptx}
+              className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-300 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+              title="تصدير جميع شرائح الملخص كملف باوربوينت قابل للتعديل"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>{exportingFullPptx ? 'جاري التجهيز...' : 'تصدير PowerPoint'}</span>
+            </button>
           </div>
         </div>
 

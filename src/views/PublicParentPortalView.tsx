@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { captureA4HtmlStringToCanvas } from '../utils/captureUtils';
-import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml } from '../utils/certificatePrintHelper';
+import { printCertificateHtmlAsA4, buildA4CertificateStandaloneHtml, CERTIFICATE_LIGHT_THEMES, CertificateThemeId } from '../utils/certificatePrintHelper';
+import { buildWallCertificateSrcDoc, FullscreenScaledCertIframe } from '../components/WallMediaAndCertBlocks';
 import { resilientOfflineService } from '../services/resilientOfflineService';
 import { cloudDb } from '../services/cloudDatabase';
 import { ThemeQuickSwitcher } from '../components/ThemeQuickSwitcher';
@@ -9,8 +10,9 @@ import {
   Search, Star, AlertCircle, LogOut, TrendingUp, Sparkles, Building, Download, 
   QrCode, ArrowRight, Calendar, DollarSign, Edit3, Camera, Send, MessageSquare, 
   Heart, Printer, X, Check, Mail, UserCheck, Receipt, Share2, Smartphone, FileText, Bell, Lock,
-  ChevronDown, User, Shield, CreditCard, HelpCircle, Eye, EyeOff, ShieldAlert, Globe
+  ChevronDown, User, Shield, CreditCard, HelpCircle, Eye, EyeOff, ShieldAlert, Globe, Home
 } from 'lucide-react';
+import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { connectLabWebSocket } from '../utils/labRealtimeClient';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
 import { NextLectureWidget } from '../components/NextLectureWidget';
@@ -126,14 +128,19 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   }, [selectedChildId]);
 
   // UI Navigation Tabs
-  const [activeTab, setActiveTab] = useState<'overview' | 'nagah_book' | 'recap' | 'exams' | 'courses' | 'finance' | 'messages'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'nagah_book' | 'recap' | 'exams' | 'courses' | 'finance' | 'messages'>('nagah_book');
   const [selectedExamReview, setSelectedExamReview] = useState<any | null>(null);
+  const [previewCertModal, setPreviewCertModal] = useState<any | null>(null);
+  const [previewCertTheme, setPreviewCertTheme] = useState<CertificateThemeId>('royal_gold');
+  const [previewCertIsEn, setPreviewCertIsEn] = useState<boolean>(false);
   const [hideSecurityTip, setHideSecurityTip] = useState<boolean>(false);
 
   // Loading & Errors
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [paymentAccounts, setPaymentAccounts] = useState({ vodafoneCash: '01001500686', instapay: 'm_bkeet@instapay' });
+  const [paymentReminderEnabled, setPaymentReminderEnabled] = useState<boolean>(false);
+  const [dismissedFeeReminder, setDismissedFeeReminder] = useState<boolean>(false);
 
   // Drawers & Modals
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -263,6 +270,12 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     localStorage.removeItem('parent_session_password');
+    fetch('/api/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        setPaymentReminderEnabled(s?.paymentReminderEnabled === true);
+      })
+      .catch(() => {});
     const token =
       sessionStorage.getItem('nagah_parent_portal_token') ||
       localStorage.getItem('nagah_parent_portal_token');
@@ -1198,11 +1211,20 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     const certObj = typeof certIdOrObj === 'object'
       ? certIdOrObj
       : certsList.find((c: any) => c.id === certIdOrObj) || {};
+    const serial = certObj.serialNumber || certObj.certificateNumber || certObj.id || '';
+    const code = certObj.traineeCode || selectedChild?.code || '';
+    const resolvedPhoto = getResolvedTraineePhoto(selectedChild) || selectedChild?.photoUrl || certObj?.traineePhoto || '';
+    const verifyUrl = certObj.verifyUrl || (serial ? `${window.location.origin}/?verify=${encodeURIComponent(serial)}${code ? `&code=${encodeURIComponent(code)}` : ''}` : undefined);
     try {
       const a4Html = buildA4CertificateStandaloneHtml({
         ...certObj,
         traineeName: certObj.traineeName || certName || selectedChild?.fullName || (selectedChild as any)?.name || 'الطالب المتميز',
-        traineeCode: certObj.traineeCode || selectedChild?.code
+        traineeNameEn: (selectedChild as any)?.englishName || certObj.traineeNameEn || undefined,
+        traineePhoto: resolvedPhoto || undefined,
+        traineeCode: code,
+        logoUrl: certObj.logoUrl || '/logo.png',
+        centerName: certObj.centerName || 'مركز النجاح للتدريب والاستشارات',
+        verifyUrl
       });
       const canvas = await captureA4HtmlStringToCanvas(a4Html, 2);
       if (!canvas) throw new Error('Capture failed');
@@ -1266,22 +1288,30 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
       
       {/* Slim Adaptive Top Header */}
       <header className={`h-14 shrink-0 z-40 bg-white/85 dark:bg-slate-900/80 border-b ${headerAccentBorder} px-3 sm:px-4 xl:px-6 shadow-xs w-full safe-top backdrop-blur-xl flex items-center`}>
-        <div className="max-w-5xl xl:max-w-[1400px] w-full mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-2">
           
-          {/* Brand Logo & Name */}
+          {/* Brand Logo-as-Home & Name */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            {onBack && (
+            {onBack ? (
               <button
                 type="button"
                 onClick={onBack}
-                className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-700 dark:text-amber-300 font-bold text-xs flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
-                title="الرئيسية"
+                className="relative group shrink-0 cursor-pointer focus:outline-none"
+                title="الرجوع للصفحة الرئيسية"
+                aria-label="الرجوع للصفحة الرئيسية"
               >
-                <ArrowRight className="w-4 h-4 shrink-0" />
-                <span className="hidden lg:inline">الرئيسية</span>
+                <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
+                  <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
+                    <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain rounded-full" />
+                  </div>
+                </LogoUpdateProgressRing>
+                <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
+                  <Home className="w-2.5 h-2.5" />
+                </span>
               </button>
+            ) : (
+              <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-9 h-9 rounded-full object-contain shrink-0 bg-white p-0.5 border border-amber-300/80" />
             )}
-            <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-8 h-8 rounded-xl object-contain shrink-0 bg-white p-0.5 border border-slate-200 dark:border-slate-700" />
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-tight truncate">بوابة ولي الأمر</h1>
               <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold truncate hidden sm:block">النجاح للتدريب والاستشارات</p>
@@ -1362,18 +1392,67 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         </div>
       </header>
 
+      {/* Floating Offline Status & Security Toasts (Direct children of root, zero clipping!) */}
+      {children.length > 0 && (!isOnline || isOfflineFallback) && (
+        <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[99980] rounded-2xl bg-indigo-700/95 backdrop-blur-md border border-indigo-400/50 text-white font-bold text-xs py-2.5 px-3.5 shadow-xl flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-amber-300" />
+          <span>وضع عدم الاتصال نشط — تم تحميل آخر بيانات محفوظة محلياً.</span>
+        </div>
+      )}
+      {children.length > 0 && mustChangePasswordFlag && !hideSecurityTip && (
+        <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[99990] rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-indigo-300 dark:border-indigo-500/50 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-4 h-4" />
+            </div>
+            <span className="font-bold text-slate-900 dark:text-slate-100 truncate">عيّن كلمة مرور لحسابك</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setHideSecurityTip(true);
+                setMustChangePasswordOpen(true);
+              }}
+              className="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] cursor-pointer"
+            >
+              تعيين
+            </button>
+            <button
+              type="button"
+              onClick={() => setHideSecurityTip(true)}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              aria-label="إغلاق"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+      {children.length > 0 && pwdWhatsappNotifyUrl && (
+        <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[99989] rounded-2xl bg-emerald-50/95 dark:bg-emerald-950/95 backdrop-blur-md border border-emerald-300 dark:border-emerald-700 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-2 text-xs">
+          <span className="font-bold text-emerald-900 dark:text-emerald-100 truncate">تم تحديث كلمة المرور بنجاح</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <a
+              href={pwdWhatsappNotifyUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
+            >
+              واتساب
+            </a>
+            <button type="button" onClick={() => setPwdWhatsappNotifyUrl('')} className="p-1 text-slate-500 dark:text-slate-300 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 2. SCROLLABLE MIDDLE BODY */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar pb-20 md:pb-8">
-        {/* Connectivity & Emergency Offline Warning Banner */}
-        {children.length > 0 && (!isOnline || isOfflineFallback) && (
-          <div className="bg-indigo-700 border-b border-indigo-500/40 text-white font-bold text-xs py-2 px-4 flex items-center justify-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-amber-300" />
-            <span>وضع عدم الاتصال نشط — تم تحميل آخر بيانات محفوظة محلياً.</span>
-          </div>
-        )}
 
         {/* 2. ADAPTIVE 3-DEVICE MAIN CONTAINER (Mobile -> 14" Laptop -> 20-24" Desktop) */}
-        <main className="max-w-5xl xl:max-w-[1400px] mx-auto px-2.5 sm:px-4 md:px-5 xl:px-7 py-3 sm:py-4 xl:py-5 space-y-3.5 sm:space-y-4">
+        <main className="max-w-[1440px] w-full mx-auto px-2.5 sm:px-4 md:px-5 xl:px-7 py-3 sm:py-4 xl:py-5 space-y-3.5 sm:space-y-4">
 
         {/* LOGIN SCREEN (If not logged in) */}
         {children.length === 0 ? (
@@ -1417,11 +1496,22 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               </div>
             )}
 
-            <form onSubmit={handleLogin} className="space-y-4">
+            <form onSubmit={handleLogin} autoComplete="off" className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">كود الطالب أو رقم الهاتف المسجل *</label>
                 <input
                   type="text"
+                  name="nagah_parent_entry_id"
+                  id="nagah_parent_entry_id"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-autocomplete="none"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   required
                   value={codeOrPhone}
                   onChange={(e) => setCodeOrPhone(e.target.value)}
@@ -1437,12 +1527,24 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 </label>
                 <div className="relative">
                   <input
-                    type={showLoginPassword ? 'text' : 'password'}
+                    type="text"
+                    name="nagah_parent_entry_key"
+                    id="nagah_parent_entry_key"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-autocomplete="none"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-bwignore="true"
+                    data-form-type="other"
                     required
                     value={parentPasswordInput}
                     onChange={(e) => setParentPasswordInput(e.target.value)}
                     placeholder="أدخل رمز التحقق أو كلمة مرور ولي الأمر..."
-                    className="w-full px-10 py-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-indigo-400/70 dark:border-indigo-500/50 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 text-sm font-mono text-center shadow-xs"
+                    className={`w-full px-10 py-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-indigo-400/70 dark:border-indigo-500/50 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 text-sm font-mono text-center shadow-xs ${
+                      showLoginPassword ? '' : '[-webkit-text-security:disc]'
+                    }`}
                   />
                   <button
                     type="button"
@@ -1526,56 +1628,10 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           </div>
         ) : (
           /* LOGGED IN DASHBOARD */
-          <div className="space-y-3.5 sm:space-y-5">
-
-            {/* Compact Dismissible Security Notice Strip */}
-            {mustChangePasswordFlag && !hideSecurityTip && (
-              <div className="rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <ShieldAlert className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                  <span className="font-bold text-slate-800 dark:text-slate-100 truncate">عيّن كلمة مرور لحسابك</span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setMustChangePasswordOpen(true)}
-                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer"
-                  >
-                    تعيين
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHideSecurityTip(true)}
-                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                    aria-label="إغلاق"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {pwdWhatsappNotifyUrl && (
-              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-emerald-900 dark:text-emerald-200 truncate">تم تحديث كلمة المرور بنجاح</span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <a
-                    href={pwdWhatsappNotifyUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
-                  >
-                    واتساب
-                  </a>
-                  <button type="button" onClick={() => setPwdWhatsappNotifyUrl('')} className="p-1 text-slate-500 cursor-pointer">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Single Unified Compact Child Profile & Switcher Card (Saves 50% vertical phone space!) */}
-            <div className={`bg-white/92 dark:bg-slate-900/85 backdrop-blur-md border ${profileCardAccentBorder} rounded-2xl p-3 shadow-sm space-y-2.5`}>
+          <div className="space-y-3 sm:space-y-4">
+            {/* Sticky Unified Child Profile & Navigation Tabs (Pinned below header while scrolling) */}
+            <div className="sticky top-0 z-30 -mx-2.5 sm:-mx-4 md:-mx-5 xl:-mx-7 px-2.5 sm:px-4 md:px-5 xl:px-7 pt-1 pb-2 bg-slate-50/88 dark:bg-slate-950/85 backdrop-blur-xl space-y-2 border-b border-slate-200/70 dark:border-slate-800/70">
+            <div className={`bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border ${profileCardAccentBorder} rounded-2xl p-2.5 sm:p-3 shadow-xs space-y-2`}>
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="relative shrink-0">
@@ -1610,7 +1666,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                     <button
                       onClick={handleOpenStudentEdit}
                       title="تعديل الصورة"
-                      className="no-3d absolute -bottom-1 -left-1 p-0.5 bg-slate-900 text-amber-400 rounded-md border border-amber-400 cursor-pointer"
+                      className="no-3d absolute -bottom-1 -left-1 p-0.5 bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 rounded-md border border-amber-400 shadow-xs cursor-pointer"
                     >
                       <Camera className="w-2.5 h-2.5" />
                     </button>
@@ -1690,8 +1746,8 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                   id: 'nagah_book',
                   label: 'النجاح بوك',
                   icon: Globe,
-                  activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600',
-                  idleCls: 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/35 dark:border-b-emerald-500/55'
+                  activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
+                  idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 dark:hover:from-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
                 },
                 {
                   id: 'recap',
@@ -1746,11 +1802,13 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 );
               })}
             </nav>
+            </div>
 
             {/* TAB: النجاح بوك (Inside Parent Portal) */}
             {activeTab === 'nagah_book' && (
               <PublicExcellenceWall
                 mode="parent"
+                fullWidth
                 currentUser={{
                   role: 'parent',
                   name: selectedChild?.fullName ? `ولي أمر: ${selectedChild.fullName}` : 'ولي أمر',
@@ -1770,6 +1828,46 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
               return (
                 <div className="space-y-3.5 sm:space-y-5">
+
+                  {/* Optional Polite Monthly Fee Reminder (strictly shown ONLY when Settings paymentReminderEnabled === true) */}
+                  {paymentReminderEnabled && !isSuspended && childLedger.totalDue > 0 && !dismissedFeeReminder && (
+                    <div className="p-3.5 rounded-2xl bg-gradient-to-l from-amber-50 via-yellow-50/90 to-sky-50/70 dark:from-amber-500/15 dark:via-amber-500/10 dark:to-sky-500/10 border border-amber-300/80 dark:border-amber-500/35 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-amber-400/25 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                          <DollarSign className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-amber-950 dark:text-amber-200">
+                            تذكير لطيف بسداد الاشتراك الشهري
+                          </p>
+                          <p className="text-[11px] font-medium text-amber-900/85 dark:text-amber-300/90 truncate">
+                            المبلغ المستحق لـ {selectedChild.fullName?.split(' ').slice(0, 2).join(' ')}: <strong className="font-black">{childLedger.totalDue} ج.م</strong>
+                            {childLedger.unpaidMonthKeys.length > 0
+                              ? ` (${childLedger.unpaidMonthKeys.slice(0, 2).map(formatShortArabicMonthName).join(' + ')})`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('finance')}
+                          className="px-3 py-1.5 rounded-xl bg-gradient-to-b from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 text-[11px] font-black shadow-xs cursor-pointer"
+                        >
+                          تفاصيل السداد
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDismissedFeeReminder(true)}
+                          className="p-1.5 rounded-xl text-amber-700 hover:bg-amber-200/50 dark:text-amber-300 dark:hover:bg-amber-500/20 cursor-pointer"
+                          title="إخفاء"
+                          aria-label="إخفاء"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   
                   {/* Stats Grid (2x2 on mobile, 4-col across 14" laptop & desktop) */}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3.5 xl:gap-4 tabular-nums">
@@ -2094,12 +2192,27 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                               <span>التاريخ: {cert.issueDate}</span>
                               <span className="text-emerald-700 dark:text-emerald-400 font-bold">موثقة بالـ QR ✅</span>
                             </div>
-                            <div className="grid grid-cols-2 gap-2 pt-1">
+                            <div className="grid grid-cols-3 gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const isEnCert = Boolean(cert.isEnglish || cert.language === 'en');
+                                  setPreviewCertTheme((cert.templateTheme as CertificateThemeId) || 'royal_gold');
+                                  setPreviewCertIsEn(isEnCert);
+                                  setPreviewCertModal({ ...cert, traineeName: resolvedTraineeName });
+                                }}
+                                className="py-2 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer shadow-xs"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>معاينة</span>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
                                   const isEnCert = Boolean(cert.isEnglish || cert.language === 'en');
                                   const resolvedPhoto = getResolvedTraineePhoto(selectedChild) || selectedChild?.photoUrl || cert?.traineePhoto || '';
+                                  const serial = cert.serialNumber || cert.certificateNumber || cert.id || '';
+                                  const code = cert.traineeCode || selectedChild?.code || '';
                                   const enrichedCert = {
                                     ...cert,
                                     isEnglish: isEnCert,
@@ -2107,7 +2220,10 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                                     traineeName: resolvedTraineeName,
                                     traineeNameEn: (selectedChild as any)?.englishName || cert.traineeNameEn || undefined,
                                     traineePhoto: resolvedPhoto || undefined,
-                                    traineeCode: cert.traineeCode || selectedChild?.code
+                                    traineeCode: code,
+                                    logoUrl: cert.logoUrl || '/logo.png',
+                                    centerName: cert.centerName || 'مركز النجاح للتدريب والاستشارات',
+                                    verifyUrl: cert.verifyUrl || (serial ? `${window.location.origin}/?verify=${encodeURIComponent(serial)}${code ? `&code=${encodeURIComponent(code)}` : ''}` : undefined)
                                   };
                                   printCertificateHtmlAsA4(
                                     buildA4CertificateStandaloneHtml(enrichedCert),
@@ -2115,23 +2231,122 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                                     isEnCert ? 'ltr' : 'rtl'
                                   );
                                 }}
-                                className="py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer"
+                                className="py-2 px-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer"
                               >
                                 <Printer className="w-3.5 h-3.5" />
-                                <span>طباعة A4</span>
+                                <span>طباعة</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDownloadCertImage(cert, resolvedTraineeName)}
-                                className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer"
+                                className="py-2 px-2 rounded-xl bg-gradient-to-b from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer shadow-xs"
                               >
-                                <Download className="w-3.5 h-3.5 text-amber-400" />
-                                <span>تحميل صورة A4</span>
+                                <Download className="w-3.5 h-3.5 text-amber-300" />
+                                <span>صورة</span>
                               </button>
                             </div>
                           </div>
                         );
                       })}
+                    </div>
+                  </div>
+                )}
+
+                {previewCertModal && selectedChild && (
+                  <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl h-[88vh] sm:h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+                      <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black">
+                            📜
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">معاينة الشهادة الرسمية</h3>
+                            <p className="text-[11px] text-slate-500">{previewCertModal.courseName || previewCertModal.certificateTitle}</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCertModal(null)}
+                          className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      </div>
+
+                      <div className="p-3 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-slate-600 dark:text-slate-400">التصميم:</span>
+                          <select
+                            value={previewCertTheme}
+                            onChange={e => setPreviewCertTheme(e.target.value as CertificateThemeId)}
+                            className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 font-bold text-slate-800 dark:text-slate-200"
+                          >
+                            {Object.values(CERTIFICATE_LIGHT_THEMES).map(th => (
+                              <option key={th.id} value={th.id}>{th.name}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewCertIsEn(prev => !prev)}
+                            className={`px-3 py-1.5 rounded-xl font-bold border transition-all cursor-pointer ${
+                              previewCertIsEn
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {previewCertIsEn ? '🌐 English' : '🌐 العربية'}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const resolvedName = previewCertModal.traineeName || selectedChild.fullName || 'الطالب';
+                              const resolvedPhoto = getResolvedTraineePhoto(selectedChild) || selectedChild.photoUrl || previewCertModal.traineePhoto || '';
+                              const serial = previewCertModal.serialNumber || previewCertModal.certificateNumber || previewCertModal.id || '';
+                              const code = previewCertModal.traineeCode || selectedChild.code || '';
+                              const html = buildA4CertificateStandaloneHtml({
+                                ...previewCertModal,
+                                templateTheme: previewCertTheme,
+                                isEnglish: previewCertIsEn,
+                                language: previewCertIsEn ? 'en' : 'ar',
+                                traineeName: resolvedName,
+                                traineeNameEn: (selectedChild as any)?.englishName || previewCertModal.traineeNameEn || undefined,
+                                traineePhoto: resolvedPhoto || undefined,
+                                traineeCode: code,
+                                logoUrl: previewCertModal.logoUrl || '/logo.png',
+                                centerName: previewCertModal.centerName || 'مركز النجاح للتدريب والاستشارات',
+                                verifyUrl: previewCertModal.verifyUrl || (serial ? `${window.location.origin}/?verify=${encodeURIComponent(serial)}${code ? `&code=${encodeURIComponent(code)}` : ''}` : undefined)
+                              });
+                              printCertificateHtmlAsA4(html, `شهادة-${resolvedName}`, previewCertIsEn ? 'ltr' : 'rtl');
+                            }}
+                            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl flex items-center gap-1.5 shadow-md cursor-pointer"
+                          >
+                            <Printer className="w-4 h-4" />
+                            <span>طباعة / PDF</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 min-h-0 bg-slate-200 dark:bg-slate-950 p-2 sm:p-4 overflow-hidden flex items-center justify-center">
+                        <FullscreenScaledCertIframe
+                          title="Parent Certificate Preview"
+                          srcDoc={buildWallCertificateSrcDoc({
+                            ...previewCertModal,
+                            templateTheme: previewCertTheme,
+                            isEnglish: previewCertIsEn,
+                            language: previewCertIsEn ? 'en' : 'ar',
+                            traineeName: previewCertModal.traineeName || selectedChild.fullName || 'الطالب المتميز',
+                            traineeNameEn: (selectedChild as any)?.englishName || previewCertModal.traineeNameEn || undefined,
+                            traineePhoto: getResolvedTraineePhoto(selectedChild) || selectedChild.photoUrl || previewCertModal.traineePhoto || undefined,
+                            traineeCode: previewCertModal.traineeCode || selectedChild.code,
+                            logoUrl: previewCertModal.logoUrl || '/logo.png',
+                            centerName: previewCertModal.centerName || 'مركز النجاح للتدريب والاستشارات'
+                          })}
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2668,26 +2883,26 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               return (
                 <div className="space-y-5">
                   
-                  {/* Financial Summary Cards (Bright Light Theme) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">الاشتراك الشهري المعتمد</span>
-                      <p className="text-lg font-black text-slate-900 dark:text-white">
-                        {isSuspended ? '0 ج.م (حساب متوقف)' : `${childLedger.monthlyNet || (selectedChild as any).coursePrice || (selectedChild as any).totalAmount || selectedChild.feeAmount || 0} ج.م`}
+                  {/* Compact Financial Summary Strip */}
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3 tabular-nums">
+                    <div className="px-3 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-0.5">
+                      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block truncate">الاشتراك الشهري</span>
+                      <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-tight">
+                        {isSuspended ? 'متوقف' : `${childLedger.monthlyNet || (selectedChild as any).coursePrice || (selectedChild as any).totalAmount || selectedChild.feeAmount || 0} ج.م`}
                       </p>
                     </div>
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">المبلغ المدفوع</span>
-                      <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">{childLedger.totalApprovedPaid || selectedChild.paidAmount || 0} ج.م</p>
+                    <div className="px-3 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-0.5">
+                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block truncate">المدفوع</span>
+                      <p className="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-400 leading-tight">{childLedger.totalApprovedPaid || selectedChild.paidAmount || 0} ج.م</p>
                     </div>
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">المستحق حتى الشهر الحالي</span>
-                      <p className="text-lg font-black text-rose-600 dark:text-rose-400">
-                        {isSuspended ? '0 ج.م (معفي من السداد 🛑)' : `${childLedger.totalDue || 0} ج.م`}
+                    <div className="px-3 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-0.5">
+                      <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400 block truncate">المستحق</span>
+                      <p className="text-sm sm:text-base font-black text-rose-700 dark:text-rose-400 leading-tight">
+                        {isSuspended ? '0 ج.م' : `${childLedger.totalDue || 0} ج.م`}
                       </p>
                       {!isSuspended && childLedger.unpaidMonthKeys.length > 0 && (
-                        <p className="text-[10px] font-bold text-rose-500">
-                          الشهور المستحقة: {childLedger.unpaidMonthKeys.map(formatShortArabicMonthName).join('، ')}
+                        <p className="text-[9.5px] font-bold text-rose-600 dark:text-rose-400 truncate">
+                          {childLedger.unpaidMonthKeys.map(formatShortArabicMonthName).join('، ')}
                         </p>
                       )}
                     </div>
@@ -2751,12 +2966,12 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                         return (
                           <div
                             key={pmt.id}
-                            className={`p-4 rounded-xl border transition-all ${
+                            className={`p-3.5 rounded-xl border transition-all ${
                               isPending
-                                ? 'bg-amber-950/30 border-amber-500/40'
+                                ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-500/40'
                                 : isRejected
-                                ? 'bg-rose-950/30 border-rose-500/40'
-                                : 'bg-slate-950 border-slate-800'
+                                ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-500/40'
+                                : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
@@ -3017,16 +3232,16 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
       {/* 5. CHILD SELECTOR MODAL (When tapping Switch Child) */}
       {isChildSelectorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <Users className="w-4 h-4 text-indigo-400" />
+        <div className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>اختر الابن للمتابعة ({children.length})</span>
               </h3>
               <button
                 onClick={() => setIsChildSelectorOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3040,10 +3255,10 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                     setSelectedChildId(child.id);
                     setIsChildSelectorOpen(false);
                   }}
-                  className={`w-full p-3.5 rounded-2xl border text-right transition-all flex items-center justify-between gap-3 ${
+                  className={`w-full p-3.5 rounded-2xl border text-right transition-all flex items-center justify-between gap-3 cursor-pointer ${
                     selectedChild?.id === child.id
-                      ? 'bg-indigo-600/20 border-indigo-500 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800/50'
+                      ? 'bg-indigo-50 dark:bg-indigo-600/20 border-indigo-400 dark:border-indigo-500 text-indigo-950 dark:text-white'
+                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/50'
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -3051,18 +3266,18 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                       {child.fullName.charAt(0)}
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-white">{child.fullName}</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">{child.courseName} • كود: {child.code}</p>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">{child.fullName}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{child.courseName} • كود: {child.code}</p>
                     </div>
                   </div>
                   {selectedChild?.id === child.id && (
-                    <Check className="w-5 h-5 text-indigo-400 shrink-0" />
+                    <Check className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                   )}
                 </button>
               ))}
             </div>
 
-            <div className="pt-2 border-t border-slate-800">
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => {
@@ -3158,79 +3373,85 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         </div>
       )}
 
-      {/* 5B. FIRST-LOGIN PARENT PASSWORD SETUP MODAL */}
+      {/* 5B. FIRST-LOGIN PARENT PASSWORD SETUP MODAL (Light + Dark paired) */}
       {mustChangePasswordOpen && selectedChild && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border-2 border-indigo-500/60 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <Lock className="w-4 h-4 text-indigo-400" />
+        <div className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/60 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Lock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>تعيين كلمة مرور خاصة بولي الأمر</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setMustChangePasswordOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              تحية طيبة <strong>{parentName}</strong>! اختر كلمة مرور سرية خاصة بولي الأمر (غير رقم الهاتف وغير كود الابن) لحماية بيانات وسدادات أبنائك. عند التغيير يتم إشعار إدارة المركز تلقائياً.
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              تحية طيبة <strong className="text-slate-900 dark:text-white">{parentName}</strong>! اختر كلمة مرور سرية خاصة بولي الأمر (غير رقم الهاتف وغير كود الابن) لحماية بيانات وسدادات أبنائك. عند التغيير يتم إشعار إدارة المركز تلقائياً.
             </p>
             {pwdSecurityError && (
-              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold">
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-bold">
                 {pwdSecurityError}
               </div>
             )}
-            <form onSubmit={handleForcedParentPasswordChange} className="space-y-3 text-xs">
+            <form onSubmit={handleForcedParentPasswordChange} autoComplete="off" className="space-y-3 text-xs">
               {selectedChild.hasParentPassword && (
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">كلمة المرور الحالية أو رمز الأمان *</label>
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">كلمة المرور الحالية أو رمز الأمان *</label>
                   <input
                     type="password"
+                    autoComplete="current-password"
+                    data-lpignore="true"
                     required
                     value={editCurrentParentPassword}
                     onChange={(e) => setEditCurrentParentPassword(e.target.value)}
                     placeholder="أدخل كلمة المرور الحالية..."
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono text-center"
                   />
                 </div>
               )}
               <div>
-                <label className="block text-slate-300 font-bold mb-1">كلمة المرور الجديدة (4 أحرف على الأقل) *</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">كلمة المرور الجديدة (4 أحرف على الأقل) *</label>
                 <input
                   type="password"
+                  autoComplete="new-password"
+                  data-lpignore="true"
                   required
                   value={editParentPassword}
                   onChange={(e) => setEditParentPassword(e.target.value)}
                   placeholder="أدخل كلمة مرور سرية جديدة..."
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono text-center"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 font-bold mb-1">تأكيد كلمة المرور الجديدة *</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">تأكيد كلمة المرور الجديدة *</label>
                 <input
                   type="password"
+                  autoComplete="new-password"
+                  data-lpignore="true"
                   required
                   value={editConfirmParentPassword}
                   onChange={(e) => setEditConfirmParentPassword(e.target.value)}
                   placeholder="أعد كتابة كلمة المرور الجديدة..."
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono text-center"
                 />
               </div>
               <div className="flex items-center gap-2 pt-2">
                 <button
                   type="submit"
                   disabled={isSavingForcedPwd}
-                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow-md"
+                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black shadow-md cursor-pointer"
                 >
                   {isSavingForcedPwd ? 'جاري التشفير والحفظ...' : 'حفظ وتأمين الحساب 🔐'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setMustChangePasswordOpen(false)}
-                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold"
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
                 >
                   لاحقاً
                 </button>
@@ -3242,112 +3463,118 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
       {/* 6. PARENT ACCOUNT PROFILE & SETTINGS MODAL */}
       {isProfileSettingsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl my-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <User className="w-4 h-4 text-indigo-400" />
+        <div className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl my-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <User className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>إعدادات ملف ولي الأمر وتغيير كلمة المرور</span>
               </h3>
               <button
                 onClick={() => setIsProfileSettingsOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveParentProfile} className="space-y-3 text-xs">
+            <form onSubmit={handleSaveParentProfile} autoComplete="off" className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-300 font-bold mb-1">اسم ولي الأمر</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">اسم ولي الأمر</label>
                 <input
                   type="text"
                   required
                   value={editParentName}
                   onChange={(e) => setEditParentName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1">الرقم القومي لولي الأمر (14 رقم)</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الرقم القومي لولي الأمر (14 رقم)</label>
                 <input
                   type="text"
                   maxLength={14}
                   value={editParentNationalId}
                   onChange={(e) => setEditParentNationalId(e.target.value)}
                   placeholder="أدخل الرقم القومي..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-center"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1">البريد الإلكتروني</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">البريد الإلكتروني</label>
                 <input
                   type="email"
                   value={editParentEmail}
                   onChange={(e) => setEditParentEmail(e.target.value)}
                   placeholder="name@example.com"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1">رقم الهاتف الأساسي</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">رقم الهاتف الأساسي</label>
                 <input
                   type="text"
                   required
                   value={editParentPhone}
                   onChange={(e) => setEditParentPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-center"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1">العنوان السكني</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">العنوان السكني</label>
                 <input
                   type="text"
                   value={editParentAddress}
                   onChange={(e) => setEditParentAddress(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
 
-              <div className="p-3 rounded-2xl bg-slate-950 border border-indigo-500/30 space-y-2.5">
-                <p className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
+              <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-slate-950 border border-indigo-200 dark:border-indigo-500/30 space-y-2.5">
+                <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5" />
                   <span>تغيير كلمة مرور بوابة ولي الأمر (اختياري)</span>
                 </p>
                 {selectedChild?.hasParentPassword && (
                   <input
                     type="password"
+                    autoComplete="current-password"
+                    data-lpignore="true"
                     value={editCurrentParentPassword}
                     onChange={(e) => setEditCurrentParentPassword(e.target.value)}
                     placeholder="كلمة المرور الحالية..."
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-center"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-center"
                   />
                 )}
                 <input
                   type="password"
+                  autoComplete="new-password"
+                  data-lpignore="true"
                   value={editParentPassword}
                   onChange={(e) => setEditParentPassword(e.target.value)}
                   placeholder="كلمة المرور الجديدة (اتركها فارغة للإبقاء)..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-center"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-center"
                 />
                 {editParentPassword.trim().length > 0 && (
                   <input
                     type="password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
                     value={editConfirmParentPassword}
                     onChange={(e) => setEditConfirmParentPassword(e.target.value)}
                     placeholder="تأكيد كلمة المرور الجديدة..."
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-center"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-center"
                   />
                 )}
-                <p className="text-[10px] text-slate-400">عند تغيير كلمة المرور يتم إشعار إدارة المركز وتوثيق التغيير.</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">عند تغيير كلمة المرور يتم إشعار إدارة المركز وتوثيق التغيير.</p>
               </div>
 
               {parentProfileSaveMsg && (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold text-center">
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-bold text-center">
                   {parentProfileSaveMsg}
                 </div>
               )}
@@ -3355,7 +3582,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               <button
                 type="submit"
                 disabled={isSavingParentProfile}
-                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow-md transition-all"
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow-md transition-all cursor-pointer"
               >
                 {isSavingParentProfile ? 'جاري الحفظ...' : 'حفظ البيانات المحدثة ✓'}
               </button>
@@ -3366,16 +3593,16 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
       {/* 7. STUDENT INFO EDIT MODAL */}
       {isEditStudentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <Edit3 className="w-4 h-4 text-indigo-400" />
+        <div className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>تحديث بيانات الطالب ({selectedChild?.fullName})</span>
               </h3>
               <button
                 onClick={() => setIsEditStudentModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3383,29 +3610,29 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
             <form onSubmit={handleSaveStudentInfo} className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-300 font-bold mb-1">الرقم القومي للطالب (14 رقم)</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">الرقم القومي للطالب (14 رقم)</label>
                 <input
                   type="text"
                   maxLength={14}
                   value={editStudentNationalId}
                   onChange={(e) => setEditStudentNationalId(e.target.value)}
                   placeholder="أدخل الرقم القومي للطالب..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-center"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 font-bold mb-1">رقم هاتف الطالب المباشر</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">رقم هاتف الطالب المباشر</label>
                 <input
                   type="text"
                   value={editStudentPhone}
                   onChange={(e) => setEditStudentPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-center"
                 />
               </div>
 
               {studentUpdateMsg && (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold text-center">
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-bold text-center">
                   {studentUpdateMsg}
                 </div>
               )}
@@ -3413,7 +3640,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               <button
                 type="submit"
                 disabled={isUpdatingStudent}
-                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow-md transition-all"
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow-md transition-all cursor-pointer"
               >
                 {isUpdatingStudent ? 'جاري الحفظ...' : 'تحديث بيانات الطالب ✓'}
               </button>
@@ -3424,7 +3651,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
 
       {/* 8. NOTIFICATIONS DRAWER */}
       {isNotificationsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl dir-rtl">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
@@ -3433,13 +3660,31 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               </h3>
               <button
                 onClick={() => setIsNotificationsOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="space-y-2.5 max-h-80 overflow-y-auto">
+              {mustChangePasswordFlag && (
+                <div className="p-3 rounded-xl border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50/80 dark:bg-indigo-950/50 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShieldAlert className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span className="font-bold text-indigo-950 dark:text-indigo-100 truncate">تأمين الحساب بكلمة مرور خاصة</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNotificationsOpen(false);
+                      setMustChangePasswordOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] shrink-0 cursor-pointer"
+                  >
+                    تعيين الآن
+                  </button>
+                </div>
+              )}
               {parentNotifications.length > 0 ? (
                 parentNotifications.map((notif) => {
                   const accentClass =
@@ -3643,7 +3888,7 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         <nav className={`fixed bottom-0 left-0 right-0 z-40 bg-white/92 dark:bg-slate-900/92 border-t ${headerAccentBorder} backdrop-blur-xl flex items-stretch justify-around gap-1 px-1.5 py-1.5 shadow-lg md:hidden safe-bottom select-none`}>
           {[
             { id: 'overview', label: 'المتابعة', icon: TrendingUp, activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600', idleCls: 'text-sky-700 dark:text-sky-300 bg-sky-50/70 dark:bg-sky-500/10 border-transparent' },
-            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600', idleCls: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 border-transparent' },
+            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80', idleCls: 'text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-500/10 border-transparent' },
             { id: 'recap', label: 'الواجبات', icon: BookOpen, activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500', idleCls: 'text-amber-800 dark:text-amber-300 bg-amber-50/75 dark:bg-amber-500/10 border-transparent' },
             { id: 'exams', label: 'الاختبارات', icon: Award, activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600', idleCls: 'text-violet-700 dark:text-violet-300 bg-violet-50/70 dark:bg-violet-500/10 border-transparent' },
             { id: 'finance', label: 'المصروفات', icon: DollarSign, activeCls: 'bg-gradient-to-b from-indigo-500 to-blue-700 text-white border-indigo-600', idleCls: 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-500/10 border-transparent' }

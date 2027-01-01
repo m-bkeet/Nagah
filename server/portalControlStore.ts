@@ -94,11 +94,11 @@ const DEFAULT_STATE: PortalControlState = {
     allowProfileEdit: true
   },
   labConnectionMode: 'auto',
-  maintenanceMessage: 'Ø§Ù„Ù…Ù†ØµØ© ÙÙŠ ÙØªØ±Ø© Ø±Ø§Ø­Ø© ÙˆØªØ­Ø¯ÙŠØ« Ù…Ø¤Ù‚Øª Ø§Ù„Ø¢Ù† â€” Ø³Ù†Ø¹ÙˆØ¯ Ù‚Ø±ÙŠØ¨Ø§Ù‹ Ø¨Ø¥Ø°Ù† Ø§Ù„Ù„Ù‡.',
+  maintenanceMessage: 'المنصة في فترة راحة وتحديث مؤقت الآن — سنعود قريباً بإذن الله.',
   cloudFirewall: { ...DEFAULT_FIREWALL },
   masterLease: null,
   updatedAt: new Date().toISOString(),
-  updatedBy: 'Ø§Ù„Ù†Ø¸Ø§Ù…',
+  updatedBy: 'النظام',
   totalBlockedAttempts: 0,
   blockedAttempts: []
 };
@@ -181,7 +181,7 @@ export function getEffectiveMasterLease(): MasterGatewayLease {
   }
   return {
     masterDeviceId: lease?.masterDeviceId || '',
-    hostLabel: lease?.hostLabel || 'Ø§Ù„Ø³Ø­Ø§Ø¨Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© (ÙˆØ¶Ø¹ Ø§Ù„Ø§Ø³ØªØ¹Ø¯Ø§Ø¯)',
+    hostLabel: lease?.hostLabel || 'السحابة الاحتياطية (وضع الاستعداد)',
     mode: 'cloud_fallback',
     updatedAt: lease?.updatedAt || now,
     expiresAt: 0
@@ -198,7 +198,7 @@ export function renewMasterGatewayLease(params: {
   const ttl = Math.max(30_000, Math.min(5 * 60_000, Number(params.ttlMs || 150_000)));
   const nextLease: MasterGatewayLease = {
     masterDeviceId: String(params.masterDeviceId || 'master-pc').slice(0, 80),
-    hostLabel: String(params.hostLabel || 'Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø§Ø³ØªØ± Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ').slice(0, 80),
+    hostLabel: String(params.hostLabel || 'جهاز الماستر الرئيسي').slice(0, 80),
     mode: params.mode === 'cloud_fallback' ? 'cloud_fallback' : 'local_gateway',
     updatedAt: now,
     expiresAt: now + ttl
@@ -371,7 +371,7 @@ export function checkCloudFirewallAccess(params: {
 
   return {
     allowed: false,
-    reason: 'ðŸ›¡ï¸ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ Ù…Ù‚ÙŠØ¯ Ø­Ø§Ù„ÙŠØ§Ù‹ Ø¹Ù„Ù‰ Ø§Ù„Ø£Ø¬Ù‡Ø²Ø© ÙˆØ§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ù…ØµØ±Ø­ Ù„Ù‡Ù… ÙÙ‚Ø· Ù…Ù† Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©.'
+    reason: '🛡️ الدخول السحابي مقيد حالياً على الأجهزة والطلاب المصرح لهم فقط من بوابة الإدارة.'
   };
 }
 

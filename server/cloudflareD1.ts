@@ -72,6 +72,10 @@ export const D1_PERSISTED_KEYS = [
   'socialComments',
   'freedTraineeCodes',
   'deletedTraineeIds',
+  'deletedCourseIds',
+  'deletedGroupIds',
+  'deletedProgramIds',
+  'examBroadcastReports',
   'termArchives',
   'examTimetable',
   'revisionOverrides',
@@ -92,6 +96,36 @@ let lastD1Source = '';
 let lastD1Error = '';
 let lastD1TraineesCount = 0;
 let lastD1ExamsCount = 0;
+
+// Daily UTC-reset Cloudflare D1 quota counters (Workers Free Tier: 5M reads/day, 100K writes/day, 5 GB storage)
+const D1_DAILY_READ_LIMIT = 5_000_000;
+const D1_DAILY_WRITE_LIMIT = 100_000;
+const D1_STORAGE_LIMIT_BYTES = 5 * 1024 * 1024 * 1024;
+let d1QuotaDateUtc = new Date().toISOString().slice(0, 10);
+let d1ReadsToday = 0;
+let d1WritesToday = 0;
+let d1EstimatedBytes = 0;
+
+function resetD1DailyQuotaIfNeeded(): void {
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  if (todayUtc !== d1QuotaDateUtc) {
+    d1QuotaDateUtc = todayUtc;
+    d1ReadsToday = 0;
+    d1WritesToday = 0;
+  }
+}
+
+function recordD1Read(rowCount: number): void {
+  resetD1DailyQuotaIfNeeded();
+  const n = Math.max(0, Math.floor(Number(rowCount) || 0));
+  d1ReadsToday += n;
+}
+
+function recordD1Write(rowCount: number): void {
+  resetD1DailyQuotaIfNeeded();
+  const n = Math.max(0, Math.floor(Number(rowCount) || 0));
+  d1WritesToday += n;
+}
 
 export function setCloudflareD1Binding(dbBinding: D1DatabaseLike | null | undefined): void {
   if (dbBinding && typeof dbBinding.prepare === 'function') {
@@ -226,6 +260,9 @@ export async function loadFullDbFromD1(): Promise<D1HydrationResult | null> {
     ]);
 
     const rows = Array.isArray(colRes?.results) ? colRes.results : [];
+    const metaRows = Array.isArray(metaRes?.results) ? metaRes.results : [];
+    recordD1Read(Math.max(1, rows.length) + Math.max(1, metaRows.length));
+    d1EstimatedBytes = rows.reduce((sum, r) => sum + (typeof r?.payload === 'string' ? r.payload.length : 0), 0);
     if (rows.length === 0) {
       return {
         found: false,
@@ -327,8 +364,10 @@ export async function loadD1CollectionTimestamps(): Promise<Record<string, numbe
       name: string;
       updated_at: number;
     }>();
+    const rows = Array.isArray(res?.results) ? res.results : [];
+    recordD1Read(Math.max(1, rows.length));
     const map: Record<string, number> = {};
-    for (const row of Array.isArray(res?.results) ? res.results : []) {
+    for (const row of rows) {
       if (row?.name && !row.name.startsWith('__chunk__:')) {
         map[row.name] = Number(row.updated_at || 0);
       }
@@ -356,8 +395,10 @@ export async function loadSelectedCollectionsFromD1(names: string[]): Promise<Re
       .bind(...cleanNames)
       .all<{ name: string; payload: string; updated_at: number }>();
 
+    const resRows = Array.isArray(res?.results) ? res.results : [];
+    recordD1Read(Math.max(1, resRows.length));
     const out: Record<string, { value: any; updatedAt: number }> = {};
-    for (const row of Array.isArray(res?.results) ? res.results : []) {
+    for (const row of resRows) {
       if (!row?.name || typeof row.payload !== 'string') continue;
       try {
         const parsed = JSON.parse(row.payload);
@@ -369,8 +410,10 @@ export async function loadSelectedCollectionsFromD1(names: string[]): Promise<Re
             .prepare(`SELECT name, payload FROM nagah_collections WHERE name IN (${partPlaceholders})`)
             .bind(...partNames)
             .all<{ name: string; payload: string }>();
+          const partRows = Array.isArray(partRes?.results) ? partRes.results : [];
+          recordD1Read(Math.max(1, partRows.length));
           const partMap = new Map<string, string>();
-          for (const pr of Array.isArray(partRes?.results) ? partRes.results : []) {
+          for (const pr of partRows) {
             if (pr?.name && typeof pr.payload === 'string') partMap.set(pr.name, pr.payload);
           }
           let combined = '';
@@ -533,9 +576,16 @@ export async function saveCollectionsToD1(
 
     // Execute in chunks of 12 statements to stay well below D1 batch payload limits
     const CHUNK = 12;
+    let writtenRows = 0;
     for (let i = 0; i < statements.length; i += CHUNK) {
-      await d1.batch(statements.slice(i, i + CHUNK));
+      const slice = statements.slice(i, i + CHUNK);
+      const batchRes = await d1.batch(slice);
+      const metaSum = Array.isArray(batchRes)
+        ? batchRes.reduce((s: number, r: any) => s + Number(r?.meta?.rows_written ?? r?.meta?.changes ?? 0), 0)
+        : 0;
+      writtenRows += metaSum > 0 ? metaSum : slice.length;
     }
+    recordD1Write(writtenRows);
 
     lastD1SavedAt = updatedAt;
     lastD1Source = source;
@@ -569,7 +619,11 @@ export async function loadLabStateFromD1(key = 'devices'): Promise<any | null> {
       .prepare('SELECT payload, updated_at FROM nagah_lab_state WHERE key = ?')
       .bind(key)
       .first<{ payload: string; updated_at: number }>();
-    if (!row || typeof row.payload !== 'string') return null;
+    if (!row || typeof row.payload !== 'string') {
+      recordD1Read(1);
+      return null;
+    }
+    recordD1Read(1);
     return JSON.parse(row.payload);
   } catch {
     return null;
@@ -590,10 +644,57 @@ export async function saveLabStateToD1(key: string, payload: any): Promise<boole
       )
       .bind(key, JSON.stringify(payload), now)
       .run();
+    recordD1Write(1);
     return true;
   } catch {
     return false;
   }
+}
+
+export function getD1QuotaMetrics() {
+  resetD1DailyQuotaIfNeeded();
+  const now = new Date();
+  const nextUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
+  const diffMs = Math.max(0, nextUtcMidnight - now.getTime());
+  const resetCountdownHours = Math.floor(diffMs / 3_600_000);
+  const resetCountdownMinutes = Math.floor((diffMs % 3_600_000) / 60_000);
+  const readsPct = Number(((d1ReadsToday / D1_DAILY_READ_LIMIT) * 100).toFixed(2));
+  const writesPct = Number(((d1WritesToday / D1_DAILY_WRITE_LIMIT) * 100).toFixed(2));
+  const storageMB = Number((d1EstimatedBytes / (1024 * 1024)).toFixed(2));
+  const enabled = isCloudflareD1Available();
+
+  return {
+    enabled,
+    databaseName: 'nagah',
+    databaseId: 'f2ceabbc-1099-4f2b-b7ad-e72582471ee2',
+    schemaInitialized,
+    planLabel: 'Cloudflare D1 (المجانية)',
+    roleLabel: 'الأساسية',
+    readsToday: d1ReadsToday,
+    writesToday: d1WritesToday,
+    limits: {
+      dailyReads: D1_DAILY_READ_LIMIT,
+      dailyWrites: D1_DAILY_WRITE_LIMIT,
+      storageBytes: D1_STORAGE_LIMIT_BYTES,
+      storageGB: 5
+    },
+    readsPct,
+    writesPct,
+    peakPct: Math.max(readsPct, writesPct),
+    estimatedStorageBytes: d1EstimatedBytes,
+    estimatedStorageMB: storageMB,
+    resetAtCairo: '02:00 ص',
+    resetCountdownHours,
+    resetCountdownMinutes,
+    lastLoadedAtIso: lastD1LoadedAt ? new Date(lastD1LoadedAt).toISOString() : null,
+    lastSavedAtIso: lastD1SavedAt ? new Date(lastD1SavedAt).toISOString() : null,
+    lastSource: lastD1Source || null,
+    traineesCount: lastD1TraineesCount,
+    examsCount: lastD1ExamsCount,
+    lastError: lastD1Error || null,
+    consoleUrl: 'https://dash.cloudflare.com/',
+    source: enabled ? 'runtime_counter' : 'not_bound'
+  };
 }
 
 export function getD1RuntimeStatus() {
@@ -608,6 +709,7 @@ export function getD1RuntimeStatus() {
     lastSource: lastD1Source || null,
     traineesCount: lastD1TraineesCount,
     examsCount: lastD1ExamsCount,
-    lastError: lastD1Error || null
+    lastError: lastD1Error || null,
+    quota: getD1QuotaMetrics()
   };
 }

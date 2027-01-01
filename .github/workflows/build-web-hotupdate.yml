@@ -1,0 +1,99 @@
+name: Build & Publish Lightweight Desktop Hot-Update (~3 MB)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'server/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.ts'
+      - '.github/workflows/build-web-hotupdate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-hot-update:
+    name: Build Hot-Update Bundle (No .exe Reinstall)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build frontend & server runtime bundle
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run build
+
+      - name: Package lightweight nagah-hotupdate.zip & manifest
+        run: |
+          mkdir -p hot-stage/public hot-out
+          cp -r dist/* hot-stage/public/
+          if [ -f dist/server.cjs ]; then
+            cp dist/server.cjs hot-stage/server.cjs
+            rm -f hot-stage/public/server.cjs
+          fi
+          # Strip any stray archive JSON files defensively
+          find hot-stage -iname "*Nagah_Archive*.json" -delete || true
+          find hot-stage -iname "*database*.json" -delete || true
+
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          PKG_VER=$(node -p "require('./desktop/package.json').version || '1.4.1'")
+          MAJOR_MINOR=$(echo "$PKG_VER" | awk -F. '{print $1"."$2}')
+          HOT_VER="${MAJOR_MINOR}.${{ github.run_number }}"
+          RELEASED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          (cd hot-stage && zip -rq ../hot-out/nagah-hotupdate.zip .)
+
+          SHA256=$(sha256sum hot-out/nagah-hotupdate.zip | awk '{print $1}')
+          SIZE_BYTES=$(stat -c%s hot-out/nagah-hotupdate.zip)
+          SIZE_MB=$(node -e "console.log((${SIZE_BYTES}/1048576).toFixed(2))")
+
+          cat > hot-out/hotupdate-manifest.json <<EOF
+          {
+            "updateKind": "hot",
+            "version": "${HOT_VER}",
+            "minShellVersion": "1.0.0",
+            "commitSha": "${SHORT_SHA}",
+            "releasedAt": "${RELEASED_AT}",
+            "fileName": "nagah-hotupdate.zip",
+            "sha256": "${SHA256}",
+            "sizeBytes": ${SIZE_BYTES},
+            "sizeMB": ${SIZE_MB},
+            "downloadUrl": "https://github.com/m-bkeet/Nagah/releases/download/nagah-hotupdate-latest/nagah-hotupdate.zip",
+            "changelog": [
+              "تحديث خفيف وسريع (${SIZE_MB} MB) للواجهة والخدمات بدون إعادة تثبيت البرنامج",
+              "التحقق التلقائي ببصمة SHA-256 مع حفظ نسخة احتياطية للاسترجاع التلقائي"
+            ]
+          }
+          EOF
+
+          echo "Hot-update built: v${HOT_VER} (${SIZE_MB} MB, sha256=${SHA256})"
+          cat hot-out/hotupdate-manifest.json
+
+      - name: Publish rolling release nagah-hotupdate-latest
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nagah-hotupdate-latest
+          name: Nagah Lightweight Hot-Update (Latest)
+          body: |
+            تحديث خفيف وسريع (~2–6 MB) يُحمَّل داخلياً داخل تطبيق «نجاح» بدون إعادة تثبيت البرنامج الكامل.
+          prerelease: false
+          make_latest: false
+          files: |
+            hot-out/nagah-hotupdate.zip
+            hot-out/hotupdate-manifest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

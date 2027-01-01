@@ -8,6 +8,8 @@ const dgram = require('dgram');
 const crypto = require('crypto');
 const { spawn, execSync } = require('child_process');
 const { runGoogleOAuthLoopback, isLoopbackOAuthConfigured } = require('./googleOAuthLoopback.cjs');
+const hotUpdater = require('./hotUpdater.cjs');
+let latestHotUpdateManifest = null;
 
 // Single Instance Lock: prevent duplicate desktop processes and port 3000 conflicts
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -169,31 +171,76 @@ async function ensureDataDirSelectedOnFirstRun() {
       if (!cfg.dataDirFirstRunAcked) writeConfig({ dataDirFirstRunAcked: true });
       return;
     }
-    // True first run: ask the user once for the storage folder.
-    let defaultPick = '';
+
+    // Unified single first-run consent: Local Storage Folder + Automatic Lab Network Firewall
+    let configureFolder = true;
+    let enableLanFirewall = process.platform === 'win32';
     try {
-      const docs = app.getPath('documents');
-      defaultPick = docs ? path.join(docs, 'Nagah-Data') : '';
+      const choice = await dialog.showMessageBox({
+        type: 'question',
+        title: 'إعداد تطبيق النجاح لأول مرة',
+        message: 'مرحباً بك في تطبيق سطح المكتب (النجاح للتدريب والاستشارات)',
+        detail:
+          'سيتم الإعداد مرة واحدة فقط:\n' +
+          '1) اختيار مجلد التخزين والنسخ الاحتياطي المحلي.\n' +
+          '2) فتح منافذ الشبكة المحلية (TCP 3000 و UDP 47822) لكي تكتشف جميع أجهزة المعمل بعضها تلقائياً.',
+        buttons: ['موافقة وإعداد الآن', 'استخدام المجلد الافتراضي فقط'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true
+      });
+      if (choice.response === 1) {
+        configureFolder = false;
+        enableLanFirewall = false;
+      }
     } catch {}
-    const res = await dialog.showOpenDialog({
-      title: 'اختر مجلد تخزين بيانات النجاح (يُطلب مرة واحدة فقط)',
-      message: 'سيتم حفظ بيانات المعمل المحلية داخل هذا المجلد. يمكنك تغييره لاحقاً من الإعدادات.',
-      buttonLabel: 'اختيار هذا المجلد',
-      defaultPath: defaultPick || undefined,
-      properties: ['openDirectory', 'createDirectory']
-    });
-    const picked = !res.canceled && Array.isArray(res.filePaths) ? String(res.filePaths[0] || '').trim() : '';
-    if (picked && isSafeCustomDataDir(picked)) {
+
+    const patch = { dataDirFirstRunAcked: true, firstRunSetupAt: new Date().toISOString() };
+    if (configureFolder) {
+      let defaultPick = '';
       try {
-        fs.mkdirSync(picked, { recursive: true });
+        const docs = app.getPath('documents');
+        defaultPick = docs ? path.join(docs, 'Nagah-Data') : '';
       } catch {}
-      writeConfig({ dataDir: path.resolve(picked), dataDirFirstRunAcked: true, dataDirChosenAt: new Date().toISOString() });
-      return;
+      const res = await dialog.showOpenDialog({
+        title: 'اختر مجلد تخزين بيانات والنسخ الاحتياطي للنجاح (مرة واحدة فقط)',
+        message: 'سيتم حفظ بيانات المعمل المحلية والنسخ الاحتياطية داخل هذا المجلد.',
+        buttonLabel: 'اختيار هذا المجلد',
+        defaultPath: defaultPick || undefined,
+        properties: ['openDirectory', 'createDirectory']
+      });
+      const picked = !res.canceled && Array.isArray(res.filePaths) ? String(res.filePaths[0] || '').trim() : '';
+      if (picked && isSafeCustomDataDir(picked)) {
+        try {
+          fs.mkdirSync(picked, { recursive: true });
+        } catch {}
+        patch.dataDir = path.resolve(picked);
+        patch.dataDirChosenAt = new Date().toISOString();
+      }
     }
-    // Cancelled or invalid: mark acked so it is only asked on first run, keep default path.
-    writeConfig({ dataDirFirstRunAcked: true });
+
+    if (enableLanFirewall && process.platform === 'win32') {
+      try {
+        const port = Number(cfg.port) || DEFAULT_PORT;
+        const cmd = [
+          `netsh advfirewall firewall delete rule name="Nagah Lab Server TCP ${port}" >nul 2>&1`,
+          `netsh advfirewall firewall add rule name="Nagah Lab Server TCP ${port}" dir=in action=allow protocol=TCP localport=${port} profile=any`,
+          `netsh advfirewall firewall delete rule name="Nagah Lab Discovery UDP 47822" >nul 2>&1`,
+          `netsh advfirewall firewall add rule name="Nagah Lab Discovery UDP 47822" dir=in action=allow protocol=UDP localport=47822 profile=any`
+        ].join(' & ');
+        const psScript = `Start-Process cmd -ArgumentList '/c ${cmd.replace(/'/g, "''")}' -Verb RunAs -WindowStyle Hidden`;
+        spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
+          windowsHide: true,
+          stdio: 'ignore',
+          detached: true
+        }).unref();
+        patch.lanFirewallRequested = true;
+      } catch {}
+    }
+
+    writeConfig(patch);
   } catch (err) {
-    console.warn('[NagahDesktop] First-run data folder prompt error:', err?.message || err);
+    console.warn('[NagahDesktop] First-run setup error:', err?.message || err);
     try { writeConfig({ dataDirFirstRunAcked: true }); } catch {}
   }
 }
@@ -706,6 +753,10 @@ function getLanIps() {
 }
 
 function getRuntimeDir() {
+  try {
+    const hotDir = hotUpdater.getActiveHotRuntimeDir(app.getPath('userData'), app.getVersion());
+    if (hotDir) return hotDir;
+  } catch {}
   const packagedPath = path.join(process.resourcesPath, 'server-runtime');
   if (fs.existsSync(path.join(packagedPath, 'server.cjs'))) return packagedPath;
   const devRuntimePath = path.join(__dirname, 'server-runtime');
@@ -1781,7 +1832,48 @@ async function triggerUpdateCheck(manual = false) {
     return { ok: true, currentVersion, latestVersion: currentVersion, updateAvailable: false };
   }
 
-  // Always check GitHub Releases + manifest metadata first
+  // 1) Check lightweight ~2–6 MB Hot-Update manifest FIRST (no .exe reinstall needed!)
+  try {
+    const hotCheck = await hotUpdater.checkHotUpdate({
+      userDataDir: app.getPath('userData'),
+      shellVersion: currentVersion
+    });
+    if (hotCheck?.ok && hotCheck.updateAvailable && hotCheck.updateKind === 'hot') {
+      latestHotUpdateManifest = hotCheck;
+      const sizeLabel = hotCheck.sizeMB ? `${hotCheck.sizeMB} MB` : 'صغير';
+      emitUpdateProgress({
+        updatePhase: 'available',
+        downloadProgressPct: 0,
+        stagedVersion: hotCheck.latestVersion,
+        releasedAt: hotCheck.releasedAt,
+        changelog: hotCheck.changelog,
+        downloadUrl: hotCheck.downloadUrl,
+        updateKind: 'hot',
+        sizeMB: hotCheck.sizeMB || null,
+        tooltipText: `تحديث سريع (${sizeLabel}) v${hotCheck.latestVersion} — بدون إعادة تثبيت`,
+        bannerVisible: false
+      });
+      return {
+        ok: true,
+        currentVersion: hotCheck.currentVersion || currentVersion,
+        latestVersion: hotCheck.latestVersion,
+        updateAvailable: true,
+        updateKind: 'hot',
+        requiresReinstall: false,
+        sizeMB: hotCheck.sizeMB || null,
+        sizeBytes: hotCheck.sizeBytes || null,
+        commitSha: hotCheck.commitSha || null,
+        releasedAt: hotCheck.releasedAt || null,
+        changelog: hotCheck.changelog || [],
+        downloadUrl: hotCheck.downloadUrl
+      };
+    }
+    if (hotCheck?.ok && hotCheck.updateKind === 'shell' && hotCheck.requiresReinstall) {
+      latestHotUpdateManifest = null;
+    }
+  } catch {}
+
+  // 2) Fallback: check full GitHub Releases (.exe shell upgrade)
   const meta = await fetchRemoteVersionMetadata();
   const metaHasUpdate = Boolean(meta?.version && compareSemverStr(meta.version, currentVersion) > 0);
   if (meta) {
@@ -2097,6 +2189,63 @@ function registerIpc() {
 
     backgroundDownloadInProgress = true;
     userApprovedAutoInstall = Boolean(autoRestartWhenDone);
+
+    // Priority 1: Apply lightweight ~2–6 MB Hot-Update bundle directly (no .exe reinstall!)
+    if (latestHotUpdateManifest && latestHotUpdateManifest.updateKind === 'hot' && latestHotUpdateManifest.downloadUrl) {
+      try {
+        const sizeLabel = latestHotUpdateManifest.sizeMB ? `${latestHotUpdateManifest.sizeMB} MB` : 'صغير';
+        emitUpdateProgress({
+          updatePhase: 'downloading',
+          downloadProgressPct: 8,
+          stagedVersion: latestHotUpdateManifest.latestVersion,
+          updateKind: 'hot',
+          sizeMB: latestHotUpdateManifest.sizeMB || null,
+          tooltipText: `تحميل التحديث السريع (${sizeLabel}) بدون إعادة تثبيت...`,
+          bannerVisible: false
+        });
+        await hotUpdater.applyHotUpdate({
+          userDataDir: app.getPath('userData'),
+          shellVersion: app.getVersion(),
+          manifest: {
+            version: latestHotUpdateManifest.latestVersion,
+            commitSha: latestHotUpdateManifest.commitSha,
+            minShellVersion: latestHotUpdateManifest.minShellVersion || '1.0.0',
+            sha256: latestHotUpdateManifest.sha256,
+            sizeMB: latestHotUpdateManifest.sizeMB,
+            downloadUrl: latestHotUpdateManifest.downloadUrl
+          },
+          onProgress: (pct) => {
+            emitUpdateProgress({
+              updatePhase: 'downloading',
+              downloadProgressPct: pct,
+              stagedVersion: latestHotUpdateManifest.latestVersion,
+              updateKind: 'hot',
+              tooltipText: `تحميل التحديث السريع ${pct}%`,
+              bannerVisible: false
+            });
+          }
+        });
+        backgroundDownloadInProgress = false;
+        latestHotUpdateManifest = null;
+        emitUpdateProgress({
+          updatePhase: 'ready_to_install',
+          downloadProgressPct: 100,
+          updateKind: 'hot',
+          tooltipText: 'تم تطبيق التحديث السريع بنجاح — جاري إعادة تشغيل الخادم الداخلي',
+          bannerVisible: false
+        });
+        if (autoRestartWhenDone) {
+          app.relaunch();
+          app.exit(0);
+        }
+        return { ok: true, mode: 'hot_update_applied' };
+      } catch (err) {
+        console.warn('[HotUpdater] Failed, falling back to shell release check:', err?.message || err);
+        backgroundDownloadInProgress = false;
+        latestHotUpdateManifest = null;
+      }
+    }
+
     const meta = latestCachedUpdateMeta || (await fetchRemoteVersionMetadata().catch(() => null));
     if (meta) latestCachedUpdateMeta = meta;
     const safeFallback = normalizeUrl(fallbackUrl || meta?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest');
@@ -2161,13 +2310,29 @@ function registerIpc() {
   ipcMain.handle('nagah:start-update', async (_e, fallbackUrl) => {
     return beginUpdateDownload(true, fallbackUrl);
   });
+  ipcMain.handle('nagah:get-hot-update-status', () => {
+    try {
+      return hotUpdater.getHotUpdateStatus(app.getPath('userData'), app.getVersion());
+    } catch {
+      return { active: false, shellVersion: app.getVersion(), hotVersion: null };
+    }
+  });
   ipcMain.handle('nagah:get-release-status', () => {
     const cfg = readConfig();
+    const hotStatus = (() => {
+      try {
+        return hotUpdater.getHotUpdateStatus(app.getPath('userData'), app.getVersion());
+      } catch {
+        return null;
+      }
+    })();
     return {
       appId: 'com.nagah.app',
       productAr: 'نجاح',
-      version: app.getVersion(),
-      currentVersion: app.getVersion(),
+      version: hotStatus?.hotVersion || app.getVersion(),
+      shellVersion: app.getVersion(),
+      currentVersion: hotStatus?.hotVersion || app.getVersion(),
+      hotUpdate: hotStatus,
       lastKnownGoodVersion: cfg.lastKnownGoodVersion || app.getVersion(),
       lastSnapshotAt: cfg.lastSnapshotAt || null,
       mode: cfg.mode || 'hybrid',
@@ -2331,14 +2496,34 @@ function registerIpc() {
   });
   ipcMain.handle('nagah:win-toggle-maximize', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMaximized()) mainWindow.unmaximize();
-      else mainWindow.maximize();
+      if (mainWindow.isFullScreen()) {
+        mainWindow.setFullScreen(false);
+        setTimeout(() => fitMainWindowToWorkArea(), 60);
+        return true;
+      }
+      const isFilled = Boolean(mainWindow._isFittedToWorkArea);
+      if (isFilled) {
+        mainWindow._isFittedToWorkArea = false;
+        const area = getActiveWorkArea();
+        const w = Math.min(1240, Math.max(960, area.width - 80));
+        const h = Math.min(760, Math.max(620, area.height - 60));
+        mainWindow.setBounds({
+          x: Math.round(area.x + (area.width - w) / 2),
+          y: Math.round(area.y + (area.height - h) / 2),
+          width: w,
+          height: h
+        });
+      } else {
+        fitMainWindowToWorkArea();
+      }
     }
     return true;
   });
   ipcMain.handle('nagah:win-toggle-fullscreen', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      const nextFs = !mainWindow.isFullScreen();
+      mainWindow.setFullScreen(nextFs);
+      if (!nextFs) setTimeout(() => fitMainWindowToWorkArea(), 80);
     }
     return true;
   });
@@ -2945,17 +3130,47 @@ function showFloatingBubbleSafely(opts = {}) {
   setTimeout(surfaceNow, 160);
 }
 
+function getActiveWorkArea() {
+  try {
+    const disp =
+      (mainWindow && !mainWindow.isDestroyed() ? screen.getDisplayMatching(mainWindow.getBounds()) : null) ||
+      screen.getPrimaryDisplay();
+    if (disp && disp.workArea && disp.workArea.width > 0 && disp.workArea.height > 0) {
+      return disp.workArea;
+    }
+  } catch {}
+  return { x: 0, y: 0, width: 1366, height: 728 };
+}
+
+function fitMainWindowToWorkArea() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFullScreen()) return;
+  try {
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    const area = getActiveWorkArea();
+    mainWindow.setBounds({
+      x: Math.round(area.x),
+      y: Math.round(area.y),
+      width: Math.round(area.width),
+      height: Math.round(area.height)
+    });
+    mainWindow._isFittedToWorkArea = true;
+  } catch {}
+}
+
 function createMainWindow() {
   const appIcon = getAppIconImage();
+  const initialArea = screen.getPrimaryDisplay()?.workArea || { x: 0, y: 0, width: 1366, height: 728 };
   mainWindow = new BrowserWindow({
-    width: 1366,
-    height: 860,
+    x: Math.round(initialArea.x),
+    y: Math.round(initialArea.y),
+    width: Math.round(initialArea.width),
+    height: Math.round(initialArea.height),
     minWidth: 960,
-    minHeight: 620,
+    minHeight: 580,
     frame: false,
     autoHideMenuBar: true,
     backgroundColor: '#0b1120',
-    title: 'النجاح للتدريب والاستشارات - Nagah',
+    title: 'النجاح للتدريب والاستشارات — تطبيق سطح المكتب (محلي + معمل)',
     icon: appIcon || getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -2967,7 +3182,18 @@ function createMainWindow() {
     try { mainWindow.setIcon(appIcon); } catch {}
   }
   mainWindow.setMenuBarVisibility(false);
-  mainWindow.maximize();
+  // Fit strictly inside display workArea so frameless window NEVER slips behind the Windows Taskbar.
+  // Pressing F11 toggles true fullscreen (hiding/restoring the taskbar smoothly).
+  fitMainWindowToWorkArea();
+  const onDisplayChanged = () => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow._isFittedToWorkArea && !mainWindow.isFullScreen()) {
+      fitMainWindowToWorkArea();
+    }
+  };
+  screen.on('display-metrics-changed', onDisplayChanged);
+  mainWindow.once('closed', () => {
+    try { screen.removeListener('display-metrics-changed', onDisplayChanged); } catch {}
+  });
   showSplashScreen();
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -3043,7 +3269,9 @@ function createMainWindow() {
   mainWindow.webContents.on('before-input-event', (_event, input) => {
     if (input.type === 'keyDown') {
       if (input.key === 'F11') {
-        mainWindow.setFullScreen(!mainWindow.isFullScreen());
+        const nextFs = !mainWindow.isFullScreen();
+        mainWindow.setFullScreen(nextFs);
+        if (!nextFs) setTimeout(() => fitMainWindowToWorkArea(), 80);
       } else if ((input.control || input.meta) && input.shift && input.alt && input.key.toLowerCase() === 's') {
         openSettingsWindow();
       } else if ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'r') {
@@ -3137,6 +3365,13 @@ function ensureHealthyDesktopShortcut() {
     if (!exePath || !fs.existsSync(exePath)) return;
     const exeDir = path.dirname(exePath);
     const userDesktop = app.getPath('desktop');
+    const legacyDuplicateNames = ['Nagah.lnk', 'Nagah Desktop.lnk', 'Nagah Desktop Hub.lnk'];
+    for (const dupName of legacyDuplicateNames) {
+      const dupPath = path.join(userDesktop, dupName);
+      if (fs.existsSync(dupPath)) {
+        try { fs.unlinkSync(dupPath); } catch {}
+      }
+    }
     const shortcutPath = path.join(userDesktop, 'النجاح للتدريب والاستشارات.lnk');
     const iconCandidate = fs.existsSync(path.join(exeDir, 'resources', 'icon.ico'))
       ? path.join(exeDir, 'resources', 'icon.ico')
@@ -3163,7 +3398,7 @@ function ensureHealthyDesktopShortcut() {
         cwd: exeDir,
         icon: iconCandidate,
         iconIndex: 0,
-        description: 'النجاح للتدريب والاستشارات - Nagah Desktop'
+        description: 'تطبيق سطح المكتب المحلي - النجاح للتدريب والاستشارات'
       });
     }
   } catch {}

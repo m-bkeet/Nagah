@@ -164,6 +164,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await api.login({ username: cleanU, password: cleanP });
       if (res.success && res.user && res.token) {
         clearExplicitOwnerSignOut();
+        try {
+          sessionStorage.removeItem('nagah_explicit_home_visit');
+        } catch {}
         setUser(res.user);
         setToken(res.token);
 

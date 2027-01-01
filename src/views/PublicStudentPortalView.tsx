@@ -17,7 +17,8 @@ import { transliterateArabicToEnglish } from '../utils/certificateHelpers';
 import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { StudentFloatingButton } from '../components/lab/StudentFloatingButton';
 import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
-import { StudentDailyQuotaStrip, StudentDailyQuotaInfo } from '../components/lab/StudentDailyQuotaStrip';
+import type { StudentDailyQuotaInfo } from '../components/lab/StudentDailyQuotaStrip';
+import nagahBookHeroImg from '../assets/images/nagah_book_hero_1798090903614.jpg';
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { detectCurriculum, getGradeLessonsList } from '../domain/curriculumRegistry';
@@ -96,7 +97,10 @@ import {
   Copy,
   Gamepad2,
   Eye,
-  EyeOff
+  EyeOff,
+  Home,
+  Undo2,
+  ChevronUp
 } from 'lucide-react';
 import { HomeworkSubmission, TraineeBadge } from '../types';
 import { StudentPhotoCropperModal } from '../components/StudentPhotoCropperModal';
@@ -1034,11 +1038,27 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   // Download Certificate as full-bleed A4 Landscape PNG (2246×1588px exact 297:210)
   const handleDownloadCertImage = async (certId: string, certName: string) => {
     const certObj = certificates.find((c: any) => c.id === certId) || {};
+    const chosenTheme = certThemes[certId] || certObj.templateTheme || 'royal_gold';
+    const chosenEn = Boolean(certObj.isEnglish || certObj.language === 'en');
+    const savedEn = (englishNameInput.trim() || student?.englishName || certObj?.traineeNameEn || certObj?.studentNameEn || '').trim();
+    const resolvedName = chosenEn && savedEn ? savedEn : (certObj.traineeName || certName || student?.fullName || student?.name || 'متدرب متميز');
+    const resolvedPhoto = getResolvedTraineePhoto(student) || student?.photoUrl || certObj?.traineePhoto || '';
+    const serial = certObj.serialNumber || certObj.certificateNumber || certObj.id || '';
+    const code = certObj.traineeCode || student?.code || '';
+    const verifyUrl = certObj.verifyUrl || (serial ? `${window.location.origin}/?verify=${encodeURIComponent(serial)}${code ? `&code=${encodeURIComponent(code)}` : ''}` : undefined);
     try {
       const a4Html = buildA4CertificateStandaloneHtml({
         ...certObj,
-        traineeName: certObj.traineeName || certName || student?.fullName || student?.name || 'متدرب متميز',
-        traineeCode: certObj.traineeCode || student?.code
+        templateTheme: chosenTheme,
+        isEnglish: chosenEn,
+        language: chosenEn ? 'en' : 'ar',
+        traineeName: resolvedName,
+        traineeNameEn: savedEn || undefined,
+        traineePhoto: resolvedPhoto || undefined,
+        traineeCode: code,
+        logoUrl: certObj.logoUrl || '/logo.png',
+        centerName: certObj.centerName || 'مركز النجاح للتدريب والاستشارات',
+        verifyUrl
       });
       const canvas = await captureA4HtmlStringToCanvas(a4Html, 2);
       if (!canvas) throw new Error('Capture failed');
@@ -1154,11 +1174,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   // Print Certificate as True A4 Landscape PDF with custom theme & English name option
   const handlePrintCert = (cert: any, overrideTheme?: CertificateThemeId, overrideIsEnglish?: boolean) => {
-    const chosenTheme = overrideTheme || certThemes[cert.id] || 'royal_gold';
+    const chosenTheme = overrideTheme || certThemes[cert.id] || cert.templateTheme || 'royal_gold';
     const chosenEn = overrideIsEnglish ?? (cert.isEnglish || false);
     const savedEn = (englishNameInput.trim() || student?.englishName || cert?.traineeNameEn || cert?.studentNameEn || '').trim();
     const resolvedName = chosenEn && savedEn ? savedEn : (cert?.traineeName || student?.fullName || student?.name || 'متدرب متميز');
     const resolvedPhoto = getResolvedTraineePhoto(student) || student?.photoUrl || cert?.traineePhoto || '';
+    const serial = cert?.serialNumber || cert?.certificateNumber || cert?.id || '';
+    const code = cert?.traineeCode || student?.code || '';
+    const verifyUrl = cert?.verifyUrl || (serial ? `${window.location.origin}/?verify=${encodeURIComponent(serial)}${code ? `&code=${encodeURIComponent(code)}` : ''}` : undefined);
     const html = buildA4CertificateStandaloneHtml({
       ...cert,
       templateTheme: chosenTheme,
@@ -1167,7 +1190,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       traineeName: resolvedName,
       traineeNameEn: savedEn || undefined,
       traineePhoto: resolvedPhoto || undefined,
-      traineeCode: cert?.traineeCode || student?.code
+      traineeCode: code,
+      logoUrl: cert?.logoUrl || '/logo.png',
+      centerName: cert?.centerName || 'مركز النجاح للتدريب والاستشارات',
+      verifyUrl
     });
     const ok = printCertificateHtmlAsA4(
       html,
@@ -1252,9 +1278,146 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Tabs inside Student Portal
-  const [activeTab, setActiveTab] = useState<'submit' | 'nagah_book' | 'history' | 'badges' | 'schedule' | 'certificates' | 'profile' | 'finance' | 'recap_tasks'>('submit');
+  // Tabs inside Student Portal (defaults to النجاح بوك — joyful social home!)
+  type PortalTabId = 'submit' | 'nagah_book' | 'history' | 'badges' | 'schedule' | 'certificates' | 'profile' | 'finance' | 'recap_tasks' | 'help';
+  const [activeTab, setActiveTab] = useState<PortalTabId>('nagah_book');
+  const [tabHistory, setTabHistory] = useState<PortalTabId[]>([]);
   const [isPortalPortfolioOpen, setIsPortalPortfolioOpen] = useState(false);
+
+  const navigateToTab = useCallback((nextTab: PortalTabId) => {
+    if (nextTab === activeTab) return;
+    setTabHistory((h) => [...h.slice(-8), activeTab]);
+    setActiveTab(nextTab);
+  }, [activeTab]);
+
+  const goBackTab = useCallback(() => {
+    if (tabHistory.length === 0) {
+      setActiveTab('nagah_book');
+      return;
+    }
+    const last = tabHistory[tabHistory.length - 1];
+    setTabHistory((prev) => prev.slice(0, -1));
+    setActiveTab(last);
+  }, [tabHistory]);
+
+  const TAB_LABELS_AR: Record<PortalTabId, string> = {
+    nagah_book: 'النجاح بوك',
+    submit: 'الواجبات',
+    recap_tasks: 'المذاكرة وملخص الحصة',
+    certificates: 'الشهادات',
+    history: 'الدرجات',
+    badges: 'الأوسمة',
+    schedule: 'المواعيد',
+    help: 'المساعدة',
+    profile: 'ملفي',
+    finance: 'المالية'
+  };
+
+  // Facebook-style customizable Cover Image & Collapsible Helpers
+  const [customCoverImg, setCustomCoverImg] = useState<string>('');
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [showSecurityToast, setShowSecurityToast] = useState(false);
+  const [dismissedOfflineBanner, setDismissedOfflineBanner] = useState(false);
+  const [dismissedBroadcastKey, setDismissedBroadcastKey] = useState('');
+  const [showPaperExamsPanel, setShowPaperExamsPanel] = useState(false);
+  const [showLessonPickerPanel, setShowLessonPickerPanel] = useState(false);
+  const [paymentReminderEnabled, setPaymentReminderEnabled] = useState(false);
+  const [dismissedFeeReminder, setDismissedFeeReminder] = useState(false);
+  const securityToastShownRef = useRef(false);
+
+  useEffect(() => {
+    fetch('/api/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        setPaymentReminderEnabled(s?.paymentReminderEnabled === true);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const code = student?.code;
+    if (!code) {
+      setCustomCoverImg('');
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(`nagah_student_cover_${code}`) || '';
+      setCustomCoverImg(saved);
+    } catch {
+      setCustomCoverImg('');
+    }
+  }, [student?.code]);
+
+  // Show a gentle auto-dismissing floating security toast once (never shifts page content!)
+  useEffect(() => {
+    if (!isLoggedIn || isLabTrainerPreview || !student) return;
+    const needsPwd = Boolean(student.mustChangePassword || student.hasPassword === false);
+    if (needsPwd && !securityToastShownRef.current) {
+      securityToastShownRef.current = true;
+      setShowSecurityToast(true);
+      const t = window.setTimeout(() => setShowSecurityToast(false), 7500);
+      return () => window.clearTimeout(t);
+    }
+    if (!needsPwd) {
+      setShowSecurityToast(false);
+    }
+  }, [isLoggedIn, isLabTrainerPreview, student]);
+
+  const handleCoverFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) {
+      showPortalToast('يرجى اختيار ملف صورة فقط للغلاف', 'warning');
+      return;
+    }
+    setIsUploadingCover(true);
+    try {
+      const compressed = await compressImage(file, 1400, 0.8);
+      if (student?.code) {
+        try {
+          localStorage.setItem(`nagah_student_cover_${student.code}`, compressed);
+        } catch {}
+      }
+      setCustomCoverImg(compressed);
+      // Best-effort cloud sync using existing student wall customize endpoint
+      const portalToken =
+        sessionStorage.getItem('nagah_student_portal_token') ||
+        localStorage.getItem('nagah_student_portal_token');
+      if (portalToken) {
+        fetch('/api/wall/profile-customize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${portalToken}` },
+          body: JSON.stringify({ coverImage: compressed })
+        }).catch(() => {});
+      }
+      showPortalToast('تم تحديث صورة الغلاف بنجاح', 'success');
+    } catch {
+      showPortalToast('تعذر تجهيز صورة الغلاف', 'error');
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
+
+  const handleResetCoverImage = () => {
+    if (student?.code) {
+      try {
+        localStorage.removeItem(`nagah_student_cover_${student.code}`);
+      } catch {}
+    }
+    setCustomCoverImg('');
+    const portalToken =
+      sessionStorage.getItem('nagah_student_portal_token') ||
+      localStorage.getItem('nagah_student_portal_token');
+    if (portalToken) {
+      fetch('/api/wall/profile-customize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${portalToken}` },
+        body: JSON.stringify({ coverImage: '' })
+      }).catch(() => {});
+    }
+    showPortalToast('تمت استعادة الغلاف الافتراضي', 'info');
+  };
 
   const [myPayments, setMyPayments] = useState<any[]>([]);
 
@@ -2336,88 +2499,136 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
   return (
     <div className={`${studentPortalShellClass} fixed inset-0 w-full h-[100dvh] max-h-[100dvh] text-slate-900 dark:text-slate-100 flex flex-col font-sans overflow-hidden`} dir="rtl">
-      {/* SLIM ADAPTIVE TOP HEADER */}
-      <header className={`h-14 bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl border-b ${studentAccentBorder} px-3 sm:px-4 xl:px-6 shrink-0 z-40 shadow-xs safe-top flex items-center`}>
-        <div className="max-w-6xl xl:max-w-[1440px] w-full mx-auto flex items-center justify-between gap-2">
-          
-          {/* Brand & Compact Student Identity */}
-          <div className="flex items-center gap-2.5 min-w-0">
+      {/* SLIM CONSOLIDATED TOP HEADER (Single-row: Identity + Countdown/Stats + Logo & Actions) */}
+      <header className={`h-14 bg-white/92 dark:bg-slate-900/90 backdrop-blur-xl border-b ${studentAccentBorder} px-2.5 sm:px-4 xl:px-6 shrink-0 z-40 shadow-xs safe-top flex items-center`}>
+        <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-2 min-w-0">
+
+          {/* Right Zone: Home/Back + Student Photo & Name/Code/Trainer (or Brand when logged out) */}
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
             {isLabTrainerPreview && onReturnToLab ? (
               <button
                 type="button"
                 onClick={onReturnToLab}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer shadow-xs"
+                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 transition-colors shrink-0 cursor-pointer shadow-xs whitespace-nowrap"
               >
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" />
                 <span>العودة للمعمل</span>
               </button>
             ) : onBack ? (
               <button
                 type="button"
                 onClick={onBack}
-                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+                className="relative group shrink-0 cursor-pointer focus:outline-none"
                 title="الرجوع للرئيسية"
+                aria-label="الرجوع للرئيسية"
               >
-                <ArrowRight className="w-4 h-4" />
-                <span className="hidden lg:inline">الرئيسية</span>
+                <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
+                  <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
+                    <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain rounded-full" />
+                  </div>
+                </LogoUpdateProgressRing>
+                <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
+                  <Home className="w-2.5 h-2.5" />
+                </span>
               </button>
             ) : null}
-            <LogoUpdateProgressRing size={40} strokeWidth={2.5}>
-              <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
-                <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
+
+            {isLoggedIn && student ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="relative shrink-0">
+                  <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-amber-400 bg-amber-100 text-amber-900 font-black flex items-center justify-center text-sm relative shadow-xs">
+                    <span>{student.fullName?.slice(0, 1) || 'ط'}</span>
+                    {student.photoUrl && (
+                      <img
+                        src={student.photoUrl}
+                        alt={student.fullName}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h1 className="font-black text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 truncate leading-tight">
+                      {student.fullName}
+                    </h1>
+                    <span className="hidden sm:inline-block font-mono font-bold text-[10px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 px-1.5 py-0.5 rounded-md shrink-0 tabular-nums">
+                      {student.code}
+                    </span>
+                    {isSuspended && (
+                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 shrink-0">متوقف</span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+                    {student.courseName || 'الدورة التدريبية'}
+                    {student.groupName ? ` · ${student.groupName}` : ''}
+                    {trainer?.name ? ` · ${trainer.name}` : ''}
+                  </p>
+                </div>
               </div>
-            </LogoUpdateProgressRing>
-            <div className="min-w-0">
-              <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                {isLoggedIn && student ? student.fullName : 'بوابة الطالب — النجاح'}
-              </h1>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                {isLoggedIn && student
-                  ? `${student.code}${student.groupName ? ` · ${student.groupName}` : ''}`
-                  : 'النجاح للتدريب والاستشارات'}
-              </p>
-            </div>
+            ) : (
+              <div className="flex items-center gap-2 min-w-0">
+                <LogoUpdateProgressRing size={38} strokeWidth={2.5}>
+                  <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-slate-800 p-0.5 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
+                    <img src="/logo.png" alt="النجاح" className="w-full h-full object-contain" />
+                  </div>
+                </LogoUpdateProgressRing>
+                <div className="min-w-0">
+                  <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">بوابة الطالب — النجاح</h1>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">النجاح للتدريب والاستشارات</p>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Direct Clean Action Icons */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Center Zone (Desktop): Live Countdown + Points + Badges (No duplicate row below!) */}
+          {isLoggedIn && student && (
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
+              {!isSuspended && student.groupDetails && (
+                <NextLectureWidget groupDetails={student.groupDetails} variant="compact" />
+              )}
+              <div className="flex items-center gap-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded-xl text-[11px] font-bold tabular-nums whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300" title="النقاط الأساسية">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
+                  <strong className="font-black">{student.totalPoints || 0}</strong>
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 hidden xl:inline">نقطة</span>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">|</span>
+                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300" title="الأوسمة والشهادات">
+                  <Trophy className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <strong className="font-black">{badges.length + certificates.length}</strong>
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 hidden xl:inline">وسام</span>
+                </span>
+                {dailyQuota && !isLabTrainerPreview && Number.isFinite(dailyQuota.dailyMinutesBudget) && (
+                  <>
+                    <span className="text-slate-300 dark:text-slate-600 hidden xl:inline" aria-hidden="true">|</span>
+                    <span
+                      className="hidden xl:inline-flex items-center gap-1 text-sky-700 dark:text-sky-300"
+                      title={`الرصيد اليومي المريح: متبقي ${Math.max(0, Number(dailyQuota.remainingMinutes ?? 0))} دقيقة من ${dailyQuota.dailyMinutesBudget}`}
+                    >
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <strong className="font-black">{Math.max(0, Number(dailyQuota.remainingMinutes ?? 0))}د</strong>
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Left Zone: Action Icons + Brand Logo */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {isLoggedIn && !isLabTrainerPreview && (
               <>
                 <button
                   type="button"
                   onClick={() => setIsVoiceSummaryModalOpen(true)}
-                  className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className="px-2 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-xs transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   title="ملخص فويس للمحاضرة"
                 >
-                  <Mic className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">ملخص فويس</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNotificationsOpen(true);
-                    const sid = student?.id || student?.code;
-                    if (sid) {
-                      setIsLoadingStudentNotifs(true);
-                      portalFetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
-                        .then((r) => (r.ok ? r.json() : null))
-                        .then((d) => {
-                          if (d && Array.isArray(d.notifications)) setStudentNotifications(d.notifications);
-                        })
-                        .catch(() => {})
-                        .finally(() => setIsLoadingStudentNotifs(false));
-                    }
-                  }}
-                  className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 relative transition-colors cursor-pointer"
-                  title="الإشعارات"
-                >
-                  <Bell className="w-4 h-4" />
-                  {portalMessages.length > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
-                      {portalMessages.length > 9 ? '9+' : portalMessages.length}
-                    </span>
-                  )}
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline">ملخص فويس</span>
                 </button>
 
                 <button
@@ -2433,7 +2644,6 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             <ThemeQuickSwitcher />
 
-            {/* Compact ? Help Icon (Verbose instructions hidden behind ?) */}
             <button
               type="button"
               onClick={() => setShowGuideModal(true)}
@@ -2447,12 +2657,46 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             {isLoggedIn && !isLabTrainerPreview && (
               <button
                 type="button"
+                onClick={() => {
+                  setIsNotificationsOpen(true);
+                  const sid = student?.id || student?.code;
+                  if (sid) {
+                    setIsLoadingStudentNotifs(true);
+                    portalFetch(`/api/public/student-notifications/${encodeURIComponent(sid)}`, { cache: 'no-store' })
+                      .then((r) => (r.ok ? r.json() : null))
+                      .then((d) => {
+                        if (d && Array.isArray(d.notifications)) setStudentNotifications(d.notifications);
+                      })
+                      .catch(() => {})
+                      .finally(() => setIsLoadingStudentNotifs(false));
+                  }
+                }}
+                className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 relative transition-colors cursor-pointer"
+                title="الإشعارات والتنبيهات"
+              >
+                <Bell className="w-4 h-4" />
+                {(() => {
+                  const needsPwdAlert = Boolean(student && (student.mustChangePassword || student.hasPassword === false));
+                  const totalBadge = portalMessages.length + (needsPwdAlert ? 1 : 0);
+                  return totalBadge > 0 ? (
+                    <span className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-black flex items-center justify-center tabular-nums ${needsPwdAlert ? 'bg-amber-500 text-slate-950' : 'bg-rose-500'}`}>
+                      {totalBadge > 9 ? '9+' : totalBadge}
+                    </span>
+                  ) : null;
+                })()}
+              </button>
+            )}
+
+            {isLoggedIn && !isLabTrainerPreview && (
+              <button
+                type="button"
                 onClick={handleLogout}
-                className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-600/20 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-600/20 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
                 title="تسجيل الخروج"
+                aria-label="تسجيل الخروج"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">خروج</span>
+                <span className="hidden 2xl:inline">خروج</span>
               </button>
             )}
           </div>
@@ -2492,39 +2736,253 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         </div>
       )}
 
-      {/* Offline Status & Resilient Sync Queue Banner */}
-      {isLoggedIn && (!isOnline || isOfflineFallbackData || failoverActive) && (
-        <div className="bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 border-b border-amber-400/40 text-slate-950 font-bold text-xs py-2 px-4 shadow-inner flex flex-col sm:flex-row items-center justify-between gap-2 transition-all">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 animate-pulse shrink-0" />
-            <span>
+      {/* Floating Security, Offline, WhatsApp & Broadcast Toasts (Direct children of root — NEVER clipped behind cover!) */}
+      {isLoggedIn && !dismissedOfflineBanner && (!isOnline || isOfflineFallbackData || failoverActive) && (
+        <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[99985] rounded-2xl bg-amber-500/95 backdrop-blur-md border border-amber-300 text-slate-950 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2 text-xs font-bold">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="truncate">
               {!isOnline || isOfflineFallbackData
-                ? '⚠️ وضع الطوارئ نشط: أنت تعمل دون اتصال بالإنترنت حالياً. تم تحميل آخر بيانات مسجلة محلياً.' 
-                : `📡 تم استعادة الاتصال جزئياً عبر خادم الطوارئ البديل (${activeServer}).`}
+                ? 'وضع عدم الاتصال — يتم عرض آخر بيانات محفوظة'
+                : `اتصال عبر خادم بديل (${activeServer})`}
             </span>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            {queueCount > 0 && (
-              <span className="bg-amber-100 dark:bg-slate-950 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30 px-2.5 py-0.5 rounded-full text-[10px] font-black animate-pulse">
-                طابور المزامنة: {queueCount} عمليات معلقة
-              </span>
-            )}
-            <button 
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
               onClick={() => {
-                resilientOfflineService.processSyncQueue().then(res => {
-                  setQueueCount(resilientOfflineService.getQueue().length);
-                  alert(`🔄 تم محاولة مزامنة العمليات المعلقة. المتبقي: ${resilientOfflineService.getQueue().length}`);
+                resilientOfflineService.processSyncQueue().then(() => {
+                  const left = resilientOfflineService.getQueue().length;
+                  setQueueCount(left);
+                  showPortalToast(`تمت محاولة المزامنة. المتبقي: ${left}`, left === 0 ? 'success' : 'info');
                 });
               }}
-              className="bg-amber-500 hover:bg-amber-600 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-950 dark:text-white px-2.5 py-1 rounded-lg text-[9px] font-black transition-colors"
+              className="px-2 py-1 rounded-lg bg-slate-950 text-amber-300 text-[10px] font-black cursor-pointer whitespace-nowrap"
             >
-              مزامنة الآن 🔄
+              مزامنة
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedOfflineBanner(true)}
+              aria-label="إغلاق"
+              className="p-1 rounded-lg hover:bg-black/15 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl xl:max-w-[1440px] w-full mx-auto px-2.5 sm:px-4 md:px-5 xl:px-7 py-2.5 sm:py-3.5 md:py-4 pb-20 md:pb-8 space-y-3 sm:space-y-4 custom-scrollbar">
+      {isLoggedIn && showSecurityToast && !isLabTrainerPreview && student && (student.mustChangePassword || student.hasPassword === false) && (
+        <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[99990] rounded-2xl bg-amber-50/97 dark:bg-amber-950/95 backdrop-blur-md border border-amber-400 dark:border-amber-500/70 p-3 shadow-2xl flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-black text-amber-950 dark:text-amber-50 truncate">
+                حسابك يعمل بالدخول المبدئي
+              </p>
+              <p className="text-[10px] font-semibold text-amber-900/80 dark:text-amber-200/85 truncate">
+                اضغط لتعيين كلمة مرور خاصة بك
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setShowSecurityToast(false);
+                setMustChangePasswordOpen(true);
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10px] cursor-pointer whitespace-nowrap"
+            >
+              تأمين
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSecurityToast(false)}
+              aria-label="إغلاق"
+              className="p-1 rounded-lg text-amber-800 dark:text-amber-200 hover:bg-amber-200/50 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isLoggedIn && pwdWhatsappNotifyUrl && (
+        <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[99989] rounded-2xl bg-emerald-50/97 dark:bg-emerald-950/95 backdrop-blur-md border border-emerald-400 p-3 shadow-xl flex items-center justify-between gap-2 text-xs">
+          <span className="font-bold text-emerald-900 dark:text-emerald-100 truncate">
+            تم تأمين كلمة المرور بنجاح
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <a
+              href={pwdWhatsappNotifyUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] whitespace-nowrap"
+            >
+              إبلاغ ولي الأمر
+            </a>
+            <button
+              type="button"
+              onClick={() => setPwdWhatsappNotifyUrl('')}
+              aria-label="إغلاق"
+              className="p-1 rounded-lg text-emerald-700 dark:text-emerald-200 hover:bg-emerald-200/50 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ACTIVE LIVE EXTERNAL CHALLENGE OR LAB INTERACTIVE EXAM BANNER (Direct child of root) */}
+      {isLoggedIn && activeExternalBroadcast && doesBroadcastTargetMatchStudent(activeExternalBroadcast, studentScopeMemo) && (() => {
+        const bcKey = `${activeExternalBroadcast.examId || ''}:${activeExternalBroadcast.gamePin || ''}:${activeExternalBroadcast.title || ''}`;
+        if (dismissedBroadcastKey === bcKey) return null;
+        return (
+          <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 sm:max-w-md z-[99988]">
+            <button
+              type="button"
+              onClick={() => setDismissedBroadcastKey(bcKey)}
+              aria-label="إغلاق التنبيه"
+              className="absolute top-2.5 left-2.5 z-10 p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+            {activeExternalBroadcast.platform === 'NagahExam' || activeExternalBroadcast.examId ? (
+              <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-indigo-950 border-2 border-emerald-400 rounded-2xl p-4 pl-9 shadow-2xl relative overflow-hidden animate-fadeIn text-white space-y-2.5">
+                <div className="flex items-center justify-between flex-wrap gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/25 border border-emerald-400 flex items-center justify-center text-xl shadow-lg shrink-0">
+                      📝
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px]">
+                          {(activeExternalBroadcast as any).deliveryChannel === 'remote_online'
+                            ? 'اختبار مباشر عن بُعد'
+                            : activeExternalBroadcast.mode === 'assignment'
+                            ? 'اختبار منزلي'
+                            : 'اختبار مباشر الآن'}
+                        </span>
+                      </div>
+                      <h3 className="text-xs sm:text-sm font-black text-white mt-0.5 truncate">
+                        {activeExternalBroadcast.title || 'اختبار تفاعلي مرسل من المدرب'}
+                      </h3>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeExternalBroadcast.examId) {
+                        setActiveExamOverlayId(activeExternalBroadcast.examId);
+                      }
+                    }}
+                    className="px-3.5 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-md flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>دخول الاختبار</span>
+                    <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-gradient-to-r from-purple-950 via-indigo-900 to-purple-900 border-2 border-purple-400 rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden animate-fadeIn text-white space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-purple-600/80 border border-purple-400 flex items-center justify-center text-2xl shadow-lg shrink-0">
+                      🎮
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] uppercase">
+                          بث مباشر نشط الآن
+                        </span>
+                        <span className="text-xs bg-purple-500/40 text-purple-200 px-2 py-0.5 rounded-md font-bold">
+                          {activeExternalBroadcast.platform || 'Kahoot'}
+                        </span>
+                      </div>
+                      <h3 className="text-base sm:text-lg font-black text-white mt-1">
+                        {activeExternalBroadcast.title || 'مسابقة كاهوت تفاعلية أطلقها المعلم الآن!'}
+                      </h3>
+                    </div>
+                  </div>
+                  {activeExternalBroadcast.gamePin && (
+                    <div className="flex items-center gap-2 bg-purple-950/90 border border-purple-400/50 px-4 py-2 rounded-2xl">
+                      <span className="text-xs text-purple-300 font-bold">كود اللعبة (PIN):</span>
+                      <span className="font-mono text-xl sm:text-2xl font-black text-amber-300 tracking-widest">
+                        {activeExternalBroadcast.gamePin}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(activeExternalBroadcast.gamePin || '');
+                          setCopiedBroadcastPin(true);
+                          setTimeout(() => setCopiedBroadcastPin(false), 2000);
+                        }}
+                        className="px-2.5 py-1 bg-purple-800 hover:bg-purple-700 rounded-xl text-xs font-bold transition-all text-purple-200 cursor-pointer flex items-center gap-1"
+                        title="نسخ الكود"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{copiedBroadcastPin ? 'تم النسخ ✓' : 'نسخ'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-purple-800/60">
+                  <div className="text-xs text-purple-200 flex items-center gap-1.5 flex-wrap">
+                    <span>اسمك الإنجليزي للنسخ:</span>
+                    <strong dir="ltr" className="text-amber-300 bg-purple-950/90 px-2.5 py-1 rounded-lg border border-purple-700/60 font-mono font-black">
+                      {studentEnglishName}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={copyStudentEnglishName}
+                      className="px-2.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/40 text-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>نسخ الاسم الإنجليزي</span>
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        copyStudentEnglishName();
+                        setIsEmbeddedExternalModalOpen(true);
+                      }}
+                      className="px-4 py-2 bg-purple-800/90 hover:bg-purple-700 text-white font-bold text-xs rounded-xl transition-all border border-purple-400/40 flex items-center gap-1.5 cursor-pointer shadow-md"
+                    >
+                      <span>📱 تشغيل داخل الصفحة</span>
+                    </button>
+                    <a
+                      href={
+                        (activeExternalBroadcast.platform || '').toLowerCase().includes('kahoot')
+                          ? (activeExternalBroadcast.gamePin ? `https://kahoot.it/?pin=${activeExternalBroadcast.gamePin}` : 'https://kahoot.it')
+                          : (activeExternalBroadcast.platform || '').toLowerCase().includes('quizizz')
+                          ? (activeExternalBroadcast.gamePin ? `https://quizizz.com/join?gc=${activeExternalBroadcast.gamePin}` : 'https://quizizz.com/join')
+                          : (activeExternalBroadcast.platform || '').toLowerCase().includes('classpoint')
+                          ? (activeExternalBroadcast.url || 'https://www.classpoint.app')
+                          : activeExternalBroadcast.url || 'https://www.classpoint.app'
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={copyStudentEnglishName}
+                      className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+                    >
+                      <span>🚀 انسخ اسمي الإنجليزي وافتح المسابقة</span>
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-[1440px] w-full mx-auto px-2.5 sm:px-4 md:px-5 xl:px-7 py-2.5 sm:py-3.5 md:py-4 pb-20 md:pb-8 space-y-3 sm:space-y-4 custom-scrollbar">
         {/* PUBLIC CHALLENGE LANDING OR LOGIN FORM SECTION */}
         {activeChallengeId && !bypassChallengeLanding && !isLoggedIn ? (
           <div className="max-w-3xl mx-auto my-2">
@@ -2759,128 +3217,261 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             </div>
           </div>
         ) : (
-          /* LOGGED IN STUDENT PORTAL VIEW */
-          <div className="space-y-3.5 sm:space-y-5">
-            {/* Compact Adaptive Student Identity Strip (No stacked cover clutter above tabs) */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:px-4 sm:py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="relative shrink-0">
-                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden border-2 border-amber-400 bg-amber-100 text-amber-900 font-black flex items-center justify-center text-lg relative">
-                    <span>{student?.fullName?.slice(0, 1) || 'ط'}</span>
-                    {student?.photoUrl && (
-                      <img
-                        src={student.photoUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsPhotoStudioOpen(true)}
-                    title="تعديل الصورة"
-                    className="absolute -bottom-1 -left-1 w-5 h-5 rounded-full bg-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs cursor-pointer"
-                  >
-                    <Camera className="w-3 h-3" />
-                  </button>
-                </div>
+          /* LOGGED IN STUDENT PORTAL VIEW — Luxury Facebook-Style Profile Cover + Attached Navigation Bar */
+          <div className="space-y-3.5 sm:space-y-4">
+            {/* Hidden cover image file input */}
+            <input
+              ref={coverFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleCoverFileSelected}
+              className="hidden"
+            />
 
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">{student?.fullName}</h2>
-                    <span className="bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-mono font-bold text-[11px] px-2 py-0.5 rounded-lg border border-amber-200 dark:border-amber-500/30 tabular-nums">
-                      {student?.code}
-                    </span>
-                    {isSuspended && (
-                      <span className="bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-[10px] px-2 py-0.5 rounded-lg">
-                        متوقف
+            {/* Security & WhatsApp toasts are rendered at root level outside <main> */}
+
+            {/* FACEBOOK-STYLE STUDENT PROFILE COVER + ATTACHED NAVIGATION TABS */}
+            <section className={`bg-white dark:bg-slate-900 rounded-3xl overflow-hidden border ${studentAccentBorder} shadow-sm`}>
+              {/* Cover Backdrop */}
+              <div className="relative h-28 sm:h-36 w-full overflow-hidden bg-gradient-to-l from-emerald-700 via-teal-700 to-sky-800">
+                <img
+                  src={customCoverImg || nagahBookHeroImg}
+                  alt="غلاف صفحة الطالب"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover object-center"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-900/35 to-slate-950/35" />
+                <div className="absolute bottom-0 inset-x-0 h-[3px] bg-gradient-to-l from-amber-400 via-emerald-400 to-sky-400" />
+
+                {/* Top-Right Center Brand Seal inside the Cover */}
+                <div className="relative z-10 h-full px-3 sm:px-5 pt-2.5 pb-3 flex flex-col justify-between">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 bg-white/25 backdrop-blur-md border border-white/35 rounded-full pl-3.5 pr-1.5 py-1 shadow-sm">
+                      <div className="w-7 h-7 rounded-full bg-white p-0.5 overflow-hidden shrink-0 shadow-xs flex items-center justify-center">
+                        <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain rounded-full" />
+                      </div>
+                      <span className="text-[10.5px] sm:text-[11px] font-black text-white drop-shadow-xs whitespace-nowrap">
+                        النجاح للتدريب والاستشارات
                       </span>
-                    )}
+                    </div>
+
+                    {/* Cover Quick Controls */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isUploadingCover}
+                        onClick={() => coverFileInputRef.current?.click()}
+                        className="px-2.5 py-1 rounded-xl bg-white/90 hover:bg-white text-slate-900 text-[10.5px] sm:text-[11px] font-black flex items-center gap-1 shadow-sm cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                        title="رفع صورة غلاف (مثل صورة التكريم)"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>{isUploadingCover ? 'جاري الرفع...' : 'تغيير الغلاف'}</span>
+                      </button>
+                      {customCoverImg && (
+                        <button
+                          type="button"
+                          onClick={handleResetCoverImage}
+                          className="p-1.5 rounded-xl bg-slate-950/55 hover:bg-slate-950/80 text-white border border-white/20 cursor-pointer"
+                          title="استعادة الغلاف الافتراضي"
+                          aria-label="استعادة الغلاف الافتراضي"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {student?.courseName || 'الدورة التدريبية'}
-                    {student?.groupName ? ` · ${student.groupName}` : ''}
-                    {trainer?.name ? ` · ${trainer.name}` : ''}
-                  </p>
+
+                  {/* Overlapping Profile Identity Row */}
+                  <div className="flex items-end justify-between gap-3">
+                    <div className="flex items-end gap-2.5 sm:gap-3 min-w-0">
+                      <div className="relative shrink-0 -mb-0.5">
+                        <div className="w-14 h-14 sm:w-[70px] sm:h-[70px] rounded-full overflow-hidden border-[3px] border-white dark:border-slate-900 bg-amber-100 text-amber-900 font-black flex items-center justify-center text-2xl relative shadow-lg">
+                          <span>{student?.fullName?.slice(0, 1) || 'ط'}</span>
+                          {student?.photoUrl && (
+                            <img
+                              src={student.photoUrl}
+                              alt={student.fullName}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              className="absolute inset-0 w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsPhotoStudioOpen(true)}
+                          title="تغيير صورتي الشخصية"
+                          className="absolute bottom-0 -left-0.5 w-6 h-6 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 border-2 border-white dark:border-slate-900 flex items-center justify-center shadow-sm cursor-pointer"
+                        >
+                          <Camera className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      <div className="min-w-0 pb-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-sm sm:text-lg font-black text-white drop-shadow-sm truncate leading-tight">
+                            {student?.fullName}
+                          </h2>
+                          <span className="font-mono font-bold text-[10px] text-amber-200 bg-slate-950/45 border border-amber-300/35 px-1.5 py-0.5 rounded-md tabular-nums">
+                            {student?.code}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] sm:text-xs text-white/90 font-semibold truncate drop-shadow-xs mt-0.5">
+                          {student?.courseName || 'الدورة التدريبية'}
+                          {student?.groupName ? ` · ${student.groupName}` : ''}
+                          {trainer?.name ? ` · ${trainer.name}` : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Mobile compact points/badges readout on cover */}
+                    <div className="flex lg:hidden items-center gap-2 bg-slate-950/45 backdrop-blur-md border border-white/15 px-2.5 py-1 rounded-xl text-[11px] font-black text-white tabular-nums shrink-0">
+                      <span className="inline-flex items-center gap-0.5 text-amber-300">
+                        <Star className="w-3 h-3 fill-amber-300" />
+                        {student?.totalPoints || 0}
+                      </span>
+                      <span className="opacity-40">|</span>
+                      <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                        <Trophy className="w-3 h-3" />
+                        {badges.length + certificates.length}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-                {!isSuspended && (
-                  <div className="hidden lg:block">
-                    <NextLectureWidget groupDetails={student?.groupDetails} variant="student" />
-                  </div>
+            </section>
+
+            {/* STICKY SINGLE-ROW NAVIGATION TABS (Cover scrolls under header; tabs stay pinned!) */}
+            <div className={`sticky top-0 z-30 -mt-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border ${studentAccentBorder} shadow-sm overflow-hidden`}>
+              <nav className="hidden md:flex items-center gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar">
+                {tabHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={goBackTab}
+                    className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap border border-slate-200 dark:border-slate-700"
+                    title={`رجوع إلى ${TAB_LABELS_AR[tabHistory[tabHistory.length - 1]] || 'التبويب السابق'}`}
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    <span>رجوع</span>
+                  </button>
                 )}
-                <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl tabular-nums">
-                  <div className="text-center pl-2 border-l border-slate-200 dark:border-slate-800">
-                    <span className="text-[9px] text-slate-500 block font-bold">النقاط</span>
-                    <span className="text-sm font-black text-amber-600 dark:text-amber-400">{student?.totalPoints || 0}</span>
-                  </div>
-                  <div className="text-center">
-                    <span className="text-[9px] text-slate-500 block font-bold">الأوسمة</span>
-                    <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">{badges.length + certificates.length}</span>
-                  </div>
-                </div>
+                {[
+                  {
+                    id: 'nagah_book',
+                    label: 'النجاح بوك',
+                    icon: Globe,
+                    activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
+                    idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
+                  },
+                  {
+                    id: 'submit',
+                    label: 'الواجبات',
+                    icon: Sparkles,
+                    activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600 shadow-[0_5px_14px_rgba(14,165,233,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-sky-50/95 to-blue-50/80 hover:from-sky-100 hover:to-blue-100 dark:from-sky-500/15 dark:to-blue-500/15 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-500/35'
+                  },
+                  {
+                    id: 'recap_tasks',
+                    label: 'المذاكرة وملخص الحصة',
+                    icon: BookOpen,
+                    activeCls: 'bg-gradient-to-b from-indigo-500 to-violet-600 text-white border-indigo-600 shadow-[0_5px_14px_rgba(99,102,241,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-indigo-50/95 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 dark:from-indigo-500/15 dark:to-violet-500/15 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-500/35'
+                  },
+                  {
+                    id: 'certificates',
+                    label: `الشهادات${certificates.length > 0 ? ` (${certificates.length})` : ''}`,
+                    icon: Award,
+                    activeCls: 'bg-gradient-to-b from-teal-500 to-emerald-600 text-white border-teal-600 shadow-[0_5px_14px_rgba(20,184,166,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-teal-50/95 to-emerald-50/80 hover:from-teal-100 hover:to-emerald-100 dark:from-teal-500/15 dark:to-emerald-500/15 text-teal-800 dark:text-teal-200 border-teal-200/90 dark:border-teal-500/35'
+                  },
+                  {
+                    id: 'history',
+                    label: 'الدرجات',
+                    icon: FileText,
+                    activeCls: 'bg-gradient-to-b from-cyan-500 to-sky-600 text-white border-cyan-600 shadow-[0_5px_14px_rgba(6,182,212,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-cyan-50/95 to-sky-50/80 hover:from-cyan-100 hover:to-sky-100 dark:from-cyan-500/15 dark:to-sky-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-200/90 dark:border-cyan-500/35'
+                  },
+                  {
+                    id: 'badges',
+                    label: 'الأوسمة',
+                    icon: Trophy,
+                    activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600 shadow-[0_5px_14px_rgba(139,92,246,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-violet-50/95 to-purple-50/80 hover:from-violet-100 hover:to-purple-100 dark:from-violet-500/15 dark:to-purple-500/15 text-violet-800 dark:text-violet-200 border-violet-200/90 dark:border-violet-500/35'
+                  },
+                  {
+                    id: 'schedule',
+                    label: 'المواعيد',
+                    icon: Calendar,
+                    activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600 shadow-[0_5px_14px_rgba(16,185,129,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-emerald-50/95 to-teal-50/80 hover:from-emerald-100 hover:to-teal-100 dark:from-emerald-500/15 dark:to-teal-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-500/35'
+                  },
+                  {
+                    id: 'help',
+                    label: 'المساعدة',
+                    icon: HelpCircle,
+                    activeCls: 'bg-gradient-to-b from-rose-500 to-pink-600 text-white border-rose-600 shadow-[0_5px_14px_rgba(244,63,94,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-rose-50/95 to-pink-50/80 hover:from-rose-100 hover:to-pink-100 dark:from-rose-500/15 dark:to-pink-500/15 text-rose-800 dark:text-rose-200 border-rose-200/90 dark:border-rose-500/35'
+                  }
+                ].map((t) => {
+                  const Icon = t.icon;
+                  const isActive = activeTab === (t.id as PortalTabId);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => navigateToTab(t.id as PortalTabId)}
+                      className={`portal-tab-3d flex-1 py-2 px-3 rounded-xl font-black text-xs xl:text-[13px] border flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
+                        isActive ? t.activeCls : t.idleCls
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Mobile Compact Secondary Switcher (Attached cleanly below Cover) */}
+              <div className="flex md:hidden items-center gap-1.5 px-2.5 py-2 border-t border-slate-100 dark:border-slate-800 overflow-x-auto no-scrollbar">
+                {tabHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={goBackTab}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer border border-slate-200 dark:border-slate-700"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    <span>رجوع</span>
+                  </button>
+                )}
+                {[
+                  { id: 'history', label: 'الدرجات', icon: FileText },
+                  { id: 'badges', label: 'الأوسمة', icon: Trophy },
+                  { id: 'help', label: 'المساعدة', icon: HelpCircle }
+                ].map((t) => {
+                  const Icon = t.icon;
+                  const isActive = activeTab === (t.id as PortalTabId);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => navigateToTab(t.id as PortalTabId)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 border cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+                {!isSuspended && student?.groupDetails && (
+                  <NextLectureWidget groupDetails={student.groupDetails} variant="compact" className="shrink-0" />
+                )}
               </div>
             </div>
-
-            {dailyQuota && !isLabTrainerPreview && (
-              <StudentDailyQuotaStrip quota={dailyQuota} />
-            )}
-
-            {/* Security Prompt Banner when using default first-time phone login */}
-            {!isLabTrainerPreview && student && (student.mustChangePassword || student.hasPassword === false) && (
-              <div className="rounded-3xl bg-amber-50/95 dark:bg-amber-950/75 border-2 border-amber-400 dark:border-amber-500/60 p-4 flex flex-wrap items-center justify-between gap-3 shadow-md">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
-                    <ShieldAlert className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-50">
-                      حسابك يعمل بالدخول المبدئي فقط — قم بتعيين كلمة مرور خاصة بك
-                    </h4>
-                    <p className="text-[11px] font-bold text-amber-900/85 dark:text-amber-200/90">
-                      لحماية نقاطك وواجباتك وشهاداتك، أنشئ كلمة مرور سرية الآن (سيصل إشعار أمان تلقائي لولي الأمر والإدارة).
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMustChangePasswordOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md border border-amber-600/40 cursor-pointer"
-                >
-                  تأمين الحساب الآن 🔐
-                </button>
-              </div>
-            )}
-
-            {/* Post-password change WhatsApp alert option for Parent */}
-            {pwdWhatsappNotifyUrl && (
-              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-emerald-900 dark:text-emerald-200">
-                  ✅ تم تأمين كلمة المرور الجديدة وتسجيل تنبيه الأمان في سجل ولي الأمر والإدارة.
-                </span>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={pwdWhatsappNotifyUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
-                  >
-                    إبلاغ ولي الأمر عبر واتساب 📲
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setPwdWhatsappNotifyUrl('')}
-                    className="text-slate-500 hover:text-slate-700 dark:text-slate-400 px-2 py-1"
-                  >
-                    إغلاق
-                  </button>
-                </div>
-              </div>
-            )}
 
             {/* First-Login Account Security Setup Modal */}
             {mustChangePasswordOpen && student && (
@@ -2907,12 +3498,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       {pwdSecurityError}
                     </div>
                   )}
-                  <form onSubmit={handleChangePortalPassword} className="space-y-3 text-xs">
+                  <form onSubmit={handleChangePortalPassword} autoComplete="off" className="space-y-3 text-xs">
                     {student.hasPassword && (
                       <div>
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كلمة المرور الحالية أو رمز الأمان *</label>
                         <input
                           type="password"
+                          autoComplete="current-password"
+                          data-lpignore="true"
                           required
                           value={currentPasswordForm}
                           onChange={(e) => setCurrentPasswordForm(e.target.value)}
@@ -2925,6 +3518,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كلمة المرور الجديدة (4 أحرف على الأقل) *</label>
                       <input
                         type="password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
                         required
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
@@ -2936,6 +3531,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">تأكيد كلمة المرور الجديدة *</label>
                       <input
                         type="password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
                         required
                         value={confirmPasswordForm}
                         onChange={(e) => setConfirmPasswordForm(e.target.value)}
@@ -2963,6 +3560,36 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 </div>
               </div>
             )}
+
+            {/* Optional Polite Fee Reminder Strip (shown ONLY when Settings paymentReminderEnabled === true) */}
+            {paymentReminderEnabled &&
+              !isSuspended &&
+              !isLabTrainerPreview &&
+              (student as any)?.paymentReminder?.totalDue > 0 &&
+              !dismissedFeeReminder && (
+                <div className="p-3 rounded-2xl bg-gradient-to-l from-amber-50 via-yellow-50/90 to-sky-50/70 dark:from-amber-500/15 dark:via-amber-500/10 dark:to-sky-500/10 border border-amber-300/80 dark:border-amber-500/35 shadow-xs flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-amber-400/25 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                      <Bell className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-bold text-amber-950 dark:text-amber-200 truncate">
+                      تذكير لطيف: يوجد اشتراك شهري مستحق بقيمة <strong className="font-black">{(student as any).paymentReminder.totalDue} ج.م</strong>
+                      {(student as any).paymentReminder.unpaidMonthsLabel
+                        ? ` (${(student as any).paymentReminder.unpaidMonthsLabel})`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedFeeReminder(true)}
+                    className="p-1.5 rounded-xl text-amber-700 hover:bg-amber-200/50 dark:text-amber-300 dark:hover:bg-amber-500/20 shrink-0 cursor-pointer"
+                    title="إخفاء"
+                    aria-label="إخفاء"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
 
             {/* Latest Session Card shown cleanly inside Recap/Study tab only (no stacked clutter on other tabs) */}
             {student?.id && activeTab === 'recap_tasks' && (
@@ -3009,6 +3636,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       {student?.hasPassword && (
                         <input
                           type="password"
+                          autoComplete="current-password"
+                          data-lpignore="true"
                           placeholder="كلمة المرور الحالية..."
                           value={currentPasswordForm}
                           onChange={(e) => setCurrentPasswordForm(e.target.value)}
@@ -3017,6 +3646,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       )}
                       <input
                         type="password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
                         placeholder="كلمة المرور الجديدة (اتركها فارغة إذا لم ترد تغييرها)..."
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
@@ -3025,6 +3656,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       {portalPasswordForm.trim().length > 0 && (
                         <input
                           type="password"
+                          autoComplete="new-password"
+                          data-lpignore="true"
                           placeholder="تأكيد كلمة المرور الجديدة..."
                           value={confirmPasswordForm}
                           onChange={(e) => setConfirmPasswordForm(e.target.value)}
@@ -3105,146 +3738,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             )}
 
-            {/* ACTIVE LIVE EXTERNAL CHALLENGE OR LAB INTERACTIVE EXAM BANNER */}
-            {activeExternalBroadcast && doesBroadcastTargetMatchStudent(activeExternalBroadcast, studentScopeMemo) && (
-              activeExternalBroadcast.platform === 'NagahExam' || activeExternalBroadcast.examId ? (
-                <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-indigo-950 border-2 border-emerald-400 rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden animate-fadeIn text-white space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/25 border border-emerald-400 flex items-center justify-center text-2xl shadow-lg shrink-0">
-                        📝
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px] flex items-center gap-1 shadow-sm">
-                            <span className="w-2 h-2 rounded-full bg-slate-950 animate-ping" />
-                            {(activeExternalBroadcast as any).deliveryChannel === 'remote_online'
-                              ? '🔔 إشعار اختبار مباشر عن بُعد الآن'
-                              : activeExternalBroadcast.mode === 'assignment'
-                              ? '📌 اختبار منزلي متاح للحل'
-                              : 'اختبار مباشر الآن'}
-                          </span>
-                          <span className="text-[11px] bg-white/15 text-emerald-100 px-2 py-0.5 rounded-md font-bold">
-                            نماذج عشوائية مؤمّنة ضد الغش
-                          </span>
-                        </div>
-                        <h3 className="text-base sm:text-lg font-black text-white mt-1">
-                          {activeExternalBroadcast.title || 'اختبار تفاعلي مرسل من المدرب عن بُعد'}
-                        </h3>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (activeExternalBroadcast.examId) {
-                          setActiveExamOverlayId(activeExternalBroadcast.examId);
-                        }
-                      }}
-                      className="px-5 py-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-2xl shadow-lg shadow-amber-500/30 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                    >
-                      <span>🚀 دخول وحل الاختبار الآن</span>
-                      <ArrowRight className="w-4 h-4 rotate-180" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-gradient-to-r from-purple-950 via-indigo-900 to-purple-900 border-2 border-purple-400 rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden animate-fadeIn text-white space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-purple-600/80 border border-purple-400 flex items-center justify-center text-2xl shadow-lg animate-pulse shrink-0">
-                        🎮
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] uppercase flex items-center gap-1 shadow-sm">
-                            <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-                            بث مباشر نشط الآن
-                          </span>
-                          <span className="text-xs bg-purple-500/40 text-purple-200 px-2 py-0.5 rounded-md font-bold">
-                            {activeExternalBroadcast.platform || 'Kahoot'}
-                          </span>
-                        </div>
-                        <h3 className="text-base sm:text-lg font-black text-white mt-1">
-                          {activeExternalBroadcast.title || 'مسابقة كاهوت تفاعلية أطلقها المعلم الآن!'}
-                        </h3>
-                      </div>
-                    </div>
-
-                    {activeExternalBroadcast.gamePin && (
-                      <div className="flex items-center gap-2 bg-purple-950/90 border border-purple-400/50 px-4 py-2 rounded-2xl">
-                        <span className="text-xs text-purple-300 font-bold">كود اللعبة (PIN):</span>
-                        <span className="font-mono text-xl sm:text-2xl font-black text-amber-300 tracking-widest">
-                          {activeExternalBroadcast.gamePin}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(activeExternalBroadcast.gamePin || '');
-                            setCopiedBroadcastPin(true);
-                            setTimeout(() => setCopiedBroadcastPin(false), 2000);
-                          }}
-                          className="px-2.5 py-1 bg-purple-800 hover:bg-purple-700 rounded-xl text-xs font-bold transition-all text-purple-200 cursor-pointer flex items-center gap-1"
-                          title="نسخ الكود"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{copiedBroadcastPin ? 'تم النسخ ✓' : 'نسخ'}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-purple-800/60">
-                    <div className="text-xs text-purple-200 flex items-center gap-1.5 flex-wrap">
-                      <span>اسمك الإنجليزي للنسخ:</span>
-                      <strong dir="ltr" className="text-amber-300 bg-purple-950/90 px-2.5 py-1 rounded-lg border border-purple-700/60 font-mono font-black">
-                        {studentEnglishName}
-                      </strong>
-                      <button
-                        type="button"
-                        onClick={copyStudentEnglishName}
-                        className="px-2.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/40 text-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3" />
-                        <span>نسخ الاسم الإنجليزي</span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          copyStudentEnglishName();
-                          setIsEmbeddedExternalModalOpen(true);
-                        }}
-                        className="px-4 py-2 bg-purple-800/90 hover:bg-purple-700 text-white font-bold text-xs rounded-xl transition-all border border-purple-400/40 flex items-center gap-1.5 cursor-pointer shadow-md"
-                      >
-                        <span>📱 تشغيل داخل الصفحة</span>
-                      </button>
-
-                      <a
-                        href={
-                          (activeExternalBroadcast.platform || '').toLowerCase().includes('kahoot')
-                            ? (activeExternalBroadcast.gamePin ? `https://kahoot.it/?pin=${activeExternalBroadcast.gamePin}` : 'https://kahoot.it')
-                            : (activeExternalBroadcast.platform || '').toLowerCase().includes('quizizz')
-                            ? (activeExternalBroadcast.gamePin ? `https://quizizz.com/join?gc=${activeExternalBroadcast.gamePin}` : 'https://quizizz.com/join')
-                            : (activeExternalBroadcast.platform || '').toLowerCase().includes('classpoint')
-                            ? (activeExternalBroadcast.url || 'https://www.classpoint.app')
-                            : activeExternalBroadcast.url || 'https://www.classpoint.app'
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={copyStudentEnglishName}
-                        className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-amber-500/30 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
-                      >
-                        <span>🚀 انسخ اسمي الإنجليزي وافتح المسابقة</span>
-                        <ExternalLink className="w-4 h-4" />
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              )
-            )}
+            {/* activeExternalBroadcast floating toast moved to root level above <main> */}
 
             {/* LIVE CLASSROOM BANNER & STUDENT LEARNING JOURNEY PROGRESS STRIP */}
             {liveLecture?.isLive && (
@@ -3387,131 +3881,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               );
             })()}
 
-            {/* 14" Laptop & Desktop Single-Row Adaptive Tab Bar — Vivid Interactive Light/Dark 3D Colors */}
-            <nav className={`hidden md:flex items-center gap-1.5 bg-white/90 dark:bg-slate-900/85 backdrop-blur-md border ${studentAccentBorder} p-1.5 rounded-2xl shadow-sm overflow-x-auto`}>
-              {[
-                {
-                  id: 'nagah_book',
-                  label: 'النجاح بوك',
-                  icon: Globe,
-                  activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600',
-                  idleCls: 'bg-emerald-50/90 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/35 dark:border-b-emerald-500/55'
-                },
-                {
-                  id: 'submit',
-                  label: 'الواجبات',
-                  icon: Sparkles,
-                  activeCls: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white border-blue-600',
-                  idleCls: 'bg-blue-50/90 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-500/35 dark:border-b-blue-500/55'
-                },
-                {
-                  id: 'recap_tasks',
-                  label: 'المذاكرة',
-                  icon: BookOpen,
-                  activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white border-indigo-600',
-                  idleCls: 'bg-indigo-50/90 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35 dark:border-b-indigo-500/55'
-                },
-                {
-                  id: 'certificates',
-                  label: `الشهادات${certificates.length > 0 ? ` (${certificates.length})` : ''}`,
-                  icon: Award,
-                  activeCls: 'bg-gradient-to-b from-teal-500 to-cyan-700 text-white border-teal-600',
-                  idleCls: 'bg-teal-50/90 hover:bg-teal-100 dark:bg-teal-500/15 dark:hover:bg-teal-500/25 text-teal-800 dark:text-teal-200 border-teal-200 dark:border-teal-500/35 dark:border-b-teal-500/55'
-                },
-                {
-                  id: 'history',
-                  label: 'الدرجات',
-                  icon: FileText,
-                  activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
-                  idleCls: 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35 dark:border-b-sky-500/55'
-                },
-                {
-                  id: 'badges',
-                  label: 'الأوسمة',
-                  icon: Trophy,
-                  activeCls: 'bg-gradient-to-b from-violet-500 to-purple-700 text-white border-violet-600',
-                  idleCls: 'bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-500/15 dark:hover:bg-violet-500/25 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35 dark:border-b-violet-500/55'
-                },
-                {
-                  id: 'schedule',
-                  label: 'المواعيد',
-                  icon: Calendar,
-                  activeCls: 'bg-gradient-to-b from-cyan-600 to-sky-700 text-white border-cyan-700',
-                  idleCls: 'bg-cyan-50/90 hover:bg-cyan-100 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-500/35'
-                },
-                {
-                  id: 'help',
-                  label: 'المساعدة',
-                  icon: HelpCircle,
-                  activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
-                  idleCls: 'bg-amber-50/95 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35 dark:border-b-amber-500/55'
-                }
-              ].map((t) => {
-                const Icon = t.icon;
-                const isActive = activeTab === (t.id as any);
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setActiveTab(t.id as any)}
-                    className={`no-3d portal-tab-3d flex-1 py-2 px-2.5 xl:px-3.5 rounded-xl font-black text-xs xl:text-[13px] border flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                      isActive ? t.activeCls : t.idleCls
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Mobile Compact Secondary Switcher (Primary 5 tabs are in the ergonomic bottom bar) */}
-            <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-              {[
-                {
-                  id: 'history',
-                  label: 'الدرجات',
-                  icon: FileText,
-                  activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
-                  idleCls: 'bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35'
-                },
-                {
-                  id: 'badges',
-                  label: 'الأوسمة',
-                  icon: Trophy,
-                  activeCls: 'bg-gradient-to-b from-violet-500 to-purple-700 text-white border-violet-600',
-                  idleCls: 'bg-violet-50/90 dark:bg-violet-500/15 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35'
-                },
-                {
-                  id: 'help',
-                  label: 'المساعدة',
-                  icon: HelpCircle,
-                  activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
-                  idleCls: 'bg-amber-50/95 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35'
-                }
-              ].map((t) => {
-                const Icon = t.icon;
-                const isActive = activeTab === (t.id as any);
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setActiveTab(t.id as any)}
-                    className={`no-3d portal-tab-3d px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 border cursor-pointer ${
-                      isActive ? t.activeCls : t.idleCls
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* TAB: النجاح بوك (Student Personal Profile & Wall) */}
+            {/* TAB: النجاح بوك (Student Personal Profile & Wall — no duplicate cover!) */}
             {activeTab === 'nagah_book' && student && (
               <PublicExcellenceWall
                 mode="student"
+                fullWidth
+                hideCoverBanner
                 currentUser={{
                   role: 'student',
                   name: student.fullName || student.name || 'متدرب',
@@ -3525,9 +3900,12 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   if (patch.photoUrl !== undefined) {
                     setStudent((prev: any) => prev ? { ...prev, photoUrl: patch.photoUrl } : prev);
                   }
+                  if (patch.coverImage !== undefined) {
+                    setCustomCoverImg(patch.coverImage || '');
+                  }
                 }}
                 onShowToast={showPortalToast}
-                onBackHome={() => setActiveTab('submit')}
+                onBackHome={() => navigateToTab('nagah_book')}
               />
             )}
 
@@ -3833,22 +4211,30 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </div>
                       )}
 
-                      {/* Printable Standardized Paper Exams & A4 Revision Booklets (Strictly Grade-Matched) */}
+                      {/* Printable Standardized Paper Exams & A4 Revision Booklets (Collapsible so homework upload appears immediately!) */}
                       {(() => {
                         const bookletProfile = detectBookletPackForStudent(student || { code: studentCodeInput });
                         return (
-                          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2.5 mb-3">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                              <div>
-                                <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                                  <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                                  <span>نماذج الامتحانات ومذكرة المراجعة الخاصة بك ({bookletProfile.gradeLabelAr})</span>
-                                </h4>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  {bookletProfile.bookletMetaAr} — مخصصة لصفك الدراسي فقط.
-                                </p>
-                              </div>
-                            </div>
+                          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 overflow-hidden mb-3">
+                            <button
+                              type="button"
+                              onClick={() => setShowPaperExamsPanel((v) => !v)}
+                              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-right hover:bg-slate-100/80 dark:hover:bg-slate-900/80 transition-colors cursor-pointer"
+                            >
+                              <span className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-2 min-w-0">
+                                <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                <span className="truncate">نماذج الامتحانات ومذكرة المراجعة ({bookletProfile.gradeLabelAr})</span>
+                              </span>
+                              <span className="flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
+                                <span>{showPaperExamsPanel ? 'إخفاء' : 'عرض'}</span>
+                                {showPaperExamsPanel ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                              </span>
+                            </button>
+                            {showPaperExamsPanel && (
+                            <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {bookletProfile.bookletMetaAr} — مخصصة لصفك الدراسي فقط.
+                              </p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                               <button
                                 type="button"
@@ -3917,6 +4303,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                                 <span>رفع صورة حل النموذج للتصحيح</span>
                               </button>
                             </div>
+                            </div>
+                            )}
                           </div>
                         );
                       })()}
@@ -3931,15 +4319,30 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         />
                       </div>
 
-                      {/* Lesson Selection for Summary & Homework Context */}
-                      <div className="pt-2 space-y-2">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pb-1 border-b border-slate-100 dark:border-slate-800">
+                      {/* Lesson Selection (Collapsible so student starts uploading directly!) */}
+                      <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 overflow-hidden mt-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowLessonPickerPanel((v) => !v)}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-right hover:bg-slate-100/80 dark:hover:bg-slate-900/80 transition-colors cursor-pointer"
+                        >
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                            الدرس المرتبط بالتكليف: {selectedLessonName || `${studentCurriculum.gradeNameAr} — اختيار اختياري`}
+                          </span>
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                            <span>{showLessonPickerPanel ? 'إخفاء' : 'اختيار'}</span>
+                            {showLessonPickerPanel ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          </span>
+                        </button>
+                        {showLessonPickerPanel && (
+                        <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pb-1">
                           <div>
                             <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                              الدرس المرتبط بالتكليف ({studentCurriculum.gradeNameAr} - {studentCurriculum.subjectNameAr}):
+                              {studentCurriculum.gradeNameAr} - {studentCurriculum.subjectNameAr}
                             </label>
                             <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                              تم ضبط المنهج تلقائياً وفقاً لكود الطالب ({student?.code || studentCodeInput || 'A001'}) ومنهج وزارة التربية والتعليم
+                              مضبوط تلقائياً وفقاً لكود الطالب ({student?.code || studentCodeInput || 'A001'})
                             </span>
                           </div>
 
@@ -4054,6 +4457,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                           placeholder="أو اكتب عنوان الدرس أو المشروع يدوياً..."
                           className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                         />
+                        </div>
+                        )}
                       </div>
                     </div>
 
@@ -5013,7 +5418,25 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             {/* TAB: UNIFIED STUDY, REVISION PLAN & LECTURE RECAP HUB */}
             {activeTab === 'recap_tasks' && (
-              <div className="space-y-5">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3.5 py-2.5 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={goBackTab}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    <span>رجوع إلى {tabHistory.length > 0 ? TAB_LABELS_AR[tabHistory[tabHistory.length - 1]] : 'النجاح بوك'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateToTab('nagah_book')}
+                    className="text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span>النجاح بوك</span>
+                  </button>
+                </div>
                 <GradeStudyAndPracticeHub
                   student={student}
                   authorName={trainer?.name || 'د. محمد رمضان بخيت'}
@@ -5029,7 +5452,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                   studentCode={student?.code || 'STU-001'}
                   onNavigateToHomework={(taskTitle) => {
                     setSelectedTaskTitle(taskTitle);
-                    setActiveTab('submit');
+                    navigateToTab('submit');
                   }}
                 />
               </div>
@@ -5401,7 +5824,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 {/* Live Certificate Preview Modal */}
                 {previewModalCert && (
                   <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl h-[88vh] sm:h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                       <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black">
@@ -5474,7 +5897,9 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                             traineeName: previewIsEnglish && (englishNameInput.trim() || student?.englishName) ? (englishNameInput.trim() || student?.englishName) : (previewModalCert.traineeName || student?.fullName),
                             traineeNameEn: (englishNameInput.trim() || student?.englishName || previewModalCert.traineeNameEn || undefined),
                             traineePhoto: getResolvedTraineePhoto(student) || student?.photoUrl || previewModalCert.traineePhoto || undefined,
-                            traineeCode: previewModalCert.traineeCode || student?.code
+                            traineeCode: previewModalCert.traineeCode || student?.code,
+                            logoUrl: previewModalCert.logoUrl || '/logo.png',
+                            centerName: previewModalCert.centerName || 'مركز النجاح للتدريب والاستشارات'
                           })}
                         />
                       </div>
@@ -5510,6 +5935,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </label>
                         <input
                           type="password"
+                          autoComplete="current-password"
+                          data-lpignore="true"
                           value={currentPasswordForm}
                           onChange={(e) => setCurrentPasswordForm(e.target.value)}
                           placeholder="أدخل كلمة المرور الحالية قبل تغييرها..."
@@ -5524,6 +5951,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                       </label>
                       <input
                         type="password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
                         value={portalPasswordForm}
                         onChange={(e) => setPortalPasswordForm(e.target.value)}
                         placeholder="اكتب كلمة مرور قوية (4 أحرف أو أرقام على الأقل)"
@@ -5538,6 +5967,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                         </label>
                         <input
                           type="password"
+                          autoComplete="new-password"
+                          data-lpignore="true"
                           value={confirmPasswordForm}
                           onChange={(e) => setConfirmPasswordForm(e.target.value)}
                           placeholder="أعد كتابة كلمة المرور الجديدة للتأكيد"
@@ -5858,6 +6289,31 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               </div>
             </div>
             <div className="p-4 max-h-[420px] overflow-y-auto space-y-2.5 bg-slate-50 dark:bg-slate-950/60">
+              {!isLabTrainerPreview && student && (student.mustChangePassword || student.hasPassword === false) && (
+                <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-400/70 p-3 space-y-2">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-black text-amber-950 dark:text-amber-100">
+                        حسابك يعمل بالدخول المبدئي فقط
+                      </h4>
+                      <p className="text-[11px] text-amber-900/80 dark:text-amber-200/85 mt-0.5">
+                        أنشئ كلمة مرور خاصة بك لحماية نقاطك وواجباتك وشهاداتك.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNotificationsOpen(false);
+                      setMustChangePasswordOpen(true);
+                    }}
+                    className="w-full py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] cursor-pointer"
+                  >
+                    تأمين الحساب الآن
+                  </button>
+                </div>
+              )}
               {isLoadingStudentNotifs ? (
                 <div className="text-center py-8 text-xs font-bold text-slate-500">جاري تحميل الإشعارات...</div>
               ) : studentNotifications.length === 0 ? (
@@ -6123,20 +6579,28 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
         />
       )}
 
-      {/* Toast Notification Container for Student Portal */}
+      {/* Floating Top-Left Toast Notification Container (Smooth, fades out, NEVER shifts layout!) */}
       {portalToasts.length > 0 && (
-        <div className="fixed bottom-20 sm:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+        <div className="fixed top-[62px] left-3 right-3 sm:right-auto sm:left-4 z-[10060] flex flex-col gap-2 sm:max-w-sm w-auto pointer-events-none">
           {portalToasts.map(t => (
             <div
               key={t.id}
-              className={`p-3 rounded-2xl shadow-xl border text-xs font-bold pointer-events-auto transition-all animate-in slide-in-from-bottom-2 flex items-center justify-between gap-2 backdrop-blur-md ${
-                t.type === 'success' ? 'bg-emerald-900/90 text-white border-emerald-500/40' :
-                t.type === 'error' ? 'bg-rose-900/90 text-white border-rose-500/40' :
-                t.type === 'warning' ? 'bg-amber-900/90 text-white border-amber-500/40' :
-                'bg-slate-900/90 text-white border-slate-700'
+              className={`px-3.5 py-2.5 rounded-2xl shadow-2xl border text-xs font-bold pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2 flex items-center justify-between gap-2 backdrop-blur-md ${
+                t.type === 'success' ? 'bg-emerald-700/95 text-white border-emerald-400/50' :
+                t.type === 'error' ? 'bg-rose-700/95 text-white border-rose-400/50' :
+                t.type === 'warning' ? 'bg-amber-600/95 text-white border-amber-300/60' :
+                'bg-slate-900/95 text-white border-slate-700'
               }`}
             >
               <span>{t.text}</span>
+              <button
+                type="button"
+                onClick={() => setPortalToasts(prev => prev.filter(x => x.id !== t.id))}
+                aria-label="إغلاق"
+                className="p-0.5 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           ))}
         </div>
@@ -6179,7 +6643,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       {student && (
         <nav className={`fixed bottom-0 left-0 right-0 z-40 bg-white/92 dark:bg-slate-900/92 border-t ${studentAccentBorder} backdrop-blur-xl flex items-stretch justify-around gap-1 px-1.5 py-1.5 shadow-lg md:hidden safe-bottom select-none`}>
           {[
-            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600', idleCls: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 border-transparent' },
+            { id: 'nagah_book', label: 'النجاح بوك', icon: Globe, activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80', idleCls: 'text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-500/10 border-transparent' },
             { id: 'submit', label: 'الواجبات', icon: Sparkles, activeCls: 'bg-gradient-to-b from-blue-500 to-blue-700 text-white border-blue-600', idleCls: 'text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-500/10 border-transparent' },
             { id: 'recap_tasks', label: 'المذاكرة', icon: BookOpen, activeCls: 'bg-gradient-to-b from-indigo-500 to-indigo-700 text-white border-indigo-600', idleCls: 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-500/10 border-transparent' },
             { id: 'certificates', label: 'الشهادات', icon: Award, activeCls: 'bg-gradient-to-b from-teal-500 to-cyan-700 text-white border-teal-600', idleCls: 'text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-500/10 border-transparent' },
@@ -6191,7 +6655,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id as any)}
+                onClick={() => navigateToTab(item.id as PortalTabId)}
                 className={`no-3d flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[46px] rounded-xl border transition-all cursor-pointer ${
                   active ? `${item.activeCls} font-black shadow-sm` : `${item.idleCls} font-bold`
                 }`}
@@ -6218,11 +6682,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
               }
             }}
             onOpenFiles={() => {
-              setActiveTab('recap_tasks');
+              navigateToTab('recap_tasks');
               showPortalToast('تم فتح قسم الملخصات والملفات التعليمية', 'info');
             }}
             onOpenNotifications={() => {
-              setActiveTab('nagah_book');
+              navigateToTab('nagah_book');
             }}
             onOpenPortfolio={() => setIsPortalPortfolioOpen(true)}
             onOpenLabInterface={() => {

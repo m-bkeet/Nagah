@@ -39,7 +39,8 @@ import {
   Plus,
   ExternalLink,
   FolderOpen,
-  HardDrive
+  HardDrive,
+  Home
 } from 'lucide-react';
 import {
   pickLaptopDirectory,
@@ -75,8 +76,9 @@ import { SubstituteTrainerModal } from '../components/SubstituteTrainerModal';
 import { LabAgentInstallerModal } from '../components/lab/LabAgentInstallerModal';
 import { AppDownloadPopupModal } from '../components/AppDownloadPopupModal';
 import { MobileShortcutPromptModal } from '../components/MobileShortcutPromptModal';
-import { UserPlus } from 'lucide-react';
+import { UserPlus, Trophy } from 'lucide-react';
 import { buildStructuredGroupOptgroups } from '../utils/groupHierarchy';
+import { connectLabWebSocket } from '../utils/labRealtimeClient';
 
 interface PublicTrainerPortalViewProps {
   onBack?: () => void;
@@ -191,6 +193,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [isPasscodeModalOpen, setIsPasscodeModalOpen] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [isPortalLinksModalOpen, setIsPortalLinksModalOpen] = useState<boolean>(false);
+  const [showTrainerBalance, setShowTrainerBalance] = useState<boolean>(false);
   const [isAddGroupModalOpen, setIsAddGroupModalOpen] = useState<boolean>(false);
   const [isAddStudentModalOpen, setIsAddStudentModalOpen] = useState<boolean>(false);
   const [addStudentDefaultGroupId, setAddStudentDefaultGroupId] = useState<string | undefined>(undefined);
@@ -257,6 +260,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   // Credentials & Mandatory Password Setup State
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newNationalId, setNewNationalId] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newName, setNewName] = useState('');
   const [isUpdatingCredentials, setIsUpdatingCredentials] = useState(false);
@@ -348,6 +352,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     if (trainer) {
       setNewPhone(trainer.phone || '');
       setNewEmail(trainer.email || '');
+      setNewNationalId(trainer.nationalId || '');
       setNewPassword('');
       setNewName(trainer.name || '');
       if (trainer.mustChangePassword) {
@@ -443,6 +448,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           name: newName,
           phone: newPhone,
           email: newEmail,
+          nationalId: newNationalId,
           portalPassword: newPassword
         })
       });
@@ -864,11 +870,35 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           if (msg?.data?.type === 'photo_updated' || msg?.data?.type === 'trainee_updated') {
             handlePhotoOrTraineeSync(msg.data);
           } else if (msg?.data?.type === 'notifications_updated' || msg?.data?.type === 'homework_submitted' || msg?.data?.type === 'exam_submitted') {
-            fetchTrainerNotifications();
+            fetchTrainerNotifications(undefined, true);
           }
         };
       }
     } catch {}
+
+    let trainerToken = '';
+    try {
+      trainerToken =
+        sessionStorage.getItem('nagah_trainer_portal_token') ||
+        localStorage.getItem('nagah_trainer_portal_token') ||
+        '';
+    } catch {}
+
+    const labWs = connectLabWebSocket({
+      role: 'trainer',
+      token: trainerToken || undefined,
+      branchId: (trainer as any)?.branchId || undefined,
+      onEvent: (event, data) => {
+        if (event === 'lab:perfect_score') {
+          const sName = data?.studentName || data?.traineeName || 'متدرب';
+          const eTitle = data?.examTitle ? ` «${data.examTitle}»` : '';
+          showToast(`🏆 درجة نهائية (100%): ${sName} قفّل اختبار${eTitle}! يمكنك إصدار شهادة تفوق الآن.`, 'success');
+          fetchTrainerNotifications(undefined, true);
+        } else if (event === 'notifications_updated' || event === 'exam_submitted') {
+          fetchTrainerNotifications(undefined, true);
+        }
+      }
+    });
 
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibleNotifs);
@@ -885,8 +915,9 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       if (bc) {
         try { bc.close(); } catch {}
       }
+      try { labWs.close(); } catch {}
     };
-  }, [trainer?.id, fetchTrainerNotifications]);
+  }, [trainer?.id, fetchTrainerNotifications, showToast]);
 
   const handleSendTrainerDirectReply = async (targetTraineeId: string) => {
     if (!trainerReplyInput.trim() || !targetTraineeId || !trainer) return;
@@ -1197,65 +1228,248 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
         </div>
       )}
 
-      {/* UNIFIED TOP BAR - Clean Single Row */}
-      <header className="shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 py-2.5 backdrop-blur-md w-full safe-top">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
-          
-          {/* Logo & Name (never squished) */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            {onBack && (
+      {/* UNIFIED SLIM TOP BAR - Logo-as-Home + Inline Profile, Stats & Lab Actions */}
+      <header className="shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-1.5 backdrop-blur-xl w-full safe-top shadow-xs">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2 min-w-0">
+
+          {/* Right Zone: Circular Logo-as-Home + Brand Subtitle + Trainer Inline Profile */}
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
+            {onBack ? (
               <button
                 type="button"
                 onClick={onBack}
-                className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center gap-1 transition-colors border border-amber-300/70 dark:border-amber-500/40 shrink-0 cursor-pointer"
+                className="relative group shrink-0 cursor-pointer focus:outline-none"
                 title="الرجوع للصفحة الرئيسية"
+                aria-label="الرجوع للصفحة الرئيسية"
               >
-                <ArrowRight className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">الرئيسية</span>
+                <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
+                  <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
+                    <img
+                      src={portalSettings?.logoUrl || '/logo.png'}
+                      alt="النجاح للتدريب والاستشارات"
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
+                      className="w-full h-full object-contain rounded-full"
+                    />
+                  </div>
+                </LogoUpdateProgressRing>
+                <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
+                  <Home className="w-2.5 h-2.5" />
+                </span>
               </button>
+            ) : (
+              <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
+                <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0">
+                  <img
+                    src={portalSettings?.logoUrl || '/logo.png'}
+                    alt="النجاح للتدريب"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
+                    className="w-full h-full object-contain rounded-full"
+                  />
+                </div>
+              </LogoUpdateProgressRing>
             )}
-            <LogoUpdateProgressRing size={42} strokeWidth={2.5}>
-              <div className="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-xs">
-                <img
-                  src={portalSettings?.logoUrl || '/logo.png'}
-                  alt="النجاح للتدريب"
-                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
-                  className="w-full h-full object-contain"
-                />
+
+            {trainer ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="relative w-8 h-8 sm:w-9 sm:h-9 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => trainerPhotoInputRef.current?.click()}
+                    disabled={isUploadingTrainerPhoto}
+                    title="اضغط لتغيير صورتك الشخصية"
+                    className="relative w-full h-full rounded-full overflow-hidden bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center font-black text-xs border-2 border-amber-400/80 shadow-xs cursor-pointer group"
+                  >
+                    <span>{trainer.name.charAt(0)}</span>
+                    {trainer.photoUrl && (
+                      <img
+                        src={trainer.photoUrl}
+                        alt={trainer.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    )}
+                    <span className="absolute inset-0 bg-slate-950/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <Camera className="w-3 h-3 text-white" />
+                    </span>
+                  </button>
+                  <input
+                    ref={trainerPhotoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleTrainerPhotoFileChange}
+                    className="hidden"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h1 className="font-black text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 truncate leading-tight">
+                      {trainer.name}
+                    </h1>
+                    {trainer.code && (
+                      <span className="hidden sm:inline-block font-mono font-bold text-[10px] text-sky-800 dark:text-amber-300 bg-sky-50 dark:bg-amber-500/20 border border-sky-200 dark:border-amber-500/30 px-1.5 py-0.5 rounded-md shrink-0">
+                        {trainer.code}
+                      </span>
+                    )}
+                    {isDualRole && (
+                      <div className="hidden md:inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTrMode('trainer');
+                            if (activeTab === 'finances') setActiveTab('interactive_sessions');
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer transition-all ${
+                            activeTrMode === 'trainer' ? 'bg-gradient-to-b from-sky-500 to-blue-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          مدرب
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTrMode('accountant');
+                            if (!['finances', 'nagah_book', 'groups', 'credentials'].includes(activeTab)) {
+                              setActiveTab('finances');
+                            }
+                            setFinancesSubTab('collections');
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer transition-all ${
+                            activeTrMode === 'accountant' ? 'bg-emerald-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          محاسب
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate leading-tight">
+                    {isDualRole ? 'نجاح TR الموحد' : isCollector ? 'المحاسب المالي' : 'بوابة المدرب'} · <span className="text-[9.5px] opacity-85">النجاح للتدريب والاستشارات</span>
+                    {trainer.phone ? <span className="hidden sm:inline font-mono"> · {trainer.phone}</span> : null}
+                  </p>
+                </div>
               </div>
-            </LogoUpdateProgressRing>
-            <div className="min-w-0">
-              <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-                النجاح للتدريب والاستشارات
-              </h1>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {trainer
-                  ? `${isDualRole ? 'نجاح TR الموحد' : isCollector ? 'المحاسب المالي' : 'بوابة المدرب'} · ${trainer.name}`
-                  : 'نجاح TR — بوابة المدرب والمحاسب'}
-              </p>
-            </div>
+            ) : (
+              <div className="min-w-0">
+                <h1 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                  بوابة المدرب — النجاح
+                </h1>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                  النجاح للتدريب والاستشارات
+                </p>
+              </div>
+            )}
           </div>
 
-          {/* Left Header Actions */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Center Zone (Desktop): Inline Stats (Groups · Students · Balance) + Lab Count */}
+          {trainer && (
+            <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded-xl text-[11px] font-bold tabular-nums whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300" title="المجموعات المسندة">
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <strong className="font-black">{groups.length}</strong>
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 hidden xl:inline">مجموعة</span>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">|</span>
+                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300" title="إجمالي الطلاب">
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                  <strong className="font-black">{trainees.length}</strong>
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 hidden xl:inline">طالب</span>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">|</span>
+                <button
+                  type="button"
+                  onClick={() => setShowTrainerBalance((v) => !v)}
+                  title={showTrainerBalance ? 'اضغط لإخفاء الرصيد' : 'اضغط لعرض الرصيد'}
+                  className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 cursor-pointer hover:underline"
+                >
+                  {showTrainerBalance ? <Unlock className="w-3 h-3 shrink-0" /> : <Lock className="w-3 h-3 shrink-0" />}
+                  <strong className="font-black font-mono">
+                    {showTrainerBalance
+                      ? isCollector
+                        ? `${collectedPayments.filter(p => p.status !== 'rejected').reduce((s, p) => s + (Number(p.amount) || 0), 0).toLocaleString('ar-EG')} ج`
+                        : `${trainer.balanceDue !== undefined ? trainer.balanceDue : (trainer.remainingDues || 0)} ج`
+                      : '•••'}
+                  </strong>
+                </button>
+              </div>
+              {!isCollector && (
+                <div className="hidden xl:block">
+                  <NextLectureCard
+                    compact
+                    trainer={trainer}
+                    groups={groups}
+                    courses={courses}
+                    trainees={trainees}
+                    onStartLive={(grp) => {
+                      setSelectedGroupId(grp.id);
+                      setActiveTab('live_lecture');
+                      showToast(`تم فتح قاعة البث المباشر لمجموعة ${grp.name}`, 'info');
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Left Header Actions (Compact Icons) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {trainer && !isCollector && (
+              <button
+                type="button"
+                onClick={handleToggleLabSession}
+                title={isLabActive ? `المعمل مفتوح (${trainees.length} مسجل) — اضغط للإغلاق` : 'المعمل مغلق — اضغط للفتح للحضور'}
+                aria-label={isLabActive ? 'إغلاق المعمل' : 'فتح المعمل'}
+                className={`relative w-8 h-8 rounded-xl border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                  isLabActive
+                    ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 border-rose-200 dark:border-rose-500/40 text-rose-600 dark:text-rose-300'
+                }`}
+              >
+                {isLabActive ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                {isLabActive && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 bg-emerald-600 text-white font-black text-[9px] rounded-full flex items-center justify-center tabular-nums shadow-xs">
+                    {attendance.filter(a => a.status === 'present' || a.status === 'late').length > 0
+                      ? attendance.filter(a => a.date === new Date().toISOString().split('T')[0] && (a.status === 'present' || a.status === 'late')).length
+                      : trainees.length}
+                  </span>
+                )}
+              </button>
+            )}
+            {trainer && (
+              <button
+                type="button"
+                disabled={isBackingUpLocal}
+                onClick={trainerFolderName ? handleTrainerQuickLocalSave : handleTrainerPickLocalFolder}
+                onContextMenu={(e) => { e.preventDefault(); handleTrainerPickLocalFolder(); }}
+                title={trainerFolderName ? `المجلد المحلي: ${trainerFolderName} (اضغط للحفظ الفوري)` : 'اختيار مجلد الحفظ المحلي بدون إنترنت'}
+                className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-60 ${
+                  trainerFolderName
+                    ? 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+              </button>
+            )}
             <ThemeQuickSwitcher />
             <button
               type="button"
               onClick={() => setShowGuideModal(true)}
-              className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/60 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-8 h-8 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/60 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               title="كتيب التعليمات PDF"
+              aria-label="التعليمات"
             >
-              <BookOpen className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className="hidden md:inline">التعليمات</span>
+              <BookOpen className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => setIsPortalLinksModalOpen(true)}
-              className="flex p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold text-xs items-center gap-1.5 transition-all cursor-pointer shrink-0"
-              title="روابط البوابات السريعة (الطالب · ولي الأمر · التسجيل · المعمل · نجاح هوت)"
+              className="w-8 h-8 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 flex items-center justify-center transition-all cursor-pointer shrink-0"
+              title="روابط البوابات السريعة"
+              aria-label="روابط البوابات"
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">روابط البوابات</span>
             </button>
             {trainer && (
               <div className="relative shrink-0" ref={notifDropdownRef}>
@@ -1312,42 +1526,70 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                           لا توجد إشعارات جديدة حالياً
                         </p>
                       ) : (
-                        trainerNotifications.slice(0, 25).map(n => (
-                          <button
-                            type="button"
-                            key={n.id}
-                            onClick={() => {
-                              if (!n.read) handleMarkTrainerNotifRead(n.id);
-                              if (n.linkView === 'homework' || n.type === 'homework') {
-                                setActiveTab('homework');
-                                setHomeworkSubTab('submissions');
-                              } else if (n.linkView === 'finance' || n.type === 'payment') {
-                                setActiveTab('finances');
-                              } else if (n.linkView === 'attendance' || n.type === 'attendance') {
-                                setActiveTab('attendance');
-                              } else if (n.linkView === 'trainees') {
-                                setActiveTab('groups');
-                              } else if (n.linkView === 'messages') {
-                                setActiveTab('ai_messaging');
-                              }
-                              setShowTrainerNotifs(false);
-                            }}
-                            className={`w-full p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
-                              n.read
-                                ? 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200/70 dark:border-slate-800 opacity-75'
-                                : 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-700/50'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</span>
-                              {!n.read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0 mt-1" />}
-                            </div>
-                            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">{n.message}</p>
-                            <span className="text-[9px] text-slate-400 font-mono block mt-1">
-                              {new Date(n.createdAt).toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })}
-                            </span>
-                          </button>
-                        ))
+                        trainerNotifications.slice(0, 25).map(n => {
+                          const nMeta = (n as any)?.metadata || {};
+                          const isPerfect = Boolean(nMeta.isPerfectScore || /درجة نهائية\s*\(100%\)|🏆/.test(`${n.title || ''} ${n.message || ''}`));
+                          return (
+                            <button
+                              type="button"
+                              key={n.id}
+                              onClick={() => {
+                                if (!n.read) handleMarkTrainerNotifRead(n.id);
+                                if (n.linkView === 'homework' || n.type === 'homework') {
+                                  setActiveTab('homework');
+                                  setHomeworkSubTab('submissions');
+                                } else if (n.linkView === 'exams' || n.type === 'exam') {
+                                  setActiveTab('ai_exam_maker');
+                                  if (isPerfect) {
+                                    showToast(`🏆 تم فتح قسم الاختبارات — يمكنك مراجعة درجة ${nMeta.studentName || 'المتدرب'} وإصدار شهادة التفوق`, 'success');
+                                  }
+                                } else if (n.linkView === 'finance' || n.type === 'payment') {
+                                  setActiveTab('finances');
+                                } else if (n.linkView === 'attendance' || n.type === 'attendance') {
+                                  setActiveTab('attendance');
+                                } else if (n.linkView === 'trainees') {
+                                  setActiveTab('groups');
+                                } else if (n.linkView === 'messages') {
+                                  setActiveTab('ai_messaging');
+                                }
+                                setShowTrainerNotifs(false);
+                              }}
+                              className={`w-full p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
+                                isPerfect
+                                  ? n.read
+                                    ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300/80 dark:border-amber-700/50'
+                                    : 'bg-gradient-to-l from-amber-50 via-yellow-50/80 to-emerald-50/70 dark:from-amber-950/45 dark:via-slate-900 dark:to-emerald-950/35 border-amber-400 dark:border-amber-500/70 shadow-sm'
+                                  : n.read
+                                    ? 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200/70 dark:border-slate-800 opacity-75'
+                                    : 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-700/50'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {isPerfect && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/25 text-amber-900 dark:text-amber-200 border border-amber-400/50 text-[9px] font-black">
+                                      <Trophy className="w-2.5 h-2.5 text-amber-600 dark:text-amber-300" />
+                                      <span>100% تفوق</span>
+                                    </span>
+                                  )}
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</span>
+                                </div>
+                                {!n.read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0 mt-1" />}
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">{n.message}</p>
+                              <div className="flex items-center justify-between gap-2 mt-1">
+                                <span className="text-[9px] text-slate-400 font-mono">
+                                  {new Date(n.createdAt).toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })}
+                                </span>
+                                {isPerfect && (
+                                  <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                                    مؤهل لشهادة تفوق ←
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })
                       )}
                     </div>
                   </div>
@@ -1382,7 +1624,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
       </header>
 
       {/* MAIN CONTENT AREA - Independent Scroll Container */}
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-6xl w-full mx-auto p-2.5 sm:p-4 md:p-6 pb-16 md:pb-8 space-y-3.5 sm:space-y-5 custom-scrollbar">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-w-[1440px] w-full mx-auto px-2.5 sm:px-4 md:px-5 pt-2.5 pb-16 md:pb-8 space-y-3 sm:space-y-4 custom-scrollbar">
 
         {/* NOT LOGGED IN: PASSCODE LOCK GATE -> TRAINER LOGIN VIEW */}
         {!trainer ? (
@@ -1449,7 +1691,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 </div>
               )}
 
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <form onSubmit={handleLoginSubmit} autoComplete="off" className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                     رقم الهاتف أو الكود (TR / ACC) *
@@ -1458,6 +1700,17 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                     <Phone className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
                     <input
                       type="text"
+                      name="nagah_trainer_entry_id"
+                      id="nagah_trainer_entry_id"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-autocomplete="none"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-bwignore="true"
+                      data-form-type="other"
                       required
                       value={phoneOrCodeInput}
                       onChange={(e) => setPhoneOrCodeInput(e.target.value)}
@@ -1483,11 +1736,21 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
                     <input
-                      type="password"
+                      type="text"
+                      name="nagah_trainer_entry_key"
+                      id="nagah_trainer_entry_key"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      aria-autocomplete="none"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-bwignore="true"
+                      data-form-type="other"
                       value={passwordInput}
                       onChange={(e) => setPasswordInput(e.target.value)}
                       placeholder="كلمة المرور (أو رقم الهاتف عند أول دخول)..."
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-10 pl-3 py-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-mono shadow-xs"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl pr-10 pl-3 py-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-mono shadow-xs [-webkit-text-security:disc]"
                     />
                   </div>
                   <p className="text-[11px] text-indigo-600 dark:text-indigo-300 mt-1.5 font-semibold">
@@ -1541,234 +1804,118 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           )
         ) : (
           /* LOGGED IN TRAINER VIEW */
-          <div className="space-y-3.5 sm:space-y-5 animate-fade-in">
-            {/* Compact Trainer Profile, Quick Stats & Lab Toggle */}
-            <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4">
-              <div className="flex items-center gap-3">
-                <div className="relative w-12 h-12 sm:w-14 sm:h-14 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => trainerPhotoInputRef.current?.click()}
-                    disabled={isUploadingTrainerPhoto}
-                    title="اضغط لتغيير صورتك الشخصية"
-                    className="relative w-full h-full rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center font-black text-lg sm:text-xl border-2 border-indigo-500/40 shadow-sm cursor-pointer group"
-                  >
-                    <span>{trainer.name.charAt(0)}</span>
-                    {trainer.photoUrl && (
-                      <img
-                        src={trainer.photoUrl}
-                        alt={trainer.name}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
-                    )}
-                    <span className="absolute inset-0 bg-slate-950/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                      <Camera className="w-4 h-4 text-white" />
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => trainerPhotoInputRef.current?.click()}
-                    disabled={isUploadingTrainerPhoto}
-                    title="تغيير الصورة الشخصية"
-                    className="absolute -bottom-1 -left-1 w-5 h-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white border-2 border-white dark:border-slate-900 flex items-center justify-center shadow cursor-pointer"
-                  >
-                    <Camera className="w-2.5 h-2.5" />
-                  </button>
-                  <input
-                    ref={trainerPhotoInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleTrainerPhotoFileChange}
-                    className="hidden"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <h2 className="text-sm sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
-                      {trainer.name}
-                    </h2>
-                    {((trainer as any)?.isTemporaryAccess || (trainer as any)?.isSandboxTest) && (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-500/30">
-                        ⏱️ وصول مؤقت ({trainer.code})
-                      </span>
-                    )}
-                    {isDualRole && (
-                      <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveTrMode('trainer');
-                            if (activeTab === 'finances') setActiveTab('interactive_sessions');
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-all ${
-                            activeTrMode === 'trainer'
-                              ? 'bg-indigo-600 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          وضع المدرب
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveTrMode('accountant');
-                            if (!['finances', 'nagah_book', 'groups', 'credentials'].includes(activeTab)) {
-                              setActiveTab('finances');
-                            }
-                            setFinancesSubTab('collections');
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-all ${
-                            activeTrMode === 'accountant'
-                              ? 'bg-emerald-600 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          وضع المحاسب
-                        </button>
-                      </div>
-                    )}
-                    {isCollector ? (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30">
-                        💰 المحاسب والتحصيل المالي ({trainer.code || 'ACC'})
-                      </span>
-                    ) : (
-                      <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 ${
-                        isLabActive
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-                      }`}>
-                        {isLabActive ? '🟢 المعمل مفتوح' : '🔒 المعمل مغلق'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-indigo-600 dark:text-indigo-400 font-bold mt-0.5 truncate">
-                    {isCollector ? (trainer.specialty || 'محاسب ومحصّل مالي') : (trainer.specialty || 'مدرب معتمد')} {trainer.phone ? `• ${trainer.phone}` : ''}
-                  </p>
-                </div>
+          <div className="space-y-3 sm:space-y-4 animate-fade-in">
+            {/* Compact Mobile-only Stats Ribbon (Desktop shows inline inside slim header!) */}
+            <div className="lg:hidden grid grid-cols-3 gap-1.5 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xs text-center">
+              <div>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">المجموعات</span>
+                <span className="text-xs font-black font-mono text-sky-700 dark:text-sky-300">{groups.length}</span>
               </div>
-
-              {/* Compact Stats + Lab Open/Close Action */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 w-full lg:w-auto justify-between lg:justify-end">
-                <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
-                  <div className="bg-slate-50 dark:bg-slate-950/80 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 text-center sm:min-w-[78px]">
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">المجموعات</span>
-                    <span className="text-xs sm:text-sm font-black font-mono text-indigo-600 dark:text-indigo-300">{groups.length}</span>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-950/80 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 text-center sm:min-w-[78px]">
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">الطلاب</span>
-                    <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 dark:text-emerald-300">{trainees.length}</span>
-                  </div>
-                  {isCollector ? (
-                    <div className="bg-emerald-50/70 dark:bg-emerald-950/40 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border border-emerald-200 dark:border-emerald-500/30 text-center sm:min-w-[110px]">
-                      <span className="text-[10px] text-emerald-700 dark:text-emerald-300 block font-bold">تحصيلاتي ({collectedPayments.length})</span>
-                      <span className="text-xs sm:text-sm font-black font-mono text-emerald-700 dark:text-emerald-300">
-                        {collectedPayments.filter(p => p.status !== 'rejected').reduce((s, p) => s + (Number(p.amount) || 0), 0).toLocaleString('ar-EG')} ج.م
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="bg-slate-50 dark:bg-slate-950/80 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 text-center sm:min-w-[96px]">
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">الرصيد</span>
-                      <span className="text-xs sm:text-sm font-black font-mono text-amber-600 dark:text-amber-300">
-                        {trainer.balanceDue !== undefined ? trainer.balanceDue : (trainer.remainingDues || 0)} ج.م
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Trainer Local Offline Folder Backup */}
-                <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
-                  <button
-                    type="button"
-                    disabled={isBackingUpLocal}
-                    onClick={handleTrainerPickLocalFolder}
-                    title="اختيار أو تغيير مجلد الحفظ المحلي على جهازك للاحتفاظ بالبيانات بدون إنترنت"
-                    className={`flex-1 sm:flex-initial justify-center px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl font-black text-xs flex items-center gap-1.5 border transition-all cursor-pointer disabled:opacity-60 ${
-                      trainerFolderName
-                        ? 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/35'
-                        : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate max-w-[165px]">
-                      {trainerFolderName || 'تحديد مجلد'}
-                    </span>
-                  </button>
-                  {trainerFolderName && (
-                    <button
-                      type="button"
-                      disabled={isBackingUpLocal}
-                      onClick={handleTrainerQuickLocalSave}
-                      title="حفظ نسخة احتياطية الآن داخل المجلد المحلي"
-                      className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35 cursor-pointer disabled:opacity-60 shrink-0"
-                    >
-                      <HardDrive className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {!isCollector && (
-                  <button
-                    type="button"
-                    onClick={handleToggleLabSession}
-                    className={`w-full sm:w-auto justify-center px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl font-black text-xs flex items-center gap-1.5 transition-all shrink-0 cursor-pointer shadow-sm ${
-                      isLabActive
-                        ? 'bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/40'
-                        : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20'
-                    }`}
-                  >
-                    {isLabActive ? (
-                      <>
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>إغلاق المعمل</span>
-                      </>
-                    ) : (
-                      <>
-                        <Unlock className="w-3.5 h-3.5" />
-                        <span>فتح المعمل للحضور</span>
-                      </>
-                    )}
-                  </button>
-                )}
+              <div className="border-x border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">الطلاب</span>
+                <span className="text-xs font-black font-mono text-emerald-600 dark:text-emerald-300">{trainees.length}</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowTrainerBalance((v) => !v)}
+                className="cursor-pointer"
+              >
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-bold">الرصيد</span>
+                <span className="text-xs font-black font-mono text-amber-600 dark:text-amber-300">
+                  {showTrainerBalance
+                    ? `${trainer.balanceDue !== undefined ? trainer.balanceDue : (trainer.remainingDues || 0)} ج`
+                    : '•••'}
+                </span>
+              </button>
             </div>
 
-            {/* UPCOMING LECTURE CARD (Hidden for collector accounts) */}
-            {!isCollector && (
-              <NextLectureCard
-                trainer={trainer}
-                groups={groups}
-                courses={courses}
-                trainees={trainees}
-                onStartLive={(grp) => {
-                  setSelectedGroupId(grp.id);
-                  setActiveTab('live_lecture');
-                  showToast(`تم فتح قاعة البث المباشر لمجموعة ${grp.name}`, 'info');
-                }}
-              />
-            )}
-
-            {/* STREAMLINED RESPONSIVE NAVIGATION TABS */}
-            <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-1.5 sm:p-2 shadow-sm flex overflow-x-auto sm:grid sm:grid-cols-4 lg:flex lg:flex-wrap lg:items-center gap-1.5 sm:gap-2">
+            {/* STICKY GLASSMORPHIC 3D TACTILE NAVIGATION TABS (Light 3D Pastel & Gold Nagah Book) */}
+            <nav className="sticky top-0 z-30 -mx-0.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/70 rounded-2xl p-1.5 shadow-sm flex items-center gap-1.5 overflow-x-auto flex-nowrap">
               {[
-                { id: 'interactive_sessions', label: 'القاعة والتفاعل', shortLabel: 'القاعة', icon: Zap },
-                { id: 'nagah_book', label: 'النجاح بوك', shortLabel: 'النجاح بوك', icon: Globe },
-                { id: 'groups', label: isCollector ? 'المجموعات والطلاب' : 'المجموعات والطلاب', shortLabel: 'المجموعات', icon: Users },
-                { id: 'attendance', label: 'كشف التحضير', shortLabel: 'التحضير', icon: UserCheck },
+                {
+                  id: 'interactive_sessions',
+                  label: 'القاعة',
+                  icon: Zap,
+                  activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600 shadow-[0_5px_14px_rgba(14,165,233,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-sky-50/95 to-blue-50/80 hover:from-sky-100 hover:to-blue-100 dark:from-sky-500/15 dark:to-blue-500/15 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-500/35'
+                },
+                {
+                  id: 'nagah_book',
+                  label: 'النجاح بوك',
+                  icon: Globe,
+                  activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
+                  idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
+                },
+                {
+                  id: 'groups',
+                  label: 'المجموعات',
+                  icon: Users,
+                  activeCls: 'bg-gradient-to-b from-indigo-500 to-violet-600 text-white border-indigo-600 shadow-[0_5px_14px_rgba(99,102,241,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-indigo-50/95 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 dark:from-indigo-500/15 dark:to-violet-500/15 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-500/35'
+                },
+                {
+                  id: 'attendance',
+                  label: 'التحضير',
+                  icon: UserCheck,
+                  activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600 shadow-[0_5px_14px_rgba(16,185,129,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-emerald-50/95 to-teal-50/80 hover:from-emerald-100 hover:to-teal-100 dark:from-emerald-500/15 dark:to-teal-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-500/35'
+                },
                 {
                   id: 'homework',
                   label: `الواجبات${homeworkSubmissions.filter(h => h.status === 'pending').length > 0 ? ` (${homeworkSubmissions.filter(h => h.status === 'pending').length})` : ''}`,
-                  shortLabel: `الواجبات${homeworkSubmissions.filter(h => h.status === 'pending').length > 0 ? ` (${homeworkSubmissions.filter(h => h.status === 'pending').length})` : ''}`,
-                  icon: BookOpen
+                  icon: BookOpen,
+                  activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500 shadow-[0_5px_14px_rgba(245,158,11,0.28)]',
+                  idleCls: 'bg-gradient-to-b from-amber-50/95 to-orange-50/80 hover:from-amber-100 hover:to-orange-100 dark:from-amber-500/15 dark:to-orange-500/15 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-500/35'
                 },
-                { id: 'ai_exam_maker', label: 'صانع الاختبارات', shortLabel: 'الاختبارات', icon: FileQuestion },
-                { id: 'ai_presentation', label: 'العروض وكاهوت', shortLabel: 'العروض', icon: Presentation },
-                { id: 'live_lecture', label: 'البث المباشر', shortLabel: 'البث', icon: Radio },
-                { id: 'schedule', label: 'الجدول', shortLabel: 'الجدول', icon: Calendar },
-                { id: 'ai_messaging', label: 'الرسائل', shortLabel: 'الرسائل', icon: MessageSquare },
-                { id: 'finances', label: 'التحصيل والمالية', shortLabel: 'المالية', icon: DollarSign },
-                { id: 'credentials', label: 'حسابي', shortLabel: 'حسابي', icon: Smartphone }
+                {
+                  id: 'ai_exam_maker',
+                  label: 'الاختبارات',
+                  icon: FileQuestion,
+                  activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600 shadow-[0_5px_14px_rgba(139,92,246,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-violet-50/95 to-purple-50/80 hover:from-violet-100 hover:to-purple-100 dark:from-violet-500/15 dark:to-purple-500/15 text-violet-800 dark:text-violet-200 border-violet-200/90 dark:border-violet-500/35'
+                },
+                {
+                  id: 'ai_presentation',
+                  label: 'العروض',
+                  icon: Presentation,
+                  activeCls: 'bg-gradient-to-b from-fuchsia-500 to-pink-600 text-white border-fuchsia-600 shadow-[0_5px_14px_rgba(217,70,239,0.28)]',
+                  idleCls: 'bg-gradient-to-b from-fuchsia-50/95 to-pink-50/80 hover:from-fuchsia-100 hover:to-pink-100 dark:from-fuchsia-500/15 dark:to-pink-500/15 text-fuchsia-800 dark:text-fuchsia-200 border-fuchsia-200/90 dark:border-fuchsia-500/35'
+                },
+                {
+                  id: 'live_lecture',
+                  label: 'البث',
+                  icon: Radio,
+                  activeCls: 'bg-gradient-to-b from-rose-500 to-red-600 text-white border-rose-600 shadow-[0_5px_14px_rgba(244,63,94,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-rose-50/95 to-red-50/80 hover:from-rose-100 hover:to-red-100 dark:from-rose-500/15 dark:to-red-500/15 text-rose-800 dark:text-rose-200 border-rose-200/90 dark:border-rose-500/35'
+                },
+                {
+                  id: 'schedule',
+                  label: 'الجدول',
+                  icon: Calendar,
+                  activeCls: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white border-cyan-600 shadow-[0_5px_14px_rgba(6,182,212,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-cyan-50/95 to-teal-50/80 hover:from-cyan-100 hover:to-teal-100 dark:from-cyan-500/15 dark:to-teal-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-200/90 dark:border-cyan-500/35'
+                },
+                {
+                  id: 'ai_messaging',
+                  label: 'الرسائل',
+                  icon: MessageSquare,
+                  activeCls: 'bg-gradient-to-b from-pink-500 to-rose-600 text-white border-pink-600 shadow-[0_5px_14px_rgba(236,72,153,0.28)]',
+                  idleCls: 'bg-gradient-to-b from-pink-50/95 to-rose-50/80 hover:from-pink-100 hover:to-rose-100 dark:from-pink-500/15 dark:to-rose-500/15 text-pink-800 dark:text-pink-200 border-pink-200/90 dark:border-pink-500/35'
+                },
+                {
+                  id: 'finances',
+                  label: 'المالية',
+                  icon: DollarSign,
+                  activeCls: 'bg-gradient-to-b from-teal-500 to-emerald-600 text-white border-teal-600 shadow-[0_5px_14px_rgba(20,184,166,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-teal-50/95 to-emerald-50/80 hover:from-teal-100 hover:to-emerald-100 dark:from-teal-500/15 dark:to-emerald-500/15 text-teal-800 dark:text-teal-200 border-teal-200/90 dark:border-teal-500/35'
+                },
+                {
+                  id: 'credentials',
+                  label: 'حسابي',
+                  icon: Smartphone,
+                  activeCls: 'bg-gradient-to-b from-blue-500 to-indigo-600 text-white border-blue-600 shadow-[0_5px_14px_rgba(59,130,246,0.30)]',
+                  idleCls: 'bg-gradient-to-b from-blue-50/95 to-indigo-50/80 hover:from-blue-100 hover:to-indigo-100 dark:from-blue-500/15 dark:to-indigo-500/15 text-blue-800 dark:text-blue-200 border-blue-200/90 dark:border-blue-500/35'
+                }
               ]
                 .filter(tab => !isCollector || ['finances', 'nagah_book', 'groups', 'credentials'].includes(tab.id))
                 .map((tab) => {
@@ -1779,23 +1926,21 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id as any)}
-                    className={`shrink-0 min-w-[70px] sm:min-w-0 flex flex-col lg:flex-row items-center justify-center gap-1 lg:gap-1.5 px-2 py-2 lg:px-3.5 lg:py-2 rounded-xl lg:rounded-2xl text-[10px] sm:text-[11px] lg:text-xs font-black transition-all border cursor-pointer text-center leading-tight ${
-                      isActive
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-600/20'
-                        : 'bg-slate-50/70 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-800'
+                    className={`portal-tab-3d flex-1 shrink-0 min-w-fit flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-black transition-all duration-200 border cursor-pointer whitespace-nowrap ${
+                      isActive ? tab.activeCls : tab.idleCls
                     }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
-                    <span className="lg:hidden line-clamp-1">{tab.shortLabel}</span>
-                    <span className="hidden lg:inline">{tab.label}</span>
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tab.label}</span>
                   </button>
                 );
               })}
-            </div>
+            </nav>
 
             {activeTab === 'nagah_book' && trainer && (
               <PublicExcellenceWall
                 mode="trainer"
+                fullWidth
                 centerName={portalSettings?.centerName}
                 centerLogo={portalSettings?.logoUrl}
                 currentUser={{
@@ -1816,40 +1961,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
             )}
 
             {!isCollector && activeTab === 'interactive_sessions' && trainer && memoizedTrainerScope && (
-              <div className="animate-fadeIn space-y-3">
-                {/* Direct 1-click Trainer shortcuts to every tool inside the Live Lab Cockpit */}
-                <div className="flex flex-wrap items-center gap-1.5 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xs">
-                  {[
-                    { id: 'roster' as const, label: 'الحضور' },
-                    { id: 'studio' as const, label: 'البث' },
-                    { id: 'exams' as const, label: 'الاختبارات' },
-                    { id: 'activities' as const, label: 'الأنشطة' },
-                    { id: 'recap' as const, label: 'الملخصات' },
-                    { id: 'calendar' as const, label: 'التقويم' }
-                  ].map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setSessionInitialTab(s.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
-                        sessionInitialTab === s.id
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setNagahHootSignal((n) => n + 1)}
-                    className="mr-auto px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer flex items-center gap-1.5 shadow-xs"
-                  >
-                    <Zap className="w-3.5 h-3.5" />
-                    <span>تشغيل نجاح هوت (NagahHoot)</span>
-                  </button>
-                </div>
-
+              <div className="animate-fadeIn">
                 <InteractiveSessionsView
                   initialTab={sessionInitialTab}
                   onActiveTabChange={setSessionInitialTab}
@@ -2599,81 +2711,106 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               />
             )}
 
-            {/* TAB: CREDENTIALS SETTINGS */}
+            {/* TAB: CREDENTIALS SETTINGS — Wide Horizontal Multi-Column Grid */}
             {activeTab === 'credentials' && (
-              <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 max-w-xl mx-auto space-y-6 shadow-sm backdrop-blur-md animate-fade-in">
-                <div className="flex items-center gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
-                  <div className="p-3 rounded-2xl bg-emerald-100 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-                    <Smartphone className="w-6 h-6" />
+              <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 max-w-5xl mx-auto space-y-5 shadow-sm backdrop-blur-md animate-fade-in">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-2xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 shrink-0">
+                      <Smartphone className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">بيانات حسابي وتحديث كلمة السر</h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">تعديل الاسم، الهاتف، الرقم القومي، البريد الإلكتروني، أو كلمة المرور الخاصة ببوابة المدرب.</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-lg font-black text-slate-900 dark:text-white">تحديث بيانات الدخول وكلمة السر</h3>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">تعديل اسم المستخدم، رقم الهاتف، أو كلمة المرور الخاصة ببوابة المدرب فوراً وبأمان.</p>
-                  </div>
+                  {trainer?.code && (
+                    <span className="px-3 py-1 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-sky-300 font-mono text-xs font-black">
+                      كود الحساب: {trainer.code}
+                    </span>
+                  )}
                 </div>
 
                 <form onSubmit={handleUpdateCredentials} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">اسم المدرب الكامل</label>
-                    <input
-                      type="text"
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                      required
-                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 outline-none shadow-xs"
-                    />
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">الاسم الكامل</label>
+                      <input
+                        type="text"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        required
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 outline-none shadow-xs"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">رقم الهاتف الأساسي (يُستخدم لتسجيل الدخول)</label>
-                    <input
-                      type="text"
-                      value={newPhone}
-                      onChange={(e) => setNewPhone(e.target.value)}
-                      required
-                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm text-slate-900 dark:text-slate-100 font-mono focus:border-emerald-500 outline-none shadow-xs"
-                    />
-                  </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">رقم الهاتف الأساسي (للدخول)</label>
+                      <input
+                        type="text"
+                        value={newPhone}
+                        onChange={(e) => setNewPhone(e.target.value)}
+                        required
+                        dir="ltr"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 font-mono focus:border-emerald-500 outline-none shadow-xs text-right"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">البريد الإلكتروني</label>
-                    <input
-                      type="email"
-                      value={newEmail}
-                      onChange={(e) => setNewEmail(e.target.value)}
-                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 outline-none shadow-xs"
-                    />
-                  </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">الرقم القومي</label>
+                      <input
+                        type="text"
+                        value={newNationalId}
+                        onChange={(e) => setNewNationalId(e.target.value.replace(/[^\d]/g, '').slice(0, 14))}
+                        placeholder="14 رقم قومي"
+                        dir="ltr"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 font-mono focus:border-emerald-500 outline-none shadow-xs text-right"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1.5">كلمة السر الخاصة بالبوابة (Portal Password)</label>
-                    <input
-                      type="text"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="أدخل كلمة مرور قوية"
-                      className="w-full bg-white dark:bg-slate-950 border border-emerald-400 dark:border-emerald-500/50 rounded-2xl px-4 py-3 text-sm text-slate-900 dark:text-white font-mono focus:border-emerald-500 outline-none shadow-xs"
-                    />
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">يمكنك استخدام كلمة سر بسيطة أو قوية لتسجيل الدخول السريع.</p>
-                  </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">البريد الإلكتروني</label>
+                      <input
+                        type="email"
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
+                        dir="ltr"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 outline-none shadow-xs text-right"
+                      />
+                    </div>
 
-                  <button
-                    type="submit"
-                    disabled={isUpdatingCredentials}
-                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black py-3.5 rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2"
-                  >
-                    {isUpdatingCredentials ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        <span>جاري حفظ التعديلات...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-5 h-5" />
-                        <span>حفظ وتحديث بيانات الدخول فوراً</span>
-                      </>
-                    )}
-                  </button>
+                    <div className="sm:col-span-2 lg:col-span-2">
+                      <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1.5">كلمة السر الجديدة (اتركها فارغة للإبقاء على الحالية)</label>
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <input
+                          type="text"
+                          autoComplete="new-password"
+                          data-lpignore="true"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="أدخل كلمة مرور قوية لتغييرها..."
+                          className="flex-1 bg-slate-50 dark:bg-slate-950 border border-emerald-400 dark:border-emerald-500/50 rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white font-mono focus:border-emerald-500 outline-none shadow-xs [-webkit-text-security:disc]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isUpdatingCredentials}
+                          className="sm:w-auto px-6 py-2.5 bg-gradient-to-r from-sky-600 to-emerald-600 hover:from-sky-500 hover:to-emerald-500 text-white font-black text-sm rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+                        >
+                          {isUpdatingCredentials ? (
+                            <>
+                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                              <span>جاري الحفظ...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-4 h-4" />
+                              <span>حفظ التعديلات</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </form>
               </div>
             )}

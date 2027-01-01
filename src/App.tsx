@@ -232,7 +232,13 @@ const AppContent: React.FC = () => {
 
     if (view) {
       if (['kiosk', 'lab', 'lab_kiosk', 'student_kiosk'].includes(view)) return { tab: 'kiosk', taskId };
+      if (['public_home', 'public-home', 'home', 'landing', 'public'].includes(view) || searchParams.get('home') === '1') {
+        return { tab: 'public_home', taskId };
+      }
       return { tab: view, taskId };
+    }
+    if (searchParams.get('home') === '1') {
+      return { tab: 'public_home', taskId };
     }
     if (searchParams.get('role') === 'trainee_device' || searchParams.get('kiosk') === 'true' || searchParams.get('lab') === 'true') {
       return { tab: 'kiosk', taskId };
@@ -315,8 +321,18 @@ const AppContent: React.FC = () => {
   const setActiveTab = (tab: string) => {
     const nextScope = resolvePwaScopeFromTab(tab, isAuthenticated);
 
+    // Allow visiting public_home (Nagah Book landing) from any portal's Home badge
+    const isGoingPublicHome = tab === 'public_home' || tab === 'home' || tab === 'public';
+    try {
+      if (isGoingPublicHome) {
+        sessionStorage.setItem('nagah_explicit_home_visit', 'true');
+      } else {
+        sessionStorage.removeItem('nagah_explicit_home_visit');
+      }
+    } catch {}
+
     // Enforce strict post-install permission boundary when running inside a scoped installed PWA
-    if (lockedPwaScope && lockedPwaScope !== 'home') {
+    if (!isGoingPublicHome && lockedPwaScope && lockedPwaScope !== 'home') {
       if (lockedPwaScope === 'lab' && nextScope !== 'lab') return;
       if (lockedPwaScope === 'trainer' && nextScope !== 'trainer') return;
       if (lockedPwaScope === 'student' && nextScope !== 'student') return;
@@ -328,6 +344,10 @@ const AppContent: React.FC = () => {
     // perform a clean navigation to the section's canonical path so the browser binds its Install App prompt
     // strictly to that section's scoped manifest instead of the previous page's manifest.
     if (typeof window !== 'undefined' && !(window as any).nagahDesktop) {
+      if (isGoingPublicHome && activeTab !== 'public_home') {
+        window.location.assign('/?view=public_home&home=1');
+        return;
+      }
       const currentScope = resolvePwaScopeFromTab(activeTab, isAuthenticated);
       if (nextScope !== currentScope) {
         const targetPath = getCanonicalPathForScope(nextScope);
@@ -339,7 +359,7 @@ const AppContent: React.FC = () => {
       }
     }
 
-    setNavState(prev => ({ ...prev, tab }));
+    setNavState(prev => ({ ...prev, tab: isGoingPublicHome ? 'public_home' : tab }));
   };
 
   // Sync tab with URL search parameter, hash, explicit sign-out navigation, & hardware-bound owner device verification
@@ -360,7 +380,13 @@ const AppContent: React.FC = () => {
 
     verifyTrustedOwnerDeviceLive()
       .then((state) => {
-        if (state.isTrustedOwnerDevice && !state.explicitLoggedOut) {
+        const sp = new URLSearchParams(window.location.search || '');
+        let explicitSessionHome = false;
+        try {
+          explicitSessionHome = sessionStorage.getItem('nagah_explicit_home_visit') === 'true';
+        } catch {}
+        const explicitlyOnHome = explicitSessionHome || sp.get('home') === '1' || sp.get('view') === 'public_home';
+        if (!explicitlyOnHome && state.isTrustedOwnerDevice && !state.explicitLoggedOut) {
           setNavState((prev) => (prev.tab === 'public_home' ? { ...prev, tab: 'login' } : prev));
         }
       })

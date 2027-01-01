@@ -51,11 +51,17 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   useEffect(() => {
     let active = true;
+    const sp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search || '') : new URLSearchParams();
+    let explicitSessionHome = false;
+    try {
+      explicitSessionHome = sessionStorage.getItem('nagah_explicit_home_visit') === 'true';
+    } catch {}
+    const explicitlyOnHome = explicitSessionHome || sp.get('home') === '1' || sp.get('view') === 'public_home';
     verifyTrustedOwnerDeviceLive()
       .then((res) => {
         if (!active) return;
         setIsTrustedOwnerDevice(res.isTrustedOwnerDevice);
-        if (res.isTrustedOwnerDevice && !res.explicitLoggedOut) {
+        if (!explicitlyOnHome && res.isTrustedOwnerDevice && !res.explicitLoggedOut) {
           onNavigate('login');
         }
       })
@@ -144,8 +150,8 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   const tapTimerRef = React.useRef<NodeJS.Timeout | null>(null);
 
-  const openUnifiedSecretGate = () => {
-    if (isTrustedOwnerDevice) {
+  const openUnifiedSecretGate = (allowTrustedBypass: boolean = false) => {
+    if (allowTrustedBypass && isTrustedOwnerDevice) {
       clearExplicitOwnerSignOut();
       onNavigate('login');
       return;
@@ -203,13 +209,6 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
   };
 
   React.useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('gate') === 'lab' || params.get('gate') === 'admin' || params.get('gate') === 'trainer') {
-        openUnifiedSecretGate();
-      }
-    } catch {}
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key.toLowerCase() === 'l' || e.key.toLowerCase() === 'a')) {
         e.preventDefault();
@@ -236,16 +235,11 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
 
   const handleLogoTap = () => {
     if (showSecretGateModal || showMobileShortcutModal) return;
-    if (isTrustedOwnerDevice) {
-      clearExplicitOwnerSignOut();
-      onNavigate('login');
-      return;
-    }
     if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
     const next = logoTaps + 1;
     if (next >= homeSecretTapsRequired) {
       setLogoTaps(0);
-      openUnifiedSecretGate();
+      openUnifiedSecretGate(false);
       return;
     }
     setLogoTaps(next);
@@ -293,25 +287,18 @@ export const PublicHomeView: React.FC<PublicHomeViewProps> = ({ onNavigate }) =>
       <header className="shrink-0 bg-white/95 dark:bg-slate-900/95 border-b border-amber-200/70 dark:border-slate-800 px-2.5 sm:px-4 lg:px-6 pt-2 pb-1.5 shadow-xs z-40 safe-top">
         <div className="max-w-[1440px] w-full mx-auto flex flex-col gap-1.5">
           <div className="w-full flex items-center justify-between gap-2 sm:gap-4">
-            {/* Far Right (RTL Start): Logo + Brand Name + Nagah Book (keeps 5-tap hidden gate + live silent update ring) */}
+            {/* Far Right (RTL Start): Static Brand Logo + Brand Name + Nagah Book */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
               <LogoUpdateProgressRing size={42} strokeWidth={2.5}>
                 <div
                   onClick={handleLogoTap}
-                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white p-0.5 border-2 shadow-xs flex items-center justify-center shrink-0 cursor-pointer select-none active:scale-95 transition-all overflow-hidden ${
-                    logoTaps > 0
-                      ? 'border-amber-500 ring-2 ring-amber-400/50 scale-105'
-                      : 'border-amber-400/80'
-                  }`}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleLogoTap(); }}
-                  aria-label={displayBrandName}
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white p-0.5 border-2 border-amber-400/80 shadow-xs flex items-center justify-center shrink-0 select-none overflow-hidden cursor-default"
                 >
                   <img
                     src="/icon-192.png?v=3"
                     alt={displayBrandName}
-                    className="w-full h-full object-cover rounded-full"
+                    draggable={false}
+                    className="w-full h-full object-cover rounded-full pointer-events-none"
                   />
                 </div>
               </LogoUpdateProgressRing>

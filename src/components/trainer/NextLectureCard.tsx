@@ -22,6 +22,7 @@ interface NextLectureCardProps {
   courses: Course[];
   trainees?: Trainee[];
   onStartLive: (group: Group) => void;
+  compact?: boolean;
 }
 
 export const NextLectureCard: React.FC<NextLectureCardProps> = ({
@@ -29,7 +30,8 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
   groups,
   courses,
   trainees = [],
-  onStartLive
+  onStartLive,
+  compact = false
 }) => {
   const [nextGroup, setNextGroup] = useState<Group | null>(null);
   const [shortCountdown, setShortCountdown] = useState<string>('');
@@ -201,6 +203,101 @@ export const NextLectureCard: React.FC<NextLectureCardProps> = ({
   const timeStr = nextGroup.timeSlot
     ? nextGroup.timeSlot
     : `${formatTimeAMPM(nextGroup.startTime || '16:00')} - ${formatTimeAMPM(nextGroup.endTime || '18:00')}`;
+
+  if (compact) {
+    return (
+      <>
+        <div
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl sm:rounded-2xl border shrink-0 max-w-full ${
+            isHappeningNow
+              ? 'bg-rose-50/90 dark:bg-rose-500/15 border-rose-200 dark:border-rose-500/35'
+              : 'bg-amber-50/85 dark:bg-amber-500/10 border-amber-200/90 dark:border-amber-500/30'
+          }`}
+          title={`${countdownStr} • ${nextGroup.name} • ${locationName} (${daysStr} ${timeStr})`}
+        >
+          <Clock
+            className={`w-3.5 h-3.5 shrink-0 ${
+              isHappeningNow ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'
+            }`}
+          />
+          <div className="min-w-0 leading-tight text-right">
+            <div
+              className={`text-[10.5px] font-black tabular-nums whitespace-nowrap ${
+                isHappeningNow ? 'text-rose-700 dark:text-rose-300' : 'text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              {shortCountdown}
+            </div>
+            <div className="text-[9.5px] font-bold text-slate-600 dark:text-slate-300 truncate max-w-[115px]">
+              {nextGroup.name}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0 mr-0.5">
+            <button
+              type="button"
+              onClick={() => onStartLive(nextGroup)}
+              title={`بث مباشر: ${nextGroup.name}`}
+              className="w-6 h-6 rounded-lg bg-white/90 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/50 border border-slate-200/80 dark:border-slate-700 text-rose-600 dark:text-rose-400 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <Video className="w-3 h-3" />
+            </button>
+            <button
+              id="btn-end-session-celebrate"
+              type="button"
+              onClick={handleOpenConfirm}
+              disabled={isEndingSession}
+              title="إنهاء الحصة والاحتفال"
+              className="w-6 h-6 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer disabled:opacity-60 transition-colors"
+            >
+              <PartyPopper className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+        {showConfirmModal && (
+          <div className="fixed inset-0 z-[99995] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm" dir="rtl">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-4 text-center">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <PartyPopper className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-black text-slate-900 dark:text-white">إنهاء الحصة والاحتفال؟</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{nextGroup.name} • {locationName}</p>
+              </div>
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmModal(false)}
+                  className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmEndSession}
+                  disabled={isEndingSession}
+                  className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer disabled:opacity-60"
+                >
+                  {isEndingSession ? 'جاري...' : 'تأكيد الإنهاء'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        <SessionCelebrationOverlay
+          isOpen={showCelebrationOverlay}
+          onClose={() => {
+            audioService.stopAll();
+            setShowCelebrationOverlay(false);
+          }}
+          sessionTitle={`محاضرة ${nextGroup.name}`}
+          groupName={nextGroup.name}
+          courseName={course?.name || 'الدورة التدريبية'}
+          starWinnerName={starWinner?.name}
+          starWinnerPoints={starWinner?.points}
+        />
+      </>
+    );
+  }
 
   return (
     <>

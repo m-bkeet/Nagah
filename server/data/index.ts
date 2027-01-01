@@ -131,6 +131,15 @@ function createRepo<T extends { id: string }>(key: string) {
         if (key === 'trainees' && Array.isArray(memData.trainees)) {
           memData.trainees = db.deduplicateTrainees(memData.trainees);
         }
+        const tombstoneMap: Record<string, string> = {
+          courses: 'deletedCourseIds',
+          groups: 'deletedGroupIds',
+          programs: 'deletedProgramIds'
+        };
+        const tKey = tombstoneMap[key];
+        if (tKey && Array.isArray(memData[tKey])) {
+          memData[tKey] = memData[tKey].filter((x: string) => x !== docId);
+        }
         // Immediate local persistence only
         await db.saveLocalOnly();
 
@@ -235,6 +244,19 @@ function createRepo<T extends { id: string }>(key: string) {
         const idx = list.findIndex(i => i.id === id);
         if (idx >= 0) list.splice(idx, 1);
 
+        const tombstoneMap: Record<string, string> = {
+          courses: 'deletedCourseIds',
+          groups: 'deletedGroupIds',
+          programs: 'deletedProgramIds'
+        };
+        const tKey = tombstoneMap[key];
+        const colsToPersist = [key];
+        if (tKey && id) {
+          if (!Array.isArray(memData[tKey])) memData[tKey] = [];
+          if (!memData[tKey].includes(id)) memData[tKey].push(id);
+          colsToPersist.push(tKey);
+        }
+
         await db.saveLocalOnly();
 
         try {
@@ -251,15 +273,14 @@ function createRepo<T extends { id: string }>(key: string) {
           } else if (key === 'examResults') {
             deltaOk = await syncGradesDeltaToFirestore({ deletedExamResultIds: [id] });
           } else {
-            await db.markCollectionsDirty([key]);
+            await db.markCollectionsDirty(colsToPersist, true);
           }
           if (!deltaOk) {
-            await db.markCollectionsDirty([key], isFinanceCollection);
+            await db.markCollectionsDirty(colsToPersist, true);
           }
         } catch (fsErr) {
           console.warn(`[Repo ${key}] Firestore delta delete sync notice:`, fsErr);
-          const isFin = ['payments', 'expenses', 'trainerSettlements', 'ownerWithdrawals'].includes(key);
-          await db.markCollectionsDirty([key], isFin).catch(() => {});
+          await db.markCollectionsDirty(colsToPersist, true).catch(() => {});
         }
       }
 

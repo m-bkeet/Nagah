@@ -192,22 +192,45 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       window.removeEventListener('storage', readBadge);
     };
   }, [isStudentMode]);
+  const snapToNearestEdge = useCallback((rawX: number, rawY: number) => {
+    if (typeof window === 'undefined') return { x: 14, y: 600 };
+    const edgeMargin = 14;
+    const rightX = Math.max(edgeMargin, window.innerWidth - 74);
+    const snappedX = rawX < window.innerWidth / 2 ? edgeMargin : rightX;
+    const clampedY = Math.max(76, Math.min(window.innerHeight - 108, rawY));
+    return { x: snappedX, y: clampedY };
+  }, []);
+
   const getBottomRightDockPosition = useCallback(() => {
-    if (typeof window === 'undefined') return { x: 1260, y: 640 };
+    if (typeof window === 'undefined') return { x: 14, y: 600 };
     return {
-      x: Math.max(18, window.innerWidth - 78),
-      y: Math.max(72, window.innerHeight - 86)
+      x: 14,
+      y: Math.max(76, window.innerHeight - 108)
     };
   }, []);
 
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
     if (typeof window !== 'undefined') {
-      return { x: Math.max(18, window.innerWidth - 78), y: Math.max(72, window.innerHeight - 86) };
+      try {
+        const raw = localStorage.getItem(posStorageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Number.isFinite(Number(parsed.x)) && Number.isFinite(Number(parsed.y))) {
+            const edgeMargin = 14;
+            const rightX = Math.max(edgeMargin, window.innerWidth - 74);
+            return {
+              x: Number(parsed.x) < window.innerWidth / 2 ? edgeMargin : rightX,
+              y: Math.max(76, Math.min(window.innerHeight - 108, Number(parsed.y)))
+            };
+          }
+        }
+      } catch {}
+      return { x: 14, y: Math.max(76, window.innerHeight - 108) };
     }
-    return { x: 1260, y: 640 };
+    return { x: 14, y: 600 };
   });
   const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 1260, posY: 640 });
+  const dragRef = useRef<{ startX: number; startY: number; posX: number; posY: number }>({ startX: 0, startY: 0, posX: 14, posY: 600 });
   const positionRef = useRef(position);
   positionRef.current = position;
 
@@ -216,7 +239,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
   const prevActiveToolRef = useRef<string>('none');
   const prevIsOpenRef = useRef<boolean>(false);
 
-  // Return floating orb smoothly to bottom-right default dock when closing an active tool or collapsing radial menu (unless pinned)
+  // Return floating orb smoothly to nearest safe edge when closing an active tool or collapsing radial menu (unless pinned)
   useEffect(() => {
     const wasToolActive = prevActiveToolRef.current !== 'none';
     const wasMenuOpen = prevIsOpenRef.current;
@@ -224,13 +247,13 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     prevIsOpenRef.current = isOpen;
 
     if (!isPinned && activeTool === 'none' && !isOpen && (wasToolActive || wasMenuOpen)) {
-      const dock = getBottomRightDockPosition();
+      const dock = snapToNearestEdge(positionRef.current.x, positionRef.current.y);
       setPosition(dock);
       try {
         localStorage.setItem(posStorageKey, JSON.stringify(dock));
       } catch {}
     }
-  }, [activeTool, isOpen, isPinned, getBottomRightDockPosition, posStorageKey]);
+  }, [activeTool, isOpen, isPinned, snapToNearestEdge, posStorageKey]);
 
   // Allow fullscreen PowerPoint / Lesson docks to trigger Floating Teaching Tools cleanly on top
   useEffect(() => {
@@ -1265,8 +1288,10 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     const handleEndDrag = () => {
       if (!isDragging) return;
       setIsDragging(false);
+      const snapped = snapToNearestEdge(positionRef.current.x, positionRef.current.y);
+      setPosition(snapped);
       try {
-        localStorage.setItem(posStorageKey, JSON.stringify(positionRef.current));
+        localStorage.setItem(posStorageKey, JSON.stringify(snapped));
       } catch (e) {}
     };
 
@@ -1284,19 +1309,16 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       window.removeEventListener('touchend', handleEndDrag);
       window.removeEventListener('touchcancel', handleEndDrag);
     };
-  }, [isDragging, posStorageKey]);
+  }, [isDragging, posStorageKey, snapToNearestEdge]);
 
-  // Window Resize Clamping for Orb Position Boundaries
+  // Window Resize Clamping + Magnetic Edge Snap for Orb Position Boundaries
   useEffect(() => {
     const handleWindowResize = () => {
-      setPosition(prev => ({
-        x: Math.max(0, Math.min(window.innerWidth - 60, prev.x)),
-        y: Math.max(0, Math.min(window.innerHeight - 60, prev.y))
-      }));
+      setPosition(prev => snapToNearestEdge(prev.x, prev.y));
     };
     window.addEventListener('resize', handleWindowResize);
     return () => window.removeEventListener('resize', handleWindowResize);
-  }, []);
+  }, [snapToNearestEdge]);
 
   const formatTimer = (totalSecs: number) => {
     const m = Math.floor(totalSecs / 60);

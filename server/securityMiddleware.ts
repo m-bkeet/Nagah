@@ -222,7 +222,7 @@ export function signSessionToken(user: {
     trainerId: user.trainerId || undefined,
     traineeId: user.traineeId || undefined,
     allowedTraineeIds: Array.isArray(user.allowedTraineeIds) ? user.allowedTraineeIds : undefined,
-    fullName: user.fullName || 'Ù…Ø³ØªØ®Ø¯Ù… Ø§Ù„Ù†Ø¸Ø§Ù…',
+    fullName: user.fullName || 'مستخدم النظام',
     scope:
       user.scope === 'lab_student_portal_preview' || user.scope === 'lab_kiosk_only'
         ? user.scope
@@ -272,7 +272,7 @@ export function verifySessionToken(token: string | undefined | null): Authentica
       trainerId: parsed.trainerId,
       traineeId: parsed.traineeId,
       allowedTraineeIds: Array.isArray(parsed.allowedTraineeIds) ? parsed.allowedTraineeIds : undefined,
-      fullName: parsed.fullName || 'Ù…Ø³ØªØ®Ø¯Ù… Ø§Ù„Ù†Ø¸Ø§Ù…',
+      fullName: parsed.fullName || 'مستخدم النظام',
       scope:
         parsed.scope === 'lab_student_portal_preview' || parsed.scope === 'lab_kiosk_only'
           ? parsed.scope
@@ -305,7 +305,7 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   if (!req.user) {
     return res.status(401).json({
       success: false,
-      error: 'ÙŠØ±Ø¬Ù‰ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø£ÙˆÙ„Ø§Ù‹ Ù„Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ù‡Ø°Ù‡ Ø§Ù„Ø®Ø¯Ù…Ø© (401 Unauthorized)'
+      error: 'يرجى تسجيل الدخول أولاً للوصول إلى هذه الخدمة (401 Unauthorized)'
     });
   }
   return next();
@@ -316,13 +316,13 @@ export function requireRole(allowedRoles: string[]) {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        error: '401 Unauthorized: ÙŠØ±Ø¬Ù‰ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø£ÙˆÙ„Ø§Ù‹'
+        error: '401 Unauthorized: يرجى تسجيل الدخول أولاً'
       });
     }
     if (req.user.scope === 'lab_student_portal_preview' || req.user.scope === 'lab_kiosk_only') {
       return res.status(403).json({
         success: false,
-        error: '403 Forbidden: Ø¬Ù„Ø³Ø© Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…Ø¹Ø²ÙˆÙ„Ø© ÙˆÙ„Ø§ ÙŠÙ…ÙƒÙ†Ù‡Ø§ Ø§Ù„ÙˆØµÙˆÙ„ Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù†Ø¸Ø§Ù…'
+        error: '403 Forbidden: جلسة المعمل معزولة ولا يمكنها الوصول لإدارة النظام'
       });
     }
     const normalizedAllowed = allowedRoles.map(r => r.toLowerCase());
@@ -335,7 +335,7 @@ export function requireRole(allowedRoles: string[]) {
     }
     return res.status(403).json({
       success: false,
-      error: '403 Forbidden: Ù„ÙŠØ³ Ù„Ø¯ÙŠÙƒ ØµÙ„Ø§Ø­ÙŠØ© Ù„Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ù…ÙˆØ±Ø¯'
+      error: '403 Forbidden: ليس لديك صلاحية للوصول إلى هذا المورد'
     });
   };
 }
@@ -450,7 +450,7 @@ export function requirePortalOrStaff(
     if (!user) {
       return res.status(401).json({
         success: false,
-        error: '401 Unauthorized: Ø§Ù†ØªÙ‡Øª Ø¬Ù„Ø³Ø© Ø§Ù„Ø¨ÙˆØ§Ø¨Ø©ØŒ ÙŠØ±Ø¬Ù‰ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø¬Ø¯Ø¯Ø§Ù‹'
+        error: '401 Unauthorized: انتهت جلسة البوابة، يرجى تسجيل الدخول مجدداً'
       });
     }
 
@@ -460,7 +460,7 @@ export function requirePortalOrStaff(
       if (expectedRole !== 'student' || blockedKioskPaths.some((seg) => req.path.includes(seg))) {
         return res.status(403).json({
           success: false,
-          error: '403 Forbidden: Ø¬Ù„Ø³Ø© Ø¬Ù‡Ø§Ø² Ø§Ù„Ù…Ø¹Ù…Ù„ Ù…Ø®ØµØµØ© Ù„Ø£Ù†Ø´Ø·Ø© Ø§Ù„Ø­ØµØ© ÙÙ‚Ø· â€” ÙŠØ±Ø¬Ù‰ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø¨ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ù…Ù† Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„Ø·Ø§Ù„Ø¨ Ù„Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ø­Ø³Ø§Ø¨'
+          error: '403 Forbidden: جلسة جهاز المعمل مخصصة لأنشطة الحصة فقط — يرجى تسجيل الدخول بكلمة المرور من بوابة الطالب لإدارة الحساب'
         });
       }
     }
@@ -470,7 +470,7 @@ export function requirePortalOrStaff(
       if (expectedRole !== 'student' || (req.method !== 'GET' && !req.path.includes('trainer-student-portal-switch'))) {
         return res.status(403).json({
           success: false,
-          error: '403 Forbidden: Ù‡Ø°Ù‡ Ø§Ù„Ø¬Ù„Ø³Ø© Ù„Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ø¯Ø§Ø®Ù„ Ø§Ù„Ù…Ø¹Ù…Ù„ ÙÙ‚Ø· ÙˆÙ„Ø§ ÙŠÙØ³Ù…Ø­ Ø¨Ø§Ù„ØªØ¹Ø¯ÙŠÙ„ Ø£Ùˆ Ø§Ù„Ø§Ù†ØªÙ‚Ø§Ù„ Ù„Ø¨ÙˆØ§Ø¨Ø§Øª Ø£Ø®Ø±Ù‰'
+          error: '403 Forbidden: هذه الجلسة للمعاينة داخل المعمل فقط ولا يُسمح بالتعديل أو الانتقال لبوابات أخرى'
         });
       }
     }
@@ -483,7 +483,7 @@ export function requirePortalOrStaff(
     if (user.role !== expectedRole) {
       return res.status(403).json({
         success: false,
-        error: '403 Forbidden: Ù„ÙŠØ³ Ù„Ø¯ÙŠÙƒ ØµÙ„Ø§Ø­ÙŠØ© Ù„Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø­Ø³Ø§Ø¨'
+        error: '403 Forbidden: ليس لديك صلاحية للوصول إلى هذا الحساب'
       });
     }
 
@@ -498,7 +498,7 @@ export function requirePortalOrStaff(
         if (!owns) {
           return res.status(403).json({
             success: false,
-            error: '403 Forbidden: Ù„Ø§ ÙŠÙ…ÙƒÙ†Ùƒ ØªØ¹Ø¯ÙŠÙ„ Ø£Ùˆ Ø¹Ø±Ø¶ Ø¨ÙŠØ§Ù†Ø§Øª Ø·Ø§Ù„Ø¨ Ø¢Ø®Ø±'
+            error: '403 Forbidden: لا يمكنك تعديل أو عرض بيانات طالب آخر'
           });
         }
       } else if (expectedRole === 'parent') {
@@ -508,7 +508,7 @@ export function requirePortalOrStaff(
         if (!owns) {
           return res.status(403).json({
             success: false,
-            error: '403 Forbidden: Ù‡Ø°Ø§ Ø§Ù„Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…Ø±ØªØ¨Ø· Ø¨Ø­Ø³Ø§Ø¨ ÙˆÙ„ÙŠ Ø§Ù„Ø£Ù…Ø± Ø§Ù„Ø­Ø§Ù„ÙŠ'
+            error: '403 Forbidden: هذا الطالب غير مرتبط بحساب ولي الأمر الحالي'
           });
         }
       } else if (expectedRole === 'trainer') {
@@ -519,7 +519,7 @@ export function requirePortalOrStaff(
         if (!owns) {
           return res.status(403).json({
             success: false,
-            error: '403 Forbidden: Ù„Ø§ ÙŠÙ…ÙƒÙ†Ùƒ Ø§Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ø¨ÙŠØ§Ù†Ø§Øª Ù…Ø¯Ø±Ø¨ Ø¢Ø®Ø±'
+            error: '403 Forbidden: لا يمكنك الوصول إلى بيانات مدرب آخر'
           });
         }
       }
@@ -559,7 +559,7 @@ export function createRateLimiter(maxRequests = 12, windowMs = 5 * 60 * 1000) {
       res.setHeader('Retry-After', String(retrySec));
       return res.status(429).json({
         success: false,
-        error: `ØªÙ… ØªØ¬Ø§ÙˆØ² Ø¹Ø¯Ø¯ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø§Øª Ø§Ù„Ù…Ø³Ù…ÙˆØ­ Ø¨Ù‡Ø§. ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø§Ù†ØªØ¸Ø§Ø± ${retrySec} Ø«Ø§Ù†ÙŠØ© ÙˆØ§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø¬Ø¯Ø¯Ø§Ù‹.`
+        error: `تم تجاوز عدد المحاولات المسموح بها. يرجى الانتظار ${retrySec} ثانية والمحاولة مجدداً.`
       });
     }
     return next();
@@ -568,10 +568,10 @@ export function createRateLimiter(maxRequests = 12, windowMs = 5 * 60 * 1000) {
 
 export function normalizePortalDigits(str: string): string {
   if (!str) return '';
-  const arabicNumbers = ['Ù ', 'Ù¡', 'Ù¢', 'Ù£', 'Ù¤', 'Ù¥', 'Ù¦', 'Ù§', 'Ù¨', 'Ù©'];
+  const arabicNumbers = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
   const persianNumbers = ['Û°', 'Û±', 'Û²', 'Û³', 'Û´', 'Ûµ', 'Û¶', 'Û·', 'Û¸', 'Û¹'];
   return String(str)
-    .replace(/[Ù -Ù©]/g, d => String(arabicNumbers.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String(arabicNumbers.indexOf(d)))
     .replace(/[Û°-Û¹]/g, d => String(persianNumbers.indexOf(d)))
     .trim();
 }
@@ -709,7 +709,7 @@ export async function runDataIntegrityAudit() {
       const codeStr = (t.code || t.studentCode || '').toLowerCase();
       if (
         nameStr.includes('test') ||
-        nameStr.includes('ØªØ¬Ø±ÙŠØ¨ÙŠ') ||
+        nameStr.includes('تجريبي') ||
         nameStr.includes('demo') ||
         nameStr.includes('sample') ||
         nameStr.includes('Cloud') ||
@@ -742,7 +742,7 @@ export async function runDataIntegrityAudit() {
         const currentYear = new Date().getFullYear();
         const age = currentYear - birthYear;
         const gradeName = (t.grade || '').toLowerCase();
-        if ((gradeName.includes('Ø§Ù„Ø±Ø§Ø¨Ø¹') && (age < 8 || age > 13)) || (gradeName.includes('Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ') && age < 13)) {
+        if ((gradeName.includes('الرابع') && (age < 8 || age > 13)) || (gradeName.includes('الثانوي') && age < 13)) {
           needsReview = true;
           reviewReason += 'birth_date_age_grade_mismatch; ';
         }

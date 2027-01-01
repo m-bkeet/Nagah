@@ -319,18 +319,51 @@ export const ExamGroupBroadcastModal: React.FC<ExamGroupBroadcastModalProps> = (
     return lines.join('\n');
   };
 
+  // Save a standalone timestamped report snapshot in "تقارير الاختبارات وبثوث المجموعات"
+  const persistBroadcastSnapshot = (channel: 'whatsapp_group' | 'poster' | 'print', channelLabel: string, shareText?: string) => {
+    const rows = sortedResults.map((r, idx) => {
+      const score = Number(r.score) || 0;
+      const pct = r.percentage !== undefined ? Number(r.percentage) : Math.round((score / Math.max(totMarks, 1)) * 100);
+      const traineeObj = trainees.find(t => t.id === r.traineeId);
+      return {
+        rank: rankMap[r.traineeId] || idx + 1,
+        traineeId: r.traineeId || '',
+        traineeCode: traineeObj?.code || r.traineeCode || '',
+        traineeName: r.traineeName || traineeObj?.fullName || 'متدرب',
+        score,
+        totalMarks: Number(r.totalMarks || totMarks),
+        percentage: pct,
+        passed: score >= passMarks
+      };
+    });
+    api.saveExamBroadcastReport(exam.id, {
+      examTitle: exam.title,
+      courseId: course?.id || exam.courseId,
+      courseName: course?.name || 'الدورة التدريبية',
+      groupId: targetGroup?.id || exam.groupId,
+      groupName: targetGroup?.name || 'كل المجموعات',
+      channel,
+      channelLabel,
+      totalMarks: totMarks,
+      passingMarks: passMarks,
+      rows,
+      shareText: shareText || ''
+    }).catch(() => {});
+  };
+
   // Copy and open group WhatsApp
   const handleSendReportToGroup = () => {
     const message = generateWhatsAppScoreboard();
     if (navigator.clipboard) {
       navigator.clipboard.writeText(message).catch(() => {});
     }
+    persistBroadcastSnapshot('whatsapp_group', 'بث لجروب الواتساب', message);
 
     if (currentGroupLink && currentGroupLink.trim().startsWith('http')) {
-      showToast('تم نسخ تقرير النتائج! جاري فتح جروب المجموعة، الصق التقرير بـ (Ctrl + V) 📋🚀', 'success');
+      showToast('تم نسخ تقرير النتائج وحفظ نسخة مستقلة في تقارير الاختبارات! الصقه في الجروب بـ (Ctrl + V)', 'success');
       window.open(currentGroupLink.trim(), '_blank');
     } else {
-      showToast('تم نسخ التقرير! اختر جروب المجموعة في الواتساب لإرساله 👥', 'info');
+      showToast('تم نسخ التقرير وحفظ نسخة مستقلة في تقارير الاختبارات! اختر الجروب في الواتساب', 'info');
       const waUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
       window.open(waUrl, '_blank');
     }
@@ -345,6 +378,8 @@ export const ExamGroupBroadcastModal: React.FC<ExamGroupBroadcastModalProps> = (
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
       if (!blob) throw new Error('فشل إنشاء بوستر لوحة الشرف');
 
+      persistBroadcastSnapshot('poster', 'بوستر لوحة الشرف', generateWhatsAppScoreboard());
+
       const fileName = `لوحة_شرف_الاختبار_${exam.title.replace(/\s+/g, '_')}.png`;
       const file = new File([blob], fileName, { type: 'image/png' });
 
@@ -355,7 +390,7 @@ export const ExamGroupBroadcastModal: React.FC<ExamGroupBroadcastModalProps> = (
             files: [file],
             title: `لوحة شرف اختبار ${exam.title}`
           });
-          showToast('تمت مشاركة بوستر لوحة الشرف بنجاح! 🖼️✨', 'success');
+          showToast('تمت مشاركة بوستر لوحة الشرف وحفظ نسخة مستقلة في التقارير!', 'success');
           return;
         } catch (shareErr: any) {
           if (shareErr?.name === 'AbortError') return;
@@ -386,16 +421,16 @@ export const ExamGroupBroadcastModal: React.FC<ExamGroupBroadcastModalProps> = (
         window.open(currentGroupLink.trim(), '_blank');
         showToast(
           copiedToClipboard
-            ? 'تم نسخ بوستر لوحة الشرف! جاري فتح جروب الواتساب، الصق الصورة بـ (Ctrl + V) 📋🖼️'
-            : 'تم تنزيل بوستر لوحة الشرف وفتح جروب الواتساب! أرفق الصورة مباشرة في الجروب 🖼️✨',
+            ? 'تم نسخ بوستر لوحة الشرف وحفظ نسخة مستقلة في التقارير! الصق الصورة بـ (Ctrl + V)'
+            : 'تم تنزيل بوستر لوحة الشرف وحفظ نسخة مستقلة في التقارير!',
           'success'
         );
       } else {
         window.open('https://web.whatsapp.com/', '_blank');
         showToast(
           copiedToClipboard
-            ? 'تم نسخ بوستر لوحة الشرف! الصقها مباشرة بـ (Ctrl + V) في جروب الواتساب 📋🖼️'
-            : 'تم تنزيل بوستر لوحة الشرف! أرفقها مباشرة في جروب الواتساب 🖼️✨',
+            ? 'تم نسخ بوستر لوحة الشرف وحفظ نسخة مستقلة في التقارير!'
+            : 'تم تنزيل بوستر لوحة الشرف وحفظ نسخة مستقلة في التقارير!',
           'success'
         );
       }

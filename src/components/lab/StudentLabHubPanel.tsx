@@ -106,6 +106,7 @@ interface StudentLabHubPanelProps {
   activeExamId?: string | null;
   activeExamTitle?: string | null;
   hideTabsOnDesktop?: boolean;
+  hideLocalFolderControls?: boolean;
   onSummaryChange?: (summary: { books: number; exams: number; certificates: number; badges: number }) => void;
   onOpenFileItem: (file: any) => void;
   onStartExam: (examId: string) => void;
@@ -126,6 +127,7 @@ export const StudentLabHubPanel: React.FC<StudentLabHubPanelProps> = ({
   activeExamId,
   activeExamTitle,
   hideTabsOnDesktop = false,
+  hideLocalFolderControls = false,
   onSummaryChange,
   onOpenFileItem,
   onStartExam,
@@ -423,7 +425,11 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
       {/* Compact Workspace Tab Bar + Structured Local Folder Control */}
       <div
         className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 sm:p-2.5 shadow-xs flex flex-col lg:flex-row lg:items-center gap-2 ${
-          hideTabsOnDesktop ? 'lg:justify-end' : 'lg:justify-between'
+          hideTabsOnDesktop && hideLocalFolderControls
+            ? 'lg:hidden'
+            : hideTabsOnDesktop
+            ? 'lg:justify-end'
+            : 'lg:justify-between'
         }`}
       >
         <div className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar ${hideTabsOnDesktop ? 'lg:hidden' : ''}`}>
@@ -462,6 +468,7 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
           })}
         </div>
 
+        {!hideLocalFolderControls && (
         <div className="flex items-center gap-1.5 shrink-0">
           {folderStatus.supported && (
             <button
@@ -496,10 +503,11 @@ ${cert.issuedAt ? `<p>تاريخ الإصدار: ${new Date(cert.issuedAt).toLoc
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
+        )}
       </div>
 
-      {/* Structured Local Folder Path Strip (visible on non-feed tabs so student sees exact organization) */}
-      {activeTab !== 'feed' && (
+      {/* Structured Local Folder Path Strip (hidden when moved to Left Sidebar) */}
+      {!hideLocalFolderControls && activeTab !== 'feed' && (
         <div className="px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap text-[11px]">
           <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 min-w-0">
             <HardDrive className="w-3.5 h-3.5 text-emerald-600 shrink-0" />

@@ -97,6 +97,10 @@ app.get(['/health', '/api/health'], async (_req, res) => {
       if (fs.existsSync(tPath)) { hasTmpData = true; tmpDataSize = fs.statSync(tPath).size; }
     }
 
+    if (getD1RuntimeStatus().enabled && !db.isHydrated()) {
+      await db.ensureHydrated(false).catch(() => {});
+    }
+
     if (db) {
       const data = db.getData() || ({} as any);
       memDataKeys = Object.keys(data);
@@ -107,6 +111,9 @@ app.get(['/health', '/api/health'], async (_req, res) => {
     // ignore
   }
 
+  const hasRealData = db.hasRealData();
+  const d1Runtime = getD1RuntimeStatus();
+
   res.json({
     status: 'ok',
     service: 'Nagah Management System',
@@ -115,11 +122,13 @@ app.get(['/health', '/api/health'], async (_req, res) => {
     serverless: isServerless,
     database: 'active',
     hydrated: db.isHydrated(),
-    hasRealData: db.hasRealData(),
+    hasRealData,
+    degradedSeedFallback: !hasRealData,
+    authoritativeProductionUrl: 'https://t.nagah.workers.dev',
     traineesCount,
     examsCount,
-    primaryDatabase: getD1RuntimeStatus().enabled ? 'cloudflare-d1' : 'local-disk+firestore',
-    d1: getD1RuntimeStatus(),
+    primaryDatabase: d1Runtime.enabled ? 'cloudflare-d1' : 'local-disk+firestore',
+    d1: d1Runtime,
     firestoreServiceAccountConfigured: hasFirestoreServiceAccountCredentials(),
     quota: getCloudQuotaStatus(),
     hasBundledData,
@@ -220,13 +229,13 @@ app.post(['/system/quota-config', '/api/system/quota-config'], requireRole(['sup
     res.json({
       success: true,
       message: updatedStatus.Cloud.connected
-        ? 'ØªÙ… Ø±Ø¨Ø· Ø­Ø³Ø§Ø¨ Cloud Ø¨Ù†Ø¬Ø§Ø­ ÙˆÙ‚Ø±Ø§Ø¡Ø© Ø§Ù„Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„Ù„Ø­Ø¸ÙŠ!'
-        : 'ØªÙ… Ø­ÙØ¸ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø¨Ù†Ø¬Ø§Ø­.',
+        ? 'تم ربط حساب Cloud بنجاح وقراءة الاستهلاك اللحظي!'
+        : 'تم حفظ الإعدادات بنجاح.',
       Cloud: updatedStatus.Cloud,
       status: updatedStatus
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Cloud: ' + err.message });
+    res.status(500).json({ success: false, error: 'تعذر حفظ إعدادات Cloud: ' + err.message });
   }
 });
 

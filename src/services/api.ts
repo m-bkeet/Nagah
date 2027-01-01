@@ -218,9 +218,11 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
       }
 
       let errMsg = 'حدث خطأ في الاتصال بالخادم';
+      let errData: any = null;
       if (isJson) {
         try {
           const errJson = await response.json();
+          errData = errJson;
           if (errJson.error) errMsg = errJson.error;
         } catch {}
       } else {
@@ -262,7 +264,14 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
         } catch {}
       }
 
-      throw new Error(errMsg);
+      const apiErr: any = new Error(errMsg);
+      apiErr.status = response.status;
+      if (errData) {
+        apiErr.data = errData;
+        if (errData.alreadySubmitted !== undefined) apiErr.alreadySubmitted = errData.alreadySubmitted;
+        if (errData.singleAttemptLocked !== undefined) apiErr.singleAttemptLocked = errData.singleAttemptLocked;
+      }
+      throw apiErr;
     }
 
     if (isJson) {
@@ -335,11 +344,19 @@ export async function request<T>(endpoint: string, options: RequestInit = {}, re
   }
 }
 
+function getExportAuthHeaders(): Record<string, string> {
+  const token =
+    (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('success_v7_token') : null) ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('success_v7_token') || localStorage.getItem('token') : null) ||
+    '';
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export const api = {
   // Migration & Forensic Backup Center
   exportMigrationPackage: async () => {
     const res = await fetch('/api/migration/export-package', {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+      headers: getExportAuthHeaders()
     });
     if (!res.ok) throw new Error('Failed to export migration package');
     const blob = await res.blob();
@@ -354,7 +371,7 @@ export const api = {
   },
   exportFullDatabaseExcel: async () => {
     const res = await fetch('/api/migration/export-excel', {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+      headers: getExportAuthHeaders()
     });
     if (!res.ok) throw new Error('Failed to export database excel');
     const blob = await res.blob();
@@ -369,9 +386,7 @@ export const api = {
   },
   exportDeltaSyncPackage: async () => {
     const res = await fetch('/api/migration/export-delta', {
-      headers: {
-        'Authorization': `Bearer ${localStorage.getItem('token')}`
-      }
+      headers: getExportAuthHeaders()
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -398,7 +413,7 @@ export const api = {
   getMigrationHistory: () => request<{ success: boolean; history: any[] }>('/migration/history'),
   exportLegacyExcel: async () => {
     const res = await fetch('/api/migration/legacy-export-excel', {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+      headers: getExportAuthHeaders()
     });
     if (!res.ok) throw new Error('Failed to export legacy excel');
     const blob = await res.blob();
@@ -413,7 +428,7 @@ export const api = {
   },
   exportLegacyJson: async () => {
     const res = await fetch('/api/migration/legacy-export-json', {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+      headers: getExportAuthHeaders()
     });
     if (!res.ok) throw new Error('Failed to export legacy json');
     const blob = await res.blob();
@@ -1146,6 +1161,7 @@ export const api = {
       alreadySubmitted?: boolean;
       existingResult?: any;
       singleAttemptLocked?: boolean;
+      retakeAllowed?: boolean;
     }>(
       `/public/trainees/lookup?code=${encodeURIComponent(code)}${
         examId ? `&examId=${encodeURIComponent(examId)}` : ''
@@ -1306,7 +1322,7 @@ export const api = {
         body: JSON.stringify({ evaluations })
       }
     ),
-  grantTraineeRetake: (examId: string, resultId: string, options?: { mode?: 'keep_best' | 'keep_latest' | 'reset_score'; reason?: string }) =>
+  grantTraineeRetake: (examId: string, resultId: string, options?: { mode?: 'keep_best' | 'keep_latest' | 'reset_score'; reason?: string; revoke?: boolean }) =>
     request<{ success: boolean; message: string; result: ExamResult }>(`/exams/${examId}/results/${resultId}/grant-retake`, {
       method: 'POST',
       body: JSON.stringify(options || {})
@@ -1952,6 +1968,19 @@ export const api = {
     const query = new URLSearchParams(params || {}).toString();
     return request<any>(`/reports/${reportId}${query ? `?${query}` : ''}`);
   },
+  getExamBroadcastReports: (examId?: string) =>
+    request<{ success: boolean; reports: any[] }>(
+      `/exams/broadcast-reports${examId ? `?examId=${encodeURIComponent(examId)}` : ''}`
+    ),
+  saveExamBroadcastReport: (examId: string, payload: any) =>
+    request<{ success: boolean; report: any }>(`/exams/${encodeURIComponent(examId)}/broadcast-reports`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  deleteExamBroadcastReport: (reportId: string) =>
+    request<{ success: boolean }>(`/exams/broadcast-reports/${encodeURIComponent(reportId)}`, {
+      method: 'DELETE'
+    }),
 
   // Notifications & Audit Logs
   getNotifications: () =>

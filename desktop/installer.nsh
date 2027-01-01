@@ -13,13 +13,25 @@
   IfFileExists "$DESKTOP\النجاح للتدريب والاستشارات.lnk" 0 +3
     StrCmp "$INSTDIR" "$PROGRAMFILES64\Nagah" +2 0
     Delete "$DESKTOP\النجاح للتدريب والاستشارات.lnk"
+  Delete "$DESKTOP\Nagah.lnk"
+  Delete "$DESKTOP\Nagah Desktop.lnk"
+  Delete "$DESKTOP\Nagah Desktop Hub.lnk"
   SetShellVarContext current
+  Delete "$DESKTOP\Nagah.lnk"
+  Delete "$DESKTOP\Nagah Desktop.lnk"
+  Delete "$DESKTOP\Nagah Desktop Hub.lnk"
   SetRebootFlag false
 !macroend
 
 !macro customUnInstall
   SetShellVarContext all
   Delete "$DESKTOP\النجاح للتدريب والاستشارات.lnk"
+  Delete "$DESKTOP\Nagah.lnk"
+  Delete "$DESKTOP\Nagah Desktop.lnk"
+  Delete "$DESKTOP\Nagah Desktop Hub.lnk"
   SetShellVarContext current
   Delete "$DESKTOP\النجاح للتدريب والاستشارات.lnk"
+  Delete "$DESKTOP\Nagah.lnk"
+  Delete "$DESKTOP\Nagah Desktop.lnk"
+  Delete "$DESKTOP\Nagah Desktop Hub.lnk"
 !macroend

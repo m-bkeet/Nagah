@@ -1170,20 +1170,35 @@ export function buildInteractiveExamPayloadForModel(
         allowRetake: false
       }
     },
-    questions: model.questions.map((q) => ({
-      questionType: q.type === 'true_false' ? 'true_false' : 'mcq',
-      questionText: q.text,
-      questionTranslationAr: q.textAr,
-      questionTextAr: q.textAr,
-      options: q.options,
-      optionsAr: q.optionsAr,
-      correctAnswer: q.correctAnswer,
-      explanation: `${q.textAr} — ${q.explanationAr}`,
-      explanationAr: q.explanationAr,
-      marks: 1,
-      unitNumber: q.unit,
-      lessonTitle: `Part ${q.unit} · Lesson ${q.lesson}`,
-      sourceRef: `${model.subject} · ${model.gradeLabel} · U${q.unit} L${q.lesson}`
-    }))
+    questions: model.questions.map((q) => {
+      const optsEn = Array.isArray(q.options) ? q.options : [];
+      const optsAr = Array.isArray(q.optionsAr) ? q.optionsAr : [];
+      const ansIdx = optsEn.findIndex((o) => String(o || '').trim().toLowerCase() === String(q.correctAnswer || '').trim().toLowerCase());
+      const correctAnswerAr =
+        q.type === 'true_false'
+          ? (/^true$/i.test(String(q.correctAnswer || '').trim()) ? 'صح' : 'خطأ')
+          : (ansIdx >= 0 && optsAr[ansIdx] ? optsAr[ansIdx] : q.correctAnswer);
+
+      return {
+        questionType: q.type === 'true_false' ? 'true_false' : 'mcq',
+        questionText: q.text,
+        questionTextEn: q.text,
+        questionTranslationAr: q.textAr,
+        questionTextAr: q.textAr,
+        options: optsEn,
+        optionsEn: optsEn,
+        optionsAr: optsAr.length > 0 ? optsAr : (q.type === 'true_false' ? ['صح', 'خطأ'] : []),
+        correctAnswer: q.correctAnswer,
+        correctAnswerEn: q.correctAnswer,
+        correctAnswerAr,
+        explanation: q.explanationAr,
+        explanationAr: q.explanationAr,
+        explanationEn: q.explanationEn || q.explanationAr,
+        marks: 1,
+        unitNumber: q.unit,
+        lessonTitle: `Part ${q.unit} · Lesson ${q.lesson}`,
+        sourceRef: `${model.subject} · ${model.gradeLabel} · U${q.unit} L${q.lesson}`
+      };
+    })
   };
 }

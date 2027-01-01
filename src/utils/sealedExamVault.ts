@@ -12,6 +12,11 @@
  */
 
 import { evaluateAnswerByKeywords } from './examAnswerEvaluator';
+import {
+  normBilingualStemKey,
+  cleanRedundantExplanation,
+  lookupPrebakedBilingual
+} from '../data/prebakedBilingualExams';
 
 export interface SealedAnswerEntry {
   id: string;
@@ -374,16 +379,31 @@ export function gradeExamLocallyFromSealedBundle(
     if (e?.id) sealedById.set(String(e.id), e);
   });
 
-  // Merge sealed entries with any keys already attached on questions
-  const resolvedQuestions = clientQuestions.map((q: any, idx: number) => {
+  // Deduplicate questions by normalized stem/id so stale duplicate payloads never double-count score
+  const seenQStems = new Set<string>();
+  const dedupedClientQuestions = clientQuestions.filter((q: any) => {
+    const stemKey = normBilingualStemKey(q?.questionText) || String(q?.id || '');
+    if (!stemKey) return true;
+    if (seenQStems.has(stemKey)) return false;
+    seenQStems.add(stemKey);
+    return true;
+  });
+
+  // Merge sealed entries and pre-baked bilingual packs with any keys already attached on questions
+  const resolvedQuestions = dedupedClientQuestions.map((q: any, idx: number) => {
     const sealed = sealedById.get(String(q?.id || '')) || sealedEntries[idx];
-    const correctAnswer = sealed?.correctAnswer || extractBestAnswerKey(q);
+    const pb = lookupPrebakedBilingual(q);
+    const correctAnswer = sealed?.correctAnswer || extractBestAnswerKey(q) || pb?.correctAnswerEn || pb?.correctAnswerAr || '';
+    const rawExp = sealed?.explanation || q?.explanationAr || pb?.explanationAr || q?.explanation || pb?.explanationEn || '';
+    const cleanedExp = cleanRedundantExplanation(rawExp, pb?.questionTextAr || q?.questionTextAr, pb?.questionTextEn || q?.questionTextEn);
     return {
       ...q,
       correctAnswer,
       keywords: sealed?.keywords || q?.keywords,
-      explanation: sealed?.explanation || q?.explanation || '',
-      questionTranslationAr: sealed?.questionTranslationAr || q?.questionTranslationAr,
+      explanation: cleanedExp,
+      explanationAr: cleanRedundantExplanation(q?.explanationAr || pb?.explanationAr || cleanedExp, pb?.questionTextAr || q?.questionTextAr, pb?.questionTextEn || q?.questionTextEn),
+      explanationEn: cleanRedundantExplanation(q?.explanationEn || pb?.explanationEn || '', pb?.questionTextAr || q?.questionTextAr, pb?.questionTextEn || q?.questionTextEn),
+      questionTranslationAr: sealed?.questionTranslationAr || q?.questionTranslationAr || pb?.questionTextAr || q?.questionTextAr,
       marks: Number(q?.marks) || Number(sealed?.marks) || 10
     };
   });
@@ -397,10 +417,8 @@ export function gradeExamLocallyFromSealedBundle(
   }
 
   let earnedScore = 0;
-  let totalMarks = Number(examData.totalMarks) || 0;
-  if (totalMarks === 0) {
-    totalMarks = resolvedQuestions.reduce((acc, q) => acc + (Number(q.marks) || 10), 0);
-  }
+  const rawQuestionsSum = resolvedQuestions.reduce((acc, q) => acc + (Number(q.marks) || 10), 0);
+  let totalMarks = rawQuestionsSum > 0 ? rawQuestionsSum : (Number(examData.totalMarks) || 100);
   if (totalMarks === 0) totalMarks = 100;
 
   const answerReview = resolvedQuestions.map((q: any, idx: number) => {
@@ -411,7 +429,12 @@ export function gradeExamLocallyFromSealedBundle(
         ''
     ).trim();
     const evalRes = evaluateAnswerByKeywords(q, stuVal);
-    earnedScore += evalRes.marksEarned;
+    const boundedMarksEarned = Math.min(evalRes.marksTotal, Math.max(0, Number(evalRes.marksEarned) || 0));
+    earnedScore += boundedMarksEarned;
+    const cleanExp = cleanRedundantExplanation(q.explanation, q.questionTranslationAr || q.questionTextAr, q.questionTextEn);
+    const finalExp = evalRes.feedback && !evalRes.isCorrect
+      ? `${cleanExp ? cleanExp + ' — ' : ''}${evalRes.feedback}`
+      : cleanExp;
     return {
       questionId: q.id,
       questionNumber: idx + 1,
@@ -421,17 +444,18 @@ export function gradeExamLocallyFromSealedBundle(
       studentAnswer: stuVal || 'لم تتم الإجابة',
       correctAnswer: q.correctAnswer,
       keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
-      explanation: evalRes.feedback
-        ? `${q.explanation ? q.explanation + ' — ' : ''}${evalRes.feedback}`
-        : (q.explanation || ''),
+      explanation: finalExp,
+      explanationAr: q.explanationAr || cleanExp,
+      explanationEn: q.explanationEn || '',
       isCorrect: evalRes.isCorrect,
-      marksEarned: evalRes.marksEarned,
+      marksEarned: boundedMarksEarned,
       marksTotal: evalRes.marksTotal
     };
   });
 
-  const percentage = Math.round((earnedScore / Math.max(totalMarks, 1)) * 100);
-  const passingMarks = Number(examData.passingMarks) || Math.round(totalMarks * 0.6);
+  earnedScore = Math.min(totalMarks, Math.round(earnedScore * 10) / 10);
+  const percentage = Math.min(100, Math.round((earnedScore / Math.max(totalMarks, 1)) * 100));
+  const passingMarks = Math.min(totalMarks, Number(examData.passingMarks) || Math.round(totalMarks * 0.6));
   const passed = earnedScore >= passingMarks;
 
   let rating: 'ممتاز' | 'جيد جداً' | 'جيد' | 'مقبول' | 'راسب' = 'راسب';

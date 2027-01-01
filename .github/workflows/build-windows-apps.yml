@@ -7,10 +7,6 @@ on:
     paths:
       - 'desktop/**'
       - 'windows-lab-agent/**'
-      - 'src/**'
-      - 'server/**'
-      - 'public/**'
-      - 'package.json'
       - '.github/workflows/build-windows-apps.yml'
     tags:
       - 'nagah-apps-v*'

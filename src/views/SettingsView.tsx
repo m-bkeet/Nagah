@@ -2174,6 +2174,31 @@ export const SettingsView: React.FC = () => {
                     <div className="col-span-1 md:col-span-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4">
                       <div>
                         <label className="block text-slate-800 dark:text-slate-100 font-bold mb-1 flex items-center gap-2">
+                          <span>💳 تفعيل إشعار المصروفات غير المسددة للطلاب وأولياء الأمور</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                            settings.paymentReminderEnabled === true ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300' : 'bg-slate-500/20 text-slate-600 dark:text-slate-300'
+                          }`}>
+                            {settings.paymentReminderEnabled === true ? 'مفعّل' : 'مغلق افتراضياً'}
+                          </span>
+                        </label>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          عند التفعيل فقط، يظهر تنبيه لطيف للمتدرب وولي الأمر عند وجود مصروفات متبقية غير مسددة (يفضّل إبقاءه مغلقاً أثناء استكمال تسجيل الإيصالات).
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={settings.paymentReminderEnabled === true}
+                          onChange={(e) => setSettings({ ...settings, paymentReminderEnabled: e.target.checked })}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-amber-500"></div>
+                      </label>
+                    </div>
+
+                    <div className="col-span-1 md:col-span-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4">
+                      <div>
+                        <label className="block text-slate-800 dark:text-slate-100 font-bold mb-1 flex items-center gap-2">
                           <span>🎓 السماح للمدرب بفتح بوابة المتدرب من المعمل</span>
                           <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                             settings.allowTrainerStudentPortalInLab === true ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-slate-500/20 text-slate-600 dark:text-slate-300'

@@ -267,9 +267,9 @@ export class MigrationService {
     const allLabs = [
       {
         id: 'lab-1',
-        name: 'Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
+        name: 'معمل النجاح الرئيسي',
         branchId: 'branch-1',
-        branchName: 'ÙØ±Ø¹ Ø§Ù„Ù†Ø¬Ø§Ø­',
+        branchName: 'فرع النجاح',
         capacity: 20,
         devicesCount: 20,
         status: 'active',
@@ -277,9 +277,9 @@ export class MigrationService {
       },
       {
         id: 'lab-2',
-        name: 'Ù…Ø¹Ù…Ù„ ÙØ±Ø¹ Ø¨Ø¯Ø±',
+        name: 'معمل فرع بدر',
         branchId: 'branch-2',
-        branchName: 'ÙØ±Ø¹ Ø¨Ø¯Ø±',
+        branchName: 'فرع بدر',
         capacity: 15,
         devicesCount: 15,
         status: 'active',
@@ -295,69 +295,69 @@ export class MigrationService {
     for (const c of allCourses) {
       const name = (c.name || c.title || '').trim();
       const code = (c.code || '').trim();
-      let proposedType = 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ÙˆØ§Ù„Ø§ØªØµØ§Ù„Ø§Øª';
+      let proposedType = 'تكنولوجيا المعلومات والاتصالات';
       let proposedCourse = name;
-      let proposedGrade = 'ØºÙŠØ± Ù…Ø­Ø¯Ø¯';
+      let proposedGrade = 'غير محدد';
       let confidence: 'HIGH' | 'MEDIUM' | 'LOW' = 'HIGH';
-      let reason = 'Ù…Ø·Ø§Ø¨Ù‚Ø© Ø¯Ù‚ÙŠÙ‚Ø© Ù„Ù…Ù†Ù‡Ø¬ ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ÙˆØ§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø¯Ø±Ø§Ø³ÙŠØ©';
+      let reason = 'مطابقة دقيقة لمنهج تكنولوجيا المعلومات والمرحلة الدراسية';
       let needsReview = false;
 
-      if (/ICT\s*4|Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹|Ø±Ø§Ø¨Ø¹|Grade\s*4/i.test(name) || code === 'CRS-472') {
-        proposedType = 'Ù…Ù†Ù‡Ø¬ ICT Ù„Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠØ©';
+      if (/ICT\s*4|الصف الرابع|رابع|Grade\s*4/i.test(name) || code === 'CRS-472') {
+        proposedType = 'منهج ICT للمرحلة الابتدائية';
         proposedCourse = 'ICT4';
-        proposedGrade = 'Ø§Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù†Ù‡Ø¬ ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT Ù„Ù„ØµÙ Ø§Ù„Ø±Ø§Ø¨Ø¹ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ';
-      } else if (/ICT\s*5|Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³|Ø®Ø§Ù…Ø³|Grade\s*5/i.test(name) || code === 'CRS-695') {
-        proposedType = 'Ù…Ù†Ù‡Ø¬ ICT Ù„Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠØ©';
+        proposedGrade = 'الصف الرابع الابتدائي';
+        reason = 'تطابق مع منهج تكنولوجيا المعلومات ICT للصف الرابع الابتدائي';
+      } else if (/ICT\s*5|الصف الخامس|خامس|Grade\s*5/i.test(name) || code === 'CRS-695') {
+        proposedType = 'منهج ICT للمرحلة الابتدائية';
         proposedCourse = 'ICT5';
-        proposedGrade = 'Ø§Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù†Ù‡Ø¬ ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT Ù„Ù„ØµÙ Ø§Ù„Ø®Ø§Ù…Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ';
-      } else if (/ICT\s*6|Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³|Ø³Ø§Ø¯Ø³|Grade\s*6/i.test(name) || code === 'CRS-182') {
-        proposedType = 'Ù…Ù†Ù‡Ø¬ ICT Ù„Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠØ©';
+        proposedGrade = 'الصف الخامس الابتدائي';
+        reason = 'تطابق مع منهج تكنولوجيا المعلومات ICT للصف الخامس الابتدائي';
+      } else if (/ICT\s*6|الصف السادس|سادس|Grade\s*6/i.test(name) || code === 'CRS-182') {
+        proposedType = 'منهج ICT للمرحلة الابتدائية';
         proposedCourse = 'ICT6';
-        proposedGrade = 'Ø§Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù†Ù‡Ø¬ ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª ICT Ù„Ù„ØµÙ Ø§Ù„Ø³Ø§Ø¯Ø³ Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ';
-      } else if (/ICT-P1|ICT-p1|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø£ÙˆÙ„Ù‰ Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*1/i.test(name) || code === 'CRS-892' || code === 'ICT-p1-L' || code === 'ICT-p1') {
-        const isLang = name.includes('Ù„ØºØ§Øª') || code.includes('-L');
-        proposedType = isLang ? 'Ø­Ø§Ø³Ø¨ Ø¢Ù„ÙŠ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠØ© (Ù„ØºØ§Øª)' : 'Ø­Ø§Ø³Ø¨ Ø¢Ù„ÙŠ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠØ©';
+        proposedGrade = 'الصف السادس الابتدائي';
+        reason = 'تطابق مع منهج تكنولوجيا المعلومات ICT للصف السادس الابتدائي';
+      } else if (/ICT-P1|ICT-p1|الأول الإعدادي|أولى إعدادي|Prep\s*1/i.test(name) || code === 'CRS-892' || code === 'ICT-p1-L' || code === 'ICT-p1') {
+        const isLang = name.includes('لغات') || code.includes('-L');
+        proposedType = isLang ? 'حاسب آلي المرحلة الإعدادية (لغات)' : 'حاسب آلي المرحلة الإعدادية';
         proposedCourse = isLang ? 'ICT-PREP-1-LANG' : 'ICT-PREP-1';
-        proposedGrade = isLang ? 'Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ù„ØºØ§Øª)' : 'Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù†Ù‡Ø¬ Ø§Ù„Ø­Ø§Ø³Ø¨ Ø§Ù„Ø¢Ù„ÙŠ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ù„Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ';
-      } else if (/ICT-P2|ICT-p2|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù†ÙŠØ© Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*2/i.test(name) || code === 'CRS-573') {
-        proposedType = 'Ø­Ø§Ø³Ø¨ Ø¢Ù„ÙŠ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠØ©';
+        proposedGrade = isLang ? 'الصف الأول الإعدادي (لغات)' : 'الصف الأول الإعدادي';
+        reason = 'تطابق مع منهج الحاسب الآلي وتكنولوجيا المعلومات للصف الأول الإعدادي';
+      } else if (/ICT-P2|ICT-p2|الثاني الإعدادي|ثانية إعدادي|Prep\s*2/i.test(name) || code === 'CRS-573') {
+        proposedType = 'حاسب آلي المرحلة الإعدادية';
         proposedCourse = 'ICT-PREP-2';
-        proposedGrade = 'Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù†Ù‡Ø¬ Ø§Ù„Ø­Ø§Ø³Ø¨ Ø§Ù„Ø¢Ù„ÙŠ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ù„Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ';
-      } else if (/ICT-P3|ICT-p3|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Ø«Ø§Ù„Ø«Ø© Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ|Prep\s*3/i.test(name) || code === 'CRS-644' || code === 'ICT-p3-L') {
-        const isLang = name.includes('Ù„ØºØ§Øª') || code.includes('-L');
-        proposedType = isLang ? 'Ø­Ø§Ø³Ø¨ Ø¢Ù„ÙŠ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠØ© (Ù„ØºØ§Øª)' : 'Ø­Ø§Ø³Ø¨ Ø¢Ù„ÙŠ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠØ©';
+        proposedGrade = 'الصف الثاني الإعدادي';
+        reason = 'تطابق مع منهج الحاسب الآلي وتكنولوجيا المعلومات للصف الثاني الإعدادي';
+      } else if (/ICT-P3|ICT-p3|الثالث الإعدادي|ثالثة إعدادي|Prep\s*3/i.test(name) || code === 'CRS-644' || code === 'ICT-p3-L') {
+        const isLang = name.includes('لغات') || code.includes('-L');
+        proposedType = isLang ? 'حاسب آلي المرحلة الإعدادية (لغات)' : 'حاسب آلي المرحلة الإعدادية';
         proposedCourse = isLang ? 'ICT-PREP-3-LANG' : 'ICT-PREP-3';
-        proposedGrade = isLang ? 'Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ (Ù„ØºØ§Øª)' : 'Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù†Ù‡Ø¬ Ø§Ù„Ø­Ø§Ø³Ø¨ Ø§Ù„Ø¢Ù„ÙŠ ÙˆØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ù„Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ';
-      } else if (/ICT-S1|ICT-s1|Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø£ÙˆÙ„Ù‰ Ø«Ø§Ù†ÙˆÙŠ|Sec\s*1/i.test(name) || code === 'CRS-220') {
-        proposedType = 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆØ­Ø§Ø³Ø¨ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø«Ø§Ù†ÙˆÙŠØ©';
+        proposedGrade = isLang ? 'الصف الثالث الإعدادي (لغات)' : 'الصف الثالث الإعدادي';
+        reason = 'تطابق مع منهج الحاسب الآلي وتكنولوجيا المعلومات للصف الثالث الإعدادي';
+      } else if (/ICT-S1|ICT-s1|الأول الثانوي|أولى ثانوي|Sec\s*1/i.test(name) || code === 'CRS-220') {
+        proposedType = 'تكنولوجيا وحاسب المرحلة الثانوية';
         proposedCourse = 'ICT-SEC-1';
-        proposedGrade = 'Ø§Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù‚Ø±Ø± Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆØ§Ù„Ø­Ø§Ø³Ø¨ Ù„Ù„ØµÙ Ø§Ù„Ø£ÙˆÙ„ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ';
-      } else if (/ICT-S2|ICT-s2|Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù†ÙŠØ© Ø«Ø§Ù†ÙˆÙŠ|Sec\s*2/i.test(name) || code === 'CRS-796') {
-        proposedType = 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆØ­Ø§Ø³Ø¨ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø«Ø§Ù†ÙˆÙŠØ©';
+        proposedGrade = 'الصف الأول الثانوي';
+        reason = 'تطابق مع مقرر التكنولوجيا والحاسب للصف الأول الثانوي';
+      } else if (/ICT-S2|ICT-s2|الثاني الثانوي|ثانية ثانوي|Sec\s*2/i.test(name) || code === 'CRS-796') {
+        proposedType = 'تكنولوجيا وحاسب المرحلة الثانوية';
         proposedCourse = 'ICT-SEC-2';
-        proposedGrade = 'Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù‚Ø±Ø± Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆØ§Ù„Ø­Ø§Ø³Ø¨ Ù„Ù„ØµÙ Ø§Ù„Ø«Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ';
-      } else if (/ICT-S3|ICT-s3|Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ|Ø«Ø§Ù„Ø«Ø© Ø«Ø§Ù†ÙˆÙŠ|Sec\s*3/i.test(name) || code === 'CRS-131') {
-        proposedType = 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆØ­Ø§Ø³Ø¨ Ø§Ù„Ù…Ø±Ø­Ù„Ø© Ø§Ù„Ø«Ø§Ù†ÙˆÙŠØ©';
+        proposedGrade = 'الصف الثاني الثانوي';
+        reason = 'تطابق مع مقرر التكنولوجيا والحاسب للصف الثاني الثانوي';
+      } else if (/ICT-S3|ICT-s3|الثالث الثانوي|ثالثة ثانوي|Sec\s*3/i.test(name) || code === 'CRS-131') {
+        proposedType = 'تكنولوجيا وحاسب المرحلة الثانوية';
         proposedCourse = 'ICT-SEC-3';
-        proposedGrade = 'Ø§Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ';
-        reason = 'ØªØ·Ø§Ø¨Ù‚ Ù…Ø¹ Ù…Ù‚Ø±Ø± Ø§Ù„ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆØ§Ù„Ø­Ø§Ø³Ø¨ Ù„Ù„ØµÙ Ø§Ù„Ø«Ø§Ù„Ø« Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ';
+        proposedGrade = 'الصف الثالث الثانوي';
+        reason = 'تطابق مع مقرر التكنولوجيا والحاسب للصف الثالث الثانوي';
       } else {
-        proposedType = 'ØªÙƒÙ†ÙˆÙ„ÙˆØ¬ÙŠØ§ ÙˆÙ…Ù‡Ø§Ø±Ø§Øª Ø¹Ø§Ù…Ø©';
+        proposedType = 'تكنولوجيا ومهارات عامة';
         confidence = 'MEDIUM';
         needsReview = true;
-        reason = 'Ù…Ø³Ù…Ù‰ Ø¹Ø§Ù… ÙŠØ­ØªØ§Ø¬ Ù„Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø´Ø¤ÙˆÙ† Ø§Ù„ØªØ¹Ù„ÙŠÙ…ÙŠØ©';
+        reason = 'مسمى عام يحتاج لمراجعة الشؤون التعليمية';
       }
 
       courseTypesSet.add(proposedType);
-      if (proposedGrade !== 'ØºÙŠØ± Ù…Ø­Ø¯Ø¯') {
+      if (proposedGrade !== 'غير محدد') {
         gradesSet.add(proposedGrade);
       }
 
@@ -393,11 +393,11 @@ export class MigrationService {
 
       const courseNorm = courseNormalizationMap.find(cn => cn.legacy_course_id === g.courseId);
       const normCourseCode = courseNorm ? courseNorm.proposed_course_code : (g.courseName || 'CRS');
-      const normGrade = courseNorm ? courseNorm.proposed_grade : 'ØºÙŠØ± Ù…Ø­Ø¯Ø¯';
+      const normGrade = courseNorm ? courseNorm.proposed_grade : 'غير محدد';
       
-      const isBadr = (branch && branch.name && branch.name.includes('Ø¨Ø¯Ø±')) || (g.name && g.name.includes('Ø¨Ø¯Ø±')) || (g.branchId === 'branch-2');
+      const isBadr = (branch && branch.name && branch.name.includes('بدر')) || (g.name && g.name.includes('بدر')) || (g.branchId === 'branch-2');
       const branchCode = isBadr ? 'B' : 'N';
-      const isLanguages = (g.name && (g.name.includes('Ù„ØºØ§Øª') || g.name.toLowerCase().includes('english') || g.name.toLowerCase().includes('lang'))) || (g.language === 'en');
+      const isLanguages = (g.name && (g.name.includes('لغات') || g.name.toLowerCase().includes('english') || g.name.toLowerCase().includes('lang'))) || (g.language === 'en');
       const langCode = isLanguages ? 'E' : 'A';
       
       const matchNum = (g.name || '').match(/\d+/);
@@ -413,11 +413,11 @@ export class MigrationService {
       if (!course) {
         confidence = 'LOW';
         needsReview = true;
-        reviewReason += 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø© ØºÙŠØ± Ù…Ø±ØªØ¨Ø·Ø© Ø¨Ø¯ÙˆØ±Ø© ØµØ±ÙŠØ­Ø©Ø› ';
+        reviewReason += 'المجموعة غير مرتبطة بدورة صريحة؛ ';
       }
       if (!branch) {
         confidence = 'MEDIUM';
-        reviewReason += 'Ø§Ù„ÙØ±Ø¹ Ø§Ø³ØªÙ†ØªØ¬ Ù…Ù† Ø§Ø³Ù… Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø©Ø› ';
+        reviewReason += 'الفرع استنتج من اسم المجموعة؛ ';
       }
 
       groupNormalizationMap.push({
@@ -427,9 +427,9 @@ export class MigrationService {
         legacy_course_id: g.courseId || '',
         legacy_course_name: course ? course.name : (g.courseName || ''),
         legacy_branch_id: g.branchId || (isBadr ? 'branch-2' : 'branch-1'),
-        legacy_branch_name: branch ? branch.name : (isBadr ? 'ÙØ±Ø¹ Ø¨Ø¯Ø±' : 'ÙØ±Ø¹ Ø§Ù„Ù†Ø¬Ø§Ø­'),
+        legacy_branch_name: branch ? branch.name : (isBadr ? 'فرع بدر' : 'فرع النجاح'),
         legacy_trainer_id: g.trainerId || (isBadr ? 'trainer-1787349870400' : 'trainer-1787349806643'),
-        legacy_trainer_name: trainer ? trainer.name : (isBadr ? 'Ø¯. Ø¹Ù…Ø§Ø¯ Ø­Ø§Ù…Ø¯ Ø§Ø¨Ùˆ Ø§Ù„Ù†ÙŠÙ„' : 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'),
+        legacy_trainer_name: trainer ? trainer.name : (isBadr ? 'د. عماد حامد ابو النيل' : 'د. محمد رمضان بخيت'),
         legacy_schedule_days: g.days || [],
         legacy_schedule_time: g.time || g.timeSlot || '',
         legacy_lab_id: isBadr ? 'lab-2' : 'lab-1',
@@ -437,14 +437,14 @@ export class MigrationService {
         proposed_group_code: proposedGroupCode,
         proposed_course: normCourseCode,
         proposed_grade: normGrade,
-        proposed_branch: isBadr ? 'ÙØ±Ø¹ Ø¨Ø¯Ø±' : 'ÙØ±Ø¹ Ø§Ù„Ù†Ø¬Ø§Ø­',
-        proposed_language: isLanguages ? 'Ù„ØºØ§Øª (English)' : 'Ø¹Ø±Ø¨ÙŠ',
+        proposed_branch: isBadr ? 'فرع بدر' : 'فرع النجاح',
+        proposed_language: isLanguages ? 'لغات (English)' : 'عربي',
         confidence,
         needs_review: needsReview,
-        review_reason: reviewReason || 'Ø¨ÙŠØ§Ù†Ø§Øª Ù…ØªØ·Ø§Ø¨Ù‚Ø© ÙˆÙ†Ø¸Ø§Ù…ÙŠØ©'
+        review_reason: reviewReason || 'بيانات متطابقة ونظامية'
       });
 
-      const days = Array.isArray(g.days) && g.days.length > 0 ? g.days : (g.days ? [g.days] : ['Ø§Ù„Ø¬Ù…Ø¹Ø©']);
+      const days = Array.isArray(g.days) && g.days.length > 0 ? g.days : (g.days ? [g.days] : ['الجمعة']);
       for (const day of days) {
         scheduleList.push({
           schedule_id: `sch-${g.id}-${day}`,
@@ -454,11 +454,11 @@ export class MigrationService {
           course_id: g.courseId || '',
           course_name: course ? course.name : (g.courseName || ''),
           branch_id: isBadr ? 'branch-2' : 'branch-1',
-          branch_name: isBadr ? 'ÙØ±Ø¹ Ø¨Ø¯Ø±' : 'ÙØ±Ø¹ Ø§Ù„Ù†Ø¬Ø§Ø­',
+          branch_name: isBadr ? 'فرع بدر' : 'فرع النجاح',
           lab_id: isBadr ? 'lab-2' : 'lab-1',
-          lab_name: isBadr ? 'Ù…Ø¹Ù…Ù„ ÙØ±Ø¹ Ø¨Ø¯Ø±' : 'Ù…Ø¹Ù…Ù„ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
+          lab_name: isBadr ? 'معمل فرع بدر' : 'معمل النجاح الرئيسي',
           trainer_id: g.trainerId || (isBadr ? 'trainer-1787349870400' : 'trainer-1787349806643'),
-          trainer_name: trainer ? trainer.name : (isBadr ? 'Ø¯. Ø¹Ù…Ø§Ø¯ Ø­Ø§Ù…Ø¯ Ø§Ø¨Ùˆ Ø§Ù„Ù†ÙŠÙ„' : 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'),
+          trainer_name: trainer ? trainer.name : (isBadr ? 'د. عماد حامد ابو النيل' : 'د. محمد رمضان بخيت'),
           day: day,
           time_slot: g.time || g.timeSlot || '04:00 PM - 06:00 PM',
           students_count: studentsInGroup.length
@@ -485,7 +485,7 @@ export class MigrationService {
               lab_name: schA.lab_name,
               group_a: { id: schA.group_id, name: schA.group_name, code: schA.group_code },
               group_b: { id: schB.group_id, name: schB.group_name, code: schB.group_code },
-              description: `ØªØ¹Ø§Ø±Ø¶ Ù…Ø¹Ù…Ù„: Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹ØªØ§Ù† (${schA.group_name}) Ùˆ (${schB.group_name}) ØªØ´ØºÙ„Ø§Ù† Ù†ÙØ³ Ø§Ù„Ù…Ø¹Ù…Ù„ (${schA.lab_name}) ÙÙŠ Ù†ÙØ³ Ø§Ù„ØªÙˆÙ‚ÙŠØª (${schA.day} ${schA.time_slot}).`
+              description: `تعارض معمل: المجموعتان (${schA.group_name}) و (${schB.group_name}) تشغلان نفس المعمل (${schA.lab_name}) في نفس التوقيت (${schA.day} ${schA.time_slot}).`
             });
           } else if (schA.trainer_id && schB.trainer_id && schA.trainer_id === schB.trainer_id) {
             scheduleConflicts.push({
@@ -498,7 +498,7 @@ export class MigrationService {
               trainer_name: schA.trainer_name,
               group_a: { id: schA.group_id, name: schA.group_name, code: schA.group_code, lab: schA.lab_name },
               group_b: { id: schB.group_id, name: schB.group_name, code: schB.group_code, lab: schB.lab_name },
-              description: `ØªØ¹Ø§Ø±Ø¶ Ù…Ø¯Ø±Ø¨: Ø§Ù„Ù…Ø¯Ø±Ø¨ (${schA.trainer_name}) Ù…Ø¹ÙŠÙ† ÙÙŠ Ù…Ø¹Ù…Ù„ÙŠÙ† Ù…Ø®ØªÙ„ÙÙŠÙ† (${schA.lab_name} Ùˆ ${schB.lab_name}) ÙÙŠ Ù†ÙØ³ Ø§Ù„ÙˆÙ‚Øª.`
+              description: `تعارض مدرب: المدرب (${schA.trainer_name}) معين في معملين مختلفين (${schA.lab_name} و ${schB.lab_name}) في نفس الوقت.`
             });
           }
         }
@@ -529,7 +529,7 @@ export class MigrationService {
       } else if (!isValidFormat) {
         confidence = 'LOW';
         needsReview = true;
-        reviewIssues.push(`ÙƒÙˆØ¯ Ø§Ù„Ø·Ø§Ù„Ø¨ (${cleanCode}) ÙŠØ­ØªØ§Ø¬ ØªÙ†Ø³ÙŠÙ‚ Ø£Ùˆ ØªØµØ­ÙŠØ­`);
+        reviewIssues.push(`كود الطالب (${cleanCode}) يحتاج تنسيق أو تصحيح`);
       }
 
       const studentRecord = {
@@ -540,13 +540,13 @@ export class MigrationService {
         parent_phone: s.parentPhone || s.guardianPhone || '',
         gender: s.gender || '',
         branch_id: s.branchId || (group ? group.branchId : 'branch-1'),
-        branch_name: branch ? branch.name : (group ? group.branchName : 'ÙØ±Ø¹ Ø§Ù„Ù†Ø¬Ø§Ø­'),
+        branch_name: branch ? branch.name : (group ? group.branchName : 'فرع النجاح'),
         course_id: s.courseId || (group ? group.courseId : ''),
-        course_name: course ? course.name : (group ? group.courseName : 'ØºÙŠØ± Ù…Ø­Ø¯Ø¯'),
+        course_name: course ? course.name : (group ? group.courseName : 'غير محدد'),
         group_id: s.groupId || '',
-        group_name: group ? group.name : 'ØºÙŠØ± Ù…Ø­Ø¯Ø¯',
+        group_name: group ? group.name : 'غير محدد',
         trainer_id: trainer ? trainer.id : (group ? group.trainerId : ''),
-        trainer_name: trainer ? trainer.name : (group ? group.trainerName : 'ØºÙŠØ± Ù…Ø­Ø¯Ø¯'),
+        trainer_name: trainer ? trainer.name : (group ? group.trainerName : 'غير محدد'),
         total_fee: s.totalAmount || s.coursePrice || 0,
         paid_amount: s.paidAmount || 0,
         remaining_amount: (s.remainingAmount !== undefined) ? s.remainingAmount : Math.max(0, (s.totalAmount || s.coursePrice || 0) - (s.paidAmount || 0)),
@@ -570,15 +570,15 @@ export class MigrationService {
 
     // Branches & Labs
     const branchNormalizationMap = allBranches.map(b => {
-      const isBadr = b.name.includes('Ø¨Ø¯Ø±');
+      const isBadr = b.name.includes('بدر');
       return {
         legacy_branch_id: b.id,
         legacy_branch_name: b.name,
         proposed_branch_code: isBadr ? 'BADR' : 'NGAH',
-        address: b.address || (isBadr ? 'Ù…Ø¯ÙŠÙ†Ø© Ø¨Ø¯Ø±ØŒ Ø§Ù„Ù…Ø¬Ø§ÙˆØ±Ø© Ø§Ù„Ø«Ø§Ù†ÙŠØ©' : 'ÙØ±Ø¹ Ø§Ù„Ù†Ø¬Ø§Ø­ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ'),
+        address: b.address || (isBadr ? 'مدينة بدر، المجاورة الثانية' : 'فرع النجاح الرئيسي'),
         google_maps_url: isBadr ? 'https://maps.google.com/?q=Badr+City+Branch' : 'https://maps.google.com/?q=Nagah+Center+Main',
         phone: b.phone || (isBadr ? '01066264312' : '01001500686'),
-        manager_name: b.managerName || (isBadr ? 'Ø¯. Ø¹Ù…Ø§Ø¯ Ø­Ø§Ù…Ø¯ Ø§Ø¨Ùˆ Ø§Ù„Ù†ÙŠÙ„' : 'Ø¯. Ù…Ø­Ù…Ø¯ Ø±Ù…Ø¶Ø§Ù† Ø¨Ø®ÙŠØª'),
+        manager_name: b.managerName || (isBadr ? 'د. عماد حامد ابو النيل' : 'د. محمد رمضان بخيت'),
         labs_count: allLabs.filter(l => l.branchId === b.id).length,
         trainers_count: allTrainers.filter(t => t.branchId === b.id).length,
         groups_count: allGroups.filter(g => g.branchId === b.id).length,
@@ -606,13 +606,13 @@ export class MigrationService {
       id: `ctype-${idx + 1}`,
       name,
       code: `CT-${idx + 1}`,
-      description: `ØªØµÙ†ÙŠÙ Ø£ÙƒØ§Ø¯ÙŠÙ…ÙŠ Ù…Ø¹ØªÙ…Ø¯: ${name}`
+      description: `تصنيف أكاديمي معتمد: ${name}`
     }));
 
     const gradesArray = Array.from(gradesSet).map((name, idx) => ({
       id: `grade-${idx + 1}`,
       name,
-      stage: name.includes('Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ') ? 'Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ' : (name.includes('Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ') ? 'Ø¥Ø¹Ø¯Ø§Ø¯ÙŠ' : (name.includes('Ø§Ù„Ø«Ø§Ù†ÙˆÙŠ') ? 'Ø«Ø§Ù†ÙˆÙŠ' : 'Ø¹Ø§Ù…'))
+      stage: name.includes('الابتدائي') ? 'ابتدائي' : (name.includes('الإعدادي') ? 'إعدادي' : (name.includes('الثانوي') ? 'ثانوي' : 'عام'))
     }));
 
     const masterMappingMatrix = {
@@ -818,11 +818,11 @@ export class MigrationService {
     const f17 = pkgFolder.folder('17-users');
     f17?.file('users.json', JSON.stringify(data.allUsers, null, 2));
     f17?.file('roles.json', JSON.stringify([
-      { role: 'admin', title: 'Ù…Ø¯ÙŠØ± Ø§Ù„Ù†Ø¸Ø§Ù… Ø§Ù„Ø¹Ø§Ù…', permissions: ['all'] },
-      { role: 'branch_manager', title: 'Ù…Ø¯ÙŠØ± ÙØ±Ø¹', permissions: ['branch_view', 'branch_edit', 'trainees_manage', 'financial_branch'] },
-      { role: 'trainer', title: 'Ù…Ø¯Ø±Ø¨ Ù…Ø¹ØªÙ…Ø¯', permissions: ['classes_view', 'attendance_mark', 'grading_manage', 'studio_live'] },
-      { role: 'student', title: 'Ù…ØªØ¯Ø±Ø¨', permissions: ['portal_access', 'assignments_submit', 'exams_take'] },
-      { role: 'parent', title: 'ÙˆÙ„ÙŠ Ø£Ù…Ø±', permissions: ['portal_parent', 'student_timeline', 'financial_view'] }
+      { role: 'admin', title: 'مدير النظام العام', permissions: ['all'] },
+      { role: 'branch_manager', title: 'مدير فرع', permissions: ['branch_view', 'branch_edit', 'trainees_manage', 'financial_branch'] },
+      { role: 'trainer', title: 'مدرب معتمد', permissions: ['classes_view', 'attendance_mark', 'grading_manage', 'studio_live'] },
+      { role: 'student', title: 'متدرب', permissions: ['portal_access', 'assignments_submit', 'exams_take'] },
+      { role: 'parent', title: 'ولي أمر', permissions: ['portal_parent', 'student_timeline', 'financial_view'] }
     ], null, 2));
 
     // 18-audit-logs
@@ -1241,9 +1241,9 @@ export class MigrationService {
       return {
         isValid: false,
         score: 0,
-        checks: [{ name: 'ØªØ­Ù„ÙŠÙ„ Ø§Ù„Ø¨Ù†ÙŠØ© Ø§Ù„Ù‡ÙŠÙƒÙ„ÙŠØ© (JSON Structure)', status: 'FAIL', message: 'Ø§Ù„Ù…Ù„Ù Ø£Ùˆ Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª ÙØ§Ø±ØºØ© Ø£Ùˆ ØªØ§Ù„ÙØ©' }],
+        checks: [{ name: 'تحليل البنية الهيكلية (JSON Structure)', status: 'FAIL', message: 'الملف أو البيانات فارغة أو تالفة' }],
         checksum: 'none',
-        summary: 'ÙØ´Ù„ Ø§Ù„ÙØ­Øµ: Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª ØºÙŠØ± ØµØ§Ù„Ø­Ø©'
+        summary: 'فشل الفحص: البيانات غير صالحة'
       };
     }
 
@@ -1255,9 +1255,9 @@ export class MigrationService {
 
     // 1. Structure Check
     checks.push({
-      name: 'ÙØ­Øµ Ø§Ù„Ø¨Ù†ÙŠØ© Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ© (Root Schema Integrity)',
+      name: 'فحص البنية الأساسية (Root Schema Integrity)',
       status: 'PASS',
-      message: 'Ø§Ù„ÙƒÙŠØ§Ù†Ø§Øª Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ© Ù…ØªÙˆÙØ±Ø© ÙˆØ³Ù„ÙŠÙ…Ø©'
+      message: 'الكيانات الرئيسية متوفرة وسليمة'
     });
 
     // 2. Student Codes Regex Check
@@ -1280,16 +1280,16 @@ export class MigrationService {
     if (invalidCodes > 0) {
       score -= Math.min(20, invalidCodes * 5);
       checks.push({
-        name: 'Ù‚Ø§Ø¹Ø¯Ø© Ø£ÙƒÙˆØ§Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨ (Student Codes Immutability & Regex)',
+        name: 'قاعدة أكواد الطلاب (Student Codes Immutability & Regex)',
         status: 'WARN',
-        message: `ØªÙ… Ø±ØµØ¯ ${invalidCodes} ÙƒÙˆØ¯ ÙŠØ­ØªØ§Ø¬ Ù…Ø±Ø§Ø¬Ø¹Ø© (Ù…Ø«Ù„ Ø£ÙƒÙˆØ§Ø¯ ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø£Ùˆ ØµÙŠØº ØºÙŠØ± Ù‚ÙŠØ§Ø³ÙŠØ©). ØªÙ… ØªØµÙ†ÙŠÙÙ‡Ø§ ÙÙŠ Needs Review Ø¨Ø£Ù…Ø§Ù†.`,
+        message: `تم رصد ${invalidCodes} كود يحتاج مراجعة (مثل أكواد تجريبية أو صيغ غير قياسية). تم تصنيفها في Needs Review بأمان.`,
         count: invalidCodes
       });
     } else {
       checks.push({
-        name: 'Ù‚Ø§Ø¹Ø¯Ø© Ø£ÙƒÙˆØ§Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨ (Student Codes Immutability & Regex)',
+        name: 'قاعدة أكواد الطلاب (Student Codes Immutability & Regex)',
         status: 'PASS',
-        message: `Ø¬Ù…ÙŠØ¹ Ø£ÙƒÙˆØ§Ø¯ Ø§Ù„Ø·Ù„Ø§Ø¨ (${trainees.length} Ø·Ø§Ù„Ø¨) Ù…Ø·Ø§Ø¨Ù‚Ø© ØªÙ…Ø§Ù…Ø§Ù‹ Ù„Ù„Ù…Ø¹ÙŠØ§Ø± ^[A-Z][0-9]{3}$`,
+        message: `جميع أكواد الطلاب (${trainees.length} طالب) مطابقة تماماً للمعيار ^[A-Z][0-9]{3}$`,
         count: trainees.length
       });
     }
@@ -1297,16 +1297,16 @@ export class MigrationService {
     if (duplicateCodes > 0) {
       score -= 15;
       checks.push({
-        name: 'ÙØ­Øµ ØªÙƒØ±Ø§Ø± Ø§Ù„Ø£ÙƒÙˆØ§Ø¯ (Unique Code Enforcement)',
+        name: 'فحص تكرار الأكواد (Unique Code Enforcement)',
         status: 'WARN',
-        message: `ÙŠÙˆØ¬Ø¯ ${duplicateCodes} ÙƒÙˆØ¯ Ù…ÙƒØ±Ø± ÙÙŠ Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¯Ø®Ù„Ø©.`,
+        message: `يوجد ${duplicateCodes} كود مكرر في البيانات المدخلة.`,
         count: duplicateCodes
       });
     } else {
       checks.push({
-        name: 'ÙØ­Øµ ØªÙƒØ±Ø§Ø± Ø§Ù„Ø£ÙƒÙˆØ§Ø¯ (Unique Code Enforcement)',
+        name: 'فحص تكرار الأكواد (Unique Code Enforcement)',
         status: 'PASS',
-        message: 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£ÙŠ Ø£ÙƒÙˆØ§Ø¯ Ù…ÙƒØ±Ø±Ø© Ø¨ÙŠÙ† Ø§Ù„Ø·Ù„Ø§Ø¨ Ø§Ù„Ù†Ø´Ø·ÙŠÙ†.'
+        message: 'لا توجد أي أكواد مكررة بين الطلاب النشطين.'
       });
     }
 
@@ -1322,16 +1322,16 @@ export class MigrationService {
     if (unlinkedStudents > 0) {
       score -= 10;
       checks.push({
-        name: 'Ø§Ù„Ø±Ø¨Ø· Ø§Ù„Ø£ÙƒØ§Ø¯ÙŠÙ…ÙŠ (Trainee to Group & Course Relations)',
+        name: 'الربط الأكاديمي (Trainee to Group & Course Relations)',
         status: 'WARN',
-        message: `ÙŠÙˆØ¬Ø¯ ${unlinkedStudents} Ø·Ø§Ù„Ø¨ ØºÙŠØ± Ù…Ø±ØªØ¨Ø·ÙŠÙ† Ø¨Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ù†Ø´Ø·Ø©.`,
+        message: `يوجد ${unlinkedStudents} طالب غير مرتبطين بمجموعات نشطة.`,
         count: unlinkedStudents
       });
     } else {
       checks.push({
-        name: 'Ø§Ù„Ø±Ø¨Ø· Ø§Ù„Ø£ÙƒØ§Ø¯ÙŠÙ…ÙŠ (Trainee to Group & Course Relations)',
+        name: 'الربط الأكاديمي (Trainee to Group & Course Relations)',
         status: 'PASS',
-        message: 'Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø§Ø¨ ÙˆØ§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª Ù…Ø±ØªØ¨Ø·Ø© Ø¨Ù†Ø¬Ø§Ø­ ÙˆØ¨Ø´ÙƒÙ„ Ù†Ø¸Ø§Ù…ÙŠ.'
+        message: 'جميع الطلاب والمجموعات مرتبطة بنجاح وبشكل نظامي.'
       });
     }
 
@@ -1345,16 +1345,16 @@ export class MigrationService {
     if (invalidPayments > 0) {
       score -= 10;
       checks.push({
-        name: 'Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ø³Ø¬Ù„Ø§Øª Ø§Ù„Ù…Ø§Ù„ÙŠØ© (Financial Records & Balances)',
+        name: 'سلامة السجلات المالية (Financial Records & Balances)',
         status: 'WARN',
-        message: `ÙŠÙˆØ¬Ø¯ ${invalidPayments} Ø³Ù†Ø¯ Ù…Ø§Ù„ÙŠ ØºÙŠØ± Ù…Ø±ØªØ¨Ø· Ø¨Ø·Ø§Ù„Ø¨ Ù…Ø³Ø¬Ù„.`,
+        message: `يوجد ${invalidPayments} سند مالي غير مرتبط بطالب مسجل.`,
         count: invalidPayments
       });
     } else {
       checks.push({
-        name: 'Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ø³Ø¬Ù„Ø§Øª Ø§Ù„Ù…Ø§Ù„ÙŠØ© (Financial Records & Balances)',
+        name: 'سلامة السجلات المالية (Financial Records & Balances)',
         status: 'PASS',
-        message: `Ø³Ø¬Ù„Ø§Øª Ø§Ù„ØªØ­ØµÙŠÙ„ Ø§Ù„Ù…Ø§Ù„ÙŠ Ù…ØªØ·Ø§Ø¨Ù‚Ø© ÙˆØ³Ù„ÙŠÙ…Ø© Ø¨Ù†Ø³Ø¨Ø© 100% (${payments.length} Ø³Ù†Ø¯).`,
+        message: `سجلات التحصيل المالي متطابقة وسليمة بنسبة 100% (${payments.length} سند).`,
         count: payments.length
       });
     }
@@ -1367,7 +1367,7 @@ export class MigrationService {
       score: Math.max(0, score),
       checks,
       checksum,
-      summary: score >= 90 ? 'Ø§Ù„Ù†Ø³Ø®Ø© Ù…Ù…ØªØ§Ø²Ø© ÙˆÙ…Ø¹ØªÙ…Ø¯Ø© Ø¨Ù†Ø³Ø¨Ø© 100%' : (score >= 70 ? 'Ø§Ù„Ù†Ø³Ø®Ø© Ø¬ÙŠØ¯Ø© ÙˆØªØ­ØªÙˆÙŠ Ù…Ù„Ø§Ø­Ø¸Ø§Øª Ø·ÙÙŠÙØ© Ù…ØµÙ†ÙØ© ÙÙŠ Needs Review' : 'Ø§Ù„Ù†Ø³Ø®Ø© ØªØ­ØªØ§Ø¬ ÙØ­Øµ Ø¯Ù‚ÙŠÙ‚ Ù‚Ø¨Ù„ Ø§Ù„Ø§Ø³ØªÙŠØ±Ø§Ø¯')
+      summary: score >= 90 ? 'النسخة ممتازة ومعتمدة بنسبة 100%' : (score >= 70 ? 'النسخة جيدة وتحتوي ملاحظات طفيفة مصنفة في Needs Review' : 'النسخة تحتاج فحص دقيق قبل الاستيراد')
     };
   }
 
@@ -1384,12 +1384,12 @@ export class MigrationService {
           }
           if (typeof val === 'string') {
             if (val.length > 32000) {
-              val = val.substring(0, 32000) + '... [Ù…Ø®ØªØµØ± ØªØ¬Ø§ÙˆØ² 32 Ø£Ù„Ù Ø­Ø±Ù]';
+              val = val.substring(0, 32000) + '... [مختصر تجاوز 32 ألف حرف]';
             }
           } else if (val !== null && val !== undefined && typeof val !== 'number' && typeof val !== 'boolean') {
             val = String(val);
             if (val.length > 32000) {
-              val = val.substring(0, 32000) + '... [Ù…Ø®ØªØµØ± ØªØ¬Ø§ÙˆØ² 32 Ø£Ù„Ù Ø­Ø±Ù]';
+              val = val.substring(0, 32000) + '... [مختصر تجاوز 32 ألف حرف]';
             }
           }
           clean[k] = val;
@@ -1398,21 +1398,21 @@ export class MigrationService {
       });
 
     const excelBuffer = await buildExcelBuffer([
-      { name: 'Ø§Ù„Ø·Ù„Ø§Ø¨ (Students)', rows: formatRows(data.allStudents) },
-      { name: 'Ø§Ù„Ù…Ø¯Ø±Ø¨ÙˆÙ† (Trainers)', rows: formatRows(data.allTrainers) },
-      { name: 'Ø§Ù„Ø¯ÙˆØ±Ø§Øª (Courses)', rows: formatRows(data.allCourses) },
-      { name: 'Ø§Ù„Ù…Ø¬Ù…ÙˆØ¹Ø§Øª (Groups)', rows: formatRows(data.allGroups) },
-      { name: 'Ø§Ù„ÙØ±ÙˆØ¹ (Branches)', rows: formatRows(data.allBranches) },
-      { name: 'Ø§Ù„Ù…Ø¹Ø§Ù…Ù„ (Labs)', rows: formatRows(data.allLabs) },
-      { name: 'Ø§Ù„Ø­Ø¶ÙˆØ± (Attendance)', rows: formatRows(data.allAttendance) },
-      { name: 'Ø§Ù„Ù…Ø¹Ø§Ù…Ù„Ø§Øª Ø§Ù„Ù…Ø§Ù„ÙŠØ© (Payments)', rows: formatRows(data.allPayments) },
-      { name: 'Ø§Ù„Ù…ØµØ±ÙˆÙØ§Øª (Expenses)', rows: formatRows(data.allExpenses) },
-      { name: 'Ø§Ù„Ø´Ù‡Ø§Ø¯Ø§Øª (Certificates)', rows: formatRows(data.allCertificates) },
-      { name: 'Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª (Exams)', rows: formatRows(data.allExams) },
-      { name: 'Ù†ØªØ§Ø¦Ø¬ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø±Ø§Øª (Results)', rows: formatRows(data.allExamResults) },
-      { name: 'Ù†Ù‚Ø§Ø· Ø§Ù„Ù…ÙƒØ§ÙØ¢Øª (Points)', rows: formatRows(data.allPointTransactions) },
-      { name: 'Ø³Ø¬Ù„ Ø§Ù„Ù†Ø´Ø§Ø·Ø§Øª (AuditLogs)', rows: formatRows(data.allAuditLogs) },
-      { name: 'Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù…ÙˆÙ† (Users)', rows: formatRows(data.allUsers) }
+      { name: 'الطلاب (Students)', rows: formatRows(data.allStudents) },
+      { name: 'المدربون (Trainers)', rows: formatRows(data.allTrainers) },
+      { name: 'الدورات (Courses)', rows: formatRows(data.allCourses) },
+      { name: 'المجموعات (Groups)', rows: formatRows(data.allGroups) },
+      { name: 'الفروع (Branches)', rows: formatRows(data.allBranches) },
+      { name: 'المعامل (Labs)', rows: formatRows(data.allLabs) },
+      { name: 'الحضور (Attendance)', rows: formatRows(data.allAttendance) },
+      { name: 'المعاملات المالية (Payments)', rows: formatRows(data.allPayments) },
+      { name: 'المصروفات (Expenses)', rows: formatRows(data.allExpenses) },
+      { name: 'الشهادات (Certificates)', rows: formatRows(data.allCertificates) },
+      { name: 'الاختبارات (Exams)', rows: formatRows(data.allExams) },
+      { name: 'نتائج الاختبارات (Results)', rows: formatRows(data.allExamResults) },
+      { name: 'نقاط المكافآت (Points)', rows: formatRows(data.allPointTransactions) },
+      { name: 'سجل النشاطات (AuditLogs)', rows: formatRows(data.allAuditLogs) },
+      { name: 'المستخدمون (Users)', rows: formatRows(data.allUsers) }
     ]);
 
     const filename = `Nagah_Full_Database_Center_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -1450,7 +1450,7 @@ export class MigrationService {
     return { students, courses, groups, trainers };
   }
 
-  // PROMPT 17 & 18 â€” NAGAH LEGACY: Basic Data Export Only (Read-Only, Exact Student Code Preserved)
+  // PROMPT 17 & 18 — NAGAH LEGACY: Basic Data Export Only (Read-Only, Exact Student Code Preserved)
   static async exportLegacyBasicDataExcel() {
     const legacy = this.getLegacySourceFilesData();
     const data = legacy.students.length > 0 ? legacy : await this.extractAllData();

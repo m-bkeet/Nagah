@@ -234,6 +234,7 @@ interface PublicExcellenceWallProps {
   externalSearchQuery?: string;
   onClearExternalSearch?: () => void;
   kioskCompactMode?: boolean;
+  hideCoverBanner?: boolean;
 }
 
 const COVER_THEMES: Record<string, { label: string; gradient: string; accent: string; ring: string; button: string }> = {
@@ -491,10 +492,20 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   refreshSignal = 0,
   externalSearchQuery = '',
   onClearExternalSearch,
-  kioskCompactMode = false
+  kioskCompactMode = false,
+  hideCoverBanner = false
 }) => {
   const [posts, setPosts] = useState<WallPost[]>([]);
-  const [champions, setChampions] = useState<WallChampion[]>([]);
+  const [champions, setChampions] = useState<WallChampion[]>(() => {
+    try {
+      const cached = localStorage.getItem('nagah_wall_champions_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed.slice(0, 3);
+      }
+    } catch {}
+    return [];
+  });
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [wallLoadError, setWallLoadError] = useState<string>('');
@@ -809,7 +820,11 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             applyPosts(merged);
           }
         }
-        if (Array.isArray(data.topChampions)) setChampions(data.topChampions.slice(0, 3));
+        if (Array.isArray(data.topChampions) && data.topChampions.length > 0) {
+          const top3 = data.topChampions.slice(0, 3);
+          setChampions(top3);
+          try { localStorage.setItem('nagah_wall_champions_v1', JSON.stringify(top3)); } catch {}
+        }
         if (data.centerName) setServerCenterName(data.centerName);
         if (data.centerLogo) setServerCenterLogo(data.centerLogo);
         if (data.wallSettings) {
@@ -2252,14 +2267,52 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
     </section>
   );
 
-  /* Compact Balanced Podium + اعرف ترتيبك Row Directly Beneath the Brand Strip (or at top in Kiosk mode) */
+  /* Compact Balanced 3-Column Row: [Mini Profile | Podium | اعرف ترتيبك] */
   const joyfulCelebrationShowcase = (
     <section className="space-y-3 mb-3.5">
-      {!kioskCompactMode && unifiedBrandStrip}
+      {!kioskCompactMode && !hideCoverBanner && unifiedBrandStrip}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-        {/* Compact Cute Olympic Podium */}
-        <div className="lg:col-span-8 rounded-2xl border border-amber-200/85 dark:border-amber-500/25 bg-gradient-to-b from-white/92 via-amber-50/65 to-orange-50/55 dark:from-slate-900/90 dark:via-slate-900/85 dark:to-amber-950/28 backdrop-blur-md px-3 sm:px-4 pt-2.5 pb-0 shadow-sm overflow-hidden flex flex-col">
+        {/* Right Column (Desktop): Compact Wall Profile Mini-Card */}
+        {!kioskCompactMode && (
+          <div className="hidden lg:flex lg:col-span-3 flex-col rounded-2xl border border-amber-200/80 dark:border-amber-500/25 bg-gradient-to-br from-white via-amber-50/45 to-sky-50/60 dark:from-slate-900/95 dark:via-amber-950/15 dark:to-slate-900/90 backdrop-blur-md p-3.5 shadow-sm justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-11 h-11 rounded-full bg-white dark:bg-slate-800 border-2 border-amber-400/90 p-0.5 overflow-hidden shrink-0 shadow-xs flex items-center justify-center">
+                {profileAvatar ? (
+                  <img
+                    src={profileAvatar}
+                    alt={profileTitle}
+                    onError={handleLogoError}
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                ) : (
+                  <span className="text-sm font-black text-amber-700 dark:text-amber-300">{profileTitle.charAt(0)}</span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-xs font-black text-slate-900 dark:text-white truncate">{profileTitle}</h4>
+                <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 truncate">{currentUser?.subtitle || 'عضو في النجاح بوك'}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded-xl bg-white/90 dark:bg-slate-950/60 border border-amber-200/70 dark:border-slate-700/70 py-1.5 px-1">
+                <span className="text-xs font-black text-amber-700 dark:text-amber-300 block tabular-nums">{posts.length}</span>
+                <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400">منشور</span>
+              </div>
+              <div className="rounded-xl bg-white/85 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-1">
+                <span className="text-xs font-black text-amber-600 dark:text-amber-300 block tabular-nums">{totalCertPosts}</span>
+                <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400">شهادة</span>
+              </div>
+              <div className="rounded-xl bg-white/85 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-1">
+                <span className="text-xs font-black text-emerald-600 dark:text-emerald-300 block tabular-nums">{totalMediaPosts}</span>
+                <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400">وسائط</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Center Column: Compact Cute Olympic Podium */}
+        <div className={`${kioskCompactMode ? 'lg:col-span-8' : 'lg:col-span-6'} rounded-2xl border border-amber-200/85 dark:border-amber-500/25 bg-gradient-to-b from-white/92 via-amber-50/65 to-orange-50/55 dark:from-slate-900/90 dark:via-slate-900/85 dark:to-amber-950/28 backdrop-blur-md px-3 sm:px-4 pt-2.5 pb-0 shadow-sm overflow-hidden flex flex-col`}>
           <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
             <div className="flex items-center gap-1.5">
               <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-xs">
@@ -2359,8 +2412,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
           )}
         </div>
 
-        {/* Small Neat اعرف ترتيبك Card */}
-        <div className="lg:col-span-4 flex flex-col">
+        {/* Left Column: Small Neat اعرف ترتيبك Card */}
+        <div className={`${kioskCompactMode ? 'lg:col-span-4' : 'lg:col-span-3'} flex flex-col`}>
           {personalRankCard}
         </div>
       </div>
@@ -2370,10 +2423,10 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   const honorBoardSection = null;
 
   const latestCertsSpotlight = latestCertPosts.length > 0 ? (
-    <section className="hidden 2xl:flex flex-col bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 shadow-xs space-y-3">
+    <section className="hidden xl:flex flex-col bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 shadow-xs space-y-3">
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
         <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-          <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <Award className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
           <span>أحدث الشهادات الموثقة</span>
         </h3>
         <button
@@ -2483,8 +2536,8 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             {
               id: 'certificates',
               label: `الشهادات (${totalCertPosts})`,
-              activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600',
-              idleCls: 'bg-gradient-to-b from-emerald-50 to-emerald-100/80 dark:from-emerald-500/18 dark:to-emerald-600/20 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/35'
+              activeCls: 'bg-gradient-to-b from-slate-800 via-blue-900 to-slate-900 text-amber-300 border-amber-400/70',
+              idleCls: 'bg-gradient-to-b from-slate-50 to-blue-50/70 dark:from-slate-800/70 dark:to-blue-950/35 text-slate-800 dark:text-slate-100 border-slate-300/80 dark:border-slate-700'
             },
             {
               id: 'media',
@@ -2592,9 +2645,9 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       {joyfulCelebrationShowcase}
 
       {/* CLEAN UNIFIED LAYOUT (Brand Strip -> Compact Podium + اعرف ترتيبك -> Full-Width Posts Feed) */}
-      <div className={fullWidth && latestCertPosts.length > 0 ? 'grid grid-cols-1 2xl:grid-cols-12 gap-4 items-start' : 'space-y-3.5'}>
-        {/* MAIN FEED COLUMN — NO lonely detached sidebar profile box! */}
-        <div className={fullWidth && latestCertPosts.length > 0 ? '2xl:col-span-9 space-y-3.5 min-w-0' : 'space-y-3.5 min-w-0'}>
+      <div className={fullWidth && latestCertPosts.length > 0 ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start' : 'space-y-3.5'}>
+        {/* MAIN FEED COLUMN — Balanced full-width across desktop & laptop */}
+        <div className={fullWidth && latestCertPosts.length > 0 ? 'xl:col-span-8 2xl:col-span-9 space-y-3.5 min-w-0' : 'space-y-3.5 min-w-0'}>
           {composerAndFilterBlock}
 
           {isGlobalSearchActive && (

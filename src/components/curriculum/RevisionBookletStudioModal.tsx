@@ -187,12 +187,25 @@ export const RevisionBookletStudioModal: React.FC<RevisionBookletStudioModalProp
             {onSharePack && (
               <button
                 onClick={() => onSharePack(activePack.titleAr, previewHtml)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Share2 className="w-4 h-4" />
                 <span>نشر ومشاركة للمجموعة</span>
               </button>
             )}
+
+            <a
+              href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                `السلام عليكم ورحمة الله وبركاته 🌟\nإليكم مذكرة المراجعة المصورة: ${activePack.titleAr}\n${activePack.subtitleEn}\nبالتوفيق لأبطالنا!`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
+              title="مشاركة المذكرة مباشرة عبر واتساب"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>مشاركة واتساب</span>
+            </a>
 
             <button
               onClick={handleDownloadHtml}

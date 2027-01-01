@@ -181,7 +181,7 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
     }
   };
 
-  const handleGrantSmartRetake = async () => {
+  const handleGrantSmartRetake = async (revoke = false) => {
     if (!result.id || String(result.id).startsWith('new-') || String(result.id).startsWith('draft-')) {
       showToast('يمكن إتاحة الإعادة للطلاب المسجل لهم محاولة بالفعل', 'warning');
       return;
@@ -190,17 +190,23 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
     try {
       const res = await api.grantTraineeRetake(result.examId, result.id, {
         mode: 'keep_best',
-        reason: 'إعادة الاختبار لتحسين الدرجة بناءً على طلب المعلم'
+        reason: revoke ? 'إغلاق إعادة المحاولة من المعلم' : 'إعادة الاختبار لتحسين الدرجة بناءً على طلب المعلم',
+        revoke
       });
 
-      showToast('تم تفعيل إمكانية إعادة الاختبار للطالب مع الاحتفاظ بدرجته الحالية! 🔄✨', 'success');
-      audioService.playClapping(1);
+      showToast(
+        revoke
+          ? 'تم إغلاق إعادة المحاولة وإرجاع الاختبار مقفولاً للطالب 🔒'
+          : 'تم تفعيل إمكانية إعادة الاختبار للطالب مع الاحتفاظ بدرجته الحالية! 🔄✨',
+        'success'
+      );
+      if (!revoke) audioService.playClapping(1);
       if (res && res.result) {
         onResultUpdated(res.result);
       }
       onClose();
     } catch (err: any) {
-      showToast(err.message || 'فشل منح صلاحية إعادة الاختبار', 'error');
+      showToast(err.message || (revoke ? 'فشل إغلاق إعادة المحاولة' : 'فشل منح صلاحية إعادة الاختبار'), 'error');
     } finally {
       setIsGrantingRetake(false);
     }
@@ -587,25 +593,50 @@ export const EditStudentExamResultModal: React.FC<EditStudentExamResultModalProp
           </div>
 
           {/* Smart Retake Box */}
-          <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2">
+          <div className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2 ${
+            (result as any).allowRetake
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700/70'
+              : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800/60'
+          }`}>
             <div>
-              <div className="flex items-center gap-1.5 font-black text-blue-950 dark:text-blue-200 text-xs">
-                <RotateCcw className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <span>إتاحة إعادة الاختبار للطالب مع الاحتفاظ بدرجته ({result.score})</span>
+              <div className={`flex items-center gap-1.5 font-black text-xs ${
+                (result as any).allowRetake ? 'text-emerald-950 dark:text-emerald-200' : 'text-blue-950 dark:text-blue-200'
+              }`}>
+                <RotateCcw className={`w-4 h-4 ${(result as any).allowRetake ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}`} />
+                <span>
+                  {(result as any).allowRetake
+                    ? 'المحاولة الجديدة مفتوحة حالياً لهذا الطالب'
+                    : `الاختبار مقفول بعد التسليم (الدرجة: ${result.score})`}
+                </span>
               </div>
-              <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80 mt-0.5">
-                لن يُحذف الطالب من الكشوفات، بل يُفتح له الاختبار لتحسين مستواه.
+              <p className={`text-[11px] mt-0.5 ${
+                (result as any).allowRetake ? 'text-emerald-800/80 dark:text-emerald-300/80' : 'text-blue-800/80 dark:text-blue-300/80'
+              }`}>
+                {(result as any).allowRetake
+                  ? 'يمكن للطالب حالياً إعادة الاختبار مرة واحدة فقط ثم يُقفل تلقائياً.'
+                  : 'إذا دخل الطالب بكوده ستظهر له نتيجته وإجاباته الأخيرة فقط حتى تفتح له محاولة جديدة.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleGrantSmartRetake}
-              disabled={isGrantingRetake}
-              className="py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>{isGrantingRetake ? 'جاري التفعيل...' : 'تفعيل الإعادة 🔄'}</span>
-            </button>
+            {(result as any).allowRetake ? (
+              <button
+                type="button"
+                onClick={() => handleGrantSmartRetake(true)}
+                disabled={isGrantingRetake}
+                className="py-2 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs shadow flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <span>{isGrantingRetake ? 'جاري الإغلاق...' : 'إغلاق المحاولة وقفلها 🔒'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleGrantSmartRetake(false)}
+                disabled={isGrantingRetake}
+                className="py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isGrantingRetake ? 'جاري التفعيل...' : 'فتح محاولة جديدة 🔄'}</span>
+              </button>
+            )}
           </div>
 
           {/* Action Buttons Footer */}

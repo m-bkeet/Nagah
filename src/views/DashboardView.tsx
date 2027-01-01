@@ -201,7 +201,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   }
 
   return (
-    <div className="dir-rtl text-slate-900 dark:text-slate-100 font-sans max-w-7xl mx-auto min-h-full w-full flex flex-col justify-between p-1.5 sm:p-3 overflow-x-hidden relative isolate select-none">
+    <div className="dir-rtl text-slate-900 dark:text-slate-100 font-sans max-w-7xl mx-auto min-h-full w-full flex flex-col justify-between p-1 sm:p-2 overflow-x-hidden relative isolate select-none">
 
       {/* SUBTLE CHEERFUL LOGO-INSPIRED & GEOMETRIC BACKGROUND (Harmonious in Light & Dark Modes) */}
       <div className="pointer-events-none select-none absolute inset-0 -z-10 overflow-hidden rounded-3xl" aria-hidden="true">
@@ -252,7 +252,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* 1. TOP SECTION: STARS OF THE WEEK HONOR BAR (Responsive across Mobile/Tablet/Desktop) */}
-      <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 mb-2.5 shrink-0 select-none">
+      <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2.5 mb-1.5 shrink-0 select-none">
         
         {/* Titles Row on Mobile (Split cleanly side-by-side) */}
         <div className="flex items-center justify-between gap-2 sm:contents">
@@ -338,14 +338,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* 2. MAIN 3-COLUMN LAYOUT: LEFT (FINANCE), CENTER (LOGO ORBIT STAGE), RIGHT (METRICS) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center flex-1 my-auto">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-2.5 items-center flex-1 my-auto">
         
         {/* LEFT COLUMN: 5 FINANCIAL & SYSTEM CARDS (Light Mode: Soft 3D Glowing Tinted Cards | Dark Mode: Preserved As-Is) */}
-        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 order-2 lg:order-1 min-w-0">
+        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-1.5 lg:gap-2 order-2 lg:order-1 min-w-0">
 
           {/* Revenue Card */}
           <div
-            className="w-full min-w-0 text-right bg-gradient-to-br from-emerald-50/95 via-white to-teal-50/90 dark:from-emerald-950/80 dark:via-slate-900/95 dark:to-teal-950/60 p-2.5 rounded-2xl border border-emerald-300/90 dark:border-emerald-500/55 hover:border-emerald-500 dark:hover:border-emerald-400 flex flex-col justify-between gap-1 relative overflow-hidden group transition-all duration-200 shadow-[0_3px_0_0_rgba(16,185,129,0.22),0_10px_22px_-8px_rgba(16,185,129,0.32),inset_0_1px_0_rgba(255,255,255,0.95)] hover:-translate-y-0.5 hover:shadow-[0_5px_0_0_rgba(16,185,129,0.28),0_14px_26px_-8px_rgba(16,185,129,0.42),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_3px_0_0_rgba(16,185,129,0.22),0_10px_24px_-10px_rgba(16,185,129,0.45)] dark:hover:shadow-[0_4px_0_0_rgba(16,185,129,0.3),0_14px_28px_-8px_rgba(16,185,129,0.55)] cursor-pointer"
+            className="w-full min-w-0 text-right bg-gradient-to-br from-emerald-50/95 via-white to-teal-50/90 dark:from-emerald-950/80 dark:via-slate-900/95 dark:to-teal-950/60 p-2 rounded-2xl border border-emerald-300/90 dark:border-emerald-500/55 hover:border-emerald-500 dark:hover:border-emerald-400 flex flex-col justify-between gap-0.5 relative overflow-hidden group transition-all duration-200 shadow-[0_3px_0_0_rgba(16,185,129,0.22),0_10px_22px_-8px_rgba(16,185,129,0.32),inset_0_1px_0_rgba(255,255,255,0.95)] hover:-translate-y-0.5 hover:shadow-[0_5px_0_0_rgba(16,185,129,0.28),0_14px_26px_-8px_rgba(16,185,129,0.42),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_3px_0_0_rgba(16,185,129,0.22),0_10px_24px_-10px_rgba(16,185,129,0.45)] dark:hover:shadow-[0_4px_0_0_rgba(16,185,129,0.3),0_14px_28px_-8px_rgba(16,185,129,0.55)] cursor-pointer"
             onClick={() => onNavigate('finance')}
           >
             <div className="pointer-events-none absolute -top-6 -left-6 w-20 h-20 rounded-full bg-emerald-300/30 dark:bg-emerald-500/20 blur-xl group-hover:bg-emerald-300/45 dark:group-hover:bg-emerald-400/30 transition-colors" />
@@ -647,7 +647,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
 
         {/* RIGHT COLUMN: 5 METRICS CARDS (Light Mode: Soft 3D Glowing Tinted Cards | Dark Mode: Preserved As-Is) */}
-        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5 order-3">
+        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-1 gap-1.5 lg:gap-2 order-3">
           
           {/* Card 1: Total Trainees */}
           <button
@@ -778,7 +778,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* 2. BOTTOM SYSTEM BAR (DISCIPLINE BAR & EXPORT) */}
-      <div className="bg-gradient-to-r from-white/95 via-purple-50/40 to-amber-50/40 dark:bg-gradient-to-r dark:from-[#0f172a] dark:via-[#0b101d] dark:to-[#0f172a] p-2 sm:p-2.5 rounded-2xl border border-purple-200/90 dark:border-slate-800 shadow-[0_3px_0_0_rgba(147,51,234,0.12),0_10px_24px_-10px_rgba(147,51,234,0.2)] dark:shadow-md flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0 mt-2">
+      <div className="bg-gradient-to-r from-white/95 via-purple-50/40 to-amber-50/40 dark:bg-gradient-to-r dark:from-[#0f172a] dark:via-[#0b101d] dark:to-[#0f172a] p-1.5 sm:p-2 rounded-2xl border border-purple-200/90 dark:border-slate-800 shadow-[0_3px_0_0_rgba(147,51,234,0.12),0_10px_24px_-10px_rgba(147,51,234,0.2)] dark:shadow-md flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0 mt-1.5">
         
         {/* Export & Backup Pill Button */}
         <button 

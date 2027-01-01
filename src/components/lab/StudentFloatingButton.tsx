@@ -23,7 +23,7 @@ import { NagahStarMedallion } from '../NagahStarMedallion';
 import { saveAndSubmitToNagah } from '../../services/nagahLocalWorkspace';
 import { transliterateArabicToEnglish } from '../../utils/certificateHelpers';
 
-const TOOLTIP_TEXT = 'أدوات الطالب — ضغطة لفتح الدائرة · اسحب للتحريك · 5 ضغطات للإعادة';
+const TOOLTIP_TEXT = 'أدوات الطالب — ضغطة لفتح الدائرة · اسحب للتحريك · ضغطتان للرجوع أسفل اليسار';
 
 interface StudentFloatingButtonProps {
   student: any;
@@ -55,11 +55,11 @@ interface RadialActionItem {
 }
 
 function getDefaultAnchor(): { x: number; y: number } {
-  if (typeof window === 'undefined') return { x: 24, y: 360 };
+  if (typeof window === 'undefined') return { x: 20, y: 600 };
   const isMobile = window.innerWidth < 768;
   return {
-    x: isMobile ? 22 : 34,
-    y: Math.max(120, Math.min(window.innerHeight - 150, Math.round(window.innerHeight * 0.62)))
+    x: isMobile ? 16 : 22,
+    y: Math.max(96, window.innerHeight - (isMobile ? 96 : 100))
   };
 }
 
@@ -119,6 +119,18 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
   posRef.current = pos;
   const tapTimestampsRef = useRef<number[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const wasMenuOpenRef = useRef(false);
+  useEffect(() => {
+    if (wasMenuOpenRef.current && !menuOpen && !orbPinned && !centerLockedCentered) {
+      const def = getDefaultAnchor();
+      setPos(def);
+      try {
+        localStorage.setItem('nagah_student_radial_orb_pos', JSON.stringify(def));
+      } catch {}
+    }
+    wasMenuOpenRef.current = menuOpen;
+  }, [menuOpen, orbPinned, centerLockedCentered]);
 
   useEffect(() => {
     const onResize = () => {
@@ -210,18 +222,19 @@ export const StudentFloatingButton: React.FC<StudentFloatingButtonProps> = ({
     }
 
     const now = Date.now();
-    const recent = tapTimestampsRef.current.filter((t) => now - t <= 1500);
+    const recent = tapTimestampsRef.current.filter((t) => now - t <= 420);
     recent.push(now);
     tapTimestampsRef.current = recent;
 
-    if (recent.length >= 5) {
+    if (recent.length >= 2) {
       tapTimestampsRef.current = [];
+      setMenuOpen(false);
       const def = getDefaultAnchor();
       setPos(def);
       try {
         localStorage.setItem('nagah_student_radial_orb_pos', JSON.stringify(def));
       } catch {}
-      onToast?.('تمت إعادة الزر العائم لمكانه الأصلي', 'info');
+      onToast?.('تم إرجاع الزر العائم لمكانه أسفل اليسار', 'info');
       return;
     }
 

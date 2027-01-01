@@ -4,7 +4,7 @@ import { Clock, Calendar, Sparkles } from 'lucide-react';
 
 interface NextLectureWidgetProps {
   groupDetails: any;
-  variant?: 'student' | 'parent' | 'banner';
+  variant?: 'student' | 'parent' | 'banner' | 'compact';
   className?: string;
 }
 
@@ -27,6 +27,41 @@ export const NextLectureWidget: React.FC<NextLectureWidgetProps> = ({
   
   const nextLec = getNextLectureInfo(groupDetails, currentTime);
   if (!nextLec) return null;
+
+  // Compact single-line chip for slim fixed top headers
+  if (variant === 'compact') {
+    return (
+      <div
+        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums transition-colors ${
+          nextLec.isOngoing
+            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+            : nextLec.isLessThanOneDay
+            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+            : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+        } ${className}`}
+        title={`${nextLec.dayName} ${nextLec.time ? `(${nextLec.time})` : ''} — ${nextLec.formattedDate}`}
+      >
+        <Clock className={`w-3.5 h-3.5 shrink-0 ${nextLec.isOngoing ? 'text-emerald-600' : 'text-amber-600 dark:text-amber-400'}`} />
+        {nextLec.isOngoing ? (
+          <span className="font-black">المحاضرة الآن</span>
+        ) : nextLec.isLessThanOneDay ? (
+          <span>
+            متبقي <strong className="font-mono font-black text-amber-700 dark:text-amber-300">{nextLec.countdownFormatted}</strong>
+          </span>
+        ) : (
+          <span>
+            متبقي{' '}
+            <strong className="font-black text-amber-700 dark:text-amber-300">
+              {nextLec.daysLeft} {nextLec.daysLeft === 1 ? 'يوم' : nextLec.daysLeft === 2 ? 'يومان' : 'أيام'}
+            </strong>
+            <span className="hidden xl:inline text-slate-500 dark:text-slate-400 font-semibold">
+              {' '}· {nextLec.dayName}
+            </span>
+          </span>
+        )}
+      </div>
+    );
+  }
 
   // Banner variant for schedule tabs or prominent announcements
   if (variant === 'banner') {

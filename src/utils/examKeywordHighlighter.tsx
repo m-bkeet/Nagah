@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { extractQuestionSourceMeta, parseDualExplanation } from './bilingualExamTranslator';
+import { cleanRedundantExplanation, lookupPrebakedBilingual } from '../data/prebakedBilingualExams';
 
 interface KeywordGroup {
   id: string;
@@ -862,16 +863,20 @@ function writeLocalExplainCache(key: string, val: { translationAr: string; expla
 }
 
 /**
- * Displays a full-sentence Arabic translation + complete Arabic explanation with highlighted keywords.
- * Automatically checks stored explanation -> built-in curriculum rules -> local cache -> server AI/translation endpoint.
+ * Displays ONE unified, clean pedagogical explanation with highlighted keywords.
+ * Zero duplicate "الترجمة الكاملة" vs "الشرح والتوضيح", zero stem echoes, zero background AI calls.
  */
 export const SmartQuestionTranslationBox: React.FC<{
   question: {
     id?: string;
     questionText?: string;
+    questionTextAr?: string;
+    questionTextEn?: string;
     options?: string[];
     correctAnswer?: string;
     explanation?: string;
+    explanationAr?: string;
+    explanationEn?: string;
     keywords?: string[];
     translationAr?: string;
     questionTranslationAr?: string;
@@ -879,22 +884,44 @@ export const SmartQuestionTranslationBox: React.FC<{
   showAnswer?: boolean;
   autoFetch?: boolean;
   compact?: boolean;
-}> = ({ question, showAnswer = false, autoFetch = true, compact = false }) => {
+  language?: 'en' | 'ar';
+}> = ({ question, showAnswer = false, autoFetch = false, compact = false, language }) => {
   const qText = extractQuestionSourceMeta(String(question?.questionText || '')).cleanQuestionText;
+  const pb = lookupPrebakedBilingual(question);
+  const qAr = String(question?.questionTextAr || question?.questionTranslationAr || question?.translationAr || pb?.questionTextAr || '').trim();
+  const qEn = String(question?.questionTextEn || pb?.questionTextEn || '').trim();
+  const isUiEn = language === 'en';
   const isMostlyEnglish = /[A-Za-z]{3,}/.test(qText);
-  const { translationPart: parsedTrans, explanationPart: parsedExplain } = parseDualExplanation(
+
+  const { explanationPart: parsedExplain } = parseDualExplanation(
     question?.explanation,
-    question?.translationAr || question?.questionTranslationAr
+    qAr,
+    qAr,
+    qEn
   );
-  const hasRichStoredArabic = parsedExplain.length > 14 && /[\u0600-\u06FF]/.test(parsedExplain);
-  const storedTrans = parsedTrans;
-  const ruleExplain = resolveArabicQuestionExplanation({ ...question, questionText: qText });
+  const rawExpAr = cleanRedundantExplanation(
+    question?.explanationAr || pb?.explanationAr || (/[\u0600-\u06FF]/.test(parsedExplain) ? parsedExplain : ''),
+    qAr,
+    qEn
+  );
+  const rawExpEn = cleanRedundantExplanation(
+    question?.explanationEn || pb?.explanationEn || (!/[\u0600-\u06FF]/.test(parsedExplain) ? parsedExplain : ''),
+    qAr,
+    qEn
+  );
+
+  const ruleExplain = cleanRedundantExplanation(
+    resolveArabicQuestionExplanation({ ...question, questionText: qText }),
+    qAr,
+    qEn
+  );
   const isGenericOrEmpty =
     !ruleExplain ||
     ruleExplain.startsWith('معاني أهم المصطلحات') ||
-    ruleExplain.startsWith('ركّز في فهم السؤال');
-  const cacheKey = `${qText.toLowerCase().slice(0, 220)}||${showAnswer ? 'ans' : 'hint'}`;
+    ruleExplain.startsWith('ركّز في فهم السؤال') ||
+    ruleExplain.startsWith('ترجمة السؤال:');
 
+  const cacheKey = `${qText.toLowerCase().slice(0, 220)}||${showAnswer ? 'ans' : 'hint'}`;
   const [fetched, setFetched] = React.useState<{ translationAr: string; explanationAr: string; keywords: string[] } | null>(
     () => readLocalExplainCache(cacheKey)
   );
@@ -907,7 +934,7 @@ export const SmartQuestionTranslationBox: React.FC<{
     if (!force && inFlightKeyRef.current === cacheKey) return;
     if (!force) {
       const cached = readLocalExplainCache(cacheKey);
-      if (cached && cached.translationAr && cached.explanationAr) {
+      if (cached && cached.explanationAr) {
         setFetched(cached);
         return;
       }
@@ -947,13 +974,13 @@ export const SmartQuestionTranslationBox: React.FC<{
           writeLocalExplainCache(cacheKey, entry);
         }
       } else {
-        setFetchError(data?.error || 'تعذر جلب الترجمة الكاملة حالياً');
+        setFetchError(data?.error || 'تعذر جلب التوضيح حالياً');
       }
     } catch (err: any) {
       setFetchError(
         err?.name === 'AbortError'
-          ? 'انتهت مهلة خدمة الترجمة — اضغط «تحديث الشرح» لإعادة المحاولة'
-          : 'لا يوجد اتصال بخدمة الترجمة حالياً'
+          ? 'انتهت مهلة خدمة الشرح'
+          : 'لا يوجد اتصال بخدمة الشرح حالياً'
       );
     } finally {
       window.clearTimeout(timeoutId);
@@ -972,10 +999,9 @@ export const SmartQuestionTranslationBox: React.FC<{
         : null;
     setFetched(validCached);
     setFetchError(null);
-    // Automatically ensure BOTH translation + explanation exist when missing!
-    const missingTranslation = isMostlyEnglish && !storedTrans && !validCached?.translationAr;
-    const missingExplanation = !hasRichStoredArabic && isGenericOrEmpty && !validCached?.explanationAr;
-    if (autoFetch && qText && (missingTranslation || missingExplanation)) {
+    // Zero automatic background AI calls by default (only runs if caller explicitly opts into autoFetch AND pre-baked data is missing)
+    const missingAny = !rawExpAr && !rawExpEn && isGenericOrEmpty && !validCached?.explanationAr;
+    if (autoFetch && qText && missingAny) {
       runFetch(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -986,24 +1012,29 @@ export const SmartQuestionTranslationBox: React.FC<{
     [question?.keywords, fetched?.keywords]
   );
 
-  const finalTranslation = fetched?.translationAr || storedTrans;
-  const finalExplanation =
-    fetched?.explanationAr ||
-    (hasRichStoredArabic ? parsedExplain : !isGenericOrEmpty ? ruleExplain : '');
-  const offlineFallbackText = !finalExplanation && !finalTranslation ? ruleExplain : '';
+  const primaryExplanation = isUiEn
+    ? (rawExpEn || rawExpAr || cleanRedundantExplanation(fetched?.explanationAr || '', qAr, qEn))
+    : (rawExpAr || (!isGenericOrEmpty ? ruleExplain : '') || cleanRedundantExplanation(fetched?.explanationAr || '', qAr, qEn) || rawExpEn);
+
+  const fallbackText = !primaryExplanation
+    ? (ruleExplain || (isMostlyEnglish && qAr ? qAr : ''))
+    : '';
+
+  const displayBody = primaryExplanation || fallbackText;
+  const displayIsArabic = /[\u0600-\u06FF]/.test(displayBody);
 
   return (
     <div
-      dir="rtl"
-      className={`rounded-2xl bg-gradient-to-l from-amber-50/95 via-white to-indigo-50/90 dark:from-amber-950/30 dark:via-slate-900 dark:to-indigo-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2 text-right ${
-        compact ? 'p-3' : 'p-3.5 sm:p-4'
-      }`}
+      dir={isUiEn && !displayIsArabic ? 'ltr' : 'rtl'}
+      className={`rounded-2xl bg-gradient-to-l from-amber-50/95 via-white to-indigo-50/90 dark:from-amber-950/30 dark:via-slate-900 dark:to-indigo-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2 ${
+        isUiEn && !displayIsArabic ? 'text-left' : 'text-right'
+      } ${compact ? 'p-3' : 'p-3.5 sm:p-4'}`}
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-          <span>💡 {isMostlyEnglish ? 'الترجمة الكاملة والشرح والتوضيح' : 'تبسيط وشرح السؤال'}</span>
+          <span>💡 {isUiEn ? 'Explanation & Key Concept' : 'الشرح والتوضيح'}</span>
         </span>
-        {(fetchError || (!loading && (!finalExplanation || (isMostlyEnglish && !finalTranslation)))) && (
+        {fetchError && !displayBody && !loading && (
           <button
             type="button"
             disabled={loading}
@@ -1013,49 +1044,30 @@ export const SmartQuestionTranslationBox: React.FC<{
             }}
             className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer disabled:opacity-60"
           >
-            {loading ? 'جاري الترجمة والشرح...' : 'تحديث الشرح 🔄'}
+            {loading ? '...' : '🔄'}
           </button>
         )}
       </div>
 
-      {loading && !finalTranslation && !finalExplanation && (
-        <div className="flex items-center gap-2 py-1 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-          <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin shrink-0" />
-          <span>{isMostlyEnglish ? 'جاري ترجمة السؤال بالكامل وتوضيح فكرته...' : 'جاري تجهيز شرح وتبسيط السؤال...'}</span>
-        </div>
-      )}
-
-      {finalTranslation && (
-        <div className="bg-white/90 dark:bg-slate-950/70 border border-indigo-200/70 dark:border-indigo-800/50 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">
-          <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 ml-1.5">
-            {isMostlyEnglish ? 'الترجمة الكاملة:' : 'تبسيط السؤال:'}
-          </span>
-          {renderHighlightedArabicWithKeywords(finalTranslation, combinedKeywords)}
-        </div>
-      )}
-
-      {finalExplanation && (
+      {displayBody ? (
         <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed">
-          <span className="text-[11px] font-black text-amber-800 dark:text-amber-300 ml-1.5">الشرح والتوضيح:</span>
-          {renderHighlightedArabicWithKeywords(finalExplanation, combinedKeywords)}
+          {displayIsArabic
+            ? renderHighlightedArabicWithKeywords(displayBody, combinedKeywords)
+            : renderHighlightedQuestionText(displayBody, combinedKeywords, { hoverOnly: true })}
         </p>
-      )}
-
-      {!loading && offlineFallbackText && (
-        <p className="text-xs font-bold text-slate-700 dark:text-slate-200 leading-relaxed">
-          {renderHighlightedArabicWithKeywords(offlineFallbackText, combinedKeywords)}
-        </p>
-      )}
-
-      {!loading && !finalTranslation && !finalExplanation && !offlineFallbackText && (
+      ) : (
         <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
-          اقرأ السؤال بتأنٍ ومرّر المؤشر أو المس أي كلمة إنجليزية ملوّنة لعرض معناها بالعربية فوراً.
+          {isUiEn
+            ? 'Read the question carefully and hover over any option or highlighted term for instant translation.'
+            : 'اقرأ السؤال بتأنٍ ومرّر المؤشر أو المس أي خيار أو كلمة ملوّنة لعرض الترجمة الفورية.'}
         </p>
       )}
 
       {combinedKeywords.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-          <span className="text-[10px] font-black text-slate-500 dark:text-slate-400">مفاتيح الفهم:</span>
+          <span className="text-[10px] font-black text-slate-500 dark:text-slate-400">
+            {isUiEn ? 'Key terms:' : 'مفاتيح الفهم:'}
+          </span>
           {combinedKeywords.slice(0, 6).map((kw, i) => (
             <span
               key={`${kw}-${i}`}

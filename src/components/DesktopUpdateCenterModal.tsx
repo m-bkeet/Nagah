@@ -22,6 +22,8 @@ export interface DesktopUpdateInfo {
   changelog?: string[];
   releaseNotes?: string;
   downloadUrl?: string;
+  updateKind?: 'hot' | 'shell';
+  sizeMB?: number | null;
 }
 
 interface DesktopUpdateCenterModalProps {
@@ -94,6 +96,8 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
     progress?: number;
     statusText?: string;
     errorText?: string;
+    updateKind?: 'hot' | 'shell';
+    sizeMB?: number | null;
   }>({
     type: initialUpdateInfo?.version ? 'update_available' : 'idle',
     version: initialUpdateInfo?.version || APP_FALLBACK_VERSION,
@@ -162,18 +166,27 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
         const changelog = parseChangelog(res?.changelog || res?.releaseNotes);
         const builtAt = res?.builtAt || webManifest?.builtAt || webManifest?.releasedAt || res?.releasedAt || null;
         const commitSha = webManifest?.commitSha || null;
-        if (res?.updateAvailable && compareSemver(latestVer, currentVer) > 0) {
+        if (res?.updateAvailable && (res?.updateKind === 'hot' || compareSemver(latestVer, currentVer) > 0)) {
+          const isHot = res?.updateKind === 'hot';
+          const sizeMB = typeof res?.sizeMB === 'number' ? res.sizeMB : null;
           setUpdateStatus({
             type: 'update_available',
             version: latestVer,
             releasedAt: res.releasedAt || builtAt,
             builtAt,
-            commitSha,
-            changelog: changelog.length > 0 ? changelog : ['تحسينات في الأداء والاستقرار وحفظ البيانات المحلية بأمان.'],
+            commitSha: res?.commitSha || commitSha,
+            updateKind: isHot ? 'hot' : 'shell',
+            sizeMB,
+            changelog: changelog.length > 0 ? changelog : [isHot ? 'تحديث سريع للواجهة والخدمات بدون إعادة تثبيت.' : 'تحسينات في الأداء والاستقرار وحفظ البيانات المحلية بأمان.'],
             releaseNotes: res.releaseNotes,
             downloadUrl: res.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
           });
-          onShowToast?.(`تحديث تراكمي جديد متاح: v${latestVer}`, 'success');
+          onShowToast?.(
+            isHot
+              ? `تحديث سريع متاح${sizeMB ? ` (${sizeMB} MB)` : ''} بدون إعادة تثبيت: v${latestVer}`
+              : `تحديث جذري جديد للتطبيق (.exe): v${latestVer}`,
+            'success'
+          );
         } else {
           setUpdateStatus({
             type: 'up_to_date',
@@ -491,7 +504,9 @@ export const DesktopUpdateCenterModal: React.FC<DesktopUpdateCenterModalProps> =
               </div>
 
               <div className="px-2.5 py-1.5 rounded-lg bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 text-[10.5px] font-bold text-indigo-900 dark:text-indigo-200">
-                تحديث مباشر في خطوة واحدة: يتخطى جميع الإصدارات الوسيطة ويثبّت أحدث نسخة مباشرة.
+                {updateStatus.updateKind === 'hot'
+                  ? `تحديث سريع خفيف (${updateStatus.sizeMB ? `${updateStatus.sizeMB} MB` : '2–6 MB'}): يُطبّق داخلياً في ثوانٍ بدون إعادة تثبيت البرنامج.`
+                  : 'تحديث جذري للتطبيق (.exe): يُوصى بتثبيته للحصول على أحدث محرك تشغيل وتحديثات الأمان.'}
               </div>
 
               {/* Changelog List */}

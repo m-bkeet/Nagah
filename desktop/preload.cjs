@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   installDownloadedUpdate: () => ipcRenderer.invoke('nagah:install-downloaded-update'),
   startUpdate: (downloadUrl) => ipcRenderer.invoke('nagah:start-update', downloadUrl),
   getReleaseStatus: () => ipcRenderer.invoke('nagah:get-release-status'),
+  getHotUpdateStatus: () => ipcRenderer.invoke('nagah:get-hot-update-status'),
   onUpdateProgress: (cb) => {
     const handler = (_event, payload) => {
       if (typeof cb === 'function') cb(payload);
