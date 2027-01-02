@@ -1038,17 +1038,26 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let onlineDevCount = 0;
       if (Array.isArray(devRes)) {
         const activeKeys = new Set<string>();
+        const nowMs = Date.now();
         for (const d of devRes) {
           if (!d || !d.isOnline || d.connectionStatus === 'offline') continue;
+          if (!(d.currentTraineeId || d.currentTraineeCode || d.currentTraineeName)) continue;
+          if (d.networkScope === 'home_online' || d.isLabLan === false) continue;
+          const src = String(d.portalSource || '').toLowerCase();
+          if (src === 'student_portal' || src === 'exam_portal') continue;
           const roleNorm = String(d.appRole || d.role || '').toLowerCase();
           if (['nagah_tr', 'tr', 'teacher', 'trainer', 'admin', 'super_admin'].includes(roleNorm)) continue;
+          if (d.lastHeartbeat && !d.wsOnline) {
+            const hbMs = Date.parse(String(d.lastHeartbeat));
+            if (Number.isFinite(hbMs) && hbMs > 0 && nowMs - hbMs > 6 * 60 * 1000) continue;
+          }
           const key = String(d.currentTraineeCode || d.deviceId || d.id || '').trim().toUpperCase();
           if (key) activeKeys.add(key);
         }
         onlineDevCount = activeKeys.size;
       }
 
-      // Reflect only currently connected online student lab devices
+      // Reflect only currently connected online student lab LAN devices
       setLabAttendanceCount(onlineDevCount);
       setRefreshKey(k => k + 1);
 

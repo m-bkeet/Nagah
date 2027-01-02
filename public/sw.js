@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v29-legal-bypass';
+const CACHE_NAME = 'nagah-pwa-v30-lan-pdf-fix';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 // Always hand event.respondWith a real Response object (never undefined/null), preventing "TypeError: Failed to convert value to 'Response'".

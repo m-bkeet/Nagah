@@ -1211,13 +1211,13 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
     }
 
     const nowMs = Date.now();
-    return (devices || []).filter((d: any) => {
+    const filtered = (devices || []).filter((d: any) => {
       if (!d || (!d.isOnline && d.status !== 'online' && d.status !== 'locked')) return false;
       if (!(d.currentTraineeId || d.currentTraineeCode || d.currentTraineeName)) return false;
-      // Ignore stale devices whose last heartbeat is older than 5 minutes so yesterday's sessions never pollute live counts
+      // Ignore stale devices whose last heartbeat is older than 6 minutes so yesterday's sessions never pollute live counts
       if (d.lastHeartbeat) {
         const hbMs = Date.parse(String(d.lastHeartbeat));
-        if (Number.isFinite(hbMs) && hbMs > 0 && nowMs - hbMs > 5 * 60 * 1000 && !d.wsOnline) {
+        if (Number.isFinite(hbMs) && hbMs > 0 && nowMs - hbMs > 6 * 60 * 1000 && !d.wsOnline) {
           return false;
         }
       }
@@ -1225,9 +1225,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       const devCode = d.currentTraineeCode ? String(d.currentTraineeCode).trim().toUpperCase() : '';
       const devBranch = d.branchId && d.branchId !== 'global' ? String(d.branchId) : '';
       const isGuest = Boolean((devId && guestIdSet.has(devId)) || (devCode && guestCodeSet.has(devCode)));
+      const inCurrentGroup = Boolean(devId && groupTraineeIds.has(devId));
       const isFreshPulse = Boolean(
         d.wsOnline ||
-          (d.lastHeartbeat && Number.isFinite(Date.parse(String(d.lastHeartbeat))) && nowMs - Date.parse(String(d.lastHeartbeat)) <= 3 * 60 * 1000)
+          inCurrentGroup ||
+          (d.lastHeartbeat && Number.isFinite(Date.parse(String(d.lastHeartbeat))) && nowMs - Date.parse(String(d.lastHeartbeat)) <= 4 * 60 * 1000)
       );
       if (branchFiltered && !isFreshPulse) {
         if (devBranch && devBranch !== activeBranchId && !isGuest) return false;
@@ -1244,7 +1246,44 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
       return true;
     });
-  }, [devices, trainees, guestLabTrainees, isTrainerScoped, activeBranchId, effectiveGroup, selectedGroupId, selectedDate]);
+
+    // Also include any live WebSocket students who haven't appeared in the polled /api/devices snapshot yet
+    const seenCodes = new Set<string>(
+      filtered.map((d: any) => String(d?.currentTraineeCode || '').trim().toUpperCase()).filter(Boolean)
+    );
+    (liveConnectedStudents || []).forEach((st: any) => {
+      const codeUp = String(st?.studentCode || '').trim().toUpperCase();
+      if (!codeUp || seenCodes.has(codeUp)) return;
+      const matched = trainees.find(t => String(t.code || '').trim().toUpperCase() === codeUp);
+      if (isTrainerScoped) {
+        const ok = (matched?.id && allowedTraineeIds.has(String(matched.id))) || allowedTraineeCodes.has(codeUp);
+        if (!ok) return;
+      }
+      seenCodes.add(codeUp);
+      filtered.push({
+        id: `ws-${codeUp}`,
+        deviceId: `ws-${codeUp}`,
+        name: `جهاز ${codeUp}`,
+        branchId: matched?.branchId || st.branchId || activeBranchId || 'global',
+        groupId: matched?.groupId || st.groupId || '',
+        isOnline: true,
+        wsOnline: true,
+        status: 'online',
+        connectionStatus: 'online',
+        isLabLan: st.isLabLan !== false,
+        networkScope: st.networkScope || 'lab_lan',
+        portalSource: st.portalSource || 'lab_kiosk',
+        currentTraineeId: matched?.id || `ws-${codeUp}`,
+        currentTraineeCode: matched?.code || codeUp,
+        currentTraineeName: matched?.fullName || st.studentName || codeUp,
+        assignedUser: matched?.fullName || st.studentName || codeUp,
+        currentTraineePhoto: matched?.photoUrl || (matched as any)?.photo || '',
+        lastHeartbeat: new Date(nowMs).toISOString()
+      });
+    });
+
+    return filtered;
+  }, [devices, liveConnectedStudents, trainees, guestLabTrainees, isTrainerScoped, activeBranchId, effectiveGroup, selectedGroupId, selectedDate]);
 
   const activeCourseForLab = useMemo(
     () => courses.find(c => c.id === effectiveGroup?.courseId),

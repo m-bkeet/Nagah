@@ -18288,12 +18288,22 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
         d.currentTraineeName = liveT.fullName || d.currentTraineeName;
         d.assignedUser = liveT.fullName || d.assignedUser;
         d.groupId = liveT.groupId || d.groupId || '';
+        d.branchId = liveT.branchId || d.branchId || 'branch-1';
         d.currentTraineePhoto = liveT.photoUrl || (liveT as any).photo || d.currentTraineePhoto || '';
       }
       const wsInfo = codeUpper ? wsConnectedByCode.get(codeUpper) : undefined;
       d.wsOnline = Boolean(wsInfo?.wsOnline);
       d.latencyMs = typeof wsInfo?.latencyMs === 'number' ? wsInfo.latencyMs : undefined;
       if (wsInfo?.lastPingAt) d.lastPingAt = wsInfo.lastPingAt;
+      if (wsInfo) {
+        if (wsInfo.portalSource) d.portalSource = wsInfo.portalSource;
+        if (wsInfo.networkScope) d.networkScope = wsInfo.networkScope;
+        if (typeof wsInfo.isLabLan === 'boolean') d.isLabLan = wsInfo.isLabLan;
+      } else if (!d.networkScope && !isCloudMode) {
+        d.isLabLan = true;
+        d.networkScope = 'lab_lan';
+        if (!d.portalSource) d.portalSource = 'lab_kiosk';
+      }
 
       if (isCloudMode) {
         // 3-minute presence window accommodates 45s cloud heartbeat + transient internet drops without blinking out
@@ -18403,16 +18413,30 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
     if (c && (d.isOnline || d.status === 'online' || d.status === 'locked')) seenOnlineCodes.add(c);
   });
 
-  const synthesizeOnlineBrowserDevice = (codeUpper: string, fallbackName: string, seenAtMs: number, wsOnline: boolean, latencyMs?: number) => {
+  const synthesizeOnlineBrowserDevice = (
+    codeUpper: string,
+    fallbackName: string,
+    seenAtMs: number,
+    wsOnline: boolean,
+    latencyMs?: number,
+    netMeta?: { isLabLan?: boolean; networkScope?: 'lab_lan' | 'home_online'; portalSource?: string }
+  ) => {
     if (!codeUpper || seenOnlineCodes.has(codeUpper)) return;
     if (isStudentLeftOrResetLocal(codeUpper, seenAtMs)) return;
     const matchedTrainee = traineesList.find((t: any) => String(t?.code || '').trim().toUpperCase() === codeUpper);
     const existing = devByCode.get(codeUpper);
+    const resolvedIsLabLan = netMeta?.isLabLan !== undefined ? netMeta.isLabLan : !isCloudMode;
+    const resolvedScope = netMeta?.networkScope || (resolvedIsLabLan ? 'lab_lan' : 'home_online');
+    const resolvedPortal = netMeta?.portalSource || (resolvedIsLabLan ? 'lab_kiosk' : 'student_portal');
     if (existing) {
       existing.isOnline = true;
       existing.status = existing.sessionLocked ? 'locked' : 'online';
       existing.connectionStatus = 'online';
       existing.wsOnline = existing.wsOnline || wsOnline;
+      existing.isLabLan = resolvedIsLabLan;
+      existing.networkScope = resolvedScope;
+      existing.portalSource = resolvedPortal;
+      if (matchedTrainee?.branchId) existing.branchId = matchedTrainee.branchId;
       if (typeof latencyMs === 'number') existing.latencyMs = latencyMs;
       existing.lastHeartbeat = new Date(seenAtMs).toISOString();
       seenOnlineCodes.add(codeUpper);
@@ -18428,6 +18452,9 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
       status: 'online',
       connectionStatus: 'online',
       wsOnline,
+      isLabLan: resolvedIsLabLan,
+      networkScope: resolvedScope,
+      portalSource: resolvedPortal,
       latencyMs,
       currentTraineeId: matchedTrainee?.id || `kiosk-${codeUpper}`,
       currentTraineeCode: matchedTrainee?.code || codeUpper,
@@ -18449,7 +18476,12 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
       wsInfo.studentName || codeUpper,
       wsInfo.lastPingAt || now,
       true,
-      wsInfo.latencyMs
+      wsInfo.latencyMs,
+      {
+        isLabLan: wsInfo.isLabLan,
+        networkScope: wsInfo.networkScope,
+        portalSource: wsInfo.portalSource
+      }
     );
   });
 
@@ -22361,10 +22393,44 @@ apiRouter.post('/agent/student-login', portalAuthRateLimiter, async (req: Reques
     }
     const loginTs = Date.now();
     const nowIso = new Date(loginTs).toISOString();
-    const resolvedDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
-    const resolvedDeviceName = String(deviceName || resolvedDeviceId).trim();
-
+    const reqClientIp = String(
+      ipAddress ||
+        String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+        req.socket?.remoteAddress ||
+        ''
+    )
+      .replace(/^::ffff:/i, '')
+      .trim();
+    const rawDeviceId = String(deviceId || `PC-${trainee.code || trainee.id}`).trim();
     const traineeCodeUpper = String(trainee.code || '').trim().toUpperCase();
+
+    // Cloned-PC Protection: if two different physical lab PCs share a cloned browser profile/deviceId (e.g. LAB-PC-005),
+    // disambiguate by IP suffix instead of evicting the other student currently sitting in the lab!
+    let resolvedDeviceId = rawDeviceId;
+    const collidingRow = db.getData().devices.find(
+      (d: any) => d && (d.deviceId === rawDeviceId || d.id === rawDeviceId)
+    );
+    if (
+      collidingRow &&
+      collidingRow.isOnline &&
+      collidingRow.currentTraineeCode &&
+      String(collidingRow.currentTraineeCode).trim().toUpperCase() !== traineeCodeUpper
+    ) {
+      const existingIp = String(collidingRow.ipAddress || '').replace(/^::ffff:/i, '').trim();
+      const hbAgeColliding = collidingRow.lastHeartbeat ? loginTs - new Date(collidingRow.lastHeartbeat).getTime() : Infinity;
+      const isDifferentPhysicalPc = Boolean(
+        reqClientIp && existingIp && reqClientIp !== existingIp && hbAgeColliding <= LAB_RECONNECTING_WINDOW_MS
+      );
+      if (isDifferentPhysicalPc) {
+        const ipTag = reqClientIp.split('.').pop()?.replace(/[^0-9a-z]/gi, '') || traineeCodeUpper;
+        resolvedDeviceId = `${rawDeviceId}-${ipTag}`;
+      }
+    }
+    const resolvedDeviceName =
+      resolvedDeviceId !== rawDeviceId
+        ? resolvedDeviceId
+        : String(deviceName || resolvedDeviceId).trim();
+
     const displacedPermanent = new Set<string>();
 
     // Clear any older device slot that was previously occupied by this same student
@@ -22391,7 +22457,7 @@ apiRouter.post('/agent/student-login', portalAuthRateLimiter, async (req: Reques
     const agentPermSwap = clearLabAgentSeatForLogin({
       deviceId: resolvedDeviceId,
       machineName: resolvedDeviceName,
-      ipAddress: ipAddress ? String(ipAddress) : undefined,
+      ipAddress: reqClientIp || undefined,
       newCode: traineeCodeUpper,
       newName: trainee.fullName,
       newPhoto: trainee.photoUrl || (trainee as any).photo || '',
@@ -22420,10 +22486,13 @@ apiRouter.post('/agent/student-login', portalAuthRateLimiter, async (req: Reques
       registeredDevice.name = resolvedDeviceName;
       registeredDevice.branchId = trainee.branchId || registeredDevice.branchId || 'branch-1';
       registeredDevice.groupId = trainee.groupId || registeredDevice.groupId || '';
-      registeredDevice.ipAddress = ipAddress || registeredDevice.ipAddress || '';
+      registeredDevice.ipAddress = reqClientIp || registeredDevice.ipAddress || '';
       registeredDevice.isOnline = true;
       registeredDevice.status = 'online';
       registeredDevice.connectionStatus = 'online';
+      registeredDevice.isLabLan = true;
+      registeredDevice.networkScope = 'lab_lan';
+      registeredDevice.portalSource = 'lab_kiosk';
       registeredDevice.leftAt = undefined;
       registeredDevice.ackedActivityId = undefined;
       registeredDevice.ackedActivityVersion = undefined;
@@ -22448,10 +22517,13 @@ apiRouter.post('/agent/student-login', portalAuthRateLimiter, async (req: Reques
         name: resolvedDeviceName,
         branchId: trainee.branchId || 'branch-1',
         groupId: trainee.groupId || '',
-        ipAddress: ipAddress || '',
+        ipAddress: reqClientIp || '',
         isOnline: true,
         status: 'online',
         connectionStatus: 'online',
+        isLabLan: true,
+        networkScope: 'lab_lan',
+        portalSource: 'lab_kiosk',
         currentTraineeId: trainee.id,
         currentTraineeCode: trainee.code || '',
         currentTraineeName: trainee.fullName,
@@ -24058,7 +24130,15 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
       ? devices.find((d: any) => d.deviceId === qDeviceId || d.id === qDeviceId)
       : undefined;
 
-    // If this PC already has a DIFFERENT active student logged in, never overwrite them with stale tab polling
+    const pulseClientIp = String(
+      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || ''
+    )
+      .replace(/^::ffff:/i, '')
+      .trim();
+
+    // If this PC already has a DIFFERENT active student logged in from the SAME IP, expire stale tab polling;
+    // if coming from a DIFFERENT physical LAN IP (cloned browser deviceId), re-seat under an IP-qualified ID instead of kicking them!
+    let disambiguatedPulseDevId = qDeviceId;
     if (
       qStudentCode &&
       !byStudent &&
@@ -24066,10 +24146,18 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
       byDevice.currentTraineeCode &&
       String(byDevice.currentTraineeCode).trim().toUpperCase() !== qStudentCode
     ) {
-      sessionExpired = true;
+      const existingIp = String(byDevice.ipAddress || '').replace(/^::ffff:/i, '').trim();
+      if (pulseClientIp && existingIp && pulseClientIp !== existingIp) {
+        const ipTag = pulseClientIp.split('.').pop()?.replace(/[^0-9a-z]/gi, '') || qStudentCode;
+        disambiguatedPulseDevId = `${qDeviceId}-${ipTag}`;
+      } else {
+        sessionExpired = true;
+      }
     }
 
-    let matchedDev: any = !sessionExpired ? (byStudent || byDevice) : undefined;
+    let matchedDev: any = !sessionExpired
+      ? byStudent || (disambiguatedPulseDevId === qDeviceId ? byDevice : devices.find((d: any) => d.deviceId === disambiguatedPulseDevId || d.id === disambiguatedPulseDevId))
+      : undefined;
 
     // Self-healing re-registration when ANY student (regular, temp/sandbox, or quick-unlock test) polls from a cold Lambda or after a race/blip
     if (!sessionExpired && qStudentCode && (!matchedDev || !matchedDev.currentTraineeId)) {
@@ -24102,7 +24190,9 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
       }
       if (liveTrainee) {
         const nowIso = new Date().toISOString();
-        const resolvedDevId = qDeviceId || `PC-${liveTrainee.code || liveTrainee.id}`;
+        const resolvedDevId = disambiguatedPulseDevId || `PC-${liveTrainee.code || liveTrainee.id}`;
+        const pulsePortalSrc = String(req.query.portalSource || 'lab_kiosk').trim().toLowerCase();
+        const isRemotePortal = pulsePortalSrc === 'student_portal' || pulsePortalSrc === 'exam_portal';
         if (!matchedDev) {
           matchedDev = {
             id: resolvedDevId,
@@ -24110,10 +24200,13 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
             name: resolvedDevId,
             branchId: liveTrainee.branchId || 'branch-1',
             groupId: liveTrainee.groupId || '',
-            ipAddress: '',
+            ipAddress: pulseClientIp || '',
             isOnline: true,
             status: 'online',
             connectionStatus: 'online',
+            isLabLan: !isRemotePortal,
+            networkScope: isRemotePortal ? 'home_online' : 'lab_lan',
+            portalSource: pulsePortalSrc || 'lab_kiosk',
             currentTraineeId: liveTrainee.id,
             currentTraineeCode: liveTrainee.code || qStudentCode,
             currentTraineeName: liveTrainee.fullName,
@@ -24130,6 +24223,10 @@ apiRouter.get('/kiosk/pulse', async (req: AuthenticatedRequest, res: Response) =
           matchedDev.isOnline = true;
           matchedDev.status = 'online';
           matchedDev.connectionStatus = 'online';
+          matchedDev.isLabLan = !isRemotePortal;
+          matchedDev.networkScope = isRemotePortal ? 'home_online' : 'lab_lan';
+          matchedDev.portalSource = pulsePortalSrc || 'lab_kiosk';
+          if (pulseClientIp) matchedDev.ipAddress = pulseClientIp;
           matchedDev.leftAt = undefined;
           matchedDev.branchId = liveTrainee.branchId || matchedDev.branchId || 'branch-1';
           matchedDev.groupId = liveTrainee.groupId || matchedDev.groupId || '';
@@ -25926,7 +26023,11 @@ apiRouter.post('/lab/active-activity/broadcast', requireRole(LAB_OPERATIONAL_ROL
         questionText: String(q?.questionText || '').slice(0, 1500),
         options: Array.isArray(q?.options) ? q.options.slice(0, 10) : [],
         marks: Number(q?.marks) || 10,
-        ...(q?.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr) } : {})
+        ...(q?.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr) } : {}),
+        ...(q?.questionTextAr ? { questionTextAr: String(q.questionTextAr) } : {}),
+        ...(q?.questionTextEn ? { questionTextEn: String(q.questionTextEn) } : {}),
+        ...(Array.isArray(q?.optionsAr) && q.optionsAr.length > 0 ? { optionsAr: q.optionsAr.slice(0, 10) } : {}),
+        ...(Array.isArray(q?.optionsEn) && q.optionsEn.length > 0 ? { optionsEn: q.optionsEn.slice(0, 10) } : {})
       }))
     };
   }

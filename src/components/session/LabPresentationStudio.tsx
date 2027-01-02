@@ -1336,13 +1336,36 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   }, []);
 
   // Toggle broadcasting current PDF slide to students (preserves existing pen/highlighter drawings!)
-  const togglePdfBroadcast = () => {
-    if (!pdfDoc) {
-      onShowToast('اختر ملف PDF أولاً', 'warning');
-      return;
-    }
+  const togglePdfBroadcast = async () => {
     if (isSharingScreen && studioMode === 'pdf') {
       stopScreenShare();
+      return;
+    }
+    if (!pdfDoc) {
+      if (activeFileMeta) {
+        try {
+          const rec = await getLocalCourseFile(activeFileMeta.id);
+          if (rec?.blob) {
+            const buf = await rec.blob.arrayBuffer();
+            const doc = await loadPdfDocumentReliable(buf);
+            setPdfDoc(doc);
+            setTotalPages(doc.numPages);
+            setIsNativePdfView(false);
+            setStudioMode('pdf');
+            isSharingScreenRef.current = true;
+            setIsSharingScreen(true);
+            setTimeout(() => renderPdfPage(doc, pageNumber || 1, true), 60);
+            onShowToast('تم تفعيل عارض PDF التفاعلي وبث الشريحة الحالية لشاشات المعمل كاملة!', 'success');
+            return;
+          }
+        } catch {}
+        if (isNativePdfView) {
+          onShowToast('سيتم بث نافذة العرض مباشرة للطلاب عبر مشاركة الشاشة...', 'info');
+          await startScreenShare('screen');
+          return;
+        }
+      }
+      onShowToast('اختر ملف PDF أولاً', 'warning');
       return;
     }
     setStudioMode('pdf');
@@ -3253,13 +3276,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 </button>
               </div>
 
-              {/* Group 2: Drawing & Annotation Tools */}
-              {!isNativePdfView && (
+              {/* Group 2: Drawing & Annotation Tools (Always available over PDF!) */}
+              {(pdfDoc || isNativePdfView) && (
                 <div className="flex items-center gap-1 bg-slate-800/80 rounded-xl p-1 flex-wrap">
                   <button
                     type="button"
                     onClick={() => setDrawTool('none')}
-                    title="مؤشر عادي"
+                    title="مؤشر عادي للتصفح"
                     className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                       drawTool === 'none' ? 'bg-slate-100 text-slate-950' : 'text-slate-300 hover:bg-slate-700'
                     }`}
@@ -3281,13 +3304,13 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setDrawTool((t) => (t === 'pen' ? 'none' : 'pen'))}
-                    title="قلم للرسم"
-                    className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                      drawTool === 'pen' ? 'bg-rose-600 text-white' : 'text-slate-200 hover:bg-slate-700'
+                    title="تفعيل أو إيقاف وضع القلم للكتابة والشرح فوق الـ PDF"
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer transition-colors ${
+                      drawTool === 'pen' ? 'bg-rose-600 text-white ring-2 ring-rose-300 shadow-sm' : 'bg-sky-600/80 hover:bg-sky-500 text-white'
                     }`}
                   >
                     <PenTool className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">قلم</span>
+                    <span>{drawTool === 'pen' ? 'وضع القلم مفعّل' : 'وضع القلم'}</span>
                   </button>
                   {drawTool === 'pen' && (
                     <div className="flex items-center gap-1 px-1.5">
@@ -3412,7 +3435,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                 <button
                   type="button"
                   onClick={togglePdfBroadcast}
-                  disabled={!pdfDoc}
+                  disabled={!pdfDoc && !isNativePdfView}
                   className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 ${
                     isSharingScreen && studioMode === 'pdf'
                       ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm'
@@ -3502,11 +3525,40 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                   </div>
                 </div>
               ) : isNativePdfView && pdfBlobUrl ? (
-                <div className="w-full h-full min-h-[540px] flex flex-col gap-2">
+                <div className="relative w-full h-full min-h-[540px] flex flex-col gap-2 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white shadow-md">
                   <iframe
-                    src={`${pdfBlobUrl}#toolbar=1&navpanes=0`}
+                    src={`${pdfBlobUrl}#toolbar=0&navpanes=0&statusbar=0`}
                     title={activeFileMeta?.fileName || 'PDF Viewer'}
-                    className="w-full flex-1 min-h-[540px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white shadow-md"
+                    className={`w-full flex-1 min-h-[540px] border-0 bg-white ${
+                      drawTool !== 'none' ? 'pointer-events-none' : 'pointer-events-auto'
+                    }`}
+                  />
+                  {/* Transparent Annotation Overlay above fallback PDF so Pen / Highlighter / Eraser ALWAYS work */}
+                  <canvas
+                    ref={pdfHighlighterCanvasRef}
+                    width={1440}
+                    height={900}
+                    style={{ mixBlendMode: 'multiply' }}
+                    className="absolute inset-0 w-full h-full pointer-events-none z-10"
+                  />
+                  <canvas
+                    ref={drawCanvasRef}
+                    width={1440}
+                    height={900}
+                    onMouseDown={startDraw}
+                    onMouseMove={moveDraw}
+                    onMouseUp={endDraw}
+                    onMouseLeave={endDraw}
+                    onTouchStart={startDraw}
+                    onTouchMove={moveDraw}
+                    onTouchEnd={endDraw}
+                    className={`absolute inset-0 w-full h-full touch-none z-20 ${
+                      drawTool === 'laser'
+                        ? 'cursor-crosshair pointer-events-none'
+                        : drawTool !== 'none'
+                        ? 'cursor-crosshair pointer-events-auto'
+                        : 'pointer-events-none'
+                    }`}
                   />
                 </div>
               ) : (

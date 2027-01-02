@@ -3106,10 +3106,17 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       : isVercelHost
         ? (isLiveBroadcastRunning ? 2000 : 7000)
         : (isLiveBroadcastRunning ? 10000 : 25000);
+    let lastHiddenPulseAt = 0;
     const timer =
       intervalMs > 0
         ? setInterval(() => {
-            if (typeof document !== 'undefined' && document.hidden) return;
+            if (typeof document !== 'undefined' && document.hidden) {
+              // Keep lab PC online while student works in Word/Scratch/PowerPoint (lightweight 45s background heartbeat)
+              if (!activeStudentCode) return;
+              const nowHidden = Date.now();
+              if (nowHidden - lastHiddenPulseAt < 45000) return;
+              lastHiddenPulseAt = nowHidden;
+            }
             fetchKioskPulse();
           }, intervalMs)
         : null;
@@ -3365,6 +3372,9 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       clientLoggedInAtRef.current = Number(data.serverLoggedInAt || Date.now());
       try {
         sessionStorage.setItem('nagah_lab_logged_in_at', String(clientLoggedInAtRef.current));
+        if (data?.device?.deviceId && typeof data.device.deviceId === 'string') {
+          localStorage.setItem('nagah_lab_device_id', data.device.deviceId);
+        }
       } catch {}
       lastHandledActivityKeyRef.current = '';
       ackedActivityRef.current = { id: '', version: 0 };

@@ -46,14 +46,19 @@ function extractWsClientIp(req: any): string {
 
 function isPrivateLanIp(ip: string): boolean {
   if (!ip) return false;
-  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
-  if (/^10\./.test(ip)) return true;
-  if (/^192\.168\./.test(ip)) return true;
-  const m172 = ip.match(/^172\.(\d+)\./);
+  const clean = ip.replace(/^::ffff:/i, '').replace(/%.+$/, '').trim().toLowerCase();
+  if (!clean) return false;
+  if (clean === '127.0.0.1' || clean === '::1' || clean === 'localhost' || clean === '0:0:0:0:0:0:0:1') return true;
+  if (/^10\./.test(clean)) return true;
+  if (/^192\.168\./.test(clean)) return true;
+  if (/^169\.254\./.test(clean)) return true;
+  const m172 = clean.match(/^172\.(\d+)\./);
   if (m172) {
     const second = Number(m172[1]);
     if (second >= 16 && second <= 31) return true;
   }
+  // IPv6 link-local (fe80::/10) and unique-local (fc00::/7) are strictly LAN addresses
+  if (/^fe[89ab][0-9a-f]:/i.test(clean) || /^f[cd][0-9a-f]{2}:/i.test(clean)) return true;
   return false;
 }
 
@@ -79,12 +84,11 @@ function resolveWsClientNetworkMeta(
   const isLocalHostHeader = wsHost === 'localhost' || wsHost === '127.0.0.1' || wsHost === 'nagah.local' || isPrivateLanIp(wsHost);
   const isPrivateIp = isPrivateLanIp(clientIp);
   const hasExternalIp = Boolean(clientIp) && !isPrivateIp;
-  // Student portal & external exam portal are ALWAYS home_online; lab_kiosk is lab_lan ONLY on private LAN (no public external IP)
+  // Student portal & external exam portal are ALWAYS home_online; lab_kiosk is lab_lan on private LAN or local desktop server
   const isLabLan =
     portalSource === 'lab_kiosk' &&
     !hasExternalIp &&
-    isPrivateIp &&
-    (isLocalHostHeader || !isCloudRuntime);
+    (isPrivateIp || isLocalHostHeader || !isCloudRuntime);
   return {
     clientIp,
     isLabLan,

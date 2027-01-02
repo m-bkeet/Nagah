@@ -4,7 +4,8 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 const STATIC_PUBLIC_WORKER_URL = '/pdfjs/pdf.worker.min.mjs';
 
 if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl || STATIC_PUBLIC_WORKER_URL;
+  // Prefer the unhashed public worker file so Desktop hot-updates, LAN servers, and PWA caches never 404
+  pdfjsLib.GlobalWorkerOptions.workerSrc = STATIC_PUBLIC_WORKER_URL || pdfWorkerUrl;
 }
 
 export { pdfjsLib };
@@ -46,7 +47,6 @@ async function ensureInBundlePdfWorkerGlobal(): Promise<boolean> {
       return true;
     }
   } catch {
-    // Try static public fallback worker file via dynamic import if Vite chunk failed
     try {
       const mod: any = await import(/* @vite-ignore */ STATIC_PUBLIC_WORKER_URL);
       if (mod?.WorkerMessageHandler) {
@@ -71,11 +71,11 @@ export function isPdfWorkerInitError(err: any): boolean {
 }
 
 /**
- * Loads any PDF reliably in Electron Desktop, Vite Dev, and Production Web/PWA:
- * 1) Dedicated Web Worker + local cMaps / standard fonts / WASM decoders
- * 2) Dedicated Web Worker without WASM / OffscreenCanvas worker rendering
- * 3) Static public worker URL (`/pdfjs/pdf.worker.min.mjs`) if hashed `/assets/*.mjs` is stale
- * 4) 100% in-bundle `globalThis.pdfjsWorker` main-thread fallback (zero external worker fetch!)
+ * Loads any PDF reliably in Electron Desktop, LAN, Vite Dev, and Production Web/PWA:
+ * 1) Unhashed static Web Worker (`/pdfjs/pdf.worker.min.mjs`) + local cMaps / standard fonts / WASM
+ * 2) Static Web Worker without WASM / OffscreenCanvas worker rendering (Electron / strict GPU sandboxes)
+ * 3) Vite-bundled worker URL (`pdfWorkerUrl`) if static public path is unavailable
+ * 4) Pure in-bundle `globalThis.pdfjsWorker` main-thread fallback (zero external worker fetch!)
  */
 export async function loadPdfDocumentReliable(
   input: ArrayBuffer | Uint8Array,
@@ -89,6 +89,7 @@ export async function loadPdfDocumentReliable(
   const verbosity = (pdfjsLib as any).VerbosityLevel?.ERRORS ?? 0;
   const maxImageSize = options?.maxImageSize ?? -1;
 
+  // Pre-seed globalThis.pdfjsWorker asynchronously if workerSrc might fail, BEFORE pdfjs caches _setupFakeWorkerGlobal
   const tryOpenWithOpts = async (opts: Record<string, any>) => {
     const task = pdfjsLib.getDocument({
       data: new Uint8Array(baseBytes),
@@ -109,8 +110,11 @@ export async function loadPdfDocumentReliable(
 
   let lastErr: any = null;
 
-  // Tier 1: Primary Web Worker with full local CMaps + standard fonts + WASM decoders
+  // Tier 1: Unhashed static public worker with full local CMaps + standard fonts + WASM decoders
   try {
+    if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = STATIC_PUBLIC_WORKER_URL;
+    }
     return await tryOpenWithOpts({
       cMapUrl: '/pdfjs/cmaps/',
       cMapPacked: true,
@@ -124,7 +128,7 @@ export async function loadPdfDocumentReliable(
     lastErr = e;
   }
 
-  // Tier 2: Disable WASM & OffscreenCanvas worker rendering (handles Electron/sandbox restrictions)
+  // Tier 2: Disable WASM & OffscreenCanvas worker rendering (handles Electron/sandbox GPU restrictions)
   try {
     return await tryOpenWithOpts({
       cMapUrl: '/pdfjs/cmaps/',
@@ -140,18 +144,19 @@ export async function loadPdfDocumentReliable(
     lastErr = e;
   }
 
-  // Tier 3: Static unhashed worker in /pdfjs/pdf.worker.min.mjs (survives stale Service Worker / hot-update hash mismatch)
+  // Tier 3: Vite-bundled worker URL fallback
   if (
     typeof window !== 'undefined' &&
+    pdfWorkerUrl &&
     pdfjsLib.GlobalWorkerOptions &&
-    pdfjsLib.GlobalWorkerOptions.workerSrc !== STATIC_PUBLIC_WORKER_URL
+    pdfjsLib.GlobalWorkerOptions.workerSrc !== pdfWorkerUrl
   ) {
     try {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = STATIC_PUBLIC_WORKER_URL;
-      const staticWorker = new (pdfjsLib as any).PDFWorker({ verbosity });
+      pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+      const bundledWorker = new (pdfjsLib as any).PDFWorker({ verbosity });
       try {
         return await tryOpenWithOpts({
-          worker: staticWorker,
+          worker: bundledWorker,
           cMapUrl: '/pdfjs/cmaps/',
           cMapPacked: true,
           standardFontDataUrl: '/pdfjs/standard_fonts/',
@@ -162,7 +167,7 @@ export async function loadPdfDocumentReliable(
         });
       } catch (e) {
         try {
-          staticWorker.destroy?.();
+          bundledWorker.destroy?.();
         } catch {}
         throw e;
       }
@@ -172,9 +177,17 @@ export async function loadPdfDocumentReliable(
     }
   }
 
-  // Tier 4: Pure in-bundle fake-worker rescue via globalThis.pdfjsWorker (ZERO external script fetch!)
+  // Tier 4: Pure in-bundle main-thread worker rescue via globalThis.pdfjsWorker (ZERO external script fetch!)
   const hasBundleWorker = await ensureInBundlePdfWorkerGlobal();
   if (hasBundleWorker) {
+    try {
+      // Reset memoized _setupFakeWorkerGlobal shadow property on PDFWorker if an earlier tier poisoned it
+      if ((pdfjsLib as any).PDFWorker && Object.prototype.hasOwnProperty.call((pdfjsLib as any).PDFWorker, '_setupFakeWorkerGlobal')) {
+        try {
+          delete (pdfjsLib as any).PDFWorker._setupFakeWorkerGlobal;
+        } catch {}
+      }
+    } catch {}
     const fallbackWorker = new (pdfjsLib as any).PDFWorker({ verbosity });
     try {
       return await tryOpenWithOpts({

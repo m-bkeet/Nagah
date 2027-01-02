@@ -197,7 +197,18 @@ app.get("/apple-touch-icon.png", (req, res) => {
   res.sendFile(getStaticFilePath("apple-touch-icon.png"));
 });
 
-app.use(express.static(path.join(process.cwd(), "public"), { index: false }));
+app.use(
+  express.static(path.join(process.cwd(), "public"), {
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith(".mjs") || filePath.endsWith(".js")) {
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      } else if (filePath.endsWith(".wasm")) {
+        res.setHeader("Content-Type", "application/wasm");
+      }
+    }
+  })
+);
 
 // Meta Page Webhook (zero-polling event-driven sync) — must capture exact rawBody BEFORE global express.json()
 app.get("/api/social/webhooks/meta", handleMetaWebhookVerify);
@@ -722,6 +733,11 @@ async function startServer() {
     app.use(express.static(distPath, {
       index: false,
       setHeaders: (res, filePath) => {
+        if (filePath.endsWith(".mjs") || filePath.endsWith(".js")) {
+          res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        } else if (filePath.endsWith(".wasm")) {
+          res.setHeader("Content-Type", "application/wasm");
+        }
         if (filePath.endsWith("index.html") || filePath.endsWith("sw.js")) {
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
           res.setHeader("Pragma", "no-cache");
