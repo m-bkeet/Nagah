@@ -45,6 +45,9 @@ jobs:
             cp dist/server.cjs hot-stage/server.cjs
             rm -f hot-stage/public/server.cjs
           fi
+          # Strip bulky static chat attachments/PDFs and source maps so hot-update stays lightweight
+          rm -rf hot-stage/public/assets/aistudio
+          find hot-stage -name "*.map" -delete || true
           # Strip any stray archive JSON files defensively
           find hot-stage -iname "*Nagah_Archive*.json" -delete || true
           find hot-stage -iname "*database*.json" -delete || true

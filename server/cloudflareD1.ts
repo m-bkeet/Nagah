@@ -79,6 +79,7 @@ export const D1_PERSISTED_KEYS = [
   'termArchives',
   'examTimetable',
   'revisionOverrides',
+  'customRevisionModels',
   'languageProfiles',
   'languageActivities',
   'languageSubmissions',
@@ -167,8 +168,7 @@ export function isMinimalSeedDataForD1(data: any): boolean {
   const trainees = Array.isArray(data.trainees) ? data.trainees.length : 0;
   const payments = Array.isArray(data.payments) ? data.payments.length : 0;
   const examResults = Array.isArray(data.examResults) ? data.examResults.length : 0;
-  const exams = Array.isArray(data.exams) ? data.exams.length : 0;
-  return trainees <= 5 && payments <= 2 && examResults <= 2 && exams <= 5;
+  return trainees <= 5 && payments <= 2 && examResults <= 2;
 }
 
 function getCollectionItemCount(value: any): number {

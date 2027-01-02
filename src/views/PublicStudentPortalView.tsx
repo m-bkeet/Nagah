@@ -18,6 +18,7 @@ import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { StudentFloatingButton } from '../components/lab/StudentFloatingButton';
 import { StudentPortfolioModal } from '../components/lab/StudentPortfolioModal';
 import type { StudentDailyQuotaInfo } from '../components/lab/StudentDailyQuotaStrip';
+import { PortalCollapsibleSidebar } from '../components/portal/PortalCollapsibleSidebar';
 import nagahBookHeroImg from '../assets/images/nagah_book_hero_1798090903614.jpg';
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
@@ -258,8 +259,24 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     }
   }, [isLabTrainerPreview]);
 
-  // Login State - always start clean unless manually entered or pre-filled from QR code (auth still required)
-  const [studentCodeInput, setStudentCodeInput] = useState(() => (initialSession?.student ? '' : urlPrefillCode));
+  const portalPrefillCreds = React.useMemo(() => {
+    if (typeof window === 'undefined' || initialSession?.student) return { code: '', password: '' };
+    try {
+      const raw = sessionStorage.getItem('nagah_portal_prefill_creds');
+      if (!raw) return { code: '', password: '' };
+      sessionStorage.removeItem('nagah_portal_prefill_creds');
+      const parsed = JSON.parse(raw);
+      return {
+        code: String(parsed?.code || '').trim(),
+        password: String(parsed?.password || '')
+      };
+    } catch {
+      return { code: '', password: '' };
+    }
+  }, []);
+
+  // Login State - always start clean unless manually entered, carried over from parent login, or pre-filled from QR code (auth still required)
+  const [studentCodeInput, setStudentCodeInput] = useState(() => (initialSession?.student ? '' : (portalPrefillCreds.code || urlPrefillCode)));
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => !!initialSession?.student);
@@ -357,6 +374,11 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     setIsOfflineFallbackData(false);
     setLiveLecture(null);
     setActiveExternalBroadcast(null);
+    if (onBack) {
+      onBack();
+    } else if (typeof window !== 'undefined') {
+      window.location.href = '/';
+    }
   };
 
   // Loaded Student Data
@@ -596,7 +618,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   }, []);
 
   const studentScopeMemo = useMemo(
-    () => (isLoggedIn && student ? buildClientStudentScope(student) : null),
+    () =>
+      isLoggedIn && student
+        ? buildClientStudentScope(student, undefined, {
+            isLabLan: false,
+            networkScope: 'home_online',
+            portalSource: 'student_portal'
+          })
+        : null,
     [isLoggedIn, student]
   );
 
@@ -606,6 +635,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
     const fetchBroadcast = async () => {
       try {
         const qs = new URLSearchParams();
+        qs.set('portalSource', 'student_portal');
         if (studentScopeMemo?.studentCode) qs.set('studentCode', studentScopeMemo.studentCode);
         if (studentScopeMemo?.groupId) qs.set('groupId', studentScopeMemo.groupId);
         if (studentScopeMemo?.courseId) qs.set('courseId', studentScopeMemo.courseId);
@@ -617,11 +647,14 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           const hydrationPending = Boolean(json?.hydrationPending);
           if (!hydrationPending && json && 'externalActivity' in json) {
             const ext = json.externalActivity;
+            const chNorm = String(ext?.deliveryChannel || '').toLowerCase();
             const allowedForRemotePortal =
               !ext?.examId ||
               ext?.mode === 'assignment' ||
-              ext?.deliveryChannel === 'remote_online' ||
-              ext?.deliveryChannel === 'both';
+              chNorm === 'remote_online' ||
+              chNorm === 'online' ||
+              chNorm === 'all' ||
+              chNorm === 'both';
             if (
               isLoggedIn &&
               allowedForRemotePortal &&
@@ -1422,7 +1455,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
   const [myPayments, setMyPayments] = useState<any[]>([]);
 
   // Security and Password configuration states
-  const [studentPasswordInput, setStudentPasswordInput] = useState('');
+  const [studentPasswordInput, setStudentPasswordInput] = useState(() => (initialSession?.student ? '' : portalPrefillCreds.password));
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [requiresPassword, setRequiresPassword] = useState(true);
   const [forgotSupportInfo, setForgotSupportInfo] = useState<{ text: string; whatsappUrl?: string } | null>(null);
@@ -1507,6 +1540,7 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
       studentCode: student.code,
       studentName: student.fullName || student.name,
       branchId: student.branchId || 'branch-1',
+      portalSource: 'student_portal',
       onStatusChange: setWsConnected,
       onEvent: (event, data) => {
         if (event === 'lab:init') {
@@ -1514,12 +1548,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           const labIsOpen = data?.labStatus?.isOpen;
           if ('externalActivity' in (data || {})) {
             const ext = data.externalActivity;
+            const chNorm = String(ext?.deliveryChannel || '').toLowerCase();
             const allowedForRemotePortal =
               !ext?.examId ||
               ext?.mode === 'assignment' ||
-              ext?.deliveryChannel === 'remote_online' ||
-              ext?.deliveryChannel === 'both';
-            const myScope = buildClientStudentScope(student);
+              chNorm === 'remote_online' ||
+              chNorm === 'online' ||
+              chNorm === 'all' ||
+              chNorm === 'both';
+            const myScope = buildClientStudentScope(student, undefined, {
+              isLabLan: false,
+              networkScope: 'home_online',
+              portalSource: 'student_portal'
+            });
             setActiveExternalBroadcast(
               allowedForRemotePortal &&
               isStudentBroadcastFresh(ext, labIsOpen) &&
@@ -1534,12 +1575,19 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
           return;
         }
         if (event === 'lab:external_activity') {
+          const chNorm = String(data?.deliveryChannel || '').toLowerCase();
           const allowedForRemotePortal =
             !data?.examId ||
             data?.mode === 'assignment' ||
-            data?.deliveryChannel === 'remote_online' ||
-            data?.deliveryChannel === 'both';
-          const myScope = buildClientStudentScope(student);
+            chNorm === 'remote_online' ||
+            chNorm === 'online' ||
+            chNorm === 'all' ||
+            chNorm === 'both';
+          const myScope = buildClientStudentScope(student, undefined, {
+            isLabLan: false,
+            networkScope: 'home_online',
+            portalSource: 'student_portal'
+          });
           setActiveExternalBroadcast(
             allowedForRemotePortal &&
             isStudentBroadcastFresh(data) &&
@@ -2514,24 +2562,15 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 <ArrowRight className="w-3.5 h-3.5" />
                 <span>العودة للمعمل</span>
               </button>
-            ) : onBack ? (
-              <button
-                type="button"
-                onClick={onBack}
-                className="relative group shrink-0 cursor-pointer focus:outline-none"
-                title="الرجوع للرئيسية"
-                aria-label="الرجوع للرئيسية"
-              >
+            ) : (
+              <div className="relative shrink-0 select-none" aria-label="النجاح للتدريب والاستشارات">
                 <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
                   <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
                     <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain rounded-full" />
                   </div>
                 </LogoUpdateProgressRing>
-                <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
-                  <Home className="w-2.5 h-2.5" />
-                </span>
-              </button>
-            ) : null}
+              </div>
+            )}
 
             {isLoggedIn && student ? (
               <div className="flex items-center gap-2 min-w-0">
@@ -2997,8 +3036,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             <div className="text-center space-y-2">
               <div className="flex justify-center">
                 <LogoUpdateProgressRing size={74} strokeWidth={3}>
-                  <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-slate-800 p-2 border border-amber-300/60 shadow-sm flex items-center justify-center">
-                    <img src="/logo.png" alt="مركز النجاح" className="w-full h-full object-contain" />
+                  <div className="w-16 h-16 rounded-full bg-white dark:bg-slate-800 p-0.5 border border-amber-300/80 shadow-sm overflow-hidden flex items-center justify-center">
+                    <img src="/logo.png" alt="مركز النجاح" className="w-full h-full object-contain rounded-full" />
                   </div>
                 </LogoUpdateProgressRing>
               </div>
@@ -3175,13 +3214,34 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             {/* Quick Portal Switcher & Support Links */}
             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <a
-                href="/?view=parent_portal"
-                className="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-between transition-colors border border-indigo-200/60 dark:border-indigo-800/60"
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem(
+                      'nagah_portal_prefill_creds',
+                      JSON.stringify({ code: studentCodeInput.trim(), password: studentPasswordInput })
+                    );
+                  } catch {}
+                  window.location.href = '/?view=parent_portal';
+                }}
+                className="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-between transition-colors border border-indigo-200/60 dark:border-indigo-800/60 cursor-pointer"
               >
-                <span>👨‍👩‍👧‍👦 أنا ولي أمر — الانتقال لبوابة ولي الأمر</span>
-                <ArrowRight className="w-3.5 h-3.5 rotate-180" />
-              </a>
+                <span>أنا ولي الأمر (الدخول لبوابة ولي الأمر)</span>
+                <ArrowRight className="w-3.5 h-3.5 rotate-180 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onBack) onBack();
+                  else window.location.href = '/';
+                }}
+                className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                <span>الرجوع للرئيسية</span>
+              </button>
 
               <div className="flex items-center justify-between text-[11px] pt-1 text-slate-500">
                 <a
@@ -3342,98 +3402,10 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
 
             </section>
 
-            {/* STICKY SINGLE-ROW NAVIGATION TABS (Cover scrolls under header; tabs stay pinned!) */}
-            <div className={`sticky top-0 z-30 -mt-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border ${studentAccentBorder} shadow-sm overflow-hidden`}>
-              <nav className="hidden md:flex items-center gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar">
-                {tabHistory.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={goBackTab}
-                    className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap border border-slate-200 dark:border-slate-700"
-                    title={`رجوع إلى ${TAB_LABELS_AR[tabHistory[tabHistory.length - 1]] || 'التبويب السابق'}`}
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                    <span>رجوع</span>
-                  </button>
-                )}
-                {[
-                  {
-                    id: 'nagah_book',
-                    label: 'النجاح بوك',
-                    icon: Globe,
-                    activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
-                    idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
-                  },
-                  {
-                    id: 'submit',
-                    label: 'الواجبات',
-                    icon: Sparkles,
-                    activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600 shadow-[0_5px_14px_rgba(14,165,233,0.30)]',
-                    idleCls: 'bg-gradient-to-b from-sky-50/95 to-blue-50/80 hover:from-sky-100 hover:to-blue-100 dark:from-sky-500/15 dark:to-blue-500/15 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-500/35'
-                  },
-                  {
-                    id: 'recap_tasks',
-                    label: 'المذاكرة وملخص الحصة',
-                    icon: BookOpen,
-                    activeCls: 'bg-gradient-to-b from-indigo-500 to-violet-600 text-white border-indigo-600 shadow-[0_5px_14px_rgba(99,102,241,0.30)]',
-                    idleCls: 'bg-gradient-to-b from-indigo-50/95 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 dark:from-indigo-500/15 dark:to-violet-500/15 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-500/35'
-                  },
-                  {
-                    id: 'certificates',
-                    label: `الشهادات${certificates.length > 0 ? ` (${certificates.length})` : ''}`,
-                    icon: Award,
-                    activeCls: 'bg-gradient-to-b from-teal-500 to-emerald-600 text-white border-teal-600 shadow-[0_5px_14px_rgba(20,184,166,0.30)]',
-                    idleCls: 'bg-gradient-to-b from-teal-50/95 to-emerald-50/80 hover:from-teal-100 hover:to-emerald-100 dark:from-teal-500/15 dark:to-emerald-500/15 text-teal-800 dark:text-teal-200 border-teal-200/90 dark:border-teal-500/35'
-                  },
-                  {
-                    id: 'history',
-                    label: 'الدرجات',
-                    icon: FileText,
-                    activeCls: 'bg-gradient-to-b from-cyan-500 to-sky-600 text-white border-cyan-600 shadow-[0_5px_14px_rgba(6,182,212,0.30)]',
-                    idleCls: 'bg-gradient-to-b from-cyan-50/95 to-sky-50/80 hover:from-cyan-100 hover:to-sky-100 dark:from-cyan-500/15 dark:to-sky-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-200/90 dark:border-cyan-500/35'
-                  },
-                  {
-                    id: 'badges',
-                    label: 'الأوسمة',
-                    icon: Trophy,
-                    activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600 shadow-[0_5px_14px_rgba(139,92,246,0.30)]',
-                    idleCls: 'bg-gradient-to-b from-violet-50/95 to-purple-50/80 hover:from-violet-100 hover:to-purple-100 dark:from-violet-500/15 dark:to-purple-500/15 text-violet-800 dark:text-violet-200 border-violet-200/90 dark:border-violet-500/35'
-                  },
-                  {
-                    id: 'schedule',
-                    label: 'المواعيد',
-                    icon: Calendar,
-                    activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600 shadow-[0_5px_14px_rgba(16,185,129,0.30)]',
-                    idleCls: 'bg-gradient-to-b from-emerald-50/95 to-teal-50/80 hover:from-emerald-100 hover:to-teal-100 dark:from-emerald-500/15 dark:to-teal-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-500/35'
-                  },
-                  {
-                    id: 'help',
-                    label: 'المساعدة',
-                    icon: HelpCircle,
-                    activeCls: 'bg-gradient-to-b from-rose-500 to-pink-600 text-white border-rose-600 shadow-[0_5px_14px_rgba(244,63,94,0.30)]',
-                    idleCls: 'bg-gradient-to-b from-rose-50/95 to-pink-50/80 hover:from-rose-100 hover:to-pink-100 dark:from-rose-500/15 dark:to-pink-500/15 text-rose-800 dark:text-rose-200 border-rose-200/90 dark:border-rose-500/35'
-                  }
-                ].map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeTab === (t.id as PortalTabId);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => navigateToTab(t.id as PortalTabId)}
-                      className={`portal-tab-3d flex-1 py-2 px-3 rounded-xl font-black text-xs xl:text-[13px] border flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
-                        isActive ? t.activeCls : t.idleCls
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-
+            {/* MOBILE STICKY COMPACT SECONDARY SWITCHER (Desktop uses collapsible right sidebar below) */}
+            <div className={`md:hidden sticky top-0 z-30 -mt-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border ${studentAccentBorder} shadow-sm overflow-hidden`}>
               {/* Mobile Compact Secondary Switcher (Attached cleanly below Cover) */}
-              <div className="flex md:hidden items-center gap-1.5 px-2.5 py-2 border-t border-slate-100 dark:border-slate-800 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 px-2.5 py-2 overflow-x-auto no-scrollbar">
                 {tabHistory.length > 0 && (
                   <button
                     type="button"
@@ -3472,6 +3444,78 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
                 )}
               </div>
             </div>
+
+            {/* DESKTOP COLLAPSIBLE RIGHT SIDEBAR + MAIN CONTENT */}
+            <div className="md:flex md:items-start md:gap-4">
+              <PortalCollapsibleSidebar
+                storageKey="nagah_student_portal_sidebar_collapsed"
+                title="بوابة الطالب"
+                activeId={activeTab}
+                onSelect={(id) => navigateToTab(id as PortalTabId)}
+                onGoBack={tabHistory.length > 0 ? goBackTab : undefined}
+                goBackLabel="رجوع"
+                items={[
+                  {
+                    id: 'nagah_book',
+                    label: 'النجاح بوك',
+                    icon: Globe,
+                    activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
+                    idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
+                  },
+                  {
+                    id: 'submit',
+                    label: 'الواجبات',
+                    icon: Sparkles,
+                    activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600 shadow-[0_5px_14px_rgba(14,165,233,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-sky-50/95 to-blue-50/80 hover:from-sky-100 hover:to-blue-100 dark:from-sky-500/15 dark:to-blue-500/15 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-500/35'
+                  },
+                  {
+                    id: 'recap_tasks',
+                    label: 'المذاكرة وملخص الحصة',
+                    icon: BookOpen,
+                    activeCls: 'bg-gradient-to-b from-indigo-500 to-violet-600 text-white border-indigo-600 shadow-[0_5px_14px_rgba(99,102,241,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-indigo-50/95 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 dark:from-indigo-500/15 dark:to-violet-500/15 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-500/35'
+                  },
+                  {
+                    id: 'certificates',
+                    label: 'الشهادات',
+                    icon: Award,
+                    badge: certificates.length,
+                    activeCls: 'bg-gradient-to-b from-teal-500 to-emerald-600 text-white border-teal-600 shadow-[0_5px_14px_rgba(20,184,166,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-teal-50/95 to-emerald-50/80 hover:from-teal-100 hover:to-emerald-100 dark:from-teal-500/15 dark:to-emerald-500/15 text-teal-800 dark:text-teal-200 border-teal-200/90 dark:border-teal-500/35'
+                  },
+                  {
+                    id: 'history',
+                    label: 'الدرجات',
+                    icon: FileText,
+                    activeCls: 'bg-gradient-to-b from-cyan-500 to-sky-600 text-white border-cyan-600 shadow-[0_5px_14px_rgba(6,182,212,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-cyan-50/95 to-sky-50/80 hover:from-cyan-100 hover:to-sky-100 dark:from-cyan-500/15 dark:to-sky-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-200/90 dark:border-cyan-500/35'
+                  },
+                  {
+                    id: 'badges',
+                    label: 'الأوسمة',
+                    icon: Trophy,
+                    badge: badges.length,
+                    activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600 shadow-[0_5px_14px_rgba(139,92,246,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-violet-50/95 to-purple-50/80 hover:from-violet-100 hover:to-purple-100 dark:from-violet-500/15 dark:to-purple-500/15 text-violet-800 dark:text-violet-200 border-violet-200/90 dark:border-violet-500/35'
+                  },
+                  {
+                    id: 'schedule',
+                    label: 'المواعيد',
+                    icon: Calendar,
+                    activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600 shadow-[0_5px_14px_rgba(16,185,129,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-emerald-50/95 to-teal-50/80 hover:from-emerald-100 hover:to-teal-100 dark:from-emerald-500/15 dark:to-teal-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-500/35'
+                  },
+                  {
+                    id: 'help',
+                    label: 'المساعدة',
+                    icon: HelpCircle,
+                    activeCls: 'bg-gradient-to-b from-rose-500 to-pink-600 text-white border-rose-600 shadow-[0_5px_14px_rgba(244,63,94,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-rose-50/95 to-pink-50/80 hover:from-rose-100 hover:to-pink-100 dark:from-rose-500/15 dark:to-pink-500/15 text-rose-800 dark:text-rose-200 border-rose-200/90 dark:border-rose-500/35'
+                  }
+                ]}
+              />
+              <div className="min-w-0 flex-1 space-y-4">
 
             {/* First-Login Account Security Setup Modal */}
             {mustChangePasswordOpen && student && (
@@ -6106,6 +6150,8 @@ export const PublicStudentPortalView: React.FC<PublicStudentPortalViewProps> = (
             )}
 
             {/* TAB: AI LANGUAGE LAB (STUDENT EXPERIENCE) */}
+              </div>
+            </div>
           </div>
         )}
       </main>

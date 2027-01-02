@@ -19,9 +19,7 @@ function getAI(): GoogleGenAI {
 }
 
 export const GEMINI_MODEL_CASCADE = [
-  'gemini-4-hydrogen',
-  'gemini-3.1-flash-lite',
-  'gemini-4-neon'
+  'gemini-helium'
 ];
 
 interface CachedTTSItem {
@@ -131,7 +129,7 @@ export async function generateGeminiSpeechAudio(params: {
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-2.5-flash-preview-tts',
       contents: [{ parts: [{ text: prompt }] }],
       config: {
         responseModalities: ['AUDIO'],
@@ -439,6 +437,44 @@ function generateSmartFallbackKnowledge(prompt: string): string {
 * **التوجيه التربوي:** احرص دائماً على مراجعة مفاهيم الوحدة المقررة لصفك الدراسي وكتابة المصطلحات باللغتين العربية والإنجليزية لترسيخ المعرفة الرقمية الكاملة.`;
 }
 
+function convertContentsToInteractionInput(contents: any[]): any {
+  const inputParts: any[] = [];
+  for (const item of contents || []) {
+    if (typeof item === 'string' && item.trim()) {
+      inputParts.push({ type: 'text', text: item });
+      continue;
+    }
+    const partsArr = Array.isArray(item?.parts) ? item.parts : [];
+    for (const p of partsArr) {
+      if (typeof p?.text === 'string' && p.text.trim()) {
+        inputParts.push({ type: 'text', text: p.text });
+      } else if (p?.inlineData?.data && p?.inlineData?.mimeType) {
+        const mime = String(p.inlineData.mimeType);
+        const data = String(p.inlineData.data).replace(/^data:[^;]+;base64,/, '').trim();
+        if (mime === 'application/pdf') {
+          inputParts.push({ type: 'document', mime_type: mime, data });
+        } else if (mime.startsWith('image/')) {
+          inputParts.push({ type: 'image', mime_type: mime, data });
+        } else if (mime.startsWith('audio/')) {
+          inputParts.push({ type: 'audio', mime_type: mime, data });
+        }
+      }
+    }
+  }
+  if (inputParts.length === 1 && inputParts[0].type === 'text') {
+    return inputParts[0].text;
+  }
+  return inputParts;
+}
+
+function extractInteractionText(interaction: any): string {
+  const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
+  const textParts = outputs
+    .filter((o: any) => o && o.type === 'text' && typeof o.text === 'string')
+    .map((o: any) => o.text);
+  return textParts.join('\n').trim();
+}
+
 export async function generateWithModelCascade(params: {
   contents: any[];
   config?: any;
@@ -453,7 +489,7 @@ export async function generateWithModelCascade(params: {
     if (textPart) {
       extractedPrompt = textPart.text;
     }
-  } catch (e) {}
+  } catch {}
 
   const cacheKey = hasMedia ? '' : extractedPrompt.trim();
   if (cacheKey && textGenCache.has(cacheKey)) {
@@ -462,41 +498,54 @@ export async function generateWithModelCascade(params: {
     return { text: hit.text, modelUsed: `${hit.modelUsed} (cached)` };
   }
 
-  if (process.env.GEMINI_API_KEY) {
-    lastAiCallTimestamp = Date.now();
-    const ai = getAI();
-    for (const modelName of GEMINI_MODEL_CASCADE) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: params.contents,
-          config: params.config
-        });
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('لم يتم تفعيل مفتاح الذكاء الاصطناعي (GEMINI_API_KEY) على الخادم بعد. يرجى إضافته في إعدادات البيئة لتشغيل المساعد الذكي الحقيقي.');
+  }
 
-        const text = response.text;
-        if (text && text.trim().length > 0) {
-          const cleanResult = text.trim();
-          if (cacheKey && cacheKey.length < 800) {
-            if (textGenCache.size >= MAX_TEXT_CACHE_ITEMS) {
-              const oldest = textGenCache.keys().next().value;
-              if (oldest) textGenCache.delete(oldest);
-            }
-            textGenCache.set(cacheKey, {
-              text: cleanResult,
-              modelUsed: modelName,
-              timestamp: Date.now()
-            });
-          }
-          return { text: cleanResult, modelUsed: modelName };
-        }
-      } catch (err: any) {
-        console.warn(`[Gemini Cascade] Model ${modelName} fallback check:`, err?.message || err);
+  lastAiCallTimestamp = Date.now();
+  const ai = getAI();
+  const interactionInput = convertContentsToInteractionInput(params.contents);
+  const wantsJson = params.config?.responseMimeType === 'application/json';
+  let lastError: any = null;
+
+  for (const modelName of GEMINI_MODEL_CASCADE) {
+    try {
+      const createParams: any = {
+        model: modelName,
+        input: interactionInput,
+        store: false
+      };
+      if (params.config?.systemInstruction) {
+        createParams.system_instruction = String(params.config.systemInstruction);
       }
+      if (wantsJson) {
+        createParams.response_mime_type = 'application/json';
+      }
+      const interaction = await (ai as any).interactions.create(createParams);
+      const text = extractInteractionText(interaction);
+      if (text && text.length > 0) {
+        const cleanResult = text.trim();
+        if (cacheKey && cacheKey.length < 800) {
+          if (textGenCache.size >= MAX_TEXT_CACHE_ITEMS) {
+            const oldest = textGenCache.keys().next().value;
+            if (oldest) textGenCache.delete(oldest);
+          }
+          textGenCache.set(cacheKey, {
+            text: cleanResult,
+            modelUsed: modelName,
+            timestamp: Date.now()
+          });
+        }
+        return { text: cleanResult, modelUsed: modelName };
+      }
+    } catch (err: any) {
+      lastError = err;
+      console.warn(`[Gemini Interactions] Model ${modelName} error:`, err?.message || err);
     }
   }
 
-  const fallbackAnswer = generateSmartFallbackKnowledge(extractedPrompt || 'استفسار عام');
-  return { text: fallbackAnswer, modelUsed: 'nagah-ai-knowledge-engine' };
+  const errMsg = lastError?.message ? String(lastError.message) : 'تعذر الحصول على رد من نموذج Gemini';
+  throw new Error(`تعذر إتمام طلب الذكاء الاصطناعي الحقيقي: ${errMsg}`);
 }
 
 export interface ExtractedQuestion {
@@ -1718,7 +1767,7 @@ ${traineesListHint}
       );
       const response = await Promise.race([
         ai.models.generateContent({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-helium',
           contents: [
             {
               role: 'user',
@@ -3303,7 +3352,7 @@ ${params.learningGoals ? `- أهداف إضافية: ${params.learningGoals}` : 
     try {
       const ai = getAI();
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-helium',
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         config: {
           temperature: 0.3,
@@ -3537,7 +3586,7 @@ export async function gradeHomeworkBatchWithAI(
       );
       const response = await Promise.race([
         ai.models.generateContent({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-helium',
           contents: [{ role: 'user', parts }],
           config: {
             responseMimeType: 'application/json',
@@ -3902,4 +3951,299 @@ ${rawText ? `\n--- BOOK PAGES TEXT (${pageRangeLabel}) ---\n${rawText.slice(0, 2
     }
   };
 }
+
+// =========================================================================
+// REAL MULTIMODAL PDF / TEXT -> POWERPOINT SLIDES (RevisionSlide[])
+// =========================================================================
+export interface GeneratedRevisionSlide {
+  id: string;
+  unitNumber: number;
+  lessonNumber: number;
+  slideIndexInLesson: number;
+  titleEn: string;
+  titleAr: string;
+  subtitle?: string;
+  themeColor: string;
+  keyTakeawayAr: string;
+  sections: Array<{
+    heading: string;
+    headingAr?: string;
+    bullets: string[];
+    accent?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
+  }>;
+  table?: {
+    headers: string[];
+    rows: string[][];
+  };
+  layout?: 'auto' | 'two-column' | 'radial' | 'table' | 'cards';
+}
+
+export async function generateSlidesFromPdfOrText(params: {
+  pdfBase64?: string;
+  text?: string;
+  title?: string;
+  grade?: string;
+  slideCount?: number;
+}): Promise<{ deckTitle: string; slides: GeneratedRevisionSlide[] }> {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('لم يتم تفعيل مفتاح الذكاء الاصطناعي (GEMINI_API_KEY) على الخادم. يرجى إضافته لتحويل ملفات PDF إلى عروض PowerPoint.');
+  }
+
+  const ai = getAI();
+  const targetSlides = Math.min(20, Math.max(4, Number(params.slideCount || 10)));
+  const cleanPdf = params.pdfBase64 ? String(params.pdfBase64).replace(/^data:[^;]+;base64,/, '').trim() : '';
+  const cleanText = String(params.text || '').trim();
+  if (!cleanPdf && !cleanText) {
+    throw new Error('يرجى رفع ملف PDF أو لصق النص المراد تحويله إلى عرض PowerPoint.');
+  }
+
+  const inputParts: any[] = [];
+  if (cleanPdf) {
+    inputParts.push({
+      type: 'document',
+      mime_type: 'application/pdf',
+      data: cleanPdf
+    });
+  }
+
+  const promptText = `أنت خبير إعداد عروض تقديمية تعليمية (PowerPoint) للمناهج المصرية (ICT / حاسب آلي / لغات وعربي).
+المطلوب قراءة المحتوى المرفق بدقة تامة وتحويله إلى عرض تقديمي احترافي منظّم من ${targetSlides} شرائح ثنائية اللغة (عربي + إنجليزي) جاهزة للتدريس داخل المعمل.
+عنوان العرض المقترح: "${params.title || 'عرض مراجعة وشرح تعليمي'}"
+الصف الدراسي: "${params.grade || 'عام'}"
+${cleanText ? `\nالنص المرفق:\n${cleanText.slice(0, 24000)}` : ''}
+
+أعد النتيجة بصيغة JSON فقط بدون أي نص خارجي أو علامات Markdown، بالهيكل التالي بدقة:
+{
+  "deckTitle": "عنوان العرض النهائي",
+  "slides": [
+    {
+      "id": "ai-slide-1",
+      "unitNumber": 1,
+      "lessonNumber": 1,
+      "slideIndexInLesson": 1,
+      "titleEn": "Clear English Slide Title",
+      "titleAr": "عنوان الشريحة الواضح بالعربية",
+      "subtitle": "سطر تعريفي موجز",
+      "themeColor": "#2563EB",
+      "keyTakeawayAr": "الخلاصة الذهبية للطالب في سطر واحد بالعربية",
+      "layout": "two-column",
+      "sections": [
+        {
+          "heading": "Key Concept",
+          "headingAr": "المفهوم الأساسي",
+          "accent": "indigo",
+          "bullets": ["نقطة شرح دقيقة ومختصرة 1", "نقطة شرح دقيقة ومختصرة 2", "نقطة شرح دقيقة ومختصرة 3"]
+        }
+      ]
+    }
+  ]
+}
+ملاحظات مهمة:
+- استخرج المعلومات الحقيقية من الملف المرفق فقط دون اختراع.
+- نوّع ألوان themeColor بين (#2563EB, #059669, #7C3AED, #D97706, #0284C7, #E11D48).
+- اجعل كل شريحة تحتوي على 2 إلى 3 أقسام واضحة ونقاط مركزة مناسبة للعرض على الشاشة.`;
+
+  inputParts.push({ type: 'text', text: promptText });
+  lastAiCallTimestamp = Date.now();
+  totalAiRequests++;
+
+  const interaction = await (ai as any).interactions.create({
+    model: 'gemini-helium',
+    input: inputParts,
+    response_mime_type: 'application/json',
+    store: false
+  });
+
+  const rawText = extractInteractionText(interaction);
+  const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  const parsed = JSON.parse(cleanJson);
+  const rawSlides = Array.isArray(parsed?.slides) ? parsed.slides : [];
+  if (rawSlides.length === 0) {
+    throw new Error('لم يتمكن الذكاء الاصطناعي من استخراج شرائح صالحة من المحتوى المرفق.');
+  }
+
+  const palette = ['#2563EB', '#059669', '#7C3AED', '#D97706', '#0284C7', '#E11D48'];
+  const normalizedSlides: GeneratedRevisionSlide[] = rawSlides.map((s: any, idx: number) => ({
+    id: String(s?.id || `ai-slide-${idx + 1}`),
+    unitNumber: Number(s?.unitNumber) || 1,
+    lessonNumber: Number(s?.lessonNumber) || idx + 1,
+    slideIndexInLesson: Number(s?.slideIndexInLesson) || 1,
+    titleEn: String(s?.titleEn || s?.titleAr || `Slide ${idx + 1}`),
+    titleAr: String(s?.titleAr || s?.titleEn || `شريحة ${idx + 1}`),
+    subtitle: s?.subtitle ? String(s.subtitle) : undefined,
+    themeColor: /^#[0-9A-Fa-f]{6}$/.test(String(s?.themeColor || '')) ? String(s.themeColor) : palette[idx % palette.length],
+    keyTakeawayAr: String(s?.keyTakeawayAr || 'معلومة أساسية مهمة في المراجعة'),
+    layout: ['auto', 'two-column', 'radial', 'table', 'cards'].includes(String(s?.layout)) ? s.layout : 'two-column',
+    sections: Array.isArray(s?.sections) && s.sections.length > 0
+      ? s.sections.map((sec: any, sIdx: number) => ({
+          heading: String(sec?.heading || sec?.headingAr || `Point ${sIdx + 1}`),
+          headingAr: sec?.headingAr ? String(sec.headingAr) : undefined,
+          accent: ['indigo', 'emerald', 'amber', 'rose', 'sky', 'violet'].includes(String(sec?.accent)) ? sec.accent : 'indigo',
+          bullets: Array.isArray(sec?.bullets) ? sec.bullets.map((b: any) => String(b || '').trim()).filter(Boolean) : []
+        }))
+      : [{ heading: 'Overview', headingAr: 'نظرة عامة', bullets: [String(s?.subtitle || s?.titleAr || '')] }],
+    ...(s?.table && Array.isArray(s.table.headers) && Array.isArray(s.table.rows)
+      ? {
+          table: {
+            headers: s.table.headers.map(String),
+            rows: s.table.rows.map((r: any) => (Array.isArray(r) ? r.map(String) : []))
+          }
+        }
+      : {})
+  }));
+
+  return {
+    deckTitle: String(parsed?.deckTitle || params.title || 'عرض تقديمي تعليمي'),
+    slides: normalizedSlides
+  };
+}
+
+// =========================================================================
+// REAL MULTIMODAL PDF / TEXT -> 4-SECTION BILINGUAL EXAM MODEL
+// =========================================================================
+export async function generateExamModelFromPdfOrText(params: {
+  pdfBase64?: string;
+  text?: string;
+  title?: string;
+  gradeKey?: string;
+  gradeLabel?: string;
+  category?: 'guided' | 'revision';
+}): Promise<{
+  title: string;
+  titleAr: string;
+  durationMinutes: number;
+  category: 'guided' | 'revision';
+  questions: Array<{
+    type: 'true_false' | 'mcq' | 'scientific_term' | 'correct_underlined';
+    text: string;
+    textAr: string;
+    options?: string[];
+    optionsAr?: string[];
+    correctAnswer: string;
+    correctAnswerAr?: string;
+    underlinedWord?: string;
+    underlinedWordAr?: string;
+    explanation?: string;
+    explanationAr?: string;
+    marks: number;
+  }>;
+}> {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('لم يتم تفعيل مفتاح الذكاء الاصطناعي (GEMINI_API_KEY) على الخادم. يرجى إضافته لتحويل ملفات PDF إلى نماذج اختبارات.');
+  }
+
+  const ai = getAI();
+  const cleanPdf = params.pdfBase64 ? String(params.pdfBase64).replace(/^data:[^;]+;base64,/, '').trim() : '';
+  const cleanText = String(params.text || '').trim();
+  if (!cleanPdf && !cleanText) {
+    throw new Error('يرجى رفع ملف PDF أو لصق النص المراد تحويله إلى نموذج اختبار.');
+  }
+
+  const inputParts: any[] = [];
+  if (cleanPdf) {
+    inputParts.push({
+      type: 'document',
+      mime_type: 'application/pdf',
+      data: cleanPdf
+    });
+  }
+
+  const promptText = `أنت خبير إعداد ومراجعة نماذج الامتحانات الاسترشادية المصرية (ICT / تكنولوجيا المعلومات / حاسب آلي).
+اقرأ المحتوى المرفق وحوّله إلى نموذج اختبار تفاعلي متكامل ثنائي اللغة (إنجليزي + عربي دقيق بدون كشف الإجابة في نص السؤال أو ترجمته!).
+عنوان النموذج: "${params.title || 'نموذج اختبار استرشادي جديد'}"
+الصف الدراسي: "${params.gradeLabel || params.gradeKey || 'الصف الدراسي'}"
+${cleanText ? `\nالنص المرفق:\n${cleanText.slice(0, 24000)}` : ''}
+
+قواعد إلزامية:
+1. إذا كان الملف يحتوي على أسئلة (صح وخطأ، اختيار من متعدد، اكتب المصطلح العلمي، صوّب ما تحته خط)، استخرجها بدقة وحوّلها لهذا الهيكل الرباعي (حتى 20 سؤالاً: 5 true_false + 5 mcq + 5 scientific_term + 5 correct_underlined). وإذا كان الملف درساً/ملخصاً فابنِ منه نموذجاً من 20 سؤالاً بنفس التقسيم الرباعي (5 + 5 + 5 + 5).
+2. مهم جداً: لكل سؤال (text بالإنجليزية + textAr ترجمة عربية دقيقة للسؤال فقط بدون الإجابة!).
+3. لأسئلة true_false: options = ["True", "False"]، optionsAr = ["صح", "خطأ"]، correctAnswer = "True" أو "False"، correctAnswerAr = "صح" أو "خطأ".
+4. لأسئلة mcq: options من 4 خيارات بالإنجليزية، optionsAr من 4 خيارات مقابلة بالعربية بنفس الترتيب بالضبط، correctAnswer يطابق أحد عناصر options حرفياً، وcorrectAnswerAr يطابق العنصر المقابل في optionsAr حرفياً.
+5. لأسئلة scientific_term: نص التعريف في text وtextAr، وcorrectAnswer المصطلح بالإنجليزية، وcorrectAnswerAr المصطلح بالعربية.
+6. لأسئلة correct_underlined: الجملة كاملة مع الكلمة الخطأ، وunderlinedWord الكلمة الخطأ بالإنجليزية، وunderlinedWordAr بالعربية، وcorrectAnswer الكلمة الصحيحة بالإنجليزية، وcorrectAnswerAr بالعربية.
+7. تحقّق علمياً من صحة كل إجابة قبل إخراجها ولا تنقل أخطاء مطبعية من نماذج الإجابة إن وُجدت!
+
+أعد JSON صالحاً فقط بدون Markdown:
+{
+  "title": "English Model Title",
+  "titleAr": "عنوان النموذج بالعربية",
+  "durationMinutes": 20,
+  "questions": [
+    {
+      "type": "true_false",
+      "text": "...",
+      "textAr": "...",
+      "options": ["True", "False"],
+      "optionsAr": ["صح", "خطأ"],
+      "correctAnswer": "True",
+      "correctAnswerAr": "صح",
+      "explanation": "...",
+      "explanationAr": "...",
+      "marks": 1
+    }
+  ]
+}`;
+
+  inputParts.push({ type: 'text', text: promptText });
+  lastAiCallTimestamp = Date.now();
+  totalAiRequests++;
+
+  const interaction = await (ai as any).interactions.create({
+    model: 'gemini-helium',
+    input: inputParts,
+    response_mime_type: 'application/json',
+    store: false
+  });
+
+  const rawText = extractInteractionText(interaction);
+  const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  const parsed = JSON.parse(cleanJson);
+  const rawQuestions = Array.isArray(parsed?.questions) ? parsed.questions : [];
+  if (rawQuestions.length === 0) {
+    throw new Error('لم يتمكن الذكاء الاصطناعي من استخراج أسئلة صالحة من المحتوى المرفق.');
+  }
+
+  const allowedTypes = new Set(['true_false', 'mcq', 'scientific_term', 'correct_underlined']);
+  const normalizedQuestions = rawQuestions.map((q: any) => {
+    const type = allowedTypes.has(String(q?.type)) ? q.type : 'mcq';
+    const isTF = type === 'true_false';
+    const options = isTF
+      ? ['True', 'False']
+      : Array.isArray(q?.options)
+      ? q.options.map((o: any) => String(o || '').trim()).filter(Boolean)
+      : undefined;
+    const optionsAr = isTF
+      ? ['صح', 'خطأ']
+      : Array.isArray(q?.optionsAr)
+      ? q.optionsAr.map((o: any) => String(o || '').trim()).filter(Boolean)
+      : undefined;
+    return {
+      type: type as 'true_false' | 'mcq' | 'scientific_term' | 'correct_underlined',
+      text: String(q?.text || q?.textAr || '').trim(),
+      textAr: String(q?.textAr || q?.text || '').trim(),
+      ...(options && options.length > 0 ? { options } : {}),
+      ...(optionsAr && optionsAr.length > 0 ? { optionsAr } : {}),
+      correctAnswer: String(q?.correctAnswer || '').trim(),
+      correctAnswerAr: q?.correctAnswerAr ? String(q.correctAnswerAr).trim() : undefined,
+      ...(q?.underlinedWord ? { underlinedWord: String(q.underlinedWord).trim() } : {}),
+      ...(q?.underlinedWordAr ? { underlinedWordAr: String(q.underlinedWordAr).trim() } : {}),
+      ...(q?.explanation ? { explanation: String(q.explanation).trim() } : {}),
+      ...(q?.explanationAr ? { explanationAr: String(q.explanationAr).trim() } : {}),
+      marks: Math.max(1, Number(q?.marks) || 1)
+    };
+  }).filter((q: any) => q.text.length > 0 && q.correctAnswer.length > 0);
+
+  if (normalizedQuestions.length === 0) {
+    throw new Error('تعذر بناء أسئلة مكتملة من الملف المرفق. يرجى التأكد من وضوح النص في ملف الـ PDF.');
+  }
+
+  return {
+    title: String(parsed?.title || params.title || 'AI Generated Exam Model'),
+    titleAr: String(parsed?.titleAr || params.title || 'نموذج اختبار مولّد بالذكاء الاصطناعي'),
+    durationMinutes: Math.max(10, Math.min(90, Number(parsed?.durationMinutes) || 20)),
+    category: params.category === 'revision' ? 'revision' : 'guided',
+    questions: normalizedQuestions
+  };
+}
+
 

@@ -15,6 +15,7 @@ export function connectLabWebSocket(options: {
   branchId?: string;
   studentCode?: string;
   studentName?: string;
+  portalSource?: 'lab_kiosk' | 'exam_portal' | 'student_portal';
   onStatusChange?: (connected: boolean) => void;
   onLatencyChange?: (latencyMs: number | null) => void;
   onEvent: (event: string, data: any) => void;
@@ -88,6 +89,7 @@ export function connectLabWebSocket(options: {
     if (options.branchId) qs.set('branchId', options.branchId);
     if (options.studentCode) qs.set('code', options.studentCode);
     if (options.studentName) qs.set('name', options.studentName);
+    if (options.portalSource) qs.set('portalSource', options.portalSource);
     const base = customLanWsBase || `${proto}//${window.location.host}`;
     return `${base}/ws/lab?${qs.toString()}`;
   };

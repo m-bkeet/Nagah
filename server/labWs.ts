@@ -23,13 +23,75 @@ import { computeSmartQuestionSeconds } from '../src/utils/smartQuestionTimer.ts'
 import {
   BroadcastTargetScope,
   StudentBroadcastScope,
+  BroadcastDeliveryChannel,
+  normalizeBroadcastDeliveryChannel,
   normalizeBroadcastGradeKey,
   doesBroadcastTargetMatchStudent,
   hasBroadcastTargetScope
 } from '../src/utils/broadcastScope.ts';
 
-export type { BroadcastTargetScope, StudentBroadcastScope };
-export { normalizeBroadcastGradeKey, doesBroadcastTargetMatchStudent, hasBroadcastTargetScope };
+export type { BroadcastTargetScope, StudentBroadcastScope, BroadcastDeliveryChannel };
+export {
+  normalizeBroadcastDeliveryChannel,
+  normalizeBroadcastGradeKey,
+  doesBroadcastTargetMatchStudent,
+  hasBroadcastTargetScope
+};
+
+function extractWsClientIp(req: any): string {
+  const fwd = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  const raw = fwd || String(req?.socket?.remoteAddress || '');
+  return raw.replace(/^::ffff:/, '').trim();
+}
+
+function isPrivateLanIp(ip: string): boolean {
+  if (!ip) return false;
+  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
+  if (/^10\./.test(ip)) return true;
+  if (/^192\.168\./.test(ip)) return true;
+  const m172 = ip.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+function resolveWsClientNetworkMeta(
+  req: any,
+  rawPortalSource?: string
+): {
+  clientIp: string;
+  isLabLan: boolean;
+  networkScope: 'lab_lan' | 'home_online';
+  portalSource: 'lab_kiosk' | 'exam_portal' | 'student_portal';
+} {
+  const clientIp = extractWsClientIp(req);
+  const srcNorm = String(rawPortalSource || '').trim().toLowerCase();
+  const portalSource: 'lab_kiosk' | 'exam_portal' | 'student_portal' =
+    srcNorm === 'student_portal'
+      ? 'student_portal'
+      : srcNorm === 'exam_portal'
+      ? 'exam_portal'
+      : 'lab_kiosk';
+  const isCloudRuntime = Boolean(process.env.Cloud || process.env.VERCEL_ENV || process.env.K_SERVICE);
+  const wsHost = String(req?.headers?.host || '').split(':')[0].toLowerCase();
+  const isLocalHostHeader = wsHost === 'localhost' || wsHost === '127.0.0.1' || wsHost === 'nagah.local' || isPrivateLanIp(wsHost);
+  const isPrivateIp = isPrivateLanIp(clientIp);
+  const hasExternalIp = Boolean(clientIp) && !isPrivateIp;
+  // Student portal & external exam portal are ALWAYS home_online; lab_kiosk is lab_lan ONLY on private LAN (no public external IP)
+  const isLabLan =
+    portalSource === 'lab_kiosk' &&
+    !hasExternalIp &&
+    isPrivateIp &&
+    (isLocalHostHeader || !isCloudRuntime);
+  return {
+    clientIp,
+    isLabLan,
+    networkScope: isLabLan ? 'lab_lan' : 'home_online',
+    portalSource
+  };
+}
 
 import { shouldSyncLabToCloud, patchLabCloudState } from './firestoreStorage.ts';
 import { authenticateLabAgentToken, signLabPayload, deriveDeviceCommandKey, findLabAgentByStudentOrId, normalizeDesktopAppRole } from './labAgentHub.ts';
@@ -85,6 +147,10 @@ interface LabClientMeta {
   latencyMs?: number;
   lastPingAt?: number;
   agentDeviceId?: string;
+  clientIp?: string;
+  isLabLan?: boolean;
+  networkScope?: 'lab_lan' | 'home_online';
+  portalSource?: 'lab_kiosk' | 'exam_portal' | 'student_portal';
 }
 
 export interface FinalRevisionQuestionPayload {
@@ -1140,6 +1206,7 @@ export interface LabScreenState {
   groupId?: string;
   allowUnassignedLab?: boolean;
   broadcastToAllLab?: boolean;
+  deliveryChannel?: BroadcastDeliveryChannel | string;
   allowStudentAnnotations?: boolean;
   studyMode?: boolean;
   groupName?: string;
@@ -1376,6 +1443,9 @@ export interface LabPushedFileEntry {
   gradeKey?: string;
   recapId?: string;
   openImmediately?: boolean;
+  allowUnassignedLab?: boolean;
+  broadcastToAllLab?: boolean;
+  deliveryChannel?: BroadcastDeliveryChannel | string;
   timestamp: number;
 }
 let currentPushedFile: LabPushedFileEntry | null = null;
@@ -1387,6 +1457,9 @@ let currentActiveUrl: {
   groupName?: string;
   courseId?: string;
   gradeKey?: string;
+  allowUnassignedLab?: boolean;
+  broadcastToAllLab?: boolean;
+  deliveryChannel?: BroadcastDeliveryChannel | string;
   timestamp: number;
 } | null = null;
 export interface LabBrowseControlState {
@@ -1846,7 +1919,16 @@ let cupCatalogProvider: (() => { groups: any[]; courses: any[] }) | null = null;
 let examProgressHandler: ((payload: any, clientMeta: { studentCode?: string; studentName?: string }) => void) | null = null;
 
 let studentContextProvider: ((studentCode: string) => StudentBroadcastScope | null) | null = null;
-let studentPresenceHook: ((info: { studentCode: string; studentName?: string; branchId?: string; connectedAt: number }) => void) | null = null;
+let studentPresenceHook: ((info: {
+  studentCode: string;
+  studentName?: string;
+  branchId?: string;
+  connectedAt: number;
+  isLabLan?: boolean;
+  networkScope?: 'lab_lan' | 'home_online';
+  portalSource?: 'lab_kiosk' | 'exam_portal' | 'student_portal';
+  clientIp?: string;
+}) => void) | null = null;
 
 export function registerLabStateProvider(provider: typeof stateProvider) {
   stateProvider = provider;
@@ -4854,6 +4936,10 @@ export function getLabConnectedStudents(branchId?: string) {
       latencyMs?: number;
       lastPingAt?: number;
       wsOnline: boolean;
+      isLabLan: boolean;
+      networkScope: 'lab_lan' | 'home_online';
+      portalSource: 'lab_kiosk' | 'exam_portal' | 'student_portal';
+      clientIp?: string;
     }
   >();
   clients.forEach(c => {
@@ -4866,6 +4952,7 @@ export function getLabConnectedStudents(branchId?: string) {
     }
     const prev = byKey.get(code);
     if (!prev || c.connectedAt > prev.connectedAt) {
+      const isLabLan = c.isLabLan === true && c.portalSource !== 'student_portal' && c.portalSource !== 'exam_portal';
       byKey.set(code, {
         studentCode: code,
         studentName: c.studentName || code,
@@ -4873,7 +4960,11 @@ export function getLabConnectedStudents(branchId?: string) {
         connectedAt: c.connectedAt,
         latencyMs: c.latencyMs,
         lastPingAt: c.lastPingAt || c.connectedAt,
-        wsOnline: true
+        wsOnline: true,
+        isLabLan,
+        networkScope: isLabLan ? 'lab_lan' : 'home_online',
+        portalSource: c.portalSource || (isLabLan ? 'lab_kiosk' : 'student_portal'),
+        clientIp: c.clientIp
       });
     }
   });
@@ -5181,7 +5272,8 @@ export function setLabPushedFile(file: LabPushedFileEntry | null) {
     ? {
         ...file,
         allowUnassignedLab: file.allowUnassignedLab !== undefined ? Boolean(file.allowUnassignedLab) : true,
-        broadcastToAllLab: file.broadcastToAllLab !== undefined ? Boolean(file.broadcastToAllLab) : true
+        broadcastToAllLab: file.broadcastToAllLab !== undefined ? Boolean(file.broadcastToAllLab) : true,
+        deliveryChannel: file.deliveryChannel ? normalizeBroadcastDeliveryChannel(file.deliveryChannel) : 'all'
       }
     : null;
   currentPushedFile = normalized;
@@ -5200,7 +5292,8 @@ export function setLabPushedFileSilent(file: LabPushedFileEntry | null) {
     ? {
         ...file,
         allowUnassignedLab: file.allowUnassignedLab !== undefined ? Boolean(file.allowUnassignedLab) : true,
-        broadcastToAllLab: file.broadcastToAllLab !== undefined ? Boolean(file.broadcastToAllLab) : true
+        broadcastToAllLab: file.broadcastToAllLab !== undefined ? Boolean(file.broadcastToAllLab) : true,
+        deliveryChannel: file.deliveryChannel ? normalizeBroadcastDeliveryChannel(file.deliveryChannel) : 'all'
       }
     : null;
   currentPushedFile = normalized;
@@ -5218,7 +5311,8 @@ export function setLabActiveUrl(link: typeof currentActiveUrl) {
     ? {
         ...link,
         allowUnassignedLab: link.allowUnassignedLab !== undefined ? Boolean(link.allowUnassignedLab) : true,
-        broadcastToAllLab: link.broadcastToAllLab !== undefined ? Boolean(link.broadcastToAllLab) : true
+        broadcastToAllLab: link.broadcastToAllLab !== undefined ? Boolean(link.broadcastToAllLab) : true,
+        deliveryChannel: link.deliveryChannel ? normalizeBroadcastDeliveryChannel(link.deliveryChannel) : 'all'
       }
     : null;
   currentActiveUrl = normalized;
@@ -5230,7 +5324,8 @@ export function setLabActiveUrlSilent(link: typeof currentActiveUrl) {
     ? {
         ...link,
         allowUnassignedLab: link.allowUnassignedLab !== undefined ? Boolean(link.allowUnassignedLab) : true,
-        broadcastToAllLab: link.broadcastToAllLab !== undefined ? Boolean(link.broadcastToAllLab) : true
+        broadcastToAllLab: link.broadcastToAllLab !== undefined ? Boolean(link.broadcastToAllLab) : true,
+        deliveryChannel: link.deliveryChannel ? normalizeBroadcastDeliveryChannel(link.deliveryChannel) : 'all'
       }
     : null;
 }
@@ -5241,6 +5336,9 @@ export function setLabScreenState(state: Partial<LabScreenState>) {
     ...state,
     allowUnassignedLab: state.allowUnassignedLab !== undefined ? state.allowUnassignedLab : true,
     broadcastToAllLab: state.broadcastToAllLab !== undefined ? state.broadcastToAllLab : true,
+    deliveryChannel: state.deliveryChannel
+      ? normalizeBroadcastDeliveryChannel(state.deliveryChannel)
+      : currentScreenState.deliveryChannel || 'all',
     updatedAt: Date.now()
   };
   if (!currentScreenState.isSharing) {
@@ -5258,6 +5356,9 @@ export function setLabScreenStateSilent(state: Partial<LabScreenState>) {
     ...state,
     allowUnassignedLab: state.allowUnassignedLab !== undefined ? state.allowUnassignedLab : true,
     broadcastToAllLab: state.broadcastToAllLab !== undefined ? state.broadcastToAllLab : true,
+    deliveryChannel: state.deliveryChannel
+      ? normalizeBroadcastDeliveryChannel(state.deliveryChannel)
+      : currentScreenState.deliveryChannel || 'all',
     updatedAt: state.updatedAt || Date.now()
   };
   if (!currentScreenState.isSharing) {
@@ -5339,6 +5440,8 @@ export function initLabWebSocket(server: HttpServer) {
     const branchId = urlObj?.searchParams.get('branchId') || 'global';
     const studentCode = (urlObj?.searchParams.get('code') || '').trim().toUpperCase();
     const studentName = (urlObj?.searchParams.get('name') || '').trim();
+    const rawPortalSource = (urlObj?.searchParams.get('portalSource') || '').trim();
+    const netMeta = resolveWsClientNetworkMeta(req, rawPortalSource);
 
     const verified = token ? verifySessionToken(token) : null;
     const isTrainerAuth = Boolean(
@@ -5365,7 +5468,11 @@ export function initLabWebSocket(server: HttpServer) {
       branchId,
       authenticated: isTrainerAuth,
       connectedAt: Date.now(),
-      isAlive: true
+      isAlive: true,
+      clientIp: netMeta.clientIp,
+      isLabLan: netMeta.isLabLan,
+      networkScope: netMeta.networkScope,
+      portalSource: netMeta.portalSource
     };
 
     const evictDuplicateStudentSockets = (code: string | undefined, keepMeta: LabClientMeta) => {
@@ -5388,7 +5495,11 @@ export function initLabWebSocket(server: HttpServer) {
           studentCode: meta.studentCode,
           studentName: meta.studentName,
           branchId: meta.branchId,
-          connectedAt: meta.connectedAt
+          connectedAt: meta.connectedAt,
+          isLabLan: meta.isLabLan,
+          networkScope: meta.networkScope,
+          portalSource: meta.portalSource,
+          clientIp: meta.clientIp
         });
       } catch {}
     }
@@ -5502,8 +5613,8 @@ export function initLabWebSocket(server: HttpServer) {
       ts: Date.now()
     });
 
-    // If a trainer WebRTC screen broadcast is already running, immediately notify newly connected student!
-    if (meta.role === 'student' && activeWebrtcTrainerPeerId) {
+    // If a trainer WebRTC screen broadcast is already running, immediately notify newly connected student if channel matches!
+    if (meta.role === 'student' && activeWebrtcTrainerPeerId && doesBroadcastTargetMatchStudent(currentScreenState, meta)) {
       safeSend(ws, {
         event: 'webrtc:screen_available',
         data: { trainerPeerId: activeWebrtcTrainerPeerId, active: true },
@@ -5590,6 +5701,16 @@ export function initLabWebSocket(server: HttpServer) {
         } else if (nextName) {
           meta.studentName = nextName;
         }
+        if (msg.data?.portalSource) {
+          const nextSrc = String(msg.data.portalSource).trim().toLowerCase();
+          if (nextSrc === 'student_portal' || nextSrc === 'exam_portal' || nextSrc === 'lab_kiosk') {
+            meta.portalSource = nextSrc;
+            if (nextSrc === 'student_portal' || nextSrc === 'exam_portal') {
+              meta.isLabLan = false;
+              meta.networkScope = 'home_online';
+            }
+          }
+        }
         if (nextBranch && nextBranch !== 'all') meta.branchId = nextBranch;
         if (meta.role === 'student' && meta.studentCode) {
           try {
@@ -5597,7 +5718,11 @@ export function initLabWebSocket(server: HttpServer) {
               studentCode: meta.studentCode,
               studentName: meta.studentName,
               branchId: meta.branchId,
-              connectedAt: meta.connectedAt
+              connectedAt: meta.connectedAt,
+              isLabLan: meta.isLabLan,
+              networkScope: meta.networkScope,
+              portalSource: meta.portalSource,
+              clientIp: meta.clientIp
             });
           } catch {}
         }
@@ -6220,6 +6345,7 @@ export function initLabWebSocket(server: HttpServer) {
           gradeKey: msg.data?.gradeKey ? normalizeBroadcastGradeKey(String(msg.data.gradeKey)) : undefined,
           allowUnassignedLab: msg.data?.allowUnassignedLab !== undefined ? Boolean(msg.data.allowUnassignedLab) : true,
           broadcastToAllLab: msg.data?.broadcastToAllLab !== undefined ? Boolean(msg.data.broadcastToAllLab) : true,
+          deliveryChannel: msg.data?.deliveryChannel ? normalizeBroadcastDeliveryChannel(msg.data.deliveryChannel) : 'all',
           allowStudentAnnotations:
             msg.data?.allowStudentAnnotations !== undefined
               ? Boolean(msg.data.allowStudentAnnotations)

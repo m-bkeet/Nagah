@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog, session, nativeImage, screen, desktopCapturer } = require('electron');
+const { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, shell, clipboard, dialog, session, nativeImage, screen, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -91,6 +91,14 @@ try {
 
 const DEFAULT_PORT = 3000;
 const DEFAULT_CLOUD_URL = 'https://t.nagah.workers.dev';
+function sanitizePort(raw) {
+  const n = Math.floor(Number(raw));
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : DEFAULT_PORT;
+}
+function isSafePid(raw) {
+  const n = Math.floor(Number(raw));
+  return Number.isInteger(n) && n > 4 && n < 2147483647 && n !== process.pid;
+}
 const CONFIG_FILE = () => path.join(app.getPath('userData'), 'nagah-desktop-config.json');
 const HUB_STATE_FILE = () => path.join(app.getPath('userData'), 'hub-state.json');
 // Legacy/default local data location. Item 15: a custom storage folder can be chosen
@@ -221,7 +229,7 @@ async function ensureDataDirSelectedOnFirstRun() {
 
     if (enableLanFirewall && process.platform === 'win32') {
       try {
-        const port = Number(cfg.port) || DEFAULT_PORT;
+        const port = sanitizePort(cfg.port);
         const cmd = [
           `netsh advfirewall firewall delete rule name="Nagah Lab Server TCP ${port}" >nul 2>&1`,
           `netsh advfirewall firewall add rule name="Nagah Lab Server TCP ${port}" dir=in action=allow protocol=TCP localport=${port} profile=any`,
@@ -681,8 +689,11 @@ function readConfig() {
         defaultView: 'admin', // 'admin' (full platform) | 'trainer_portal' | 'kiosk'
         port: DEFAULT_PORT,
         autoCheckUpdates: true,
+        showFloatingOrb: true,
         settingsPin: '2026',
         ...parsed,
+        port: sanitizePort(parsed.port),
+        showFloatingOrb: parsed.showFloatingOrb !== false,
         mode: validMode, // 'hybrid' (LAN + Cloud sync) | 'local' (LAN only) | 'cloud' (Vercel remote)
         cloudUrl:
           parsed.cloudUrl && String(parsed.cloudUrl).trim() && !isDeadEphemeralUrl(parsed.cloudUrl)
@@ -700,12 +711,15 @@ function readConfig() {
     port: DEFAULT_PORT,
     cloudUrl: DEFAULT_CLOUD_URL,
     autoCheckUpdates: true,
+    showFloatingOrb: true,
     settingsPin: '2026'
   };
 }
 
 function writeConfig(patch) {
-  const next = { ...readConfig(), ...patch };
+  const safePatch = { ...(patch || {}) };
+  if (safePatch.port !== undefined) safePatch.port = sanitizePort(safePatch.port);
+  const next = { ...readConfig(), ...safePatch };
   const target = CONFIG_FILE();
   const tmp = `${target}.tmp`;
   try {
@@ -856,7 +870,7 @@ async function waitForServer(port, timeoutMs = 60000) {
 }
 
 function stopLocalServer(portOverride) {
-  const targetPort = Number(portOverride || readConfig().port || DEFAULT_PORT);
+  const targetPort = sanitizePort(portOverride || readConfig().port || DEFAULT_PORT);
   if (serverProcess) {
     const proc = serverProcess;
     const pid = proc.pid;
@@ -867,9 +881,9 @@ function stopLocalServer(portOverride) {
       // ignore
     }
     // On Windows, SIGTERM alone can leave orphan Node child processes holding port 3000
-    if (process.platform === 'win32' && pid) {
+    if (process.platform === 'win32' && isSafePid(pid)) {
       try {
-        execSync(`taskkill /PID ${pid} /T /F`, {
+        execSync(`taskkill /PID ${Math.floor(Number(pid))} /T /F`, {
           stdio: 'ignore',
           timeout: 1500,
           windowsHide: true
@@ -880,7 +894,7 @@ function stopLocalServer(portOverride) {
     }
   }
   // Extra Windows guard: if a reused/orphan local server process is still listening on targetPort, release it cleanly
-  if (process.platform === 'win32' && targetPort > 0) {
+  if (process.platform === 'win32' && targetPort >= 1024 && targetPort <= 65535) {
     try {
       const out = execSync(`netstat -ano -p tcp | findstr :${targetPort}`, {
         encoding: 'utf8',
@@ -893,11 +907,12 @@ function stopLocalServer(portOverride) {
         if (!/LISTENING/i.test(line)) continue;
         const parts = line.trim().split(/\s+/);
         const foundPid = Number(parts[parts.length - 1]);
-        if (foundPid && foundPid !== process.pid && foundPid > 4) {
-          pids.add(foundPid);
+        if (isSafePid(foundPid)) {
+          pids.add(Math.floor(foundPid));
         }
       }
       for (const orphanPid of pids) {
+        if (!isSafePid(orphanPid)) continue;
         try {
           execSync(`taskkill /PID ${orphanPid} /T /F`, {
             stdio: 'ignore',
@@ -913,6 +928,163 @@ function stopLocalServer(portOverride) {
 }
 
 let startLocalServerPromise = null;
+
+function unwrapBackupEnvelope(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  if (obj.backupData && typeof obj.backupData === 'object' && !Array.isArray(obj.backupData)) {
+    return obj.backupData;
+  }
+  if (obj.snapshotData && typeof obj.snapshotData === 'object' && !Array.isArray(obj.snapshotData)) {
+    return obj.snapshotData;
+  }
+  if (
+    obj.data &&
+    typeof obj.data === 'object' &&
+    !Array.isArray(obj.data) &&
+    (Array.isArray(obj.data.trainees) || Array.isArray(obj.data.users) || Array.isArray(obj.data.courses))
+  ) {
+    return obj.data;
+  }
+  return obj;
+}
+
+function isMinimalDesktopSeed(data) {
+  if (!data || typeof data !== 'object') return true;
+  const trainees = Array.isArray(data.trainees) ? data.trainees.length : 0;
+  const payments = Array.isArray(data.payments) ? data.payments.length : 0;
+  const examResults = Array.isArray(data.examResults) ? data.examResults.length : 0;
+  return trainees <= 5 && payments <= 2 && examResults <= 2;
+}
+
+function scoreDesktopDataset(data, filePath) {
+  const trainees = Array.isArray(data?.trainees) ? data.trainees.length : 0;
+  const payments = Array.isArray(data?.payments) ? data.payments.length : 0;
+  const examResults = Array.isArray(data?.examResults) ? data.examResults.length : 0;
+  const exams = Array.isArray(data?.exams) ? data.exams.length : 0;
+  const groups = Array.isArray(data?.groups) ? data.groups.length : 0;
+  const richness = trainees * 20 + payments * 10 + examResults * 8 + exams * 6 + groups * 4;
+  let updatedAtMs = 0;
+  for (const val of [data?.settings?._lastDbUpdatedAt, data?.settings?._lastRestoredAt, data?.updatedAt, data?.savedAt]) {
+    if (!val) continue;
+    const n = typeof val === 'number' ? val : Date.parse(String(val));
+    if (Number.isFinite(n) && n > updatedAtMs) updatedAtMs = n;
+  }
+  try {
+    const mt = fs.statSync(filePath).mtimeMs;
+    if (mt > updatedAtMs) updatedAtMs = mt;
+  } catch {}
+  return { richness, updatedAtMs };
+}
+
+function recoverBestExistingLocalDataIntoDir(targetDataDir) {
+  try {
+    const targetDbFile = path.join(targetDataDir, 'database.json');
+    if (fs.existsSync(targetDbFile)) {
+      try {
+        const curRaw = fs.readFileSync(targetDbFile, 'utf8').replace(/^\uFEFF/, '').trim();
+        if (curRaw.length > 10) {
+          const curParsed = unwrapBackupEnvelope(JSON.parse(curRaw));
+          if (curParsed && !isMinimalDesktopSeed(curParsed)) {
+            return false; // Target already has real populated data — leave untouched
+          }
+        }
+      } catch {}
+    }
+
+    const home = os.homedir();
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+    let docsDir = '';
+    try { docsDir = app.getPath('documents'); } catch { docsDir = path.join(home, 'Documents'); }
+
+    const candidateFiles = [];
+    const seen = new Set();
+    const pushFile = (p) => {
+      if (!p) return;
+      try {
+        const resolved = path.resolve(p);
+        if (resolved.toLowerCase() === path.resolve(targetDbFile).toLowerCase()) return;
+        if (seen.has(resolved.toLowerCase())) return;
+        seen.add(resolved.toLowerCase());
+        candidateFiles.push(resolved);
+      } catch {}
+    };
+
+    pushFile(path.join(targetDataDir, 'database.backup.json'));
+    const targetBackups = path.join(targetDataDir, 'backups');
+    if (fs.existsSync(targetBackups)) {
+      try {
+        for (const f of fs.readdirSync(targetBackups).filter((x) => x.endsWith('.json')).sort().reverse().slice(0, 5)) {
+          pushFile(path.join(targetBackups, f));
+        }
+      } catch {}
+    }
+
+    const candidateDirs = [
+      DEFAULT_DATA_DIR(),
+      path.join(appData, 'Nagah', 'nagah-data'),
+      path.join(appData, 'nagah-desktop', 'nagah-data'),
+      path.join(appData, 'nagah-management-system', 'nagah-data'),
+      path.join(localAppData, 'NagahLab', 'data'),
+      path.join(docsDir, 'Nagah-Data'),
+      path.join(docsDir, 'NAGAH'),
+      path.join(home, 'Documents', 'Nagah-Data'),
+      path.join(home, 'Documents', 'NAGAH'),
+      'C:\\Nagah_Local_Storage',
+      'H:\\منصة\\NAGAH',
+      'H:\\NAGAH',
+      'D:\\NAGAH',
+      'E:\\NAGAH',
+      'F:\\NAGAH'
+    ];
+
+    for (const dir of candidateDirs) {
+      if (!dir) continue;
+      pushFile(path.join(dir, 'database.json'));
+      pushFile(path.join(dir, 'database.backup.json'));
+      pushFile(path.join(dir, 'Nagah_MS_Fixed_Backup.json'));
+    }
+
+    let best = null;
+    for (const fp of candidateFiles) {
+      try {
+        if (!fs.existsSync(fp)) continue;
+        const raw = fs.readFileSync(fp, 'utf8').replace(/^\uFEFF/, '').trim();
+        if (raw.length <= 10) continue;
+        const data = unwrapBackupEnvelope(JSON.parse(raw));
+        if (!data || isMinimalDesktopSeed(data)) continue;
+        const sc = scoreDesktopDataset(data, fp);
+        if (!best) {
+          best = { filePath: fp, data, ...sc };
+          continue;
+        }
+        const maxR = Math.max(best.richness, sc.richness, 1);
+        const diff = Math.abs(best.richness - sc.richness) / maxR;
+        if ((diff <= 0.1 && sc.updatedAtMs > best.updatedAtMs + 2000) || (diff > 0.1 && sc.richness > best.richness)) {
+          best = { filePath: fp, data, ...sc };
+        }
+      } catch {}
+    }
+
+    if (!best) return false;
+
+    fs.mkdirSync(targetDataDir, { recursive: true });
+    const tmpDb = `${targetDbFile}.${process.pid}.seed.tmp`;
+    fs.writeFileSync(tmpDb, JSON.stringify(best.data), 'utf8');
+    fs.renameSync(tmpDb, targetDbFile);
+    if (Array.isArray(best.data.trainees) && best.data.trainees.length > 5) {
+      const vaultFile = path.join(targetDataDir, 'trainees_vault.json');
+      const tmpVault = `${vaultFile}.${process.pid}.seed.tmp`;
+      fs.writeFileSync(tmpVault, JSON.stringify(best.data.trainees), 'utf8');
+      fs.renameSync(tmpVault, vaultFile);
+    }
+    console.log(`[NagahDesktop] Recovered real dataset (${best.data.trainees?.length || 0} trainees) from ${best.filePath} -> ${targetDataDir}`);
+    return true;
+  } catch (err) {
+    console.warn('[NagahDesktop] Pre-boot local vault recovery warning:', err?.message || err);
+    return false;
+  }
+}
 
 async function startLocalServer(port) {
   if (await checkHealth(port)) {
@@ -931,6 +1103,7 @@ async function startLocalServer(port) {
   stopLocalServer();
   const dataPath = DATA_DIR();
   fs.mkdirSync(dataPath, { recursive: true });
+  recoverBestExistingLocalDataIntoDir(dataPath);
 
   // Link runtimeDir/data -> configured data folder so local data persists across auto-updates
   const runtimeDataLink = path.join(runtimeDir, 'data');
@@ -1122,13 +1295,13 @@ async function navigateToActiveMode() {
     }
   );
 
-  // Kick off local LAN server with a generous 15s boot budget so slower Windows PCs
-  // NEVER prematurely fall back to Cloud and lose visibility of LAN lab student devices!
+  // Kick off local LAN server with a snappy 4s initial race before showing live progress/actions,
+  // while keeping background polling active so slower Windows PCs still enter local LAN cleanly!
   const bootPromise = startLocalServer(port);
   bootPromise.catch(() => {});
   const fastBootResult = await Promise.race([
     bootPromise,
-    new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), 15000))
+    new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), 4000))
   ]);
 
   if ((fastBootResult && fastBootResult.ok) || (await checkHealth(port, 500))) {
@@ -1298,6 +1471,7 @@ function injectAutoHideHoverBar() {
         <button class="btn btn-close" id="bClose" title="إغلاق">✕</button>
         <button class="btn" id="bMax" title="تكبير / استعادة">▢</button>
         <button class="btn" id="bMin" title="تصغير للزر العائم">—</button>
+        <button class="btn btn-update" id="bOrb" title="إظهار / إخفاء الزر العائم وأدوات الشرح (Ctrl+Alt+N)">✨ الزر العائم</button>
         <button class="btn" id="bRef" title="تحديث الصفحة">↻</button>
         <button class="btn btn-update" id="bUpd" title="فحص التحديثات">⟳ تحديث</button>
         <span class="status" id="stLabel">${modeBadge} • v${appVer}</span>
@@ -1325,7 +1499,20 @@ function injectAutoHideHoverBar() {
 
     shadow.getElementById('bClose').addEventListener('click', function() { window.nagahDesktop?.closeWindow?.(); });
     shadow.getElementById('bMax').addEventListener('click', function() { window.nagahDesktop?.toggleMaximizeWindow?.(); });
-    shadow.getElementById('bMin').addEventListener('click', function() { window.nagahDesktop?.minimizeWindow?.(); });
+    shadow.getElementById('bMin').addEventListener('click', function() {
+      if (window.nagahDesktop?.minimizeToFloatingToolbar) {
+        window.nagahDesktop.minimizeToFloatingToolbar();
+      } else {
+        window.nagahDesktop?.minimizeWindow?.();
+      }
+    });
+    shadow.getElementById('bOrb').addEventListener('click', function() {
+      if (window.nagahDesktop?.toggleFloatingToolbar) {
+        window.nagahDesktop.toggleFloatingToolbar();
+      } else {
+        window.nagahDesktop?.showFloatingToolbar?.();
+      }
+    });
     shadow.getElementById('bRef').addEventListener('click', function() { window.nagahDesktop?.reloadWindow?.(); });
     shadow.getElementById('bUpd').addEventListener('click', function() {
       if (stLabel) stLabel.textContent = 'جارٍ فحص التحديث...';
@@ -2062,6 +2249,16 @@ function registerIpc() {
       }
     }
     const updated = writeConfig(safePatch);
+    if (safePatch.showFloatingOrb !== undefined) {
+      bubbleKeepVisibleOverMain = updated.showFloatingOrb !== false;
+      if (bubbleKeepVisibleOverMain) {
+        bubbleUserDismissed = false;
+        showFloatingBubbleSafely({ force: true });
+      } else if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+        stopBubbleKeepAlive();
+        bubbleWindow.hide();
+      }
+    }
     buildAppMenu();
     return {
       ...updated,
@@ -2459,7 +2656,7 @@ function registerIpc() {
   });
   ipcMain.handle('nagah:open-lan-firewall', async () => {
     const cfg = readConfig();
-    const port = Number(cfg.port) || DEFAULT_PORT;
+    const port = sanitizePort(cfg.port);
     if (process.platform !== 'win32') {
       return { ok: true, message: `منفذ الشبكة المحلية (${port}) جاهز على هذا النظام.` };
     }
@@ -2548,11 +2745,26 @@ function registerIpc() {
   });
   ipcMain.handle('nagah:show-bubble', () => {
     bubbleUserDismissed = false;
+    bubbleKeepVisibleOverMain = true;
     showFloatingBubbleSafely({ force: true });
     return true;
   });
+  ipcMain.handle('nagah:toggle-bubble', () => {
+    if (bubbleWindow && !bubbleWindow.isDestroyed() && bubbleWindow.isVisible()) {
+      bubbleUserDismissed = true;
+      bubbleKeepVisibleOverMain = false;
+      stopBubbleKeepAlive();
+      bubbleWindow.hide();
+      return { ok: true, visible: false };
+    }
+    bubbleUserDismissed = false;
+    bubbleKeepVisibleOverMain = true;
+    showFloatingBubbleSafely({ force: true });
+    return { ok: true, visible: true };
+  });
   ipcMain.handle('nagah:minimize-to-floating', () => {
     bubbleUserDismissed = false;
+    bubbleKeepVisibleOverMain = true;
     showFloatingBubbleSafely({ force: true });
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.minimize();
@@ -2562,6 +2774,7 @@ function registerIpc() {
   });
   ipcMain.handle('nagah:set-bubble-pinned', (_evt, pinned) => {
     bubbleKeepVisibleOverMain = Boolean(pinned);
+    writeConfig({ showFloatingOrb: bubbleKeepVisibleOverMain });
     if (bubbleKeepVisibleOverMain) {
       bubbleUserDismissed = false;
       showFloatingBubbleSafely({ force: true });
@@ -2905,6 +3118,9 @@ function createScreenOverlayWindow() {
       nodeIntegration: false
     }
   });
+  try {
+    overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } catch {}
   overlayWindow.setAlwaysOnTop(true, 'floating');
   overlayWindow.loadFile(path.join(__dirname, 'screen-overlay.html'));
   overlayWindow.on('closed', () => {
@@ -2999,7 +3215,8 @@ async function setDesktopOverlayMode(mode) {
 
 let bubbleKeepAliveTimer = null;
 let bubbleUserDismissed = false;
-let bubbleKeepVisibleOverMain = false;
+let bubbleKeepVisibleOverMain = true;
+let appTray = null;
 
 function stopBubbleKeepAlive() {
   if (bubbleKeepAliveTimer) {
@@ -3016,10 +3233,11 @@ function startBubbleKeepAlive() {
       return;
     }
     try {
+      bubbleWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       bubbleWindow.setAlwaysOnTop(true, 'screen-saver', 1);
       bubbleWindow.moveTop();
     } catch {}
-  }, 5000);
+  }, 4000);
 }
 
 function getBubbleBottomLeftDockBounds(targetSize = 64) {
@@ -3198,8 +3416,16 @@ function createMainWindow() {
 
   mainWindow.webContents.on('did-finish-load', () => {
     injectAutoHideHoverBar();
-    // Keep floating bubble strictly lazy (only created if user minimizes to floating bubble)
-    // to save ~100MB RAM and eliminate ghost hidden windows blocking clean exit
+    // Auto-surface the floating teaching orb over all desktops/apps unless user explicitly disabled it
+    const orbCfg = readConfig();
+    if (orbCfg.showFloatingOrb !== false && !bubbleUserDismissed) {
+      bubbleKeepVisibleOverMain = true;
+      setTimeout(() => {
+        if (!bubbleUserDismissed && readConfig().showFloatingOrb !== false) {
+          showFloatingBubbleSafely({ force: false });
+        }
+      }, 450);
+    }
     if (lastUpdateProgress && lastUpdateProgress.updatePhase !== 'idle') {
       emitUpdateProgress(lastUpdateProgress);
     }
@@ -3212,7 +3438,7 @@ function createMainWindow() {
           if (isVercelPausedText(snippet)) {
             console.warn('[NagahDesktop] Detected paused external deployment — switching to Local-First server!');
             const cfg = readConfig();
-            const port = cfg.port || DEFAULT_PORT;
+            const port = sanitizePort(cfg.port);
             await startLocalServer(port).catch(() => {});
             if (mainWindow && !mainWindow.isDestroyed()) {
               mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView)).catch(() => {});
@@ -3228,7 +3454,7 @@ function createMainWindow() {
     if (/^https:\/\//i.test(String(validatedURL || ''))) {
       console.warn('[NagahDesktop] External origin failed to load, falling back to Local-First server:', errorCode);
       const cfg = readConfig();
-      const port = cfg.port || DEFAULT_PORT;
+      const port = sanitizePort(cfg.port);
       const boot = await startLocalServer(port).catch(() => ({ ok: false }));
       if (boot?.ok && mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.loadURL(buildViewUrl(`http://127.0.0.1:${port}`, cfg.defaultView)).catch(() => {});
@@ -3237,9 +3463,9 @@ function createMainWindow() {
   });
 
   mainWindow.on('minimize', () => {
-    // Only surface floating bubble if user previously opted in via "تصغير للزر العائم"
-    if (bubbleKeepVisibleOverMain) {
-      showFloatingBubbleSafely({ force: true });
+    // Always surface the floating teaching orb on minimize unless the user explicitly hid/disabled it
+    if (!bubbleUserDismissed && readConfig().showFloatingOrb !== false) {
+      showFloatingBubbleSafely({ force: false });
     }
   });
 
@@ -3404,10 +3630,103 @@ function ensureHealthyDesktopShortcut() {
   } catch {}
 }
 
+function setupAppTrayAndShortcuts() {
+  try {
+    if (!appTray) {
+      const icon = getAppIconImage();
+      const trayIcon = icon
+        ? (process.platform === 'win32' ? icon.resize({ width: 16, height: 16 }) : icon)
+        : nativeImage.createEmpty();
+      appTray = new Tray(trayIcon);
+      appTray.setToolTip('النجاح للتدريب والاستشارات — الزر العائم وأدوات الشرح (Ctrl+Alt+N)');
+      const trayMenu = Menu.buildFromTemplate([
+        {
+          label: '✨ إظهار / إخفاء الزر العائم (Ctrl+Alt+N)',
+          click: () => {
+            if (bubbleWindow && !bubbleWindow.isDestroyed() && bubbleWindow.isVisible()) {
+              bubbleUserDismissed = true;
+              bubbleKeepVisibleOverMain = false;
+              stopBubbleKeepAlive();
+              bubbleWindow.hide();
+            } else {
+              bubbleUserDismissed = false;
+              bubbleKeepVisibleOverMain = true;
+              showFloatingBubbleSafely({ force: true });
+            }
+          }
+        },
+        {
+          label: '✏️ قلم الشرح على الشاشة (Ctrl+Alt+S)',
+          click: () => {
+            bubbleUserDismissed = false;
+            bubbleKeepVisibleOverMain = true;
+            showFloatingBubbleSafely({ force: true });
+            const nextMode = activeOverlayMode === 'pen' ? 'none' : 'pen';
+            setDesktopOverlayMode(nextMode).catch(() => {});
+          }
+        },
+        { type: 'separator' },
+        {
+          label: '🪟 فتح نافذة منصة النجاح',
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              if (mainWindow.isMinimized()) mainWindow.restore();
+              mainWindow.show();
+              mainWindow.focus();
+            }
+          }
+        },
+        {
+          label: '⚙️ إعدادات تطبيق سطح المكتب',
+          click: () => openSettingsWindow()
+        },
+        { type: 'separator' },
+        {
+          label: '✕ إغلاق التطبيق نهائياً',
+          click: () => app.quit()
+        }
+      ]);
+      appTray.setContextMenu(trayMenu);
+      appTray.on('click', () => {
+        bubbleUserDismissed = false;
+        bubbleKeepVisibleOverMain = true;
+        showFloatingBubbleSafely({ force: true });
+      });
+    }
+  } catch (err) {
+    console.warn('[NagahDesktop] Tray init warning:', err?.message || err);
+  }
+
+  try {
+    globalShortcut.register('CommandOrControl+Alt+N', () => {
+      if (bubbleWindow && !bubbleWindow.isDestroyed() && bubbleWindow.isVisible()) {
+        bubbleUserDismissed = true;
+        bubbleKeepVisibleOverMain = false;
+        stopBubbleKeepAlive();
+        bubbleWindow.hide();
+      } else {
+        bubbleUserDismissed = false;
+        bubbleKeepVisibleOverMain = true;
+        showFloatingBubbleSafely({ force: true });
+      }
+    });
+    globalShortcut.register('CommandOrControl+Alt+S', () => {
+      bubbleUserDismissed = false;
+      bubbleKeepVisibleOverMain = true;
+      showFloatingBubbleSafely({ force: true });
+      const nextMode = activeOverlayMode === 'pen' ? 'none' : 'pen';
+      setDesktopOverlayMode(nextMode).catch(() => {});
+    });
+  } catch (err) {
+    console.warn('[NagahDesktop] Global shortcut warning:', err?.message || err);
+  }
+}
+
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return;
   ensureHealthyDesktopShortcut();
   const currentCfg = readConfig();
+  bubbleKeepVisibleOverMain = currentCfg.showFloatingOrb !== false;
   const appVer = app.getVersion();
   if (currentCfg.lastAppVersion !== appVer) {
     await clearAppCacheSafely({ reload: false });
@@ -3418,8 +3737,23 @@ app.whenReady().then(async () => {
   startLanDiscoveryResponder();
   createMainWindow();
   buildAppMenu();
+  setupAppTrayAndShortcuts();
   setupAutoUpdater();
   await navigateToActiveMode();
+  // Re-dock floating orb cleanly if user plugs/unplugs a projector or switches displays
+  const redockBubbleOnDisplayChange = () => {
+    if (bubbleWindow && !bubbleWindow.isDestroyed() && bubbleWindow.isVisible()) {
+      try {
+        const dock = getBubbleBottomLeftDockBounds(64);
+        bubbleWindow.setBounds({ x: dock.x, y: dock.y, width: 64, height: 64 }, false);
+        bubbleWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        bubbleWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+      } catch {}
+    }
+  };
+  screen.on('display-added', redockBubbleOnDisplayChange);
+  screen.on('display-removed', redockBubbleOnDisplayChange);
+
   // Lightweight LAN IP watcher (every 60s, skips while minimized/destroyed to reduce CPU wakeups)
   let lastKnownLanIpsKey = getLanIps().join(',');
   lanIpWatcherTimer = setInterval(() => {
@@ -3428,7 +3762,7 @@ app.whenReady().then(async () => {
     const nextKey = nextIps.join(',');
     if (nextKey && nextKey !== lastKnownLanIpsKey) {
       lastKnownLanIpsKey = nextKey;
-      const port = readConfig().port || DEFAULT_PORT;
+      const port = sanitizePort(readConfig().port);
       const lanUrl = `http://${nextIps[0]}:${port}`;
       writeHubState({ lastLanUrl: lanUrl, lanIps: nextIps });
       mainWindow.webContents
@@ -3463,6 +3797,13 @@ app.on('activate', () => {
 function cleanupDesktopTimersAndProcesses() {
   stopBubbleKeepAlive();
   stopLaserTracking();
+  try {
+    globalShortcut.unregisterAll();
+  } catch {}
+  if (appTray) {
+    try { appTray.destroy(); } catch {}
+    appTray = null;
+  }
   if (lanIpWatcherTimer) {
     clearInterval(lanIpWatcherTimer);
     lanIpWatcherTimer = null;

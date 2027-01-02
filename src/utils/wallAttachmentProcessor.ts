@@ -325,23 +325,9 @@ export async function generatePdfSlidePreviews(
   file: File,
   maxSlides = 15
 ): Promise<ProcessedWallSlides> {
-  const [pdfjsLib, workerMod] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-  ]);
-  pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
+  const { loadPdfDocumentReliable } = await import('./pdfjsReliableLoader');
   const buf = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({
-    data: new Uint8Array(buf),
-    cMapUrl: '/pdfjs/cmaps/',
-    cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/',
-    wasmUrl: '/pdfjs/wasm/',
-    useSystemFonts: true,
-    isEvalSupported: false
-  } as any);
-
-  const pdfDoc = await loadingTask.promise;
+  const pdfDoc = await loadPdfDocumentReliable(buf);
   const pageCount = pdfDoc.numPages || 0;
   const renderLimit = Math.min(pageCount, maxSlides);
   const slideImages: string[] = [];

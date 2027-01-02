@@ -635,13 +635,24 @@ export interface Question {
 export interface ExamQuestion {
   id: string;
   examId: string;
-  questionType: 'mcq' | 'true_false' | 'short_answer' | 'coding' | 'fill_blanks' | 'matching' | 'ordering';
+  questionType:
+    | 'mcq'
+    | 'true_false'
+    | 'short_answer'
+    | 'coding'
+    | 'fill_blanks'
+    | 'matching'
+    | 'ordering'
+    | 'scientific_term'
+    | 'correct_underlined';
   questionText: string;
   imageUrl?: string;
   options?: string[]; // Used for MCQ, Matching (keys), Ordering
   matchingPairs?: Record<string, string>; // For Matching
   correctAnswer: string; // Or JSON for complex types
   keywords?: string[]; // Answer keys for lenient essay / fill-in-the-blank grading
+  underlinedWord?: string; // Highlighted erroneous term for correct_underlined questions (EN)
+  underlinedWordAr?: string; // Highlighted erroneous term for correct_underlined questions (AR)
   lessonId?: string;
   lessonTitle?: string;
   unitNumber?: number;

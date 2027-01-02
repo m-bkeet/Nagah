@@ -48,6 +48,8 @@ import {
   saveFullBackupToLaptop
 } from '../services/laptopLocalStorage';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
+import { PortalCollapsibleSidebar } from '../components/portal/PortalCollapsibleSidebar';
+import { CaptureWinnersModal } from '../components/wall/CaptureWinnersModal';
 import { Trainer, Group, Course, Trainee, AttendanceRecord, HomeworkSubmission, Payment, SystemNotification } from '../types';
 import { NextLectureCard } from '../components/trainer/NextLectureCard';
 import { AIPresentationGenerator } from '../components/trainer/AIPresentationGenerator';
@@ -160,6 +162,7 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
   const [activeReceiptPayment, setActiveReceiptPayment] = useState<Payment | null>(null);
   const [trainerNotifications, setTrainerNotifications] = useState<SystemNotification[]>([]);
   const [showTrainerNotifs, setShowTrainerNotifs] = useState<boolean>(false);
+  const [showTrainerWinnersModal, setShowTrainerWinnersModal] = useState<boolean>(false);
   const lastSeenNotifIdRef = useRef<string | null>(null);
   const notifDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -1058,6 +1061,11 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
     }
     setTrainer(null);
     setPhoneOrCodeInput('');
+    if (onBack) {
+      onBack();
+    } else if (typeof window !== 'undefined') {
+      window.location.href = '/';
+    }
   };
 
   // Group selection changed in Attendance tab
@@ -1234,40 +1242,18 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
 
           {/* Right Zone: Circular Logo-as-Home + Brand Subtitle + Trainer Inline Profile */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
-            {onBack ? (
-              <button
-                type="button"
-                onClick={onBack}
-                className="relative group shrink-0 cursor-pointer focus:outline-none"
-                title="الرجوع للصفحة الرئيسية"
-                aria-label="الرجوع للصفحة الرئيسية"
-              >
-                <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
-                  <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
-                    <img
-                      src={portalSettings?.logoUrl || '/logo.png'}
-                      alt="النجاح للتدريب والاستشارات"
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
-                      className="w-full h-full object-contain rounded-full"
-                    />
-                  </div>
-                </LogoUpdateProgressRing>
-                <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
-                  <Home className="w-2.5 h-2.5" />
-                </span>
-              </button>
-            ) : (
+            <div className="relative shrink-0 select-none" aria-label="النجاح للتدريب والاستشارات">
               <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
                 <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center shrink-0">
                   <img
                     src={portalSettings?.logoUrl || '/logo.png'}
-                    alt="النجاح للتدريب"
+                    alt="النجاح للتدريب والاستشارات"
                     onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
                     className="w-full h-full object-contain rounded-full"
                   />
                 </div>
               </LogoUpdateProgressRing>
-            )}
+            </div>
 
             {trainer ? (
               <div className="flex items-center gap-2 min-w-0">
@@ -1667,13 +1653,13 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                   <LogoUpdateProgressRing size={88} strokeWidth={3.5}>
                     <div
                       onClick={handleHiddenAdminLogoTap}
-                      className="w-20 h-20 rounded-3xl bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center p-2.5 shadow-md select-none cursor-default"
+                      className="w-20 h-20 rounded-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center p-0.5 shadow-md overflow-hidden select-none cursor-default"
                     >
                       <img
                         src={portalSettings?.logoUrl || '/logo.png'}
                         alt="شعار مركز النجاح"
                         onError={(e) => { (e.currentTarget as HTMLImageElement).src = '/logo.svg'; }}
-                        className="w-full h-full object-contain pointer-events-none"
+                        className="w-full h-full object-contain rounded-full pointer-events-none"
                       />
                     </div>
                   </LogoUpdateProgressRing>
@@ -1777,25 +1763,33 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 </button>
               </form>
 
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5 text-center">
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2 text-center">
+                <a
+                  href="/?view=register"
+                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 border border-indigo-200/70 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-between transition-colors"
+                >
+                  <span>التسجيل كمدرب (استمارة التسجيل)</span>
+                  <ArrowRight className="w-3.5 h-3.5 rotate-180 shrink-0" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onBack) onBack();
+                    else window.location.href = '/';
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  <span>الرجوع للرئيسية</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowGuideModal(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/70 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/70 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5 shrink-0" />
                   <span>عرض وتحميل كتيب تعليمات المدرب والمحاسب (ACC) PDF</span>
                 </button>
-                {onBack && (
-                  <button
-                    type="button"
-                    onClick={onBack}
-                    className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <ArrowRight className="w-3.5 h-3.5" />
-                    <span>الرجوع للصفحة الرئيسية</span>
-                  </button>
-                )}
                 <div className="text-[11px] text-slate-500">
                   النجاح للتدريب والاستشارات - بوابة موحدة للمدربين (TR) والمحاسبين (ACC)
                 </div>
@@ -1829,8 +1823,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               </button>
             </div>
 
-            {/* STICKY GLASSMORPHIC 3D TACTILE NAVIGATION TABS (Light 3D Pastel & Gold Nagah Book) */}
-            <nav className="sticky top-0 z-30 -mx-0.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/70 rounded-2xl p-1.5 shadow-sm flex items-center gap-1.5 overflow-x-auto flex-nowrap">
+            {/* MOBILE STICKY COMPACT NAVIGATION TABS (Desktop uses collapsible right sidebar below) */}
+            <nav className="md:hidden sticky top-0 z-30 -mx-0.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-700/70 rounded-2xl p-1.5 shadow-sm flex items-center gap-1.5 overflow-x-auto flex-nowrap">
               {[
                 {
                   id: 'interactive_sessions',
@@ -1936,6 +1930,115 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
                 );
               })}
             </nav>
+
+            {/* DESKTOP COLLAPSIBLE RIGHT SIDEBAR + MAIN CONTENT */}
+            <div className="md:flex md:items-start md:gap-4">
+              <PortalCollapsibleSidebar
+                storageKey="nagah_trainer_portal_sidebar_collapsed"
+                title={isCollector ? 'بوابة المحاسب' : 'بوابة المدرب'}
+                activeId={activeTab}
+                onSelect={(id) => setActiveTab(id as any)}
+                items={[
+                  {
+                    id: 'interactive_sessions',
+                    label: 'القاعة',
+                    icon: Zap,
+                    activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600 shadow-[0_5px_14px_rgba(14,165,233,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-sky-50/95 to-blue-50/80 hover:from-sky-100 hover:to-blue-100 dark:from-sky-500/15 dark:to-blue-500/15 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-500/35'
+                  },
+                  {
+                    id: 'nagah_book',
+                    label: 'النجاح بوك',
+                    icon: Globe,
+                    activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
+                    idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
+                  },
+                  {
+                    id: 'groups',
+                    label: 'المجموعات',
+                    icon: Users,
+                    activeCls: 'bg-gradient-to-b from-indigo-500 to-violet-600 text-white border-indigo-600 shadow-[0_5px_14px_rgba(99,102,241,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-indigo-50/95 to-violet-50/80 hover:from-indigo-100 hover:to-violet-100 dark:from-indigo-500/15 dark:to-violet-500/15 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-500/35'
+                  },
+                  {
+                    id: 'attendance',
+                    label: 'التحضير',
+                    icon: UserCheck,
+                    activeCls: 'bg-gradient-to-b from-emerald-500 to-teal-600 text-white border-emerald-600 shadow-[0_5px_14px_rgba(16,185,129,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-emerald-50/95 to-teal-50/80 hover:from-emerald-100 hover:to-teal-100 dark:from-emerald-500/15 dark:to-teal-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-500/35'
+                  },
+                  {
+                    id: 'homework',
+                    label: 'الواجبات',
+                    icon: BookOpen,
+                    badge: homeworkSubmissions.filter(h => h.status === 'pending').length,
+                    activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500 shadow-[0_5px_14px_rgba(245,158,11,0.28)]',
+                    idleCls: 'bg-gradient-to-b from-amber-50/95 to-orange-50/80 hover:from-amber-100 hover:to-orange-100 dark:from-amber-500/15 dark:to-orange-500/15 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-500/35'
+                  },
+                  {
+                    id: 'ai_exam_maker',
+                    label: 'الاختبارات',
+                    icon: FileQuestion,
+                    activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600 shadow-[0_5px_14px_rgba(139,92,246,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-violet-50/95 to-purple-50/80 hover:from-violet-100 hover:to-purple-100 dark:from-violet-500/15 dark:to-purple-500/15 text-violet-800 dark:text-violet-200 border-violet-200/90 dark:border-violet-500/35'
+                  },
+                  {
+                    id: 'ai_presentation',
+                    label: 'العروض',
+                    icon: Presentation,
+                    activeCls: 'bg-gradient-to-b from-fuchsia-500 to-pink-600 text-white border-fuchsia-600 shadow-[0_5px_14px_rgba(217,70,239,0.28)]',
+                    idleCls: 'bg-gradient-to-b from-fuchsia-50/95 to-pink-50/80 hover:from-fuchsia-100 hover:to-pink-100 dark:from-fuchsia-500/15 dark:to-pink-500/15 text-fuchsia-800 dark:text-fuchsia-200 border-fuchsia-200/90 dark:border-fuchsia-500/35'
+                  },
+                  {
+                    id: 'live_lecture',
+                    label: 'البث',
+                    icon: Radio,
+                    activeCls: 'bg-gradient-to-b from-rose-500 to-red-600 text-white border-rose-600 shadow-[0_5px_14px_rgba(244,63,94,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-rose-50/95 to-red-50/80 hover:from-rose-100 hover:to-red-100 dark:from-rose-500/15 dark:to-red-500/15 text-rose-800 dark:text-rose-200 border-rose-200/90 dark:border-rose-500/35'
+                  },
+                  {
+                    id: 'schedule',
+                    label: 'الجدول',
+                    icon: Calendar,
+                    activeCls: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white border-cyan-600 shadow-[0_5px_14px_rgba(6,182,212,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-cyan-50/95 to-teal-50/80 hover:from-cyan-100 hover:to-teal-100 dark:from-cyan-500/15 dark:to-teal-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-200/90 dark:border-cyan-500/35'
+                  },
+                  {
+                    id: 'ai_messaging',
+                    label: 'الرسائل',
+                    icon: MessageSquare,
+                    activeCls: 'bg-gradient-to-b from-pink-500 to-rose-600 text-white border-pink-600 shadow-[0_5px_14px_rgba(236,72,153,0.28)]',
+                    idleCls: 'bg-gradient-to-b from-pink-50/95 to-rose-50/80 hover:from-pink-100 hover:to-rose-100 dark:from-pink-500/15 dark:to-rose-500/15 text-pink-800 dark:text-pink-200 border-pink-200/90 dark:border-pink-500/35'
+                  },
+                  {
+                    id: 'finances',
+                    label: 'المالية',
+                    icon: DollarSign,
+                    activeCls: 'bg-gradient-to-b from-teal-500 to-emerald-600 text-white border-teal-600 shadow-[0_5px_14px_rgba(20,184,166,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-teal-50/95 to-emerald-50/80 hover:from-teal-100 hover:to-emerald-100 dark:from-teal-500/15 dark:to-emerald-500/15 text-teal-800 dark:text-teal-200 border-teal-200/90 dark:border-teal-500/35'
+                  },
+                  {
+                    id: 'credentials',
+                    label: 'حسابي',
+                    icon: Smartphone,
+                    activeCls: 'bg-gradient-to-b from-blue-500 to-indigo-600 text-white border-blue-600 shadow-[0_5px_14px_rgba(59,130,246,0.30)]',
+                    idleCls: 'bg-gradient-to-b from-blue-50/95 to-indigo-50/80 hover:from-blue-100 hover:to-indigo-100 dark:from-blue-500/15 dark:to-indigo-500/15 text-blue-800 dark:text-blue-200 border-blue-200/90 dark:border-blue-500/35'
+                  }
+                ].filter(tab => !isCollector || ['finances', 'nagah_book', 'groups', 'credentials'].includes(tab.id))}
+                footer={
+                  !isCollector ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowTrainerWinnersModal(true)}
+                      className="w-full py-2 px-2.5 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                    >
+                      <Camera className="w-3.5 h-3.5 shrink-0" />
+                      <span>تصوير الفائزين</span>
+                    </button>
+                  ) : undefined
+                }
+              />
+              <div className="min-w-0 flex-1 space-y-4">
 
             {activeTab === 'nagah_book' && trainer && (
               <PublicExcellenceWall
@@ -3257,6 +3360,8 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
               </div>
             )}
 
+              </div>
+            </div>
           </div>
         )}
 
@@ -3745,6 +3850,28 @@ export const PublicTrainerPortalView: React.FC<PublicTrainerPortalViewProps> = (
           </div>
         }
       />
+
+      {/* Capture & Celebrate Lecture Winners Modal */}
+      {showTrainerWinnersModal && trainer && !isCollector && (
+        <CaptureWinnersModal
+          isOpen={showTrainerWinnersModal}
+          onClose={() => setShowTrainerWinnersModal(false)}
+          candidates={trainees.map((t) => ({
+            id: t.id,
+            name: t.fullName || (t as any).name || 'طالب',
+            code: t.code,
+            groupId: t.groupId,
+            groupName: groups.find((g) => g.id === t.groupId)?.name
+          }))}
+          groups={groups.map((g) => ({ id: g.id, name: g.name }))}
+          defaultGroupId={selectedGroupId || ''}
+          onToast={(msg, type) => showToast(msg, type === 'warning' ? 'info' : type)}
+          onPublished={() => {
+            setShowTrainerWinnersModal(false);
+            setActiveTab('nagah_book');
+          }}
+        />
+      )}
 
       {/* Mobile Bottom Navigation Bar for Trainer / Collector */}
       {trainer && (

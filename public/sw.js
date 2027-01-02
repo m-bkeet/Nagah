@@ -3,7 +3,7 @@
  * Full offline support for static shell & assets; network-only for /api/* (never caches sensitive API data).
  */
 
-const CACHE_NAME = 'nagah-pwa-v27-branded-offline';
+const CACHE_NAME = 'nagah-pwa-v29-legal-bypass';
 const OFFLINE_FALLBACK_URL = '/index.html';
 
 // Always hand event.respondWith a real Response object (never undefined/null), preventing "TypeError: Failed to convert value to 'Response'".
@@ -216,6 +216,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // 1b. Standalone legal pages (/privacy, /terms, /data-deletion) -> Always direct network, never touch app shell cache
+  if (
+    /^\/(privacy|privacy-policy|terms|terms-of-service|data-deletion)(?:\.html)?\/?$/i.test(
+      requestUrl.pathname
+    )
+  ) {
+    event.respondWith(fetch(event.request));
+    return;
+  }
+
   // 2. Navigation / Document requests -> Network-First with generous 12s timeout so cold starts never trigger false offline
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
@@ -264,26 +274,34 @@ self.addEventListener('fetch', (event) => {
         .match(event.request)
         .catch(() => null)
         .then((cached) => {
-          if (cached) return cached;
+          if (cached) {
+            const cachedCt = String(cached.headers.get('content-type') || '').toLowerCase();
+            const isExpectedType =
+              (requestUrl.pathname.endsWith('.css') && cachedCt.includes('text/css')) ||
+              ((requestUrl.pathname.endsWith('.js') || requestUrl.pathname.endsWith('.mjs')) && cachedCt.includes('javascript'));
+            if (isExpectedType) return cached;
+          }
           return fetch(event.request)
             .then((networkResponse) => {
-              if (networkResponse && networkResponse.status === 200) {
+              const netCt = String((networkResponse && networkResponse.headers && networkResponse.headers.get('content-type')) || '').toLowerCase();
+              if (networkResponse && networkResponse.status === 200 && !netCt.includes('text/html')) {
                 safeCachePut(event.request, networkResponse);
               }
               return networkResponse || makeOfflineResponse('empty');
             })
-            .catch(() => makeOfflineResponse('empty'));
+            .catch(() => cached || makeOfflineResponse('empty'));
         })
     );
     return;
   }
 
-  // 3b. Non-hashed Scripts & CSS -> Network-First with Cache Fallback
+  // 3b. Non-hashed Scripts & CSS (including /pdfjs/pdf.worker.min.mjs) -> Network-First with MIME-checked Cache Fallback
   if (requestUrl.pathname.match(/\.(js|css|mjs)$/)) {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          const netCt = String((networkResponse && networkResponse.headers && networkResponse.headers.get('content-type')) || '').toLowerCase();
+          if (networkResponse && networkResponse.status === 200 && !netCt.includes('text/html')) {
             safeCachePut(event.request, networkResponse);
           }
           return networkResponse || makeOfflineResponse('empty');
@@ -292,7 +310,12 @@ self.addEventListener('fetch', (event) => {
           caches
             .match(event.request)
             .catch(() => null)
-            .then((cached) => cached || makeOfflineResponse('empty'))
+            .then((cached) => {
+              if (!cached) return makeOfflineResponse('empty');
+              const cachedCt = String(cached.headers.get('content-type') || '').toLowerCase();
+              if (cachedCt.includes('text/html')) return makeOfflineResponse('empty');
+              return cached;
+            })
         )
     );
     return;

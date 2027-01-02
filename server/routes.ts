@@ -23,8 +23,10 @@ import {
   AuthenticatedRequest
 } from './securityMiddleware';
 import { createIdempotencyGuard } from './idempotencyStore';
+import { triggerSocialAutoPublish, type SocialPublishCategory } from './socialAutoPublishService';
 import { mountPlatformExtensionRoutes } from './platformExtensionsRoutes';
 import { recordStudentQuotaUsage } from './quotaBudgetEngine';
+import { localizeSingleQuestion } from '../src/utils/bilingualExamTranslator';
 import {
   verifyTestAccessCode,
   verifyTemporaryAccessCode,
@@ -565,35 +567,44 @@ apiRouter.use('/language-lab', languageLabRouter);
 // Mount Legacy Forensic Migration & Backup sub-router (Secured for Admin)
 apiRouter.use('/migration', requireRole(['super_admin', 'admin']), migrationRouter);
 
+const supportTicketRateLimiter = createRateLimiter(12, 10 * 60 * 1000);
+
 // Support Tickets API for Login & Portal Help
-apiRouter.post('/support/tickets', async (req: Request, res: Response) => {
+apiRouter.post('/support/tickets', supportTicketRateLimiter, async (req: Request, res: Response) => {
   try {
     const { name, phone, issueType, details } = req.body || {};
-    if (!name || !phone) {
-      return res.status(400).json({ success: false, error: 'الاسم ورقم الهاتف مطلوبان' });
+    const cleanName = String(name || '').trim().slice(0, 80);
+    const cleanPhone = String(phone || '').trim().slice(0, 32);
+    const cleanIssueType = String(issueType || 'other').trim().slice(0, 48);
+    const cleanDetails = String(details || '').trim().slice(0, 1500);
+    if (!cleanName || cleanPhone.length < 4) {
+      return res.status(400).json({ success: false, error: 'الاسم ورقم الهاتف الصحيح مطلوبان' });
     }
     const data = db.getData();
     if (!Array.isArray(data.supportTickets)) data.supportTickets = [];
     const newTicket = {
       id: 'tkt-' + Date.now(),
-      name: String(name).trim(),
-      phone: String(phone).trim(),
-      issueType: issueType || 'other',
-      details: String(details || '').trim(),
+      name: cleanName,
+      phone: cleanPhone,
+      issueType: cleanIssueType || 'other',
+      details: cleanDetails,
       status: 'pending',
       createdAt: new Date().toISOString()
     };
     data.supportTickets.unshift(newTicket);
+    if (data.supportTickets.length > 500) {
+      data.supportTickets = data.supportTickets.slice(0, 500);
+    }
     db.save();
 
     try {
       db.logAudit({
         userId: 'system-support',
-        userName: name,
+        userName: cleanName,
         action: 'تقديم طلب دعم فني',
         entity: 'الدعم الفني',
         entityId: newTicket.id,
-        details: `طلب مساعدة من (${name}) - هاتف: ${phone} - نوع المشكلة: ${issueType}`
+        details: `طلب مساعدة من (${cleanName}) - هاتف: ${cleanPhone} - نوع المشكلة: ${cleanIssueType}`
       });
     } catch {}
 
@@ -2104,8 +2115,15 @@ apiRouter.post('/system/restore-clean-database', requireRole(['super_admin', 'ad
 });
 
 // Bidirectional Cloud-Safe Sync (Header sync button - flushes pending changes & pulls remote updates without full-DB storms)
-apiRouter.post('/system/sync', requireRole(STAFF_ROLES), async (_req: Request, res: Response) => {
+apiRouter.post('/system/sync', requireRole(STAFF_ROLES), async (req: Request, res: Response) => {
   try {
+    if (!db.hasRealData()) {
+      const authHdr = String(req.headers.authorization || '').trim();
+      const bearer = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
+      if (bearer) {
+        await db.pullFromConfiguredCloudUrlIfEmpty({ token: bearer }).catch(() => {});
+      }
+    }
     db.markWallSyncPending();
     const flushRes = await db.flushDirtyCollectionsToCloud().catch(() => ({ flushed: [], failed: [], totalWrites: 0 }));
     await db.ensureHydrated(true).catch(() => {});
@@ -2361,6 +2379,12 @@ const handleLoginRequest = async (req: Request, res: Response) => {
     }
 
     await ensureAuthStateHydrated();
+    if (!db.hasRealData()) {
+      await db.pullFromConfiguredCloudUrlIfEmpty({
+        username: String(username),
+        password: String(password)
+      }).catch(() => {});
+    }
 
     const defaultPasswords: Record<string, string> = {
       admin: '1234',
@@ -11763,17 +11787,24 @@ function resolveBuiltInRevisionModelQuestionsServer(examId: string, examTitle?: 
   const cleanId = String(examId || '').trim();
   const norm = (v: any) => String(v || '').toLowerCase().replace(/[\s\-–_]+/g, ' ').trim();
   const targetTitle = norm(examTitle);
-  const detMatch = cleanId.match(/^rev-([a-z0-9]+)-model-(\d+)$/i);
+  const detMatch = cleanId.match(/^rev-([a-z0-9]+)(?:-(guided))?-model-(\d+)$/i);
 
   for (const pack of ALL_REVISION_PACKS) {
+    const safeGrade = String(pack.gradeKey || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '');
     for (const model of pack.models) {
-      const detId = `rev-${String(pack.gradeKey || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '')}-model-${model.modelNumber}`;
+      const modelCat = model.category === 'guided' ? 'guided' : '';
+      const detId =
+        model.deterministicId ||
+        (modelCat
+          ? `rev-${safeGrade}-guided-model-${model.modelNumber}`
+          : `rev-${safeGrade}-model-${model.modelNumber}`);
       const isMatch =
         cleanId === detId ||
         cleanId === model.id ||
         (detMatch &&
-          pack.gradeKey.toLowerCase().replace(/[^a-z0-9]/g, '') === detMatch[1].toLowerCase() &&
-          Number(model.modelNumber) === Number(detMatch[2])) ||
+          safeGrade === detMatch[1].toLowerCase() &&
+          (detMatch[2] ? detMatch[2].toLowerCase() : '') === modelCat &&
+          Number(model.modelNumber) === Number(detMatch[3])) ||
         (targetTitle && (norm(model.title) === targetTitle || norm(model.titleAr) === targetTitle));
 
       if (isMatch) {
@@ -11787,6 +11818,30 @@ function resolveBuiltInRevisionModelQuestionsServer(examId: string, examTitle?: 
           examId: cleanId
         }));
       }
+    }
+  }
+  // Also resolve dynamic database-stored revision models (added without code push)
+  const customModels = Array.isArray((db.getData() as any)?.customRevisionModels)
+    ? (db.getData() as any).customRevisionModels
+    : [];
+  for (const model of customModels) {
+    if (!model || typeof model !== 'object') continue;
+    const detId = String(model.deterministicId || model.id || '').trim();
+    const isMatch =
+      (detId && cleanId === detId) ||
+      (model.id && cleanId === String(model.id)) ||
+      (targetTitle && (norm(model.title) === targetTitle || norm(model.titleAr) === targetTitle));
+    if (isMatch) {
+      const gradeKey = String(model.gradeKey || 'prep1');
+      const built = buildInteractiveExamPayloadForModel(model, {
+        courseId: String(model.courseId || `crs-${gradeKey}`),
+        branchId: String(model.branchId || 'branch-1')
+      });
+      return built.questions.map((q: any, idx: number) => ({
+        ...q,
+        id: q?.id || `${cleanId || detId}-q-${idx + 1}`,
+        examId: cleanId || detId
+      }));
     }
   }
   return [];
@@ -11806,17 +11861,24 @@ function resolveBuiltInRevisionModelMetaServer(examId: string, examTitle?: strin
   const cleanId = String(examId || '').trim();
   const norm = (v: any) => String(v || '').toLowerCase().replace(/[\s\-–_]+/g, ' ').trim();
   const targetTitle = norm(examTitle);
-  const detMatch = cleanId.match(/^rev-([a-z0-9]+)-model-(\d+)$/i);
+  const detMatch = cleanId.match(/^rev-([a-z0-9]+)(?:-(guided))?-model-(\d+)$/i);
 
   for (const pack of ALL_REVISION_PACKS) {
+    const safeGrade = String(pack.gradeKey || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '');
     for (const model of pack.models) {
-      const detId = `rev-${String(pack.gradeKey || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '')}-model-${model.modelNumber}`;
+      const modelCat = model.category === 'guided' ? 'guided' : '';
+      const detId =
+        model.deterministicId ||
+        (modelCat
+          ? `rev-${safeGrade}-guided-model-${model.modelNumber}`
+          : `rev-${safeGrade}-model-${model.modelNumber}`);
       const isMatch =
         cleanId === detId ||
         cleanId === model.id ||
         (detMatch &&
-          pack.gradeKey.toLowerCase().replace(/[^a-z0-9]/g, '') === detMatch[1].toLowerCase() &&
-          Number(model.modelNumber) === Number(detMatch[2])) ||
+          safeGrade === detMatch[1].toLowerCase() &&
+          (detMatch[2] ? detMatch[2].toLowerCase() : '') === modelCat &&
+          Number(model.modelNumber) === Number(detMatch[3])) ||
         (targetTitle && (norm(model.title) === targetTitle || norm(model.titleAr) === targetTitle));
 
       if (isMatch) {
@@ -11841,6 +11903,43 @@ function resolveBuiltInRevisionModelMetaServer(examId: string, examTitle?: strin
           }))
         };
       }
+    }
+  }
+
+  // Also resolve dynamic database-stored revision models (added without code push)
+  const customModels = Array.isArray((db.getData() as any)?.customRevisionModels)
+    ? (db.getData() as any).customRevisionModels
+    : [];
+  for (const model of customModels) {
+    if (!model || typeof model !== 'object') continue;
+    const detId = String(model.deterministicId || model.id || '').trim();
+    const isMatch =
+      (detId && cleanId === detId) ||
+      (model.id && cleanId === String(model.id)) ||
+      (targetTitle && (norm(model.title) === targetTitle || norm(model.titleAr) === targetTitle));
+    if (isMatch) {
+      const gradeKey = String(model.gradeKey || 'prep1');
+      const gradeLabel = String(model.gradeLabel || gradeKey);
+      const built = buildInteractiveExamPayloadForModel(model, {
+        courseId: String(model.courseId || `crs-${gradeKey}`),
+        branchId: String(model.branchId || 'branch-1')
+      });
+      return {
+        pack: { id: `cloud-${gradeKey}`, gradeKey, gradeLabel },
+        model,
+        exam: {
+          ...built.exam,
+          id: cleanId || detId,
+          gradeKey,
+          gradeLabel,
+          isFinalRevision: true
+        },
+        questions: built.questions.map((q: any, idx: number) => ({
+          ...q,
+          id: q?.id || `${cleanId || detId}-q-${idx + 1}`,
+          examId: cleanId || detId
+        }))
+      };
     }
   }
   return null;
@@ -11951,8 +12050,20 @@ async function fetchAuthoritativeExamQuestionsServer(examId: string, altId?: str
       }
     }
   }
+  // Resolve built-in & customRevisionModels BEFORE any remote cloud call (ZERO Firestore reads for all 50+ revision models!)
   if (questions.length === 0 || !hasAnyKey(questions)) {
-    // Warm Cloud Lambdas can hold stale hydrated RAM; pull fresh 'questions' doc directly from Firestore!
+    const examObj = (Array.isArray(db.getData().exams) ? db.getData().exams : []).find((e: any) => targetIds.has(String(e?.id || '')));
+    const builtIn =
+      resolveBuiltInRevisionModelQuestionsServer(examId, examObj?.title) ||
+      (altId ? resolveBuiltInRevisionModelQuestionsServer(altId, examObj?.title) : []) ||
+      [];
+    if (builtIn.length > 0) {
+      questions = builtIn;
+      saveServerPrivateExamKeys(examId, builtIn);
+    }
+  }
+  // Only fall back to Firestore if Cloudflare D1 is NOT active (when D1 is primary, DB is already hydrated from D1!)
+  if ((questions.length === 0 || !hasAnyKey(questions)) && !isCloudflareD1Available() && !isFirestoreReadBlocked()) {
     try {
       const freshQuestions = await Promise.race([
         loadCollectionFromFirestore('questions', false),
@@ -11968,7 +12079,7 @@ async function fetchAuthoritativeExamQuestionsServer(examId: string, altId?: str
       }
     } catch {}
   }
-  if (questions.length === 0 || !hasAnyKey(questions)) {
+  if ((questions.length === 0 || !hasAnyKey(questions)) && !isCloudflareD1Available() && !isFirestoreReadBlocked()) {
     try {
       const queried = await Promise.race([
         ExamQuestionRepo.query([{ field: 'examId', operator: '==', value: examId }]),
@@ -11978,16 +12089,6 @@ async function fetchAuthoritativeExamQuestionsServer(examId: string, altId?: str
         questions = queried;
       }
     } catch {}
-  }
-  if (questions.length === 0 || !hasAnyKey(questions)) {
-    const examObj = (Array.isArray(db.getData().exams) ? db.getData().exams : []).find((e: any) => targetIds.has(String(e?.id || '')));
-    const builtIn =
-      resolveBuiltInRevisionModelQuestionsServer(examId, examObj?.title) ||
-      [];
-    if (builtIn.length > 0) {
-      questions = builtIn;
-      saveServerPrivateExamKeys(examId, builtIn);
-    }
   }
   return deduplicateExamQuestionsList(questions).map((q: any) => enrichQuestionWithPrebakedBilingual(q));
 }
@@ -12010,6 +12111,12 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
     const examsArr = Array.isArray(db.getData().exams) ? db.getData().exams : [];
     let exam: any = findInExams(examsArr);
     if (!exam && rawId) {
+      const builtInMeta = resolveBuiltInRevisionModelMetaServer(rawId);
+      if (builtInMeta) {
+        exam = builtInMeta.exam;
+      }
+    }
+    if (!exam && rawId && !isCloudflareD1Available() && !isFirestoreReadBlocked()) {
       try {
         const freshExams = await Promise.race([
           loadCollectionFromFirestore('exams', false),
@@ -12025,7 +12132,7 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         }
       } catch {}
     }
-    if (!exam && rawId) {
+    if (!exam && rawId && !isCloudflareD1Available()) {
       try {
         exam = await ExamRepo.getById(rawId);
       } catch {}
@@ -12162,9 +12269,7 @@ apiRouter.get(['/public/exams/:id', '/exams/:id/public'], async (req: Request, r
         ...((q as any).questionTextAr ? { questionTextAr: String((q as any).questionTextAr) } : {}),
         ...((q as any).questionTextEn ? { questionTextEn: String((q as any).questionTextEn) } : {}),
         ...(Array.isArray((q as any).optionsAr) && (q as any).optionsAr.length > 0 ? { optionsAr: (q as any).optionsAr } : {}),
-        ...(Array.isArray((q as any).optionsEn) && (q as any).optionsEn.length > 0 ? { optionsEn: (q as any).optionsEn } : {}),
-        ...((q as any).explanationAr ? { explanationAr: String((q as any).explanationAr) } : {}),
-        ...((q as any).explanationEn ? { explanationEn: String((q as any).explanationEn) } : {})
+        ...(Array.isArray((q as any).optionsEn) && (q as any).optionsEn.length > 0 ? { optionsEn: (q as any).optionsEn } : {})
       };
     });
 
@@ -12285,6 +12390,16 @@ function stripOptionLabelPrefix(val: string): string {
     .trim();
 }
 
+function normalizeSymbolSafeOptionServer(val: string): string {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[–—−]/g, '-')
+    .replace(/[“”«»]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, '');
+}
+
 function normalizeExamOptionText(val: string): string {
   return stripOptionLabelPrefix(stripGlossaryPrefixServer(val))
     .toLowerCase()
@@ -12299,6 +12414,13 @@ function resolveOptionIndexFromKey(rawVal: string, options: any[]): number {
   if (!Array.isArray(options) || options.length === 0) return -1;
   const trimmed = String(rawVal || '').trim();
   if (!trimmed) return -1;
+
+  // 0. Symbol-safe match FIRST (fixes symbol-only MCQ options like "=", "–", "\" \"", "( + )")
+  const sym = normalizeSymbolSafeOptionServer(trimmed);
+  if (sym) {
+    const symIdx = options.findIndex((o) => normalizeSymbolSafeOptionServer(String(o ?? '')) === sym);
+    if (symIdx >= 0) return symIdx;
+  }
 
   // 1. Direct normalized text match (also handles "AR — EN" and "A) text")
   const norm = normalizeExamOptionText(trimmed);
@@ -12324,16 +12446,13 @@ function resolveOptionIndexFromKey(rawVal: string, options: any[]): number {
     if (k in letterMap && letterMap[k] < options.length) return letterMap[k];
   }
 
-  // 4. Numeric index match (0-based or 1-based when unambiguous)
+  // 4. Numeric index match (literal option match first, then consistent 0-based or 1-based fallback)
   if (/^[0-9]+$/.test(compact)) {
+    const literalMatch = options.findIndex((o) => String(o ?? '').trim() === compact);
+    if (literalMatch >= 0) return literalMatch;
     const n = Number(compact);
-    if (n === 0 && options.length > 0) return 0;
-    if (n >= 1 && n <= options.length) {
-      // Check if options literally contain that number before treating as index
-      const literalMatch = options.findIndex((o) => String(o ?? '').trim() === compact);
-      if (literalMatch >= 0) return literalMatch;
-      return n - 1 >= 0 && n < options.length ? n : n - 1;
-    }
+    if (n >= 0 && n < options.length) return n;
+    if (n >= 1 && n <= options.length) return n - 1;
   }
 
   return -1;
@@ -12363,11 +12482,17 @@ function resolveCanonicalQuestionType(q: any): 'true_false' | 'mcq' | 'fill_blan
 }
 
 function normalizeTFServer(val: string): string {
-  const v = String(val || '')
+  const raw = String(val || '').trim();
+  if (!raw) return '';
+  const hasCheck = /[✓✔✅]/.test(raw);
+  const hasCross = /[✗✘✖×❌]/.test(raw);
+  if (hasCheck && !hasCross) return 'true';
+  if (hasCross && !hasCheck) return 'false';
+  const v = raw
     .toLowerCase()
-    .replace(/[\s\-_✓✗().!]/g, '');
-  if (['true', 't', 'yes', 'y', 'صح', 'صحيح', 'صواب', 'صحtrue', '1', '✓'].includes(v) || /\(true\)/i.test(val)) return 'true';
-  if (['false', 'f', 'no', 'n', 'خطأ', 'خطا', 'غلط', 'خطأfalse', '0', '✗'].includes(v) || /\(false\)/i.test(val)) return 'false';
+    .replace(/[\s\-_✓✔✅✗✘✖×❌().!]/g, '');
+  if (['true', 't', 'yes', 'y', 'صح', 'صحيح', 'صواب', 'صحtrue', '1'].includes(v) || /\(true\)/i.test(raw)) return 'true';
+  if (['false', 'f', 'no', 'n', 'خطأ', 'خطا', 'غلط', 'خطأfalse', '0', 'x'].includes(v) || /\(false\)/i.test(raw)) return 'false';
   return v;
 }
 
@@ -12447,12 +12572,15 @@ function evaluateSingleQuestionDeterministic(
     }
     marksEarned = isCorrect ? qMarks : 0;
   } else if (qType === 'mcq') {
+    const symStudent = normalizeSymbolSafeOptionServer(studentAns);
     const normStudent = normalizeExamOptionText(studentAns);
-    const hasStudent = normStudent.length > 0 || (selectedOptionIndex !== null && selectedOptionIndex >= 0);
+    const hasStudent = symStudent.length > 0 || normStudent.length > 0 || (selectedOptionIndex !== null && selectedOptionIndex >= 0);
 
     if (hasStudent && allKeys.length > 0) {
-      // 1. Check direct normalized match against any answer key (supports "AR — EN", "A) ...", punctuation, Arabic alef/ta-marbuta)
+      // 1. Check direct symbol-safe + normalized match against any answer key (supports "=", "–", "\" \"", "( + )", "AR — EN", "A) ...")
       isCorrect = allKeys.some((k) => {
+        const sk = normalizeSymbolSafeOptionServer(k);
+        if (symStudent.length > 0 && sk.length > 0 && symStudent === sk) return true;
         const nk = normalizeExamOptionText(k);
         return nk.length > 0 && normStudent.length > 0 && nk === normStudent;
       });
@@ -12484,19 +12612,51 @@ function evaluateSingleQuestionDeterministic(
           });
         }
       }
+
+      // 3. Dynamic Arabic/English localization fallback (handles Grade 4/5/6 models translated dynamically on client
+      //    even if a student's restored draft or phone reconnection omitted selectedOptionIndices!)
+      if (!isCorrect && studentAns.length > 0) {
+        try {
+          const locAr = localizeSingleQuestion(q, 'ar');
+          const dynOptsAr: string[] = Array.isArray(locAr?.options) ? locAr.options : [];
+          const dynKeyAr = String(locAr?.correctAnswerAr || locAr?.correctAnswer || '').trim();
+          if (dynKeyAr) {
+            const sk = normalizeSymbolSafeOptionServer(dynKeyAr);
+            const nk = normalizeExamOptionText(dynKeyAr);
+            if ((symStudent && sk && symStudent === sk) || (normStudent && nk && normStudent === nk)) {
+              isCorrect = true;
+            }
+          }
+          if (!isCorrect && dynOptsAr.length > 0 && opts.length > 0) {
+            const dynStuIdx = resolveOptionIndexFromKey(studentAns, dynOptsAr);
+            if (dynStuIdx >= 0) {
+              isCorrect = allKeys.some((k) => {
+                const keyIdx = resolveOptionIndexFromKey(k, opts);
+                return keyIdx >= 0 && keyIdx === dynStuIdx;
+              });
+            }
+          }
+        } catch {
+          // Non-fatal fallback guard
+        }
+      }
     }
     marksEarned = isCorrect ? qMarks : 0;
   } else {
-    const kwEval = evaluateAnswerByKeywords(
-      {
-        id: q?.id,
-        questionType: qType === 'fill_blanks' ? 'fill_blanks' : (q?.questionType || 'short_answer'),
-        correctAnswer: correctAns,
-        keywords: Array.isArray(q?.keywords) ? q.keywords : undefined,
-        marks: qMarks
-      },
-      studentAns
-    );
+    const evalBase = {
+      id: q?.id,
+      questionText: q?.questionText,
+      questionType: qType === 'fill_blanks' ? 'fill_blanks' : (q?.questionType || 'short_answer'),
+      options: opts,
+      optionsAr: optsAr,
+      optionsEn: optsEn,
+      correctAnswer: correctAns,
+      ...(q?.correctAnswerAr ? { correctAnswerAr: String(q.correctAnswerAr) } : {}),
+      ...(q?.correctAnswerEn ? { correctAnswerEn: String(q.correctAnswerEn) } : {}),
+      keywords: Array.isArray(q?.keywords) ? q.keywords : undefined,
+      marks: qMarks
+    };
+    const kwEval = evaluateAnswerByKeywords(evalBase, studentAns);
     isCorrect = kwEval.isCorrect;
     marksEarned = Math.min(qMarks, kwEval.marksEarned);
     feedback = kwEval.feedback || '';
@@ -12504,11 +12664,8 @@ function evaluateSingleQuestionDeterministic(
       for (let ki = 1; ki < allKeys.length; ki++) {
         const altEval = evaluateAnswerByKeywords(
           {
-            id: q?.id,
-            questionType: qType === 'fill_blanks' ? 'fill_blanks' : (q?.questionType || 'short_answer'),
-            correctAnswer: allKeys[ki],
-            keywords: Array.isArray(q?.keywords) ? q.keywords : undefined,
-            marks: qMarks
+            ...evalBase,
+            correctAnswer: allKeys[ki]
           },
           studentAns
         );
@@ -12554,18 +12711,33 @@ apiRouter.post(['/public/exams/:id/preview-grade', '/exams/:id/preview-grade'], 
     const serverById = new Map<string, any>(serverQuestions.map((q: any) => [String(q.id), q]));
     const serverByText = new Map<string, any>();
     serverQuestions.forEach((q: any) => {
-      const k = normKeyText(q?.questionText);
-      if (k) serverByText.set(k, q);
+      [q?.questionText, q?.questionTextEn, q?.questionTextAr, q?.questionTranslationAr].forEach((cand) => {
+        const k = normKeyText(cand);
+        if (k && !serverByText.has(k)) serverByText.set(k, q);
+      });
     });
 
-    // Preserve client presentation order if questionsFallback is provided, while merging authoritative server keys and deduplicating
+    // Preserve client presentation order if questionsFallback is provided, matching by ID -> bilingual stem -> safe positional guard
     const rawQuestionsToGrade: any[] =
       fallbackList.length > 0
         ? fallbackList.map((fq: any, idx: number) => {
-            const sq =
-              serverById.get(String(fq?.id || '')) ||
+            const stemHit =
               serverByText.get(normKeyText(fq?.questionText)) ||
-              serverQuestions[idx];
+              serverByText.get(normKeyText(fq?.questionTextEn)) ||
+              serverByText.get(normKeyText(fq?.questionTextAr)) ||
+              serverByText.get(normKeyText(fq?.questionTranslationAr));
+            const posCandidate =
+              fallbackList.length === serverQuestions.length ? serverQuestions[idx] : undefined;
+            const posSafe =
+              posCandidate &&
+              resolveCanonicalQuestionType(posCandidate) === resolveCanonicalQuestionType(fq) &&
+              (!normKeyText(fq?.questionText) ||
+                !normKeyText(posCandidate?.questionText) ||
+                normKeyText(fq?.questionText) === normKeyText(posCandidate?.questionText) ||
+                /[\u0600-\u06FF]/.test(String(fq?.questionText || '')) !== /[\u0600-\u06FF]/.test(String(posCandidate?.questionText || '')))
+                ? posCandidate
+                : undefined;
+            const sq = serverById.get(String(fq?.id || '')) || stemHit || posSafe;
             if (!sq) {
               return { ...fq, _fallbackId: fq?.id, correctAnswer: extractAllAnswerKeys(fq)[0] || '' };
             }
@@ -12753,6 +12925,12 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     await hydrateLocalLabFromCloud().catch(() => false);
     let exam: any = db.getData().exams?.find(e => String(e.id) === String(id));
     if (!exam) {
+      const builtInMeta = resolveBuiltInRevisionModelMetaServer(id);
+      if (builtInMeta) {
+        exam = builtInMeta.exam;
+      }
+    }
+    if (!exam && !isCloudflareD1Available() && !isFirestoreReadBlocked()) {
       try {
         const freshExams = await Promise.race([
           loadCollectionFromFirestore('exams', false),
@@ -12768,7 +12946,7 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
         }
       } catch {}
     }
-    if (!exam) {
+    if (!exam && !isCloudflareD1Available()) {
       exam = await ExamRepo.getById(id).catch(() => null);
     }
     if (!exam && (examMetaFallback || (Array.isArray(questionsFallback) && questionsFallback.length > 0))) {
@@ -12825,18 +13003,33 @@ apiRouter.post(['/public/exams/:id/submit', '/exams/:id/public-submit'], async (
     const serverById = new Map<string, any>(serverQuestions.map((q: any) => [String(q.id), q]));
     const serverByText = new Map<string, any>();
     serverQuestions.forEach((q: any) => {
-      const k = normKeyText(q?.questionText);
-      if (k) serverByText.set(k, q);
+      [q?.questionText, q?.questionTextEn, q?.questionTextAr, q?.questionTranslationAr].forEach((cand) => {
+        const k = normKeyText(cand);
+        if (k && !serverByText.has(k)) serverByText.set(k, q);
+      });
     });
 
-    // Preserve authoritative server answer keys while matching shuffled/snapshot/fallback client questions cleanly
+    // Preserve authoritative server answer keys while matching shuffled/bilingual client questions safely (never assign wrong index!)
     let questions: any[] =
       serverQuestions.length > 0 && fallbackList.length > 0
         ? fallbackList.map((fq: any, idx: number) => {
-            const sq =
-              serverById.get(String(fq?.id || '')) ||
+            const stemHit =
               serverByText.get(normKeyText(fq?.questionText)) ||
-              serverQuestions[idx];
+              serverByText.get(normKeyText(fq?.questionTextEn)) ||
+              serverByText.get(normKeyText(fq?.questionTextAr)) ||
+              serverByText.get(normKeyText(fq?.questionTranslationAr));
+            const posCandidate =
+              fallbackList.length === serverQuestions.length ? serverQuestions[idx] : undefined;
+            const posSafe =
+              posCandidate &&
+              resolveCanonicalQuestionType(posCandidate) === resolveCanonicalQuestionType(fq) &&
+              (!normKeyText(fq?.questionText) ||
+                !normKeyText(posCandidate?.questionText) ||
+                normKeyText(fq?.questionText) === normKeyText(posCandidate?.questionText) ||
+                /[\u0600-\u06FF]/.test(String(fq?.questionText || '')) !== /[\u0600-\u06FF]/.test(String(posCandidate?.questionText || '')))
+                ? posCandidate
+                : undefined;
+            const sq = serverById.get(String(fq?.id || '')) || stemHit || posSafe;
             if (!sq) {
               return { ...fq, _fallbackId: fq?.id, correctAnswer: extractAllAnswerKeys(fq)[0] || '' };
             }
@@ -15290,6 +15483,22 @@ apiRouter.post('/certificates', requireRole(LAB_OPERATIONAL_ROLES), async (req: 
       await db.markCollectionsDirty(['badges'], false).catch(() => false);
     }
     broadcastLabEvent('wall:updated', { reason: 'certificate', certId: newCert.id });
+    const verifyCode = encodeURIComponent(newCert.serialNumber || newCert.certificateNumber || newCert.id);
+    const verifyUrl = `${String(process.env['APP_URL'] || 'https://t.nagah.workers.dev').replace(/\/+$/, '')}/?verify=${verifyCode}`;
+    const certCaption = [
+      `🎓 ${newCert.certificateTitle || 'شهادة تقدير'}`,
+      `نهنئ الطالب/ة المتميز/ة: ${newCert.traineeName}`,
+      newCert.courseName ? `📚 ${newCert.courseName}` : '',
+      newCert.grade ? `🏅 التقدير: ${newCert.grade}` : '',
+      `#النجاح_للتدريب_والاستشارات #تخرج_النجاح`
+    ].filter(Boolean).join('\n');
+    void triggerSocialAutoPublish({
+      category: 'certificates',
+      title: `${newCert.certificateTitle || 'شهادة تقدير'} — ${newCert.traineeName}`,
+      caption: certCaption,
+      imageUrl: typeof req.body?.previewImageUrl === 'string' ? req.body.previewImageUrl : undefined,
+      verifyUrl
+    }).catch(() => {});
     res.json({ success: true, certificate: newCert });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'فشل إصدار الشهادة' });
@@ -15804,6 +16013,12 @@ apiRouter.post('/interactive-sessions/broadcast-ceremony', requireRole(LAB_OPERA
   if (ceremonyPostObj) {
     syncWallDeltaToFirestore({ post: ceremonyPostObj }).catch(() => false);
     broadcastLabEvent('wall:updated', { reason: 'ceremony', postId: ceremonyPostObj.id });
+    void triggerSocialAutoPublish({
+      category: 'ceremonies',
+      title: 'حفل تتويج أبطال النجاح',
+      caption: String(ceremonyPostObj.content || ''),
+      imageUrl: ceremonyPostObj.imageUrl
+    }).catch(() => {});
   }
   res.json({
     success: true,
@@ -16536,7 +16751,7 @@ apiRouter.post('/wall/upload-media-finalize', async (req: AuthenticatedRequest, 
       pdf: 'application/pdf', ppt: 'application/vnd.ms-powerpoint',
       pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
     };
-    const resolvedMime = String(mimeType || extMimeMap[cleanExt] || 'application/octet-stream');
+    const resolvedMime = extMimeMap[cleanExt] || 'application/octet-stream';
     const ok = await finalizeSplitMediaInFirestore(filename, resolvedMime, tParts, typeof fileSize === 'number' ? fileSize : undefined);
     if (!ok) {
       return res.status(503).json({ success: false, error: 'تعذر تأكيد حفظ الملف في السحابة' });
@@ -16569,7 +16784,26 @@ apiRouter.post('/wall/upload-media-finalize', async (req: AuthenticatedRequest, 
 apiRouter.get('/wall/mention-candidates', (req: Request, res: Response) => {
   try {
     const dbData = db.getData();
-    const candidates: Array<{ id: string; name: string; code?: string; role: 'trainer' | 'student'; photoUrl?: string; subtitle?: string }> = [];
+    const groupsList: Array<{ id: string; name: string }> = [];
+    const groupNameById = new Map<string, string>();
+    for (const g of Array.isArray(dbData.groups) ? dbData.groups : []) {
+      const gid = String(g?.id || '').trim();
+      const gname = String(g?.name || '').trim();
+      if (!gid || !gname) continue;
+      groupNameById.set(gid, gname);
+      groupsList.push({ id: gid, name: gname });
+    }
+
+    const candidates: Array<{
+      id: string;
+      name: string;
+      code?: string;
+      role: 'trainer' | 'student';
+      photoUrl?: string;
+      subtitle?: string;
+      groupId?: string;
+      groupName?: string;
+    }> = [];
     const seen = new Set<string>();
 
     for (const tr of Array.isArray(dbData.trainers) ? dbData.trainers : []) {
@@ -16592,19 +16826,23 @@ apiRouter.get('/wall/mention-candidates', (req: Request, res: Response) => {
       const key = `student:${st.code || st.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const gid = String(st.groupId || '').trim();
+      const gname = String(st.groupName || (gid ? groupNameById.get(gid) || '' : '')).trim();
       candidates.push({
         id: st.id || key,
         name: st.fullName,
         code: st.code || st.studentCode || '',
         role: 'student',
         photoUrl: st.photoUrl || (st as any).photo || '',
-        subtitle: st.groupName || st.courseName || 'متدرب'
+        subtitle: gname || st.courseName || 'متدرب',
+        ...(gid ? { groupId: gid } : {}),
+        ...(gname ? { groupName: gname } : {})
       });
     }
 
-    res.json({ success: true, candidates });
+    res.json({ success: true, candidates, groups: groupsList });
   } catch {
-    res.status(500).json({ success: false, candidates: [] });
+    res.status(500).json({ success: false, candidates: [], groups: [] });
   }
 });
 
@@ -16640,15 +16878,13 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
       }
     }
 
-    // Derive verified role strictly from signed Bearer token — never trust client-supplied admin/trainer claims
+    // Derive verified role strictly from signed Bearer token — never trust unverified client role claims
     let effectiveRole: 'admin' | 'trainer' | 'student' | 'parent' | 'visitor' = 'visitor';
     if (req.user) {
       if (STAFF_ROLES.includes(req.user.role)) effectiveRole = 'admin';
       else if (req.user.role === 'trainer' || req.user.role === 'collector') effectiveRole = 'trainer';
       else if (req.user.role === 'parent') effectiveRole = 'parent';
       else if (req.user.role === 'student') effectiveRole = 'student';
-    } else if (req.body?.authorRole === 'student' && authorCode) {
-      effectiveRole = 'student';
     }
 
     let finalName = typeof authorName === 'string' ? authorName.trim().slice(0, 80) : '';
@@ -16795,6 +17031,27 @@ apiRouter.post('/wall/posts', async (req: AuthenticatedRequest, res: Response) =
     const synced = await syncWallDeltaToFirestore({ post: newPost }).catch(() => false);
     if (!synced) db.markWallSyncPending();
     broadcastLabEvent('wall:updated', { reason: 'new_post', postId: newPost.id });
+    if (!req.body?.skipSocialAutoPublish && (effectiveRole === 'admin' || effectiveRole === 'trainer')) {
+      const rawTag = String(req.body?.tag || newPost.tag || '').toLowerCase();
+      const rawVid = typeof req.body?.videoUrl === 'string' ? req.body.videoUrl : undefined;
+      const autoCat: SocialPublishCategory = rawVid
+        ? 'videos'
+        : /نجوم|تتويج|فائز/.test(rawTag)
+        ? 'lectureWinners'
+        : /كتاب|مذكرة|ملخص|مراجعة/.test(rawTag)
+        ? 'booksAndSummaries'
+        : /مشروع/.test(rawTag)
+        ? 'projects'
+        : 'posts';
+      void triggerSocialAutoPublish({
+        category: autoCat,
+        title: String(req.body?.title || newPost.tag || 'منشور جديد من النجاح بوك'),
+        caption: String(newPost.content || ''),
+        imageUrl: typeof req.body?.imageUrl === 'string' ? req.body.imageUrl : newPost.imageUrl,
+        videoUrl: rawVid,
+        sourceWallPostId: newPost.id
+      }).catch(() => {});
+    }
 
     res.json({ success: true, post: newPost, synced });
   } catch (err: any) {
@@ -18054,8 +18311,19 @@ apiRouter.get('/devices', async (req: Request, res: Response) => {
           d.connectionStatus = 'offline';
         }
       } else {
-        d.isOnline = true;
-        d.connectionStatus = wsInfo || hbAgeMs <= LAB_ONLINE_FRESH_MS ? 'online' : 'reconnecting';
+        if (wsInfo?.wsOnline || hbAgeMs <= LAB_ONLINE_FRESH_MS) {
+          d.isOnline = true;
+          d.status = d.sessionLocked ? 'locked' : 'online';
+          d.connectionStatus = 'online';
+        } else if (hbAgeMs <= LAB_RECONNECTING_WINDOW_MS) {
+          d.isOnline = true;
+          d.status = d.sessionLocked ? 'locked' : 'reconnecting';
+          d.connectionStatus = 'reconnecting';
+        } else {
+          d.isOnline = false;
+          d.status = d.sessionLocked ? 'locked' : 'offline';
+          d.connectionStatus = 'offline';
+        }
       }
     }
     if (!d.lastScreenshotUrl) {
@@ -18949,20 +19217,45 @@ apiRouter.get('/agent/broadcast/state', (req: Request, res: Response) => {
 });
 
 // In-memory binary store for pushed lab files so Chrome/Edge render PDFs via real HTTP URL (never blocked data: iframes)
+const SAFE_LAB_PUSHED_FILE_MIMES = new Set<string>([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain'
+]);
+
+function normalizeSafePushedFileMime(rawMime?: string, fileName?: string): string {
+  const cleanName = String(fileName || '').toLowerCase().trim();
+  const normalizedMime = String(rawMime || '').split(';')[0].trim().toLowerCase();
+  if (normalizedMime === 'image/jpg') return 'image/jpeg';
+  if (SAFE_LAB_PUSHED_FILE_MIMES.has(normalizedMime)) return normalizedMime;
+  if (cleanName.endsWith('.pdf')) return 'application/pdf';
+  if (cleanName.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  if (cleanName.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
+  if (cleanName.endsWith('.png')) return 'image/png';
+  if (cleanName.endsWith('.jpg') || cleanName.endsWith('.jpeg')) return 'image/jpeg';
+  if (cleanName.endsWith('.webp')) return 'image/webp';
+  if (cleanName.endsWith('.gif')) return 'image/gif';
+  if (cleanName.endsWith('.txt')) return 'text/plain';
+  return 'application/octet-stream';
+}
+
 const pushedFileBlobs = new Map<string, { buffer: Buffer; mimeType: string; fileName: string; createdAt: number }>();
 
 function storePushedFileBlob(id: string, fileName: string, dataUrlOrB64: string, fallbackMime = 'application/pdf'): string | null {
   try {
-    let mimeType = fallbackMime || 'application/pdf';
+    let rawMime = fallbackMime || 'application/pdf';
     let b64Part = dataUrlOrB64;
     const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrlOrB64);
     if (match) {
-      mimeType = match[1];
+      rawMime = match[1];
       b64Part = match[2];
     }
-    if (fileName.toLowerCase().endsWith('.pdf')) {
-      mimeType = 'application/pdf';
-    }
+    const mimeType = normalizeSafePushedFileMime(rawMime, fileName);
     const buffer = Buffer.from(b64Part, 'base64');
     if (!buffer.length) return null;
     pushedFileBlobs.set(id, { buffer, mimeType, fileName, createdAt: Date.now() });
@@ -18977,34 +19270,39 @@ function storePushedFileBlob(id: string, fileName: string, dataUrlOrB64: string,
   }
 }
 
+function sendSafePushedFileBuffer(res: Response, buffer: Buffer, rawMime: string | undefined, fileName: string) {
+  const safeMime = normalizeSafePushedFileMime(rawMime, fileName);
+  const isInlineSafe = safeMime === 'application/pdf' || safeMime.startsWith('image/');
+  const dispositionType = isInlineSafe ? 'inline' : 'attachment';
+  const encodedName = encodeURIComponent(fileName || 'file.pdf');
+  res.setHeader('Content-Type', safeMime);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Content-Disposition', `${dispositionType}; filename="lab-file.pdf"; filename*=UTF-8''${encodedName}`);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  return res.send(buffer);
+}
+
 // Serve pushed lab PDF/Image natively over HTTP so browsers render inline reliably (with cloud fallback on Cloud)
 apiRouter.get('/lab/pushed-file/:id', async (req: Request, res: Response) => {
   const id = String(req.params.id || '').trim();
   const entry = pushedFileBlobs.get(id);
   if (entry) {
-    const encodedName = encodeURIComponent(entry.fileName || 'file.pdf');
-    res.setHeader('Content-Type', entry.mimeType || 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="lab-file.pdf"; filename*=UTF-8''${encodedName}`);
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    return res.send(entry.buffer);
+    return sendSafePushedFileBuffer(res, entry.buffer, entry.mimeType, entry.fileName || 'file.pdf');
   }
   if (shouldSyncLabToCloud()) {
     try {
       await hydrateLocalLabFromCloud(true);
       const cur = getLabCurrentPushedFile();
       if (cur && cur.id === id) {
-        if (cur.fileUrl && cur.fileUrl.startsWith('/api/media/')) {
+        if (cur.fileUrl && /^\/api\/media\/[a-f0-9]+\.[a-z0-9]+$/i.test(cur.fileUrl)) {
           return res.redirect(302, cur.fileUrl);
         }
         if (cur.fileBase64) {
           const commaIdx = cur.fileBase64.indexOf(',');
           const rawB64 = commaIdx >= 0 ? cur.fileBase64.slice(commaIdx + 1) : cur.fileBase64;
           const buf = Buffer.from(rawB64, 'base64');
-          const encodedName = encodeURIComponent(cur.fileName || 'file.pdf');
-          res.setHeader('Content-Type', cur.fileType || 'application/pdf');
-          res.setHeader('Content-Disposition', `inline; filename="lab-file.pdf"; filename*=UTF-8''${encodedName}`);
-          res.setHeader('Cache-Control', 'private, max-age=3600');
-          return res.send(buf);
+          return sendSafePushedFileBuffer(res, buf, cur.fileType, cur.fileName || 'file.pdf');
         }
       }
     } catch {}
@@ -19249,15 +19547,11 @@ apiRouter.post('/agent/push-file', requireRole(LAB_OPERATIONAL_ROLES), async (re
 
   const fileId = 'file-' + Date.now();
   const cleanFileName = fileName.slice(0, 180);
-  const cleanFileType = typeof fileType === 'string' && fileType.trim()
-    ? fileType.slice(0, 100)
-    : (cleanFileName.toLowerCase().endsWith('.pdf')
-        ? 'application/pdf'
-        : cleanFileName.toLowerCase().endsWith('.pptx')
-          ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-          : cleanFileName.toLowerCase().endsWith('.ppt')
-            ? 'application/vnd.ms-powerpoint'
-            : 'application/octet-stream');
+  const rawTypeCandidate = typeof fileType === 'string' ? fileType.split(';')[0].trim().toLowerCase() : '';
+  if (rawTypeCandidate && !SAFE_LAB_PUSHED_FILE_MIMES.has(rawTypeCandidate) && rawTypeCandidate !== 'application/octet-stream' && rawTypeCandidate !== 'image/jpg') {
+    return res.status(400).json({ error: 'نوع الملف المرسل غير مسموح به في وضع البث' });
+  }
+  const cleanFileType = normalizeSafePushedFileMime(rawTypeCandidate, cleanFileName);
 
   if (safeFileBase64 && !safeFileUrl) {
     const httpUrl = storePushedFileBlob(fileId, cleanFileName, safeFileBase64, cleanFileType);
@@ -20987,8 +21281,13 @@ apiRouter.get('/agent/student-lab-hub', studentRefreshRateLimiter, async (req: A
 
     // Merge matching grade pack revision exam models (locked by default until trainer activates!)
     for (const pack of matchedPacks) {
+      const safeGrade = String(pack.gradeKey || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '');
       for (const model of pack.models || []) {
-        const detId = `rev-${String(pack.gradeKey || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '')}-model-${model.modelNumber}`;
+        const detId =
+          model.deterministicId ||
+          (model.category === 'guided'
+            ? `rev-${safeGrade}-guided-model-${model.modelNumber}`
+            : `rev-${safeGrade}-model-${model.modelNumber}`);
         if (seenExamIds.has(detId)) continue;
         seenExamIds.add(detId);
         const actMeta = contentActivations[detId];
@@ -21008,6 +21307,8 @@ apiRouter.get('/agent/student-lab-hub', studentRefreshRateLimiter, async (req: A
           isLockedByTrainer: !access.unlocked,
           activationMode: access.mode,
           gradeLabel: pack.gradeLabel,
+          ...(model.category ? { modelCategory: model.category } : {}),
+          ...(model.categoryLabelAr ? { categoryLabelAr: model.categoryLabelAr } : {}),
           isPrebundledPack: true
         });
       }
@@ -23322,7 +23623,7 @@ function upsertLiveExamCheckpointResult(
   try {
     if (!entry || !entry.examId || !entry.studentCode) return;
     if (entry.status === 'submitted') return;
-    if ((entry.answeredCount || 0) <= 0 && (!entry.score || entry.score <= 0)) return;
+    if ((entry.answeredCount || 0) <= 0) return;
 
     const mem = db.getData() as any;
     if (!Array.isArray(mem.examResults)) mem.examResults = [];
@@ -31021,6 +31322,234 @@ apiRouter.delete('/exam-timetable/:id', requireRole(LAB_OPERATIONAL_ROLES), asyn
   }
 });
 
+// 13C. Live Database-Synced Revision Exam Models (No GitHub Push Needed for New Models/Questions)
+let lastDesktopRevisionModelsPullAt = 0;
+
+function normalizeCustomRevisionModelServer(raw: any, fallbackGradeKey = 'prep1', fallbackGradeLabel = ''): any | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawQuestions = Array.isArray(raw.questions) ? raw.questions : [];
+  if (rawQuestions.length === 0) return null;
+  const gradeKey = String(raw.gradeKey || fallbackGradeKey || 'prep1').trim().slice(0, 40);
+  const gradeLabel = String(raw.gradeLabel || fallbackGradeLabel || gradeKey).trim().slice(0, 120);
+  const modelNumber = Math.max(1, Math.min(999, Math.floor(Number(raw.modelNumber) || 1)));
+  const category = raw.category === 'guided' ? 'guided' : 'revision';
+  const safeGrade = gradeKey.toLowerCase().replace(/[^a-z0-9]/g, '') || 'gen';
+  const deterministicId = String(
+    raw.deterministicId ||
+      raw.id ||
+      (category === 'guided'
+        ? `rev-${safeGrade}-guided-model-${modelNumber}`
+        : `rev-${safeGrade}-model-${modelNumber}`)
+  )
+    .trim()
+    .slice(0, 120);
+  const title = String(raw.title || raw.titleAr || `Model ${modelNumber}`).trim().slice(0, 220);
+  const titleAr = String(raw.titleAr || raw.title || `نموذج ${modelNumber}`).trim().slice(0, 220);
+  const normalizedQuestions = rawQuestions.slice(0, 100).map((q: any, idx: number) => {
+    const qType = ['mcq', 'true_false', 'scientific_term', 'correct_underlined', 'short_answer'].includes(String(q?.type || ''))
+      ? String(q.type)
+      : 'mcq';
+    const options = Array.isArray(q?.options) ? q.options.map((o: any) => String(o || '')).slice(0, 8) : [];
+    const optionsAr = Array.isArray(q?.optionsAr) ? q.optionsAr.map((o: any) => String(o || '')).slice(0, 8) : undefined;
+    return {
+      id: String(q?.id || `${deterministicId}-q-${idx + 1}`).slice(0, 120),
+      unit: Number(q?.unit) || 1,
+      lesson: Number(q?.lesson) || 1,
+      type: qType,
+      text: String(q?.text || q?.questionText || '').trim().slice(0, 1500),
+      ...(q?.textAr || q?.questionTextAr ? { textAr: String(q.textAr || q.questionTextAr).trim().slice(0, 1500) } : {}),
+      options,
+      ...(optionsAr && optionsAr.length > 0 ? { optionsAr } : {}),
+      correctAnswer: String(q?.correctAnswer ?? q?.correctAnswerEn ?? '').trim().slice(0, 500),
+      ...(q?.correctAnswerEn ? { correctAnswerEn: String(q.correctAnswerEn).trim().slice(0, 500) } : {}),
+      ...(q?.correctAnswerAr ? { correctAnswerAr: String(q.correctAnswerAr).trim().slice(0, 500) } : {}),
+      ...(q?.underlinedWord ? { underlinedWord: String(q.underlinedWord).trim().slice(0, 200) } : {}),
+      ...(q?.underlinedWordAr ? { underlinedWordAr: String(q.underlinedWordAr).trim().slice(0, 200) } : {}),
+      ...(Array.isArray(q?.keywords) && q.keywords.length > 0 ? { keywords: q.keywords.map((k: any) => String(k || '')).slice(0, 20) } : {}),
+      ...(q?.explanationAr ? { explanationAr: String(q.explanationAr).trim().slice(0, 1000) } : {})
+    };
+  });
+
+  return {
+    id: String(raw.id || deterministicId).slice(0, 120),
+    deterministicId,
+    gradeKey,
+    gradeLabel,
+    modelNumber,
+    category,
+    title,
+    titleAr,
+    subtitle: String(raw.subtitle || `${normalizedQuestions.length} سؤالاً`).slice(0, 200),
+    durationMinutes: Math.max(5, Math.min(180, Math.floor(Number(raw.durationMinutes) || 20))),
+    questions: normalizedQuestions,
+    source: raw.source === 'builtin_sync' ? 'builtin_sync' : 'cloud_custom',
+    updatedAt: new Date().toISOString()
+  };
+}
+
+apiRouter.get('/revision-models', async (req: Request, res: Response) => {
+  try {
+    const gradeKeyFilter = String(req.query.gradeKey || '').trim().toLowerCase();
+    const forceFresh = req.query.fresh === '1' || req.query.fresh === 'true';
+    const data = db.getData() as any;
+    if (!Array.isArray(data.customRevisionModels)) data.customRevisionModels = [];
+
+    // On Desktop / Local LAN server, automatically pull latest cloud revision models from Cloudflare D1 (no push needed!)
+    if (!isServerlessLabRuntime()) {
+      const now = Date.now();
+      if (forceFresh || now - lastDesktopRevisionModelsPullAt > 60_000) {
+        lastDesktopRevisionModelsPullAt = now;
+        const cloudOrigin = String(process.env.NAGAH_CLOUD_URL || 'https://t.nagah.workers.dev').trim().replace(/\/+$/, '');
+        if (/^https:\/\/[a-z0-9.-]+$/i.test(cloudOrigin)) {
+          try {
+            const remoteResp = await fetch(`${cloudOrigin}/api/revision-models`, {
+              headers: { Accept: 'application/json' },
+              signal: AbortSignal.timeout(3500)
+            });
+            if (remoteResp.ok) {
+              const remoteJson: any = await remoteResp.json().catch(() => null);
+              if (Array.isArray(remoteJson?.models) && remoteJson.models.length > 0) {
+                const byId = new Map<string, any>();
+                for (const m of data.customRevisionModels) {
+                  const k = String(m?.deterministicId || m?.id || '').trim();
+                  if (k) byId.set(k, m);
+                }
+                let changed = false;
+                for (const rm of remoteJson.models) {
+                  const k = String(rm?.deterministicId || rm?.id || '').trim();
+                  if (!k) continue;
+                  const existing = byId.get(k);
+                  const remoteTs = Date.parse(String(rm?.updatedAt || '')) || 0;
+                  const localTs = Date.parse(String(existing?.updatedAt || '')) || 0;
+                  if (!existing || remoteTs > localTs) {
+                    byId.set(k, rm);
+                    changed = true;
+                  }
+                }
+                if (changed) {
+                  data.customRevisionModels = Array.from(byId.values());
+                  await db.saveLocalOnly().catch(() => {});
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+
+    const models = gradeKeyFilter
+      ? data.customRevisionModels.filter((m: any) => String(m?.gradeKey || '').trim().toLowerCase() === gradeKeyFilter)
+      : data.customRevisionModels;
+
+    return res.json({
+      success: true,
+      count: models.length,
+      models
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'تعذر تحميل النماذج السحابية' });
+  }
+});
+
+apiRouter.post('/revision-models', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const incomingList = Array.isArray(body.models) ? body.models : body.model ? [body.model] : [body];
+    const fallbackGradeKey = String(body.gradeKey || 'prep1').trim();
+    const fallbackGradeLabel = String(body.gradeLabel || '').trim();
+    const courseId = String(body.courseId || `crs-${fallbackGradeKey}`).trim();
+    const branchId = String(body.branchId || 'branch-1').trim();
+    const syncToExams = body.syncToExams !== false;
+
+    const normalized: any[] = [];
+    for (const item of incomingList.slice(0, 60)) {
+      const clean = normalizeCustomRevisionModelServer(item, fallbackGradeKey, fallbackGradeLabel);
+      if (clean) normalized.push(clean);
+    }
+
+    if (normalized.length === 0) {
+      return res.status(400).json({ success: false, error: 'يجب إرسال نموذج واحد على الأقل يحتوي على أسئلة صالحة' });
+    }
+
+    const data = db.getData() as any;
+    if (!Array.isArray(data.customRevisionModels)) data.customRevisionModels = [];
+    if (!Array.isArray(data.exams)) data.exams = [];
+    if (!Array.isArray(data.questions)) data.questions = [];
+
+    const byDetId = new Map<string, any>();
+    for (const existing of data.customRevisionModels) {
+      const k = String(existing?.deterministicId || existing?.id || '').trim();
+      if (k) byDetId.set(k, existing);
+    }
+
+    for (const model of normalized) {
+      byDetId.set(model.deterministicId, model);
+
+      if (syncToExams) {
+        const built = buildInteractiveExamPayloadForModel(model, {
+          courseId,
+          branchId
+        });
+        const examRecord = {
+          ...built.exam,
+          id: model.deterministicId,
+          gradeKey: model.gradeKey,
+          gradeLabel: model.gradeLabel,
+          isFinalRevision: true,
+          updatedAt: model.updatedAt
+        };
+        const exIdx = data.exams.findIndex((e: any) => String(e?.id || '') === model.deterministicId);
+        if (exIdx >= 0) {
+          data.exams[exIdx] = { ...data.exams[exIdx], ...examRecord };
+        } else {
+          data.exams.push(examRecord);
+        }
+        data.questions = data.questions.filter((q: any) => String(q?.examId || '') !== model.deterministicId);
+        const mappedQs = built.questions.map((q: any, idx: number) => ({
+          ...q,
+          id: `${model.deterministicId}-q-${idx + 1}`,
+          examId: model.deterministicId
+        }));
+        data.questions.push(...mappedQs);
+      }
+    }
+
+    data.customRevisionModels = Array.from(byDetId.values());
+    await db.saveLocalOnly().catch(() => {});
+    const dirtyCols = syncToExams ? ['customRevisionModels', 'exams', 'questions'] : ['customRevisionModels'];
+    await db.markCollectionsDirty(dirtyCols, true).catch(() => false);
+
+    return res.json({
+      success: true,
+      savedCount: normalized.length,
+      totalCount: data.customRevisionModels.length,
+      models: normalized
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'تعذر حفظ النماذج في قاعدة البيانات' });
+  }
+});
+
+apiRouter.delete('/revision-models/:id', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+  try {
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId) {
+      return res.status(400).json({ success: false, error: 'معرف النموذج مطلوب' });
+    }
+    const data = db.getData() as any;
+    if (!Array.isArray(data.customRevisionModels)) data.customRevisionModels = [];
+    const before = data.customRevisionModels.length;
+    data.customRevisionModels = data.customRevisionModels.filter(
+      (m: any) => String(m?.deterministicId || '') !== targetId && String(m?.id || '') !== targetId
+    );
+    await db.saveLocalOnly().catch(() => {});
+    await db.markCollectionsDirty(['customRevisionModels'], true).catch(() => false);
+    return res.json({ success: true, removed: before - data.customRevisionModels.length });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'تعذر حذف النموذج' });
+  }
+});
+
 apiRouter.post('/exam-timetable/apply-night-before', requireRole(LAB_OPERATIONAL_ROLES), (req: Request, res: Response) => {
   try {
     const { examEntryId, gradeNameAr, revisionDate, dayOfWeekAr, slots = [] } = req.body || {};
@@ -31432,21 +31961,28 @@ apiRouter.post('/exams/explain-question', aiExplainRateLimiter, async (req: Auth
   }
   try {
     const questionText = String(req.body?.questionText || '').trim().slice(0, 1200);
-    const options = Array.isArray(req.body?.options)
-      ? req.body.options.map((o: any) => String(o || '').trim()).filter(Boolean).slice(0, 6)
-      : [];
-    const correctAnswer = String(req.body?.correctAnswer || '').trim().slice(0, 300);
     const showAnswer = Boolean(req.body?.showAnswer);
+    const options =
+      showAnswer && Array.isArray(req.body?.options)
+        ? req.body.options.map((o: any) => String(o || '').trim()).filter(Boolean).slice(0, 6)
+        : [];
+    const correctAnswer = showAnswer ? String(req.body?.correctAnswer || '').trim().slice(0, 300) : '';
     const isMostlyEnglish = /[A-Za-z]{3,}/.test(questionText);
 
     if (!questionText || questionText.length < 4) {
       return res.status(400).json({ success: false, error: 'نص السؤال مطلوب' });
     }
 
-    const cacheKey = `${questionText.toLowerCase()}||${showAnswer ? correctAnswer.toLowerCase() : 'hint'}`;
+    const cacheKey = `${questionText.toLowerCase()}||${showAnswer ? `ans:${correctAnswer.toLowerCase()}` : 'translate_only_v2'}`;
     const cached = questionExplainCache.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt < 24 * 60 * 60 * 1000) {
-      return res.json({ success: true, ...cached, fromCache: true });
+      return res.json({
+        success: true,
+        ...cached,
+        explanationAr: showAnswer ? cached.explanationAr : '',
+        keywords: showAnswer ? cached.keywords : [],
+        fromCache: true
+      });
     }
 
     let translationAr = '';
@@ -31473,27 +32009,27 @@ apiRouter.post('/exams/explain-question', aiExplainRateLimiter, async (req: Auth
 
         const prompt = isMostlyEnglish
           ? `أنت معلم خبير لمناهج تكنولوجيا المعلومات (ICT) والبرمجة والعلوم باللغة الإنجليزية للطلاب المصريين.
-المطلوب شرح وترجمة السؤال التالي بالكامل باللغة العربية الواضحة السلسة (ممنوع ترجمة كلمات متفرقة أو حشو كلمات أداة مثل which/what/following):
+المطلوب ${showAnswer ? 'شرح وترجمة السؤال التالي بالكامل باللغة العربية الواضحة السلسة' : 'ترجمة نص السؤال التالي فقط ترجمة حرفية دقيقة وطبيعية إلى العربية بدون أي تلميح للإجابة أو شرح أو أمثلة'}:
 
 السؤال: "${questionText}"
-${options.length ? `الاختيارات: ${options.join(' | ')}` : ''}
-${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لماذا هي صحيحة): "${correctAnswer}"` : 'مهم: هذا تلميح للطالب قبل الحل — لا تذكر الإجابة الصحيحة مباشرة، بل اشرح معنى السؤال والفكرة العلمية التي تساعده على اختيار الإجابة الصحيحة بنفسه.'}
+${showAnswer && options.length ? `الاختيارات: ${options.join(' | ')}` : ''}
+${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لماذا هي صحيحة): "${correctAnswer}"` : 'تحذير صارم: لا تذكر أي إجابة، لا تلمّح للحل، لا تعرّف المصطلح المطلوب في سؤال المصطلح العلمي أو أكمل. أعد ترجمة الجملة فقط.'}
 
 أعد JSON فقط يحتوي على:
-- translationAr: ترجمة كاملة وطبيعية ودقيقة لجملة السؤال كاملة بالعربية (تتضمن المصطلح الإنجليزي المهم بين قوسين فقط عند الضرورة).
-- explanationAr: شرح وتوضيح كامل ومبسط لفكرة السؤال ككل (2-3 جمل واضحة يفهم منها الطالب المعنى والمقصود بالكامل${showAnswer ? ' وسبب صحة الإجابة' : ''}).
-- keywords: مصفوفة من 2 إلى 5 كلمات أو عبارات مفتاحية علمية هامة فقط (من السؤال أو الترجمة العربية) لتلوينها وتمييزها.`
+- translationAr: ترجمة كاملة وطبيعية ودقيقة لجملة السؤال فقط بالعربية.
+- explanationAr: ${showAnswer ? 'شرح وتوضيح كامل ومبسط لفكرة السؤال وسبب صحة الإجابة (2-3 جمل واضحة).' : 'سلسلة فارغة "" فقط.'}
+- keywords: ${showAnswer ? 'مصفوفة من 2 إلى 5 كلمات أو عبارات مفتاحية علمية هامة فقط.' : 'مصفوفة فارغة [].'}`
           : `أنت معلم خبير لمناهج تكنولوجيا المعلومات (ICT) والبرمجة والعلوم للطلاب المصريين.
-المطلوب تبسيط وشرح السؤال العربي التالي للطالب بأسلوب واضح وسهل:
+المطلوب ${showAnswer ? 'تبسيط وشرح السؤال العربي التالي للطالب بأسلوب واضح وسهل' : 'إعادة صياغة لغوية مبسطة جداً لنص السؤال فقط بدون أي تلميح أو حل'}:
 
 السؤال: "${questionText}"
-${options.length ? `الاختيارات: ${options.join(' | ')}` : ''}
-${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لماذا هي صحيحة): "${correctAnswer}"` : 'مهم: هذا تلميح للطالب قبل الحل — لا تكشف الإجابة الصحيحة مباشرة، بل بسّط المقصود من السؤال وذكّره بالفكرة العلمية المرتبطة به.'}
+${showAnswer && options.length ? `الاختيارات: ${options.join(' | ')}` : ''}
+${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لماذا هي صحيحة): "${correctAnswer}"` : 'تحذير صارم: لا تذكر أي إجابة ولا تلمّح للحل ولا تعرّف المصطلح المطلوب.'}
 
 أعد JSON فقط يحتوي على:
-- translationAr: إعادة صياغة مبسطة وواضحة للسؤال بلغة سهلة قريبة للطالب.
-- explanationAr: شرح وتوضيح علمي مبسط لفكرة السؤال (2-3 جمل واضحة${showAnswer ? ' مع توضيح سبب صحة الإجابة' : ''}).
-- keywords: مصفوفة من 2 إلى 5 كلمات أو مصطلحات مفتاحية هامة من السؤال لتلوينها وتمييزها.`;
+- translationAr: إعادة صياغة مبسطة للسؤال فقط دون أي شرح.
+- explanationAr: ${showAnswer ? 'شرح وتوضيح علمي مبسط لفكرة السؤال مع توضيح سبب صحة الإجابة (2-3 جمل واضحة).' : 'سلسلة فارغة "" فقط.'}
+- keywords: ${showAnswer ? 'مصفوفة من 2 إلى 5 كلمات أو مصطلحات مفتاحية هامة من السؤال.' : 'مصفوفة فارغة [].'}`;
 
         const gtxFallbackPromise = isMostlyEnglish
           ? fetch(
@@ -31644,14 +32180,17 @@ ${showAnswer && correctAnswer ? `الإجابة الصحيحة (اشرح لما�
       }
     }
 
-    if (!explanationAr && translationAr) {
-      explanationAr = showAnswer && correctAnswer
+    if (!showAnswer) {
+      explanationAr = '';
+      keywords = [];
+    } else if (!explanationAr && translationAr) {
+      explanationAr = correctAnswer
         ? `المقصود بالسؤال: ${translationAr} — الإجابة الصحيحة هي «${correctAnswer}» لأنها تحقق المطلوب في السؤال مباشرة.`
         : isMostlyEnglish
         ? `اقرأ فكرة السؤال باستخدام الترجمة والمصطلحات الموضحة أعلاه، ثم قارن بين الاختيارات لتحديد المصطلح الذي يحقق الوظيفة المطلوبة بدقة.`
         : `المقصود بالسؤال كما في التبسيط أعلاه؛ ركّز على المصطلح الرئيسي في الجملة وقارن بين الاختيارات لتحديد الإجابة الأدق.`;
     } else if (!explanationAr) {
-      explanationAr = showAnswer && correctAnswer
+      explanationAr = correctAnswer
         ? `اقرأ نص السؤال بدقة ولاحظ الكلمات المفتاحية؛ الإجابة الصحيحة هي «${correctAnswer}».`
         : `اقرأ عبارة السؤال بهدوء وحدّد الكلمة المفتاحية الأساسية فيها ثم استبعد الاختيارات غير المناسبة.`;
     }
@@ -31804,7 +32343,37 @@ apiRouter.post('/exams/translate-hover', aiExplainRateLimiter, async (req: Reque
         folder: 'مجلد',
         screen: 'شاشة',
         keyboard: 'لوحة مفاتيح',
-        mouse: 'فأرة'
+        mouse: 'فأرة',
+        scanner: 'الماسح الضوئي (Scanner)',
+        printer: 'طابعة',
+        printers: 'الطابعات',
+        microphone: 'الميكروفون',
+        speaker: 'مكبر صوت',
+        speakers: 'مكبرات الصوت',
+        monitor: 'شاشة العرض',
+        headphones: 'سماعات الرأس',
+        lan: 'الشبكة المحلية (LAN)',
+        'local network': 'الشبكة المحلية (LAN)',
+        'local network lan': 'الشبكة المحلية (LAN)',
+        'local area network': 'الشبكة المحلية (LAN)',
+        'screen readers': 'قارئ الشاشة',
+        'screen reader': 'قارئ الشاشة',
+        isp: 'مزود خدمة الإنترنت (ISP)',
+        url: 'عنوان الموقع الإلكتروني (URL)',
+        backup: 'النسخ الاحتياطي',
+        copyright: 'حقوق النشر',
+        spreadsheet: 'جدول حسابي',
+        spreadsheets: 'الجداول الحسابية',
+        files: 'ملفات',
+        print: 'طباعة',
+        delete: 'حذف',
+        numbers: 'أرقام',
+        equations: 'معادلات',
+        texts: 'نصوص',
+        text: 'نص',
+        video: 'فيديو',
+        conference: 'مؤتمر',
+        'video conference': 'مؤتمر الفيديو'
       };
       const lowerText = text.toLowerCase().replace(/[?.!,;:()]/g, '').trim();
       if (quickDict[lowerText]) {
@@ -32730,9 +33299,12 @@ apiRouter.get('/sync/resolve-entity', requireRole(LAB_OPERATIONAL_ROLES), async 
       candidates.push({ source: 'local_store', record: localMatch });
     }
 
-    // Layer 2: Lab LAN Server (if peer LAN gateway URL is provided or configured on a different host)
-    const lanPeer = String(req.query.lanUrl || process.env.NAGAH_PEER_LAN_URL || '').trim().replace(/\/+$/, '');
-    if (!localMatch && lanPeer && /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(lanPeer) && !req.headers['x-nagah-lan-hop']) {
+    // Layer 2: Lab LAN Server (strictly server-configured peer URL; never accept untrusted query param URL)
+    const rawPeerEnv = String(process.env.NAGAH_PEER_LAN_URL || '').trim().replace(/\/+$/, '');
+    const lanPeer = /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)[0-9.]+(:\d{2,5})?$/i.test(rawPeerEnv)
+      ? rawPeerEnv
+      : '';
+    if (!localMatch && lanPeer && !req.headers['x-nagah-lan-hop']) {
       layersChecked.push('lab_lan_server');
       try {
         const authHdr = String(req.headers.authorization || '');

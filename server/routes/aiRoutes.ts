@@ -7,7 +7,9 @@ import {
   generateGeminiSpeechAudio,
   autoGradeCodeWithAI,
   generateTrainerAdvancedExam,
-  generateAllInOneLessonPlan
+  generateAllInOneLessonPlan,
+  generateSlidesFromPdfOrText,
+  generateExamModelFromPdfOrText
 } from '../gemini';
 import { detectCurriculum } from '../../src/domain/curriculumRegistry';
 
@@ -102,10 +104,12 @@ export function createAiRouter(deps: AiRouterDeps): express.Router {
       const aiResult = await generateWithModelCascade({
         contents: [{ role: 'user', parts: [{ text: fullPrompt }] }]
       });
-      const replyText = aiResult.text || 'تم استلام طلبك ومراجعته بنجاح من المساعد الأكاديمي الذكي.';
-      res.json({ success: true, reply: replyText, text: replyText, modelUsed: aiResult.modelUsed });
+      if (!aiResult.text) {
+        return res.status(503).json({ success: false, error: 'تعذر الحصول على رد من نموذج الذكاء الاصطناعي حالياً.' });
+      }
+      res.json({ success: true, reply: aiResult.text, text: aiResult.text, modelUsed: aiResult.modelUsed });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'فشل توليد الرد الذكي' });
+      res.status(500).json({ success: false, error: err.message || 'فشل توليد الرد الذكي' });
     }
   });
 
@@ -174,16 +178,12 @@ export function createAiRouter(deps: AiRouterDeps): express.Router {
       const aiResult = await generateWithModelCascade({
         contents: [{ role: 'user', parts: [{ text: prompt }] }]
       });
-      if (aiResult.text) {
-        res.json({ success: true, result: aiResult.text });
-      } else {
-        res.json({
-          success: true,
-          result: `📚 خطة المحاضرة التدريبية: ${topic || 'الدرس'}\n\n1. الأهداف التعليمية:\n- استيعاب المفاهيم الأساسية وتطبيقاتها.\n- تنفيذ تمرين عملي فردي وجماعي في المعمل.\n\n2. خطوات الشرح:\n- مراجعة سريعة وعصف ذهني (10 دقائق).\n- الشرح العملي على شاشة العرض (25 دقيقة).\n- التطبيق الذاتي للمتدربين مع المتابعة الميدانية (45 دقيقة).\n\n3. التقييم والواجب:\n- حل تمرين تطبيقي على منصة النجاح وتوثيق النقاط.`
-        });
+      if (!aiResult.text) {
+        return res.status(503).json({ success: false, error: 'تعذر توليد المحتوى من الذكاء الاصطناعي حالياً.' });
       }
+      res.json({ success: true, result: aiResult.text, modelUsed: aiResult.modelUsed });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      res.status(500).json({ success: false, error: err.message || 'فشل الاتصال بالمساعد الذكي' });
     }
   });
 
@@ -217,10 +217,12 @@ export function createAiRouter(deps: AiRouterDeps): express.Router {
       const aiResult = await generateWithModelCascade({
         contents: [{ role: 'user', parts: [{ text: prompt }] }]
       });
-      const reply = aiResult.text || `عزيزي الطالب ${studentName || 'البطل'}، يسرني جداً متابعة نشاطك والتزامك معنا في الدورة التدريبية. نرجو الاستمرار في التدريب العملي وإتمام التكليفات في موعدها لنصل معاً إلى قمة التميز والإتقان!`;
-      res.json({ success: true, reply });
+      if (!aiResult.text) {
+        return res.status(503).json({ success: false, error: 'تعذر توليد الرسالة من الذكاء الاصطناعي حالياً.' });
+      }
+      res.json({ success: true, reply: aiResult.text, modelUsed: aiResult.modelUsed });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      res.status(500).json({ success: false, error: err.message || 'فشل توليد الرسالة' });
     }
   });
 
@@ -340,12 +342,13 @@ ${assessmentText || ''}
   // 8c. Trainer Lecture Summary Generator (Protected: Staff & Trainers)
   router.post(['/ai/trainer-lecture-summary', '/ai/trainer-lecture-summary/'], requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
     try {
-      const { lectureTitle, transcript } = req.body || {};
+      const { lectureTitle, transcript, language } = req.body || {};
+      const langLabel = language === 'en' ? 'English' : language === 'fr' ? 'French' : 'العربية';
       const prompt = `أنت خبير إعداد المناهج والمحاضرات في مركز النجاح وفق كتاب وزارة التربية والتعليم المصرية 2026/2027.
-المطلوب إعداد ملخص تربوي وافٍ لمحاضرة: "${lectureTitle || 'المحاضرة التدريبية'}"
+المطلوب إعداد ملخص تربوي وافٍ بلغة (${langLabel}) لمحاضرة: "${lectureTitle || 'المحاضرة التدريبية'}"
 نص الشرح/التفريغ:
 "${transcript || 'شرح عملي للمفاهيم التكنولوجية المقررة بالمعمل'}"
-صغ الملخص باللغة العربية بأسلوب منظم يشمل:
+صغ الملخص بأسلوب منظم وواقعي يشمل:
 1. المفاهيم الأساسية المشروحة والمصطلحات المعتمدة بالعربي والإنجليزي.
 2. خطوات التطبيق العملي في المعمل.
 3. التكليفات والواجبات المطلوبة في الكشكول.
@@ -353,27 +356,50 @@ ${assessmentText || ''}
       const aiResult = await generateWithModelCascade({
         contents: [{ role: 'user', parts: [{ text: prompt }] }]
       });
+      if (!aiResult.text) {
+        return res.status(503).json({ success: false, error: 'تعذر توليد ملخص المحاضرة من الذكاء الاصطناعي حالياً.' });
+      }
       res.json({
         success: true,
-        summary: aiResult.text || `ملخص محاضرة (${lectureTitle}):\n- تم استعراض المفاهيم التكنولوجية المقررة ومطابقتها للمنهج المعتمد.\n- تنفيذ تمرين المعمل والمشروع التطبيقي بنجاح.\n- توثيق أسئلة الواجب بالكشكول.`
+        summary: aiResult.text,
+        modelUsed: aiResult.modelUsed
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message || 'فشل تلخيص المحاضرة' });
     }
   });
 
-  // 8d. Manager Academic & Administrative Assistant (Protected: Admin / Branch Manager)
+  // 8d. Manager Academic & Administrative Assistant (Protected: Admin / Branch Manager — Grounded in Live DB Stats)
   router.post(['/ai/manager-assistant', '/ai/manager-assistant/'], requireRole(['super_admin', 'admin', 'branch_manager']), async (req: Request, res: Response) => {
     try {
       const { prompt } = req.body || {};
-      if (!prompt) return res.status(400).json({ success: false, error: 'يرجى إرسال نص الاستفسار' });
-      const fullPrompt = `أنت المستشار الأكاديمي والإداري الذكي لمدير مركز النجاح للتدريب والاستشارات، وخبير مناهج تكنولوجيا المعلومات والاتصالات والحاسب الآلي والذكاء الاصطناعي وفق أحدث توجيهات وزارة التربية والتعليم المصرية 2026/2027.
-أجب بمهنية ودقة واقتراحات عملية وتنفيذية واضحة على السؤال التالي:
-"${prompt}"`;
+      if (!prompt || !String(prompt).trim()) return res.status(400).json({ success: false, error: 'يرجى إرسال نص الاستفسار' });
+      const liveData = db.getData();
+      const traineesCount = Array.isArray(liveData.trainees) ? liveData.trainees.length : 0;
+      const groupsCount = Array.isArray(liveData.groups) ? liveData.groups.length : 0;
+      const examsCount = Array.isArray(liveData.exams) ? liveData.exams.length : 0;
+      const resultsCount = Array.isArray(liveData.examResults) ? liveData.examResults.length : 0;
+      const payments = Array.isArray(liveData.payments) ? liveData.payments : [];
+      const totalRevenue = payments.reduce((sum: number, p: any) => sum + (Number(p?.amount) || 0), 0);
+      const customModelsCount = Array.isArray((liveData as any).customRevisionModels) ? (liveData as any).customRevisionModels.length : 0;
+
+      const fullPrompt = `أنت المستشار الأكاديمي والإداري الذكي لمدير مركز النجاح للتدريب والاستشارات، وخبير مناهج تكنولوجيا المعلومات والاتصالات والحاسب الآلي وفق وزارة التربية والتعليم المصرية 2026/2027.
+إحصائيات المركز الحقيقية اللحظية من قاعدة البيانات الآن:
+- إجمالي المتدربين المسجلين: ${traineesCount} متدرباً
+- عدد المجموعات النشطة: ${groupsCount} مجموعة
+- عدد الاختبارات المنشورة: ${examsCount} اختباراً (+ ${customModelsCount} نموذج مراجعة مخزّن سحابياً)
+- إجمالي نتائج الاختبارات المسلمة: ${resultsCount} نتيجة
+- إجمالي المتحصلات المسجلة بالخزينة: ${totalRevenue.toLocaleString('en-US')} جنيه
+
+أجب بدقة وواقعية وبأرقام حقيقية ومقترحات تنفيذية واضحة على سؤال المدير التالي:
+"${String(prompt).trim()}"`;
       const aiResult = await generateWithModelCascade({
         contents: [{ role: 'user', parts: [{ text: fullPrompt }] }]
       });
-      res.json({ success: true, reply: aiResult.text || 'تم استلام استفسار الإدارة وجاري المتابعة الأكاديمية.' });
+      if (!aiResult.text) {
+        return res.status(503).json({ success: false, error: 'تعذر الحصول على رد من نموذج الذكاء الاصطناعي حالياً.' });
+      }
+      res.json({ success: true, reply: aiResult.text, modelUsed: aiResult.modelUsed });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message || 'فشل المساعد الإداري' });
     }
@@ -383,10 +409,14 @@ ${assessmentText || ''}
   router.post(['/ai/developer-agent', '/ai/developer-agent/'], requireRole(['super_admin', 'admin']), async (req: Request, res: Response) => {
     try {
       const { prompt } = req.body || {};
+      if (!prompt || !String(prompt).trim()) return res.status(400).json({ success: false, error: 'يرجى إرسال نص الطلب البرمجي' });
       const aiResult = await generateWithModelCascade({
         contents: [{ role: 'user', parts: [{ text: `أنت مهندس ومطور برمجيات خبير في نظام مركز التدريب والتعليم، اكتب حلاً برمجياً واضحاً:\n${prompt}` }] }]
       });
-      res.json({ success: true, result: aiResult.text || '// كود ومقترح التطوير المعتمد' });
+      if (!aiResult.text) {
+        return res.status(503).json({ success: false, error: 'تعذر توليد الحل البرمجي من الذكاء الاصطناعي حالياً.' });
+      }
+      res.json({ success: true, result: aiResult.text, modelUsed: aiResult.modelUsed });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message || 'فشل وكيل التطوير' });
     }
@@ -403,14 +433,109 @@ ${assessmentText || ''}
       const aiResult = await generateWithModelCascade({
         contents: [{ role: 'user', parts: [{ text: replyPrompt }] }]
       });
-      const reply = aiResult.text || `أهلاً بحضرتك يا فندم في مركز النجاح للتدريب والاستشارات! 🌟 سعداء جداً بتواصلك معنا بخصوص دورات تكنولوجيا المعلومات والبرمجة والذكاء الاصطناعي المعتمدة وفق أحدث المناهج لعام 2026/2027. يرجى تزويدنا بالصف الدراسي للطالب لموافاتك بالمواعيد وتفاصيل المجموعات المعملية المتاحة فوراً.`;
+      if (!aiResult.text) {
+        return res.status(503).json({ success: false, error: 'تعذر توليد الرد من الذكاء الاصطناعي حالياً.' });
+      }
       res.json({
         success: true,
-        reply,
+        reply: aiResult.text,
+        modelUsed: aiResult.modelUsed,
         trainee: { fullName: senderName, phone }
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message || 'فشل معالجة استفسار فيسبوك' });
+    }
+  });
+
+  // 9. REAL Multimodal PDF / Book -> PowerPoint Slides Generator (Protected: Staff & Trainers)
+  router.post('/ai/pdf-to-pptx-slides', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+    try {
+      const { pdfBase64, text, title, grade, slideCount } = req.body || {};
+      if (pdfBase64 && String(pdfBase64).length > 22 * 1024 * 1024) {
+        return res.status(413).json({ success: false, error: 'حجم ملف الـ PDF كبير جداً (الحد الأقصى 15 ميجابايت).' });
+      }
+      const result = await generateSlidesFromPdfOrText({
+        pdfBase64: typeof pdfBase64 === 'string' ? pdfBase64 : undefined,
+        text: typeof text === 'string' ? text : undefined,
+        title: typeof title === 'string' ? title.trim() : undefined,
+        grade: typeof grade === 'string' ? grade.trim() : undefined,
+        slideCount: Number(slideCount) || 10
+      });
+      const safeFileSlug = (result.deckTitle || 'Nagah_AI_Presentation')
+        .replace(/[^\w\u0600-\u06FF-]+/g, '_')
+        .slice(0, 60);
+      res.json({
+        success: true,
+        deckTitle: result.deckTitle,
+        fileName: `${safeFileSlug || 'Nagah_Presentation'}.pptx`,
+        slides: result.slides
+      });
+    } catch (err: any) {
+      console.error('[AI PDF->PPTX Error]:', err);
+      res.status(500).json({ success: false, error: err?.message || 'فشل تحويل الملف إلى عرض PowerPoint' });
+    }
+  });
+
+  // 10. REAL Multimodal PDF / Book -> 4-Section Bilingual Exam Model + Automatic Cloud DB Save (Protected: Staff & Trainers)
+  router.post('/ai/pdf-to-exam-model', requireRole(LAB_OPERATIONAL_ROLES), async (req: Request, res: Response) => {
+    try {
+      const { pdfBase64, text, title, gradeKey, gradeLabel, category, autoSave } = req.body || {};
+      if (pdfBase64 && String(pdfBase64).length > 22 * 1024 * 1024) {
+        return res.status(413).json({ success: false, error: 'حجم ملف الـ PDF كبير جداً (الحد الأقصى 15 ميجابايت).' });
+      }
+      const targetGradeKey = String(gradeKey || 'prep1').trim();
+      const targetGradeLabel = String(gradeLabel || targetGradeKey).trim();
+      const targetCategory: 'guided' | 'revision' = category === 'revision' ? 'revision' : 'guided';
+
+      const generated = await generateExamModelFromPdfOrText({
+        pdfBase64: typeof pdfBase64 === 'string' ? pdfBase64 : undefined,
+        text: typeof text === 'string' ? text : undefined,
+        title: typeof title === 'string' ? title.trim() : undefined,
+        gradeKey: targetGradeKey,
+        gradeLabel: targetGradeLabel,
+        category: targetCategory
+      });
+
+      const data = db.getData() as any;
+      if (!Array.isArray(data.customRevisionModels)) data.customRevisionModels = [];
+      const sameGradeModels = data.customRevisionModels.filter(
+        (m: any) => String(m?.gradeKey || '') === targetGradeKey && (m?.category || 'revision') === targetCategory
+      );
+      const nextModelNumber =
+        sameGradeModels.reduce((max: number, m: any) => Math.max(max, Number(m?.modelNumber) || 0), 10) + 1;
+      const modelId = `rev-${targetGradeKey}-${targetCategory === 'guided' ? 'guided-' : ''}ai-${Date.now()}`;
+      const savedModel = {
+        id: modelId,
+        deterministicId: modelId,
+        gradeKey: targetGradeKey,
+        gradeLabel: targetGradeLabel,
+        modelNumber: nextModelNumber,
+        category: targetCategory,
+        title: generated.title,
+        titleAr: generated.titleAr,
+        durationMinutes: generated.durationMinutes,
+        questions: generated.questions,
+        source: 'ai_pdf_studio',
+        updatedAt: new Date().toISOString()
+      };
+
+      let savedToCloud = false;
+      if (autoSave !== false) {
+        data.customRevisionModels.push(savedModel);
+        db.markCollectionsDirty(['customRevisionModels']);
+        db.save();
+        savedToCloud = true;
+      }
+
+      res.json({
+        success: true,
+        model: savedModel,
+        savedToCloud,
+        questionCount: savedModel.questions.length
+      });
+    } catch (err: any) {
+      console.error('[AI PDF->ExamModel Error]:', err);
+      res.status(500).json({ success: false, error: err?.message || 'فشل تحويل الملف إلى نموذج اختبار تفاعلي' });
     }
   });
 

@@ -305,6 +305,36 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [dailyQuota, setDailyQuota] = useState<StudentDailyQuotaInfo | null>(null);
   const [isPortfolioOpen, setIsPortfolioOpen] = useState(false);
   const [motivationIndex, setMotivationIndex] = useState<number>(0);
+  const [labAccessStatus, setLabAccessStatus] = useState<{
+    checked: boolean;
+    allowed: boolean;
+    clientIp?: string;
+    reason?: string;
+  }>({ checked: false, allowed: true });
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/system/network-context', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const allowed = data.labAccessAllowed !== false;
+        setLabAccessStatus({
+          checked: true,
+          allowed,
+          clientIp: data.clientIp ? String(data.clientIp) : undefined,
+          reason: allowed
+            ? undefined
+            : 'بوابة المعمل متاحة فقط من داخل شبكة المعمل المحلية (LAN) بالمركز.'
+        });
+      })
+      .catch(() => {
+        if (active) setLabAccessStatus((prev) => ({ ...prev, checked: true }));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const MOTIVATIONAL_PHRASES = [
     'كل خطوة برمجية تتعلمها اليوم تبني مستقبلك الرقمي غداً — أهلاً بك في النجاح 🚀',
@@ -1321,6 +1351,22 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   const [viewerFile, setViewerFile] = useState<PushedFileItem | null>(null);
   const [viewerBlobUrl, setViewerBlobUrl] = useState<string | null>(null);
   const [labWorkspaceTab, setLabWorkspaceTab] = useState<StudentLabWorkspaceTab>('feed');
+  const [labSidebarCollapsed, setLabSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('nagah_lab_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleLabSidebarCollapsed = useCallback(() => {
+    setLabSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('nagah_lab_sidebar_collapsed', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  }, []);
   const [hubSummary, setHubSummary] = useState<{ books: number; exams: number; certificates: number; badges: number }>({
     books: 0,
     exams: 0,
@@ -1824,11 +1870,16 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   }, [closeLabExam]);
 
   const applyExternalActivityPayload = useCallback((act: any): { matched: boolean; actId: string; actVersion: number } => {
-    // Physical Lab PCs only receive Lab/Local broadcasts (not remote_online home-only exams)
-    if (act && act.deliveryChannel === 'remote_online') {
+    // Physical Lab PCs only receive Lab/Local or All broadcasts (not online/home-only exams)
+    const chNorm = String(act?.deliveryChannel || '').toLowerCase();
+    if (act && (chNorm === 'remote_online' || chNorm === 'online' || chNorm === 'home')) {
       return { matched: false, actId: '', actVersion: 0 };
     }
-    const myScope = buildClientStudentScope(currentTraineeRef.current, activeStudentCodeRef.current || undefined);
+    const myScope = buildClientStudentScope(currentTraineeRef.current, activeStudentCodeRef.current || undefined, {
+      isLabLan: true,
+      networkScope: 'lab_lan',
+      portalSource: 'lab_kiosk'
+    });
     const matchesMe = Boolean(
       act &&
       (act.gamePin || act.examId || act.title) &&
@@ -1972,8 +2023,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       const devId = typeof window !== 'undefined' ? localStorage.getItem('nagah_lab_device_id') || '' : '';
       const activeStudentObj = currentTraineeRef.current || currentTrainee;
       const codeKey = studentCodeForSync || activeStudentObj?.code || activeStudentObj?.studentCode || activeStudentObj?.id || '';
-      const pulseScope = buildClientStudentScope(activeStudentObj, codeKey ? String(codeKey) : undefined);
+      const pulseScope = buildClientStudentScope(activeStudentObj, codeKey ? String(codeKey) : undefined, {
+        isLabLan: true,
+        networkScope: 'lab_lan',
+        portalSource: 'lab_kiosk'
+      });
       const qs = new URLSearchParams();
+      qs.set('portalSource', 'lab_kiosk');
       if (devId) qs.set('deviceId', devId);
       if (codeKey) qs.set('studentCode', String(codeKey));
       if (pulseScope?.groupId) qs.set('groupId', pulseScope.groupId);
@@ -2444,6 +2500,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
       role: 'student',
       studentCode: activeStudentCode || undefined,
       studentName: currentTrainee?.fullName || currentTrainee?.name || undefined,
+      portalSource: 'lab_kiosk',
       onStatusChange: setWsConnected,
       onEvent: (event, data) => {
         if (event === 'lab:init') {
@@ -3292,6 +3349,13 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         return;
       }
       if (!res.ok || !data.success) {
+        if (data?.outsideLabBlocked) {
+          setLabAccessStatus({
+            checked: true,
+            allowed: false,
+            reason: data.error || 'بوابة المعمل متاحة فقط من داخل شبكة المعمل المحلية (LAN) بالمركز.'
+          });
+        }
         setLoginError(data.error || 'كود الطالب غير صحيح. يرجى التأكد من الكود المكتوب في الكارنيه.');
         return;
       }
@@ -3863,6 +3927,41 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         </header>
 
         <main className="flex-1 flex items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-slate-50 to-sky-50/40 dark:from-slate-950 dark:to-slate-950">
+          {labAccessStatus.checked && !labAccessStatus.allowed ? (
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 border-2 border-amber-300 dark:border-amber-600/60 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5 text-center">
+              <div className="flex justify-center">
+                <div className="w-16 h-16 rounded-2xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 flex items-center justify-center text-3xl">
+                  🔒
+                </div>
+              </div>
+              <div className="space-y-2">
+                <h1 className="text-xl font-black text-slate-900 dark:text-white">
+                  بوابة المعمل للشبكة المحلية فقط (LAN)
+                </h1>
+                <p className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {labAccessStatus.reason ||
+                    'بوابة المعمل متاحة فقط من داخل أجهزة المعمل على الشبكة المحلية بالمركز.'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  يمكنك أداء الاختبارات ومتابعة درجاتك من المنزل بكل سهولة عبر بوابة الاختبارات أو بوابة الطالب.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <a
+                  href="/exam"
+                  className="w-full px-4 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <span>بوابة الاختبارات</span>
+                </a>
+                <a
+                  href="/student"
+                  className="w-full px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <span>بوابة الطالب</span>
+                </a>
+              </div>
+            </div>
+          ) : (
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 text-center">
             <div className="space-y-2">
               <div className="flex justify-center">
@@ -4096,6 +4195,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
               )}
             </div>
           </div>
+          )}
         </main>
 
         {renderLabSetupModal()}
@@ -5344,92 +5444,396 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         }`}
       >
         <div
-          className={`grid grid-cols-1 gap-4 items-start ${
-            labWorkspaceTab === 'feed' &&
-            sharedFilesHistory.length === 0 &&
-            sharedLinksHistory.length === 0 &&
-            labAssignments.filter((a) => !activeExternalActivity || (a.id !== activeExternalActivity.id && a.gamePin !== activeExternalActivity.gamePin)).length === 0
-              ? 'lg:grid-cols-[210px_minmax(0,1fr)]'
-              : 'lg:grid-cols-[215px_minmax(0,1fr)_230px]'
+          className={`grid grid-cols-1 gap-3.5 items-start transition-all duration-200 ${
+            labSidebarCollapsed
+              ? 'lg:grid-cols-[60px_minmax(0,1fr)]'
+              : 'lg:grid-cols-[225px_minmax(0,1fr)]'
           }`}
         >
-          {/* RIGHT SIDEBAR (RTL col 1): Sticky Hub Navigation (starts directly at top — zero duplicate identity card!) */}
-          <aside className="hidden lg:flex flex-col gap-3 lg:sticky lg:top-[4.25rem] min-w-0" aria-label="قائمة التنقل في المعمل">
-
-            <nav className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xs space-y-1.5" aria-label="تبويبات المعمل">
-              {([
-                {
-                  id: 'feed',
-                  label: 'النجاح بوك',
-                  icon: Home,
-                  count: undefined,
-                  activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-xs',
-                  idleCls: 'bg-gradient-to-b from-amber-50/90 to-yellow-50/70 hover:from-amber-100 hover:to-yellow-100 dark:from-amber-500/15 dark:to-sky-500/10 text-amber-900 dark:text-amber-200 border-amber-200/80 dark:border-amber-400/30'
-                },
-                {
-                  id: 'books',
-                  label: 'الكتب والملخصات',
-                  icon: BookOpen,
-                  count: hubSummary.books,
-                  activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600 shadow-xs',
-                  idleCls: 'bg-sky-50/70 hover:bg-sky-100 dark:bg-sky-500/10 text-sky-800 dark:text-sky-200 border-sky-200/70 dark:border-sky-500/25'
-                },
-                {
-                  id: 'exams',
-                  label: 'الاختبارات ونتائجي',
-                  icon: FileCheck2,
-                  count: hubSummary.exams,
-                  activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600 shadow-xs',
-                  idleCls: 'bg-violet-50/70 hover:bg-violet-100 dark:bg-violet-500/10 text-violet-800 dark:text-violet-200 border-violet-200/70 dark:border-violet-500/25'
-                },
-                {
-                  id: 'certificates',
-                  label: 'شهاداتي',
-                  icon: Award,
-                  count: hubSummary.certificates,
-                  activeCls: 'bg-gradient-to-b from-teal-500 to-emerald-600 text-white border-teal-600 shadow-xs',
-                  idleCls: 'bg-teal-50/70 hover:bg-teal-100 dark:bg-teal-500/10 text-teal-800 dark:text-teal-200 border-teal-200/70 dark:border-teal-500/25'
-                },
-                {
-                  id: 'badges',
-                  label: 'أوسمتي ونقاطي',
-                  icon: Trophy,
-                  count: hubSummary.badges,
-                  activeCls: 'bg-gradient-to-b from-rose-500 to-pink-600 text-white border-rose-600 shadow-xs',
-                  idleCls: 'bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-500/10 text-rose-800 dark:text-rose-200 border-rose-200/70 dark:border-rose-500/25'
-                }
-              ] as Array<{ id: StudentLabWorkspaceTab; label: string; icon: React.ElementType; count?: number; activeCls: string; idleCls: string }>).map((item) => {
-                const Icon = item.icon;
-                const active = labWorkspaceTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setLabWorkspaceTab(item.id)}
-                    className={`portal-tab-3d w-full px-3 py-2.5 rounded-xl text-xs font-black border flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                      active ? item.activeCls : item.idleCls
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {typeof item.count === 'number' && item.count > 0 && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-black shrink-0 ${
-                          active
-                            ? 'bg-white/20 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {item.count}
+          {/* RIGHT SIDEBAR (RTL col 1): Compact Sticky Collapsible Hub Navigation + Lab Files/Links + Offline Storage */}
+          {(() => {
+            const sidebarAssignments = labAssignments.filter(
+              (a) => !activeExternalActivity || (a.id !== activeExternalActivity.id && a.gamePin !== activeExternalActivity.gamePin)
+            );
+            const totalSharedLabItems = sharedFilesHistory.length + sharedLinksHistory.length;
+            return (
+              <aside
+                className="hidden lg:flex flex-col gap-2 lg:sticky lg:top-[4.25rem] max-h-[calc(100dvh-5rem)] overflow-y-auto overflow-x-hidden min-w-0 pl-0.5 [scrollbar-width:thin]"
+                aria-label="قائمة التنقل في المعمل"
+              >
+                {/* Collapse / Expand Toggle Header (matches Desktop slim icon rail) */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 shadow-xs flex flex-col gap-1.5">
+                  <div className={`flex items-center ${labSidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'} pt-0.5`}>
+                    {!labSidebarCollapsed && (
+                      <span className="text-[10.5px] font-black text-slate-500 dark:text-slate-400 truncate">
+                        قائمة المعمل
                       </span>
                     )}
-                  </button>
-                );
-              })}
-            </nav>
-          </aside>
+                    <button
+                      type="button"
+                      onClick={toggleLabSidebarCollapsed}
+                      title={labSidebarCollapsed ? 'إظهار القائمة الجانبية' : 'تصغير القائمة لأيقونات فقط'}
+                      aria-label={labSidebarCollapsed ? 'إظهار القائمة الجانبية' : 'تصغير القائمة لأيقونات فقط'}
+                      className="w-7 h-7 rounded-xl bg-slate-100 hover:bg-amber-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center border border-slate-200/80 dark:border-slate-700 cursor-pointer transition-colors shrink-0"
+                    >
+                      {labSidebarCollapsed ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  <nav className="space-y-1" aria-label="تبويبات المعمل">
+                    {([
+                      {
+                        id: 'feed',
+                        label: 'النجاح بوك',
+                        icon: Home,
+                        count: undefined,
+                        activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-xs',
+                        idleCls: 'bg-gradient-to-b from-amber-50/90 to-yellow-50/70 hover:from-amber-100 hover:to-yellow-100 dark:from-amber-500/15 dark:to-sky-500/10 text-amber-900 dark:text-amber-200 border-amber-200/80 dark:border-amber-400/30'
+                      },
+                      {
+                        id: 'books',
+                        label: 'الكتب والملخصات',
+                        icon: BookOpen,
+                        count: hubSummary.books,
+                        activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600 shadow-xs',
+                        idleCls: 'bg-sky-50/70 hover:bg-sky-100 dark:bg-sky-500/10 text-sky-800 dark:text-sky-200 border-sky-200/70 dark:border-sky-500/25'
+                      },
+                      {
+                        id: 'exams',
+                        label: 'الاختبارات ونتائجي',
+                        icon: FileCheck2,
+                        count: hubSummary.exams,
+                        activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600 shadow-xs',
+                        idleCls: 'bg-violet-50/70 hover:bg-violet-100 dark:bg-violet-500/10 text-violet-800 dark:text-violet-200 border-violet-200/70 dark:border-violet-500/25'
+                      },
+                      {
+                        id: 'certificates',
+                        label: 'شهاداتي',
+                        icon: Award,
+                        count: hubSummary.certificates,
+                        activeCls: 'bg-gradient-to-b from-teal-500 to-emerald-600 text-white border-teal-600 shadow-xs',
+                        idleCls: 'bg-teal-50/70 hover:bg-teal-100 dark:bg-teal-500/10 text-teal-800 dark:text-teal-200 border-teal-200/70 dark:border-teal-500/25'
+                      },
+                      {
+                        id: 'badges',
+                        label: 'أوسمتي ونقاطي',
+                        icon: Trophy,
+                        count: hubSummary.badges,
+                        activeCls: 'bg-gradient-to-b from-rose-500 to-pink-600 text-white border-rose-600 shadow-xs',
+                        idleCls: 'bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-500/10 text-rose-800 dark:text-rose-200 border-rose-200/70 dark:border-rose-500/25'
+                      }
+                    ] as Array<{ id: StudentLabWorkspaceTab; label: string; icon: React.ElementType; count?: number; activeCls: string; idleCls: string }>).map((item) => {
+                      const Icon = item.icon;
+                      const active = labWorkspaceTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          title={labSidebarCollapsed ? item.label : undefined}
+                          aria-label={item.label}
+                          onClick={() => setLabWorkspaceTab(item.id)}
+                          className={`portal-tab-3d relative w-full rounded-xl text-xs font-black border flex items-center transition-all cursor-pointer ${
+                            labSidebarCollapsed ? 'justify-center p-2.5' : 'justify-between gap-2 px-2.5 py-2'
+                          } ${active ? item.activeCls : item.idleCls}`}
+                        >
+                          <span className={`flex items-center ${labSidebarCollapsed ? 'justify-center' : 'gap-2 min-w-0'}`}>
+                            <Icon className="w-4 h-4 shrink-0" />
+                            {!labSidebarCollapsed && <span className="truncate">{item.label}</span>}
+                          </span>
+                          {typeof item.count === 'number' && item.count > 0 && (
+                            labSidebarCollapsed ? (
+                              <span className="absolute -top-1 -left-1 min-w-[16px] h-[16px] px-1 rounded-full bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950 text-[9px] font-mono font-black flex items-center justify-center border border-white dark:border-slate-900 leading-none">
+                                {item.count > 99 ? '99+' : item.count}
+                              </span>
+                            ) : (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-black shrink-0 ${
+                                  active
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {item.count}
+                              </span>
+                            )
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {/* Divider */}
+                  <div className="border-t border-slate-100 dark:border-slate-800 my-0.5" />
+
+                  {/* Moved Compact Quick Cards underneath 'أوسمتي ونقاطي' */}
+                  {labSidebarCollapsed ? (
+                    <div className="flex flex-col items-center gap-1.5 pb-0.5">
+                      <button
+                        type="button"
+                        onClick={toggleLabSidebarCollapsed}
+                        title={`ملفات وروابط المعمل (${totalSharedLabItems})`}
+                        aria-label={`ملفات وروابط المعمل (${totalSharedLabItems})`}
+                        className="relative w-10 h-10 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <FileText className="w-4 h-4" />
+                        {totalSharedLabItems > 0 && (
+                          <span className="absolute -top-1 -left-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-sky-600 text-white text-[9px] font-mono font-black flex items-center justify-center border border-white">
+                            {totalSharedLabItems}
+                          </span>
+                        )}
+                      </button>
+                      {sidebarAssignments.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={toggleLabSidebarCollapsed}
+                          title={`التكليفات النشطة (${sidebarAssignments.length})`}
+                          aria-label={`التكليفات النشطة (${sidebarAssignments.length})`}
+                          className="relative w-10 h-10 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <Clock className="w-4 h-4" />
+                          <span className="absolute -top-1 -left-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-mono font-black flex items-center justify-center border border-white">
+                            {sidebarAssignments.length}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={toggleLabSidebarCollapsed}
+                        title="التخزين المحلي بدون إنترنت"
+                        aria-label="التخزين المحلي بدون إنترنت"
+                        className={`relative w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                          kioskFolderStatus.connected
+                            ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-500/30'
+                            : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 border-slate-200/80 dark:border-slate-700'
+                        }`}
+                      >
+                        <HardDrive className="w-4 h-4" />
+                        <span
+                          className={`absolute bottom-1 left-1 w-2 h-2 rounded-full border border-white ${
+                            wsConnected ? 'bg-emerald-500' : 'bg-amber-500'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 px-0.5 pb-0.5">
+                      {/* Compact Card 1: ملفات وروابط المعمل */}
+                      <section className="bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 rounded-xl p-2 space-y-1.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <h2 className="text-[11px] font-black text-slate-900 dark:text-white flex items-center gap-1 min-w-0">
+                            <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                            <span className="truncate">ملفات وروابط المعمل</span>
+                          </h2>
+                          <span className="px-1.5 py-0.2 rounded-md bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-[9.5px] font-mono font-black text-slate-600 dark:text-slate-300 shrink-0">
+                            {totalSharedLabItems}
+                          </span>
+                        </div>
+                        {totalSharedLabItems === 0 ? (
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                            ستظهر هنا الملفات والروابط التي يرسلها المدرب.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5 max-h-40 overflow-y-auto [scrollbar-width:thin]">
+                            {sharedFilesHistory.map((f, idx) => (
+                              <div key={f.id || idx} className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <FileText className="w-3 h-3 text-sky-600 dark:text-sky-400 shrink-0" />
+                                  <p className="text-[10px] font-bold text-slate-900 dark:text-white truncate flex-1">{f.fileName}</p>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openFileItem(f)}
+                                    className="flex-1 px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    {isPowerPointFile(f) ? <Download className="w-2.5 h-2.5" /> : <BookOpen className="w-2.5 h-2.5" />}
+                                    <span>{isPowerPointFile(f) ? 'تحميل' : 'فتح'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoteFileDeleted(f.id, f.fileName)}
+                                    title="حذف الملف من جهازي"
+                                    aria-label="حذف الملف من جهازي"
+                                    className="p-1 rounded-md bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 cursor-pointer transition-colors shrink-0"
+                                  >
+                                    <Trash2 className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                            {sharedLinksHistory.map((lnk, idx) => (
+                              <div key={`${lnk.url}-${idx}`} className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1 min-w-0">
+                                  <Link2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  <p className="text-[10px] font-bold text-slate-900 dark:text-white truncate">{lnk.title || 'رابط تعليمي'}</p>
+                                </div>
+                                <a
+                                  href={lnk.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[9.5px] font-bold whitespace-nowrap shrink-0"
+                                >
+                                  فتح
+                                </a>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+
+                      {/* Compact Card 2: التكليفات النشطة (only when present) */}
+                      {sidebarAssignments.length > 0 && (
+                        <section aria-label="الواجبات والتكليفات النشطة" className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/30 rounded-xl p-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h2 className="text-[11px] font-black text-slate-900 dark:text-white flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              <span>التكليفات النشطة</span>
+                            </h2>
+                            <span className="text-[9.5px] font-black text-amber-700 dark:text-amber-300">
+                              {sidebarAssignments.length}
+                            </span>
+                          </div>
+                          <div className="space-y-1.5 max-h-44 overflow-y-auto [scrollbar-width:thin]">
+                            {sidebarAssignments.map((assignment: any) => {
+                              const actKey = String(assignment.id || assignment.gamePin);
+                              const joinHref = (assignment.platform || '').toLowerCase().includes('kahoot')
+                                ? assignment.gamePin
+                                  ? `https://kahoot.it/?pin=${assignment.gamePin}`
+                                  : 'https://kahoot.it'
+                                : assignment.url || 'https://www.classpoint.app';
+                              const myEntry = Array.isArray(assignment.participants) && activeStudentCode
+                                ? assignment.participants.find((p: any) => String(p.studentCode).toUpperCase() === String(activeStudentCode).toUpperCase())
+                                : null;
+                              const hoursLeft = assignment.expiresAt
+                                ? Math.max(1, Math.ceil((Number(assignment.expiresAt) - Date.now()) / (60 * 60 * 1000)))
+                                : null;
+                              return (
+                                <div key={actKey} className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-1">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <div className="min-w-0">
+                                      <p className="text-[10px] font-black text-slate-900 dark:text-white truncate">
+                                        {assignment.title || `تكليف ${assignment.platform}`}
+                                      </p>
+                                      {hoursLeft && (
+                                        <p className="text-[9.5px] text-slate-500 dark:text-slate-400">متبقي {hoursLeft} س</p>
+                                      )}
+                                    </div>
+                                    <a
+                                      href={joinHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() => {
+                                        copyNameWithNotice(studentEnglishName, `تم نسخ اسمك الإنجليزي (${studentEnglishName})`);
+                                        handleJoinExternalActivity(assignment);
+                                      }}
+                                      className="px-1.5 py-0.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[9.5px] font-black shrink-0"
+                                    >
+                                      دخول
+                                    </a>
+                                  </div>
+                                  {activeStudentCode && (
+                                    <div className="flex items-center gap-1 flex-wrap pt-1 border-t border-slate-100 dark:border-slate-800">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        placeholder="ن"
+                                        value={resultScoreMap[actKey] ?? ''}
+                                        onChange={(e) => setResultScoreMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
+                                        className="w-11 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded px-1 py-0.5 text-[9.5px] font-bold text-slate-900 dark:text-white text-center"
+                                      />
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        placeholder="#"
+                                        value={resultRankMap[actKey] ?? ''}
+                                        onChange={(e) => setResultRankMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
+                                        className="w-10 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded px-1 py-0.5 text-[9.5px] font-bold text-slate-900 dark:text-white text-center"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(savingResultMap[actKey])}
+                                        onClick={() => handleReportActivityResult(assignment)}
+                                        className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[9.5px] font-bold cursor-pointer"
+                                      >
+                                        {savingResultMap[actKey] ? '...' : 'حفظ'}
+                                      </button>
+                                      {(myEntry?.score !== undefined || myEntry?.rank !== undefined) && (
+                                        <span className="text-[9.5px] font-bold text-emerald-600 dark:text-emerald-400 w-full">
+                                          محفوظ: {myEntry?.rank ? `#${myEntry.rank} ` : ''}{myEntry?.score !== undefined ? `${myEntry.score} ن` : ''}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      )}
+
+                      {/* Compact Card 3: التخزين المحلي بدون إنترنت */}
+                      <section className="bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 rounded-xl p-2 space-y-1.5" aria-label="حالة الحفظ المحلي">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[11px] font-black text-slate-900 dark:text-white flex items-center gap-1 min-w-0">
+                            <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span className="truncate">التخزين المحلي</span>
+                          </span>
+                          <Wifi className={`w-3 h-3 shrink-0 ${wsConnected ? 'text-emerald-500' : 'text-amber-500'}`} />
+                        </div>
+                        <p className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-snug">
+                          {sharedFilesHistory.length > 0
+                            ? `${sharedFilesHistory.length} ملف محفوظ محلياً بدون إنترنت.`
+                            : 'تُحفظ المواد تلقائياً على جهازك دون إنترنت.'}
+                        </p>
+                        <div className="font-mono text-[9px] text-slate-700 dark:text-slate-300 truncate bg-white dark:bg-slate-900 rounded-md px-1.5 py-1 border border-slate-200/70 dark:border-slate-800" title={buildStructuredPathPreview({ courseName: currentTrainee?.courseName || 'الدورة التدريبية', groupName: traineeGroup?.name || currentTrainee?.groupName || 'المجموعة', studentCode: String(studentCode || activeStudentCode || ''), studentName: studentDisplayName }, undefined, kioskFolderStatus.folderName || 'مجلد الحفظ المحلي')}>
+                          {buildStructuredPathPreview(
+                            {
+                              courseName: currentTrainee?.courseName || 'الدورة التدريبية',
+                              groupName: traineeGroup?.name || currentTrainee?.groupName || 'المجموعة',
+                              studentCode: String(studentCode || activeStudentCode || ''),
+                              studentName: studentDisplayName
+                            },
+                            undefined,
+                            kioskFolderStatus.folderName || 'مجلد الحفظ المحلي'
+                          )}
+                        </div>
+                        {kioskFolderStatus.supported && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await pickStudentLocalRootFolder();
+                              setWallToast(res.message);
+                              window.setTimeout(() => setWallToast(''), 4000);
+                              if (res.ok) {
+                                const updated = await getStudentLocalFolderStatus();
+                                setKioskFolderStatus(updated);
+                              }
+                            }}
+                            className={`w-full px-2 py-1.5 rounded-lg text-[10px] font-black flex items-center justify-center gap-1 border transition-all cursor-pointer ${
+                              kioskFolderStatus.connected
+                                ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                            }`}
+                          >
+                            {kioskFolderStatus.connected ? (
+                              <FolderCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                            ) : (
+                              <FolderOpen className="w-3 h-3 text-amber-600 shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {kioskFolderStatus.connected
+                                ? `مجلد: ${kioskFolderStatus.folderName}`
+                                : 'اختيار مجلد الحفظ'}
+                            </span>
+                          </button>
+                        )}
+                      </section>
+                    </div>
+                  )}
+                </div>
+              </aside>
+            );
+          })()}
 
           {/* CENTER STAGE: Live Trainer Banners + Active Hub Workspace + النجاح بوك */}
           <div className="min-w-0 space-y-3">
@@ -5627,7 +6031,7 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
         )}
 
         {/* Active External Challenge or Interactive Lab Exam Banner */}
-        {activeExternalActivity && doesBroadcastTargetMatchStudent(activeExternalActivity, buildClientStudentScope(currentTrainee, activeStudentCode)) && (
+        {activeExternalActivity && doesBroadcastTargetMatchStudent(activeExternalActivity, buildClientStudentScope(currentTrainee, activeStudentCode, { isLabLan: true, networkScope: 'lab_lan', portalSource: 'lab_kiosk' })) && (
           activeExternalActivity.platform === 'NagahExam' || activeExternalActivity.examId ? (() => {
             const isMakeup = activeExternalActivity.mode === 'makeup';
             return (
@@ -5983,243 +6387,6 @@ export const StudentKioskView: React.FC<{ onBack?: () => void }> = ({ onBack }) 
           </div>
         )}
           </div>
-
-          {/* LEFT SIDEBAR (RTL col 3): Hidden cleanly when viewing النجاح بوك with no active files/links/assignments so the wall expands full-width! */}
-          {!(
-            labWorkspaceTab === 'feed' &&
-            sharedFilesHistory.length === 0 &&
-            sharedLinksHistory.length === 0 &&
-            labAssignments.filter((a) => !activeExternalActivity || (a.id !== activeExternalActivity.id && a.gamePin !== activeExternalActivity.gamePin)).length === 0
-          ) && (
-          <aside className="min-w-0 space-y-3 lg:sticky lg:top-[4.25rem]" aria-label="الملفات والواجبات">
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-xs space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                  <span>ملفات وروابط المعمل</span>
-                </h2>
-                <span className="text-[10px] font-mono font-black text-slate-500">
-                  {sharedFilesHistory.length + sharedLinksHistory.length}
-                </span>
-              </div>
-              {sharedFilesHistory.length === 0 && sharedLinksHistory.length === 0 ? (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 py-2">
-                  ستظهر هنا الملفات والروابط التي يرسلها المدرب مباشرة.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {sharedFilesHistory.map((f, idx) => (
-                    <div key={f.id || idx} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{f.fileName}</p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {isPowerPointFile(f) ? 'PowerPoint' : isImageFile(f) ? 'صورة' : 'PDF'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openFileItem(f)}
-                          className="flex-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          {isPowerPointFile(f) ? <Download className="w-3 h-3" /> : <BookOpen className="w-3 h-3" />}
-                          <span>{isPowerPointFile(f) ? 'تحميل' : 'فتح'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoteFileDeleted(f.id, f.fileName)}
-                          title="حذف الملف من جهازي"
-                          aria-label="حذف الملف من جهازي"
-                          className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-600 cursor-pointer transition-colors shrink-0"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {sharedLinksHistory.map((lnk, idx) => (
-                    <div key={`${lnk.url}-${idx}`} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Link2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <p className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{lnk.title || 'رابط تعليمي'}</p>
-                      </div>
-                      <a
-                        href={lnk.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold whitespace-nowrap shrink-0"
-                      >
-                        فتح
-                      </a>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {(() => {
-              const sidebarAssignments = labAssignments.filter(
-                (a) => !activeExternalActivity || (a.id !== activeExternalActivity.id && a.gamePin !== activeExternalActivity.gamePin)
-              );
-              if (sidebarAssignments.length === 0) return null;
-              return (
-                <section aria-label="الواجبات والتكليفات النشطة" className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-3.5 shadow-xs space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>التكليفات النشطة</span>
-                    </h2>
-                    <span className="text-[10px] font-black text-amber-700 dark:text-amber-300">
-                      {sidebarAssignments.length}
-                    </span>
-                  </div>
-                  <div className="space-y-2">
-                    {sidebarAssignments.map((assignment: any) => {
-                      const actKey = String(assignment.id || assignment.gamePin);
-                      const joinHref = (assignment.platform || '').toLowerCase().includes('kahoot')
-                        ? assignment.gamePin
-                          ? `https://kahoot.it/?pin=${assignment.gamePin}`
-                          : 'https://kahoot.it'
-                        : assignment.url || 'https://www.classpoint.app';
-                      const myEntry = Array.isArray(assignment.participants) && activeStudentCode
-                        ? assignment.participants.find((p: any) => String(p.studentCode).toUpperCase() === String(activeStudentCode).toUpperCase())
-                        : null;
-                      const hoursLeft = assignment.expiresAt
-                        ? Math.max(1, Math.ceil((Number(assignment.expiresAt) - Date.now()) / (60 * 60 * 1000)))
-                        : null;
-                      return (
-                        <div key={actKey} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="text-[11px] font-black text-slate-900 dark:text-white truncate">
-                                {assignment.title || `تكليف ${assignment.platform}`}
-                              </p>
-                              {hoursLeft && (
-                                <p className="text-[10px] text-slate-500 dark:text-slate-400">متبقي {hoursLeft} ساعة</p>
-                              )}
-                            </div>
-                            <a
-                              href={joinHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => {
-                                copyNameWithNotice(studentEnglishName, `تم نسخ اسمك الإنجليزي (${studentEnglishName})`);
-                                handleJoinExternalActivity(assignment);
-                              }}
-                              className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black shrink-0"
-                            >
-                              دخول
-                            </a>
-                          </div>
-                          {activeStudentCode && (
-                            <div className="flex items-center gap-1 flex-wrap pt-1.5 border-t border-slate-200/70 dark:border-slate-800">
-                              <input
-                                type="number"
-                                min={0}
-                                placeholder="النقاط"
-                                value={resultScoreMap[actKey] ?? ''}
-                                onChange={(e) => setResultScoreMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
-                                className="w-14 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-slate-900 dark:text-white text-center"
-                              />
-                              <input
-                                type="number"
-                                min={1}
-                                placeholder="مركز"
-                                value={resultRankMap[actKey] ?? ''}
-                                onChange={(e) => setResultRankMap((prev) => ({ ...prev, [actKey]: e.target.value }))}
-                                className="w-12 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-slate-900 dark:text-white text-center"
-                              />
-                              <button
-                                type="button"
-                                disabled={Boolean(savingResultMap[actKey])}
-                                onClick={() => handleReportActivityResult(assignment)}
-                                className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                {savingResultMap[actKey] ? '...' : 'حفظ'}
-                              </button>
-                              {(myEntry?.score !== undefined || myEntry?.rank !== undefined) && (
-                                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 w-full">
-                                  محفوظ: {myEntry?.rank ? `#${myEntry.rank} ` : ''}{myEntry?.score !== undefined ? `${myEntry.score} ن` : ''}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })()}
-
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-xs space-y-2.5" aria-label="حالة الحفظ المحلي">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>التخزين المحلي بدون إنترنت</span>
-                </span>
-                <Wifi className={`w-3.5 h-3.5 shrink-0 ${wsConnected ? 'text-emerald-500' : 'text-amber-500'}`} />
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                {sharedFilesHistory.length > 0
-                  ? `${sharedFilesHistory.length} ملف محفوظ محلياً على جهازك للمذاكرة في أي وقت.`
-                  : 'الكتب والملخصات والنماذج تُحفظ تلقائياً على جهازك للعمل دون انقطاع.'}
-              </p>
-
-              {/* Moved here from center top: Structured path preview & Local Folder selector */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                  <div className="font-bold text-slate-700 dark:text-slate-300">مسار الحفظ المنظّم على جهازك:</div>
-                  <div className="font-mono text-[9.5px] text-slate-800 dark:text-slate-200 break-all bg-slate-50 dark:bg-slate-950/70 rounded-lg px-2 py-1 border border-slate-200/70 dark:border-slate-800">
-                    {buildStructuredPathPreview(
-                      {
-                        courseName: currentTrainee?.courseName || 'الدورة التدريبية',
-                        groupName: traineeGroup?.name || currentTrainee?.groupName || 'المجموعة',
-                        studentCode: String(studentCode || activeStudentCode || ''),
-                        studentName: studentDisplayName
-                      },
-                      undefined,
-                      kioskFolderStatus.folderName || 'مجلد الحفظ المحلي'
-                    )}
-                  </div>
-                </div>
-                {kioskFolderStatus.supported && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await pickStudentLocalRootFolder();
-                      setWallToast(res.message);
-                      window.setTimeout(() => setWallToast(''), 4000);
-                      if (res.ok) {
-                        const updated = await getStudentLocalFolderStatus();
-                        setKioskFolderStatus(updated);
-                      }
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
-                      kioskFolderStatus.connected
-                        ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                        : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
-                    }`}
-                  >
-                    {kioskFolderStatus.connected ? (
-                      <FolderCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    ) : (
-                      <FolderOpen className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    )}
-                    <span className="truncate">
-                      {kioskFolderStatus.connected
-                        ? `مجلد: ${kioskFolderStatus.folderName}`
-                        : 'اختيار مجلد الحفظ المحلي'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </section>
-          </aside>
-          )}
         </div>
       </main>
 

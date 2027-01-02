@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { loadPdfDocumentReliable as loadPdfDocumentWithRescue } from '../../utils/pdfjsReliableLoader';
 import {
   MonitorUp,
   MonitorOff,
@@ -64,8 +63,6 @@ import {
   DrawPoint
 } from '../../utils/smartDrawEngine';
 import { SmartWhiteboardModal } from '../SmartWhiteboardModal';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface LabOption {
   key: string;
@@ -1399,41 +1396,7 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
   };
 
   const loadPdfDocumentReliable = async (buf: ArrayBuffer) => {
-    const attempts: Array<Record<string, any>> = [
-      {
-        data: new Uint8Array(buf.slice(0)),
-        cMapUrl: '/pdfjs/cmaps/',
-        cMapPacked: true,
-        standardFontDataUrl: '/pdfjs/standard_fonts/',
-        useSystemFonts: true,
-        isEvalSupported: false
-      },
-      {
-        data: new Uint8Array(buf.slice(0)),
-        disableWorker: true,
-        cMapUrl: '/pdfjs/cmaps/',
-        cMapPacked: true,
-        standardFontDataUrl: '/pdfjs/standard_fonts/',
-        useSystemFonts: true,
-        isEvalSupported: false
-      },
-      {
-        data: new Uint8Array(buf.slice(0)),
-        disableWorker: true,
-        useSystemFonts: true,
-        isEvalSupported: false
-      }
-    ];
-    let lastErr: any = null;
-    for (const opts of attempts) {
-      try {
-        const task = pdfjsLib.getDocument(opts as any);
-        return await task.promise;
-      } catch (e) {
-        lastErr = e;
-      }
-    }
-    throw lastErr || new Error('PDF load failed');
+    return loadPdfDocumentWithRescue(buf);
   };
 
   const openLocalPdfBlob = async (blob: Blob, meta: LocalCourseFileMeta) => {
@@ -1455,15 +1418,24 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       setIsNativePdfView(false);
       setStudioMode('pdf');
       clearDrawingLayer();
-    } catch {
+    } catch (err: any) {
+      console.warn('[LabPresentationStudio] PDF.js load failed, switching to native PDF viewer:', err?.message || err);
       setPdfDoc(null);
       setActiveFileMeta(meta);
       setLastOpenedBookId(resolvedGradeKey, meta.id);
       setTotalPages(1);
       setPageNumber(1);
-      setIsNativePdfView(false);
+      const canUseNative = Boolean(nextBlobUrl && typeof window !== 'undefined');
+      setIsNativePdfView(canUseNative);
       setStudioMode('pdf');
-      onShowToast(`تعذر قراءة صفحات ملف "${meta.fileName}" — تأكد أن الملف PDF سليم وغير محمي بكلمة مرور`, 'warning');
+      if (err?.name === 'PasswordException') {
+        setIsNativePdfView(false);
+        onShowToast(`ملف "${meta.fileName}" محمي بكلمة مرور ولا يمكن فتحه تلقائياً`, 'warning');
+      } else if (canUseNative) {
+        onShowToast(`تم فتح "${meta.fileName}" بعارض PDF المدمج (يمكنك تصفحه أو إرساله للطلاب مباشرة)`, 'info');
+      } else {
+        onShowToast(`تعذر قراءة صفحات ملف "${meta.fileName}" — تأكد أن الملف PDF سليم وغير محمي بكلمة مرور`, 'warning');
+      }
     } finally {
       setIsPdfLoading(false);
     }
@@ -2131,7 +2103,21 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
       onShowToast('أدخل الرابط أولاً', 'warning');
       return;
     }
+    if (/^(javascript|data|vbscript|file):/i.test(cleanUrl)) {
+      onShowToast('نوع الرابط غير مسموح — يُسمح بروابط الويب الآمنة (https / http) فقط', 'warning');
+      return;
+    }
     const normalized = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        onShowToast('يُسمح بروابط http أو https فقط', 'warning');
+        return;
+      }
+    } catch {
+      onShowToast('صيغة الرابط غير صحيحة', 'warning');
+      return;
+    }
     setIsPushing(true);
     try {
       const res = await fetch('/api/agent/open-url', {
@@ -3514,6 +3500,14 @@ export const LabPresentationStudio: React.FC<LabPresentationStudioProps> = ({
                       />
                     )}
                   </div>
+                </div>
+              ) : isNativePdfView && pdfBlobUrl ? (
+                <div className="w-full h-full min-h-[540px] flex flex-col gap-2">
+                  <iframe
+                    src={`${pdfBlobUrl}#toolbar=1&navpanes=0`}
+                    title={activeFileMeta?.fileName || 'PDF Viewer'}
+                    className="w-full flex-1 min-h-[540px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white shadow-md"
+                  />
                 </div>
               ) : (
                 <div className="text-center py-16 px-4 space-y-2 my-auto">

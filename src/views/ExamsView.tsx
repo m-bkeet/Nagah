@@ -223,6 +223,9 @@ export const ExamsView: React.FC = () => {
   const [certificateInitialData, setCertificateInitialData] = useState<LectureCertificateInitialData | undefined>(undefined);
   const [shareModalExam, setShareModalExam] = useState<Exam | null>(null);
   const [shareModalCopied, setShareModalCopied] = useState(false);
+  const [selectedBatchExamIds, setSelectedBatchExamIds] = useState<string[]>([]);
+  const [isBatchDispatchingExams, setIsBatchDispatchingExams] = useState(false);
+  const [batchLinksCopied, setBatchLinksCopied] = useState(false);
   const [isSubmissionViewModalOpen, setIsSubmissionViewModalOpen] = useState(false);
   const [activeSubmission, setActiveSubmission] = useState<StudentExamSubmission | null>(null);
 
@@ -1677,59 +1680,199 @@ export const ExamsView: React.FC = () => {
             )}
           </div>
 
-          {/* Exams Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {(() => {
-              const filteredExamsList = exams.filter(exam => {
-                if (activeBranchId !== 'all' && exam.branchId && exam.branchId !== activeBranchId) return false;
-                if (examListCourseFilter !== 'all' && exam.courseId !== examListCourseFilter) return false;
-                if (examListGroupFilter !== 'all' && exam.groupId !== examListGroupFilter) return false;
-                const cObj = courses.find(c => c.id === exam.courseId);
-                const gObj = groups.find(g => g.id === exam.groupId);
-                const gradeText = `${exam.title} ${cObj?.name || (exam as any).courseName || ''} ${cObj?.grade || (exam as any).grade || ''} ${gObj?.name || (exam as any).groupName || ''} ${gObj?.grade || ''}`.toLowerCase();
-                if (examListGradeFilter !== 'all') {
-                  if (examListGradeFilter === 'grade4' && !/(رابع|رابعة|grade\s*4|\bg4\b|\bp4\b|prim\.?\s*4|ict\s*4)/.test(gradeText)) return false;
-                  if (examListGradeFilter === 'grade5' && !/(خامس|خامسة|grade\s*5|\bg5\b|\bp5\b|prim\.?\s*5|ict\s*5)/.test(gradeText)) return false;
-                  if (examListGradeFilter === 'grade6' && !/(سادس|سادسة|ساتة|grade\s*6|\bg6\b|\bp6\b|prim\.?\s*6|ict\s*6)/.test(gradeText)) return false;
-                  if (examListGradeFilter === 'prep1' && !/(أول\s*إعدادي|اول\s*اعدادي|أولى\s*إعدادي|اولى\s*اعدادي|prep\s*1|\bp1\b)/.test(gradeText)) return false;
-                  if (examListGradeFilter === 'prep3' && !/(ثالث\s*إعدادي|تالتة\s*إعدادي|prep\s*3|\bp3\b)/.test(gradeText)) return false;
-                  if (examListGradeFilter === 'sec2' && !/(بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|sec\s*2|\bs2\b)/.test(gradeText)) return false;
-                }
-                if (examListSearch.trim()) {
-                  const q = examListSearch.trim().toLowerCase();
-                  if (!gradeText.includes(q)) return false;
-                }
-                return true;
-              });
-
-              if (filteredExamsList.length === 0) {
-                return (
-                  <div className="col-span-full bg-white dark:bg-slate-800 p-10 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
-                    <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
-                    <p className="text-sm font-bold text-slate-700 dark:text-slate-300">لا توجد اختبارات مطابقة للتصفية الحالية</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">يمكنك تغيير الدورة أو المجموعة من الفلتر بالأعلى أو إنشاء اختبار جديد.</p>
-                  </div>
-                );
+          {/* Multi-Select Batch Action Toolbar + Exams Grid */}
+          {(() => {
+            const filteredExamsList = exams.filter(exam => {
+              if (activeBranchId !== 'all' && exam.branchId && exam.branchId !== activeBranchId) return false;
+              if (examListCourseFilter !== 'all' && exam.courseId !== examListCourseFilter) return false;
+              if (examListGroupFilter !== 'all' && exam.groupId !== examListGroupFilter) return false;
+              const cObj = courses.find(c => c.id === exam.courseId);
+              const gObj = groups.find(g => g.id === exam.groupId);
+              const gradeText = `${exam.title} ${cObj?.name || (exam as any).courseName || ''} ${cObj?.grade || (exam as any).grade || ''} ${gObj?.name || (exam as any).groupName || ''} ${gObj?.grade || ''}`.toLowerCase();
+              if (examListGradeFilter !== 'all') {
+                if (examListGradeFilter === 'grade4' && !/(رابع|رابعة|grade\s*4|\bg4\b|\bp4\b|prim\.?\s*4|ict\s*4)/.test(gradeText)) return false;
+                if (examListGradeFilter === 'grade5' && !/(خامس|خامسة|grade\s*5|\bg5\b|\bp5\b|prim\.?\s*5|ict\s*5)/.test(gradeText)) return false;
+                if (examListGradeFilter === 'grade6' && !/(سادس|سادسة|ساتة|grade\s*6|\bg6\b|\bp6\b|prim\.?\s*6|ict\s*6)/.test(gradeText)) return false;
+                if (examListGradeFilter === 'prep1' && !/(أول\s*إعدادي|اول\s*اعدادي|أولى\s*إعدادي|اولى\s*اعدادي|prep\s*1|\bp1\b)/.test(gradeText)) return false;
+                if (examListGradeFilter === 'prep3' && !/(ثالث\s*إعدادي|تالتة\s*إعدادي|prep\s*3|\bp3\b)/.test(gradeText)) return false;
+                if (examListGradeFilter === 'sec2' && !/(بكالوريا|بكلوريا|ثاني\s*ثانوي|تانية\s*ثانوي|sec\s*2|\bs2\b)/.test(gradeText)) return false;
               }
+              if (examListSearch.trim()) {
+                const q = examListSearch.trim().toLowerCase();
+                if (!gradeText.includes(q)) return false;
+              }
+              return true;
+            });
 
-              return filteredExamsList.map(exam => {
-                const examCourse = courses.find(c => c.id === exam.courseId);
-                const examGroup = exam.groupId ? groups.find(g => g.id === exam.groupId) : undefined;
-                const resolvedCourseName = examCourse?.name || (exam as any).courseName || 'دورة غير محددة';
-                const resolvedGrade = examCourse?.grade || examGroup?.grade || (exam as any).grade || '';
-                const resolvedGroupName = examGroup?.name || (exam as any).groupName || 'متاح لجميع مجموعات الدورة';
-                const qCount = Number(exam.questionsCount || 0);
+            const filteredIds = filteredExamsList.map(e => e.id);
+            const selectedInView = selectedBatchExamIds.filter(id => filteredIds.includes(id));
+            const allFilteredSelected = filteredExamsList.length > 0 && selectedInView.length === filteredExamsList.length;
+            const selectedExamsObjects = exams.filter(e => selectedBatchExamIds.includes(e.id));
 
-                return (
+            const buildBatchMessage = (list: Exam[]) => {
+              const base = getPublicBaseUrl();
+              const lines = list.map((ex, i) => `${i + 1}. ${ex.title}\n${base}/?view=interactive-exam&examId=${encodeURIComponent(ex.id)}`);
+              return `السلام عليكم، تم إتاحة الاختبارات التفاعلية التالية:\n\n${lines.join('\n\n')}\n\nبالتوفيق للجميع!`;
+            };
+
+            const handleBatchCopyLinks = () => {
+              if (selectedExamsObjects.length === 0) return;
+              const msg = buildBatchMessage(selectedExamsObjects);
+              navigator.clipboard.writeText(msg);
+              setBatchLinksCopied(true);
+              showToast(`تم نسخ روابط (${selectedExamsObjects.length}) اختبارات دفعة واحدة!`, 'success');
+              setTimeout(() => setBatchLinksCopied(false), 3000);
+            };
+
+            const handleBatchSendWhatsappAndPortal = async () => {
+              if (selectedExamsObjects.length === 0 || isBatchDispatchingExams) return;
+              setIsBatchDispatchingExams(true);
+              try {
+                const token =
+                  sessionStorage.getItem('nagah_trainer_portal_token') ||
+                  localStorage.getItem('nagah_trainer_portal_token') ||
+                  sessionStorage.getItem('success_v7_token') ||
+                  localStorage.getItem('success_v7_token');
+                let dispatchedCount = 0;
+                for (const ex of selectedExamsObjects) {
+                  try {
+                    const r = await fetch(`/api/exams/${encodeURIComponent(ex.id)}/dispatch-notify`, {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { Authorization: `Bearer ${token}` } : {})
+                      },
+                      body: JSON.stringify({
+                        examTitle: ex.title,
+                        targetScope: ex.groupId ? 'groups' : 'all',
+                        targetGroupIds: ex.groupId ? [ex.groupId] : [],
+                        targetCourseIds: ex.courseId ? [ex.courseId] : [],
+                        channel: 'whatsapp_and_portal'
+                      })
+                    });
+                    if (r.ok) dispatchedCount++;
+                  } catch {}
+                }
+                const text = buildBatchMessage(selectedExamsObjects);
+                window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+                showToast(
+                  dispatchedCount > 0
+                    ? `تم إتاحة وإرسال (${dispatchedCount}/${selectedExamsObjects.length}) اختبارات معاً عبر المنصة وواتساب!`
+                    : `تم تجهيز رسالة واتساب لعدد (${selectedExamsObjects.length}) اختبارات!`,
+                  'success'
+                );
+              } finally {
+                setIsBatchDispatchingExams(false);
+              }
+            };
+
+            return (
+              <div className="space-y-3">
+                {/* Multi-select Batch Bar */}
+                {filteredExamsList.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 shadow-xs">
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={allFilteredSelected}
+                          onChange={() => {
+                            if (allFilteredSelected) {
+                              setSelectedBatchExamIds(prev => prev.filter(id => !filteredIds.includes(id)));
+                            } else {
+                              setSelectedBatchExamIds(prev => Array.from(new Set([...prev, ...filteredIds])));
+                            }
+                          }}
+                          className="w-4 h-4 rounded accent-blue-600 cursor-pointer"
+                        />
+                        <span>{allFilteredSelected ? 'إلغاء تحديد الكل' : `تحديد الكل (${filteredExamsList.length})`}</span>
+                      </label>
+                      {selectedBatchExamIds.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-[11px] font-black border border-blue-200 dark:border-blue-800">
+                          محدد: {selectedBatchExamIds.length}
+                        </span>
+                      )}
+                    </div>
+
+                    {selectedBatchExamIds.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleBatchCopyLinks}
+                          className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          {batchLinksCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{batchLinksCopied ? 'تم النسخ' : `نسخ الروابط (${selectedBatchExamIds.length})`}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBatchDispatchingExams}
+                          onClick={handleBatchSendWhatsappAndPortal}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>
+                            {isBatchDispatchingExams
+                              ? 'جاري الإرسال...'
+                              : `إرسال المحدد معاً (${selectedBatchExamIds.length})`}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBatchExamIds([])}
+                          className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          title="إلغاء التحديد"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>إلغاء</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {filteredExamsList.length === 0 ? (
+                    <div className="col-span-full bg-white dark:bg-slate-800 p-10 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                      <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
+                      <p className="text-sm font-bold text-slate-700 dark:text-slate-300">لا توجد اختبارات مطابقة للتصفية الحالية</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">يمكنك تغيير الدورة أو المجموعة من الفلتر بالأعلى أو إنشاء اختبار جديد.</p>
+                    </div>
+                  ) : (
+                    filteredExamsList.map(exam => {
+                      const examCourse = courses.find(c => c.id === exam.courseId);
+                      const examGroup = exam.groupId ? groups.find(g => g.id === exam.groupId) : undefined;
+                      const resolvedCourseName = examCourse?.name || (exam as any).courseName || 'دورة غير محددة';
+                      const resolvedGrade = examCourse?.grade || examGroup?.grade || (exam as any).grade || '';
+                      const resolvedGroupName = examGroup?.name || (exam as any).groupName || 'متاح لجميع مجموعات الدورة';
+                      const qCount = Number(exam.questionsCount || 0);
+                      const isBatchChecked = selectedBatchExamIds.includes(exam.id);
+
+                      return (
               <div
                 key={exam.id}
                 className={`bg-white dark:bg-slate-800 p-5 rounded-2xl border transition-all ${
-                  selectedExamId === exam.id
+                  isBatchChecked
+                    ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-md'
+                    : selectedExamId === exam.id
                     ? 'border-blue-500 ring-2 ring-blue-500/20 shadow-md'
                     : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
+                  <div className="pt-0.5 shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={isBatchChecked}
+                      onChange={() =>
+                        setSelectedBatchExamIds(prev =>
+                          prev.includes(exam.id) ? prev.filter(id => id !== exam.id) : [...prev, exam.id]
+                        )
+                      }
+                      aria-label={`تحديد ${exam.title}`}
+                      className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+                    />
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
@@ -2035,10 +2178,13 @@ export const ExamsView: React.FC = () => {
                   </div>
                 </div>
               </div>
-              );
-              });
-            })()}
-          </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

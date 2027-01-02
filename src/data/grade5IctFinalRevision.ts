@@ -699,7 +699,7 @@ export const GRADE5_ICT_QUESTIONS: RevisionQuestion[] = [
       text,
       textAr,
       options: [...options],
-      optionsAr: [...options],
+      optionsAr: [],
       correctAnswer: options[correctIdx],
       explanationAr,
       thinkingSeconds,

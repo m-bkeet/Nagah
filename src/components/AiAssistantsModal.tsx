@@ -1,12 +1,32 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { api } from '../services/api';
-import { X, Sparkles, MessageCircle, Send, Bot, CheckCircle2, Cpu, GraduationCap, Mic, Camera, Share2, Copy } from 'lucide-react';
+import { getStaffAuthHeaders } from '../utils/authHeaders';
+import { exportRevisionDeckToPptx } from '../utils/revisionPptxExporter';
+import {
+  X,
+  Sparkles,
+  MessageCircle,
+  Send,
+  Bot,
+  CheckCircle2,
+  Cpu,
+  GraduationCap,
+  Mic,
+  Camera,
+  Share2,
+  Copy,
+  FileUp,
+  Presentation,
+  FileCheck2,
+  Loader2,
+  Download
+} from 'lucide-react';
 import { AllInOneLessonPlanModal } from './trainer/AllInOneLessonPlanModal';
 
 interface AiAssistantsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  initialTab?: 'manager' | 'developer' | 'social_bots' | 'trainer' | 'master_lesson';
+  initialTab?: 'manager' | 'developer' | 'social_bots' | 'trainer' | 'master_lesson' | 'pdf_studio';
 }
 
 const VoiceInputButton: React.FC<{
@@ -78,14 +98,28 @@ const VoiceInputButton: React.FC<{
 };
 
 export const AiAssistantsModal: React.FC<AiAssistantsModalProps> = ({ isOpen, onClose, initialTab = 'manager' }) => {
-  const normalizedInitial: 'manager' | 'trainer' = initialTab === 'trainer' ? 'trainer' : 'manager';
-  const [activeTab, setActiveTab] = useState<'manager' | 'trainer'>(normalizedInitial);
+  const normalizedInitial: 'manager' | 'trainer' | 'pdf_studio' =
+    initialTab === 'trainer' ? 'trainer' : initialTab === 'pdf_studio' ? 'pdf_studio' : 'manager';
+  const [activeTab, setActiveTab] = useState<'manager' | 'trainer' | 'pdf_studio'>(normalizedInitial);
   const [isMasterLessonOpen, setIsMasterLessonOpen] = useState(initialTab === 'master_lesson');
   const [statusNotice, setStatusNotice] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
 
+  // Real PDF -> PowerPoint & Exam Model Studio state
+  const [pdfFileName, setPdfFileName] = useState<string>('');
+  const [pdfBase64, setPdfBase64] = useState<string>('');
+  const [pdfFallbackText, setPdfFallbackText] = useState<string>('');
+  const [pdfTitle, setPdfTitle] = useState<string>('');
+  const [pdfGradeKey, setPdfGradeKey] = useState<string>('prep1');
+  const [pdfSlideCount, setPdfSlideCount] = useState<number>(10);
+  const [pdfExamCategory, setPdfExamCategory] = useState<'guided' | 'revision'>('guided');
+  const [isGeneratingPptx, setIsGeneratingPptx] = useState(false);
+  const [isGeneratingExamModel, setIsGeneratingExamModel] = useState(false);
+  const [generatedSlidesResult, setGeneratedSlidesResult] = useState<{ deckTitle: string; fileName: string; slides: any[] } | null>(null);
+  const [generatedExamResult, setGeneratedExamResult] = useState<{ titleAr: string; questionCount: number; id: string; questions: any[] } | null>(null);
+
   const showNotice = (text: string, type: 'success' | 'error' | 'info' = 'info') => {
     setStatusNotice({ text, type });
-    setTimeout(() => setStatusNotice(null), 3500);
+    setTimeout(() => setStatusNotice(null), 5000);
   };
 
   useEffect(() => {
@@ -93,7 +127,7 @@ export const AiAssistantsModal: React.FC<AiAssistantsModalProps> = ({ isOpen, on
       if (initialTab === 'master_lesson') {
         setIsMasterLessonOpen(true);
       } else {
-        setActiveTab(initialTab === 'trainer' ? 'trainer' : 'manager');
+        setActiveTab(initialTab === 'trainer' ? 'trainer' : initialTab === 'pdf_studio' ? 'pdf_studio' : 'manager');
       }
     }
   }, [isOpen, initialTab]);
@@ -167,6 +201,118 @@ export const AiAssistantsModal: React.FC<AiAssistantsModalProps> = ({ isOpen, on
 
   if (!isOpen) return null;
 
+  const GRADE_LABELS: Record<string, string> = {
+    grade4: 'الصف الرابع الابتدائي (ICT 4)',
+    grade5: 'الصف الخامس الابتدائي (ICT 5)',
+    grade6: 'الصف السادس الابتدائي (ICT 6)',
+    prep1: 'الصف الأول الإعدادي (ICT Prep 1)',
+    prep2: 'الصف الثاني الإعدادي (Prep 2)',
+    prep3: 'الصف الثالث الإعدادي (Prep 3)',
+    sec1: 'الصف الأول الثانوي (Sec 1)'
+  };
+
+  const handlePdfFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      showNotice('الحد الأقصى لحجم ملف الـ PDF هو 15 ميجابايت.', 'error');
+      return;
+    }
+    setPdfFileName(file.name);
+    if (!pdfTitle.trim()) {
+      setPdfTitle(file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      setPdfBase64(result);
+      showNotice(`تم تجهيز الملف: ${file.name} — اختر التحويل إلى PowerPoint أو نموذج اختبار الآن.`, 'success');
+    };
+    reader.onerror = () => {
+      showNotice('تعذر قراءة ملف الـ PDF من جهازك.', 'error');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleConvertPdfToPptx = async () => {
+    if (!pdfBase64 && !pdfFallbackText.trim()) {
+      showNotice('يرجى رفع ملف PDF أو لصق نص الدرس/المراجعة أولاً.', 'error');
+      return;
+    }
+    setIsGeneratingPptx(true);
+    try {
+      const resp = await fetch('/api/ai/pdf-to-pptx-slides', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          pdfBase64: pdfBase64 || undefined,
+          text: pdfFallbackText.trim() || undefined,
+          title: pdfTitle.trim() || pdfFileName || 'عرض تعليمي',
+          grade: GRADE_LABELS[pdfGradeKey] || pdfGradeKey,
+          slideCount: pdfSlideCount
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.success || !Array.isArray(data.slides)) {
+        showNotice(data?.error || 'تعذر تحويل الملف إلى عرض PowerPoint حالياً.', 'error');
+        return;
+      }
+      setGeneratedSlidesResult({
+        deckTitle: data.deckTitle || pdfTitle || 'عرض تقديمي',
+        fileName: data.fileName || 'Nagah_AI_Presentation.pptx',
+        slides: data.slides
+      });
+      await exportRevisionDeckToPptx(data.fileName || 'Nagah_AI_Presentation.pptx', data.slides);
+      showNotice(`تم توليد وتنزيل عرض PowerPoint بنجاح (${data.slides.length} شريحة)!`, 'success');
+    } catch (err: any) {
+      showNotice(err?.message || 'حدث خطأ أثناء تحويل الملف إلى PowerPoint.', 'error');
+    } finally {
+      setIsGeneratingPptx(false);
+    }
+  };
+
+  const handleConvertPdfToExamModel = async () => {
+    if (!pdfBase64 && !pdfFallbackText.trim()) {
+      showNotice('يرجى رفع ملف PDF أو لصق نص الأسئلة/المراجعة أولاً.', 'error');
+      return;
+    }
+    setIsGeneratingExamModel(true);
+    try {
+      const resp = await fetch('/api/ai/pdf-to-exam-model', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify({
+          pdfBase64: pdfBase64 || undefined,
+          text: pdfFallbackText.trim() || undefined,
+          title: pdfTitle.trim() || pdfFileName || 'نموذج اختبار تفاعلي',
+          gradeKey: pdfGradeKey,
+          gradeLabel: GRADE_LABELS[pdfGradeKey] || pdfGradeKey,
+          category: pdfExamCategory,
+          autoSave: true
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.success || !data.model) {
+        showNotice(data?.error || 'تعذر تحويل الملف إلى نموذج اختبار حالياً.', 'error');
+        return;
+      }
+      setGeneratedExamResult({
+        titleAr: data.model.titleAr || data.model.title,
+        questionCount: data.questionCount || data.model.questions?.length || 0,
+        id: data.model.id,
+        questions: Array.isArray(data.model.questions) ? data.model.questions : []
+      });
+      showNotice(
+        `تم إنشاء النموذج (${data.questionCount} سؤالاً) وحفظه تلقائياً في قاعدة البيانات — يظهر فوراً في الويب والمعمل والديسك توب!`,
+        'success'
+      );
+    } catch (err: any) {
+      showNotice(err?.message || 'حدث خطأ أثناء تحويل الملف إلى نموذج اختبار.', 'error');
+    } finally {
+      setIsGeneratingExamModel(false);
+    }
+  };
+
   const handleSendManager = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!managerPrompt.trim() || isManagerLoading) return;
@@ -177,8 +323,11 @@ export const AiAssistantsModal: React.FC<AiAssistantsModalProps> = ({ isOpen, on
     try {
       const res = await api.askManagerAssistant(q);
       setManagerChat(prev => [...prev, { sender: 'ai', text: res.reply }]);
-    } catch {
-      setManagerChat(prev => [...prev, { sender: 'ai', text: 'عذراً، تعذر الاتصال بالمساعد الذكي حالياً.' }]);
+    } catch (err: any) {
+      setManagerChat(prev => [
+        ...prev,
+        { sender: 'ai', text: err?.message || 'عذراً، تعذر الاتصال بالمساعد الذكي حالياً. تأكد من تفعيل مفتاح GEMINI_API_KEY.' }
+      ]);
     } finally {
       setIsManagerLoading(false);
     }
@@ -198,8 +347,8 @@ export const AiAssistantsModal: React.FC<AiAssistantsModalProps> = ({ isOpen, on
       });
       setGeneratedSummary(res.summary);
       showNotice('✨ تم توليد ملخص الحصة بنجاح!', 'success');
-    } catch {
-      showNotice('تعذر توليد الملخص حالياً، يرجى المحاولة مجدداً.', 'error');
+    } catch (err: any) {
+      showNotice(err?.message || 'تعذر توليد الملخص حالياً، يرجى التحقق من اتصال الذكاء الاصطناعي.', 'error');
     } finally {
       setIsSummarizing(false);
     }
@@ -266,6 +415,17 @@ export const AiAssistantsModal: React.FC<AiAssistantsModalProps> = ({ isOpen, on
         {/* Tabs Bar (Real Features Only) */}
         <div className="flex border-b border-slate-800 bg-slate-950/60 px-3 gap-1 overflow-x-auto text-xs mt-1">
           <button
+            onClick={() => setActiveTab('pdf_studio')}
+            className={`flex items-center gap-1.5 py-2.5 px-3 font-bold border-b-2 transition-all whitespace-nowrap ${
+              activeTab === 'pdf_studio'
+                ? 'border-emerald-400 text-emerald-300 bg-emerald-500/15'
+                : 'border-transparent text-slate-300 hover:text-white'
+            }`}
+          >
+            <FileUp className="w-3.5 h-3.5 text-emerald-400" />
+            <span>تحويل PDF (باوربوينت + نماذج اختبارات)</span>
+          </button>
+          <button
             onClick={() => setActiveTab('trainer')}
             className={`flex items-center gap-1.5 py-2.5 px-3 font-bold border-b-2 transition-all whitespace-nowrap ${
               activeTab === 'trainer'
@@ -298,6 +458,165 @@ export const AiAssistantsModal: React.FC<AiAssistantsModalProps> = ({ isOpen, on
 
         {/* Tab Contents */}
         <div className="flex-1 overflow-y-auto p-4 bg-slate-950/30">
+          {activeTab === 'pdf_studio' && (
+            <div className="space-y-4">
+              <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <h3 className="font-black text-sm text-emerald-300 flex items-center gap-2">
+                      <FileUp className="w-4 h-4" />
+                      <span>استوديو تحويل ملفات PDF والكتب بالذكاء الاصطناعي الحقيقي (Gemini)</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      ارفع أي ملف PDF (كتاب، ملزمة مراجعة، نماذج استرشادية) أو الصق النص — وحوّله بضغطة واحدة إلى ملف PowerPoint (.pptx) جاهز للتحميل أو نموذج اختبار تفاعلي يُحفظ تلقائياً في المنصة والديسك توب!
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">1) رفع ملف PDF (حتى 15 ميجابايت)</label>
+                    <label className="flex items-center justify-center gap-2 px-3 py-3 rounded-xl border-2 border-dashed border-slate-700 hover:border-emerald-500/60 bg-slate-800/70 cursor-pointer transition-all text-xs font-bold text-slate-200">
+                      <FileUp className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="truncate">{pdfFileName || 'اضغط لاختيار ملف PDF من جهازك...'}</span>
+                      <input type="file" accept="application/pdf,.pdf" onChange={handlePdfFileSelect} className="hidden" />
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">2) عنوان العرض / النموذج</label>
+                    <input
+                      type="text"
+                      value={pdfTitle}
+                      onChange={(e) => setPdfTitle(e.target.value)}
+                      placeholder="مثال: مراجعة ليلة الامتحان — الوحدة الأولى"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">الصف الدراسي المستهدف</label>
+                    <select
+                      value={pdfGradeKey}
+                      onChange={(e) => setPdfGradeKey(e.target.value)}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100"
+                    >
+                      {Object.entries(GRADE_LABELS).map(([k, label]) => (
+                        <option key={k} value={k}>{label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">عدد شرائح الباوربوينت</label>
+                    <select
+                      value={pdfSlideCount}
+                      onChange={(e) => setPdfSlideCount(Number(e.target.value))}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100"
+                    >
+                      <option value={6}>6 شرائح (مختصر)</option>
+                      <option value={10}>10 شرائح (متوازن)</option>
+                      <option value={14}>14 شريحة (مفصّل)</option>
+                      <option value={18}>18 شريحة (شامل)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">تصنيف نموذج الاختبار</label>
+                    <select
+                      value={pdfExamCategory}
+                      onChange={(e) => setPdfExamCategory(e.target.value === 'revision' ? 'revision' : 'guided')}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100"
+                    >
+                      <option value="guided">نموذج استرشادي</option>
+                      <option value="revision">مراجعة نهائية</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">أو الصق نص الدرس / الأسئلة مباشرة (اختياري مع الـ PDF)</label>
+                  <textarea
+                    rows={3}
+                    value={pdfFallbackText}
+                    onChange={(e) => setPdfFallbackText(e.target.value)}
+                    placeholder="يمكنك لصق أي نص من كتاب أو مذكرة هنا بدلاً من رفع PDF أو لتوجيه الذكاء الاصطناعي لصفحات محددة..."
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={isGeneratingPptx || isGeneratingExamModel}
+                    onClick={handleConvertPdfToPptx}
+                    className="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+                  >
+                    {isGeneratingPptx ? <Loader2 className="w-4 h-4 animate-spin" /> : <Presentation className="w-4 h-4" />}
+                    <span>{isGeneratingPptx ? 'جاري بناء عرض PowerPoint...' : 'تحويل إلى PowerPoint (.pptx) وتحميله فوراً'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isGeneratingExamModel || isGeneratingPptx}
+                    onClick={handleConvertPdfToExamModel}
+                    className="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+                  >
+                    {isGeneratingExamModel ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCheck2 className="w-4 h-4" />}
+                    <span>{isGeneratingExamModel ? 'جاري استخراج الأسئلة وحفظ النموذج...' : 'تحويل إلى نموذج اختبار وحفظه تلقائياً في المنصة'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {generatedSlidesResult && (
+                <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h4 className="text-xs font-black text-amber-300">
+                      ✅ عرض PowerPoint جاهز: {generatedSlidesResult.deckTitle} ({generatedSlidesResult.slides.length} شريحة)
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => exportRevisionDeckToPptx(generatedSlidesResult.fileName, generatedSlidesResult.slides)}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>إعادة تحميل ملف .pptx</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto">
+                    {generatedSlidesResult.slides.map((sl: any, idx: number) => (
+                      <div key={idx} className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px]">
+                        <div className="font-black text-white">{idx + 1}. {sl.titleAr}</div>
+                        <div className="text-slate-400 truncate" dir="ltr">{sl.titleEn}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {generatedExamResult && (
+                <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-4 space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h4 className="text-xs font-black text-emerald-300">
+                      ✅ تم حفظ النموذج تلقائياً في قاعدة البيانات: {generatedExamResult.titleAr} ({generatedExamResult.questionCount} سؤالاً)
+                    </h4>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300">
+                      مُزامَن تلقائياً مع الويب والمعمل والديسك توب
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                    {generatedExamResult.questions.slice(0, 6).map((q: any, idx: number) => (
+                      <div key={idx} className="p-2 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] text-slate-200">
+                        <span className="font-black text-emerald-400 ml-1">س{idx + 1}:</span>
+                        <span>{q.textAr || q.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {activeTab === 'trainer' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Left Col: Multilingual Lecture Summarizer */}

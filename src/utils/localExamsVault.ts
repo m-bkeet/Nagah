@@ -29,8 +29,15 @@ function writeJsonSafe(key: string, value: unknown): void {
   }
 }
 
-export function getDeterministicRevisionModelId(gradeKey: string, modelNumber: number): string {
+export function getDeterministicRevisionModelId(
+  gradeKey: string,
+  modelNumber: number,
+  category?: 'guided' | 'revision'
+): string {
   const safeGrade = String(gradeKey || 'gen').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (category === 'guided') {
+    return `rev-${safeGrade}-guided-model-${Number(modelNumber) || 1}`;
+  }
   return `rev-${safeGrade}-model-${Number(modelNumber) || 1}`;
 }
 
@@ -132,7 +139,7 @@ export function buildBuiltInRevisionModelsExams(
 ): Array<{ exam: Exam; questions: ExamQuestion[]; model: RevisionExamModel }> {
   const today = new Date().toISOString().split('T')[0];
   return pack.models.map((model) => {
-    const detId = getDeterministicRevisionModelId(pack.gradeKey, model.modelNumber);
+    const detId = model.deterministicId || getDeterministicRevisionModelId(pack.gradeKey, model.modelNumber, model.category);
     const built = buildInteractiveExamPayloadForModel(model, {
       courseId: ctx.courseId,
       groupId: ctx.groupId,
@@ -163,10 +170,12 @@ export function buildBuiltInRevisionModelsExams(
         gradeLabel: pack.gradeLabel,
         gradeKey: pack.gradeKey,
         revisionModelNumber: model.modelNumber,
+        ...(model.category ? { modelCategory: model.category } : {}),
+        ...(model.categoryLabelAr ? { categoryLabelAr: model.categoryLabelAr } : {}),
         isBuiltInRevisionModel: true
       } as any )
     };
-    const questions: ExamQuestion[] = built.questions.map((q, idx) => ({
+    const questions: ExamQuestion[] = built.questions.map((q: any, idx: number) => ({
       id: `${detId}-q-${idx + 1}`,
       examId: detId,
       questionType: q.questionType,
@@ -177,6 +186,15 @@ export function buildBuiltInRevisionModelsExams(
       explanation: q.explanation,
       lessonTitle: q.lessonTitle,
       unitNumber: q.unitNumber,
+      ...(q.questionTextEn ? { questionTextEn: q.questionTextEn } : {}),
+      ...(q.questionTextAr ? { questionTextAr: q.questionTextAr } : {}),
+      ...(q.optionsEn ? { optionsEn: q.optionsEn } : {}),
+      ...(q.optionsAr ? { optionsAr: q.optionsAr } : {}),
+      ...(q.correctAnswerEn ? { correctAnswerEn: q.correctAnswerEn } : {}),
+      ...(q.correctAnswerAr ? { correctAnswerAr: q.correctAnswerAr } : {}),
+      ...(q.underlinedWord ? { underlinedWord: q.underlinedWord } : {}),
+      ...(q.underlinedWordAr ? { underlinedWordAr: q.underlinedWordAr } : {}),
+      ...(Array.isArray(q.keywords) && q.keywords.length > 0 ? { keywords: q.keywords } : {}),
       ...(q.questionTranslationAr ? { questionTranslationAr: q.questionTranslationAr } : {}),
       ...(q.sourceRef ? { sourceRef: q.sourceRef } : {})
     } as ExamQuestion));

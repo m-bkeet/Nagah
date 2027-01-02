@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('nagahDesktop', {
   openSettings: () => ipcRenderer.invoke('nagah:open-settings'),
   openLanFirewall: () => ipcRenderer.invoke('nagah:open-lan-firewall'),
   showFloatingToolbar: () => ipcRenderer.invoke('nagah:show-bubble'),
+  toggleFloatingToolbar: () => ipcRenderer.invoke('nagah:toggle-bubble'),
   minimizeToFloatingToolbar: () => ipcRenderer.invoke('nagah:minimize-to-floating'),
   setBubblePinned: (pinned) => ipcRenderer.invoke('nagah:set-bubble-pinned', pinned),
   hideFloatingToolbar: () => ipcRenderer.invoke('nagah:hide-bubble'),

@@ -155,7 +155,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
   // Floating Bar Expansion & Position
   const [isOpen, setIsIsOpen] = useState(false);
-  const [isPinned, setIsPinned] = useState(false);
+  const [desktopBubbleDetached, setDesktopBubbleDetached] = useState(false);
   const [studentHandRaised, setStudentHandRaised] = useState(false);
   const [orbStudentBadge, setOrbStudentBadge] = useState<{ code: string; stars: number } | null>(null);
 
@@ -192,13 +192,15 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       window.removeEventListener('storage', readBadge);
     };
   }, [isStudentMode]);
-  const snapToNearestEdge = useCallback((rawX: number, rawY: number) => {
+  const clampOrbPosition = useCallback((rawX: number, rawY: number) => {
     if (typeof window === 'undefined') return { x: 14, y: 600 };
-    const edgeMargin = 14;
-    const rightX = Math.max(edgeMargin, window.innerWidth - 74);
-    const snappedX = rawX < window.innerWidth / 2 ? edgeMargin : rightX;
-    const clampedY = Math.max(76, Math.min(window.innerHeight - 108, rawY));
-    return { x: snappedX, y: clampedY };
+    const edgeMargin = 10;
+    const maxX = Math.max(edgeMargin, window.innerWidth - 62);
+    const maxY = Math.max(76, window.innerHeight - 96);
+    return {
+      x: Math.max(edgeMargin, Math.min(maxX, rawX)),
+      y: Math.max(76, Math.min(maxY, rawY))
+    };
   }, []);
 
   const getBottomRightDockPosition = useCallback(() => {
@@ -216,11 +218,10 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Number.isFinite(Number(parsed.x)) && Number.isFinite(Number(parsed.y))) {
-            const edgeMargin = 14;
-            const rightX = Math.max(edgeMargin, window.innerWidth - 74);
+            const edgeMargin = 10;
             return {
-              x: Number(parsed.x) < window.innerWidth / 2 ? edgeMargin : rightX,
-              y: Math.max(76, Math.min(window.innerHeight - 108, Number(parsed.y)))
+              x: Math.max(edgeMargin, Math.min(Math.max(edgeMargin, window.innerWidth - 62), Number(parsed.x))),
+              y: Math.max(76, Math.min(Math.max(76, window.innerHeight - 96), Number(parsed.y)))
             };
           }
         }
@@ -236,24 +237,6 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
   // Active Tool Mode
   const [activeTool, setActiveTool] = useState<string>('none');
-  const prevActiveToolRef = useRef<string>('none');
-  const prevIsOpenRef = useRef<boolean>(false);
-
-  // Return floating orb smoothly to nearest safe edge when closing an active tool or collapsing radial menu (unless pinned)
-  useEffect(() => {
-    const wasToolActive = prevActiveToolRef.current !== 'none';
-    const wasMenuOpen = prevIsOpenRef.current;
-    prevActiveToolRef.current = activeTool;
-    prevIsOpenRef.current = isOpen;
-
-    if (!isPinned && activeTool === 'none' && !isOpen && (wasToolActive || wasMenuOpen)) {
-      const dock = snapToNearestEdge(positionRef.current.x, positionRef.current.y);
-      setPosition(dock);
-      try {
-        localStorage.setItem(posStorageKey, JSON.stringify(dock));
-      } catch {}
-    }
-  }, [activeTool, isOpen, isPinned, snapToNearestEdge, posStorageKey]);
 
   // Allow fullscreen PowerPoint / Lesson docks to trigger Floating Teaching Tools cleanly on top
   useEffect(() => {
@@ -881,7 +864,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
         if (activeTool !== 'none') {
           setActiveTool('none');
           showToast('تم إيقاف الأداة الحالية (Esc) ❌', 'info');
-        } else if (isOpen && !isPinned) {
+        } else if (isOpen) {
           setIsIsOpen(false);
         }
         return;
@@ -916,7 +899,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
 
     window.addEventListener('keydown', handleKeyDownShortcuts);
     return () => window.removeEventListener('keydown', handleKeyDownShortcuts);
-  }, [activeTool, isOpen, isPinned, showToast]);
+  }, [activeTool, isOpen, showToast]);
 
   // Capture crisp raster viewport snapshot whenever the Optical Magnifier activates or the view updates
   useEffect(() => {
@@ -1288,10 +1271,10 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
     const handleEndDrag = () => {
       if (!isDragging) return;
       setIsDragging(false);
-      const snapped = snapToNearestEdge(positionRef.current.x, positionRef.current.y);
-      setPosition(snapped);
+      const stayed = clampOrbPosition(positionRef.current.x, positionRef.current.y);
+      setPosition(stayed);
       try {
-        localStorage.setItem(posStorageKey, JSON.stringify(snapped));
+        localStorage.setItem(posStorageKey, JSON.stringify(stayed));
       } catch (e) {}
     };
 
@@ -1309,16 +1292,16 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       window.removeEventListener('touchend', handleEndDrag);
       window.removeEventListener('touchcancel', handleEndDrag);
     };
-  }, [isDragging, posStorageKey, snapToNearestEdge]);
+  }, [isDragging, posStorageKey, clampOrbPosition]);
 
-  // Window Resize Clamping + Magnetic Edge Snap for Orb Position Boundaries
+  // Window Resize Clamping (keeps orb inside viewport without snapping away from user drop spot)
   useEffect(() => {
     const handleWindowResize = () => {
-      setPosition(prev => snapToNearestEdge(prev.x, prev.y));
+      setPosition(prev => clampOrbPosition(prev.x, prev.y));
     };
     window.addEventListener('resize', handleWindowResize);
     return () => window.removeEventListener('resize', handleWindowResize);
-  }, [snapToNearestEdge]);
+  }, [clampOrbPosition]);
 
   const formatTimer = (totalSecs: number) => {
     const m = Math.floor(totalSecs / 60);
@@ -1364,7 +1347,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       }
       audioService.playChime(nextRaised ? [640, 880] : [500, 380]);
       showToast(nextRaised ? 'تم رفع يدك للمدرب ✋' : 'تم إنزال اليد', 'success');
-      if (!isPinned) setIsIsOpen(false);
+      setIsIsOpen(false);
       return;
     }
 
@@ -1378,34 +1361,34 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
           showToast('تم الخروج من وضع ملء الشاشة', 'info');
         }
       } catch {}
-      if (!isPinned) setIsIsOpen(false);
+      setIsIsOpen(false);
       return;
     }
 
     if (!isStudentMode && toolId === 'points') {
       setActiveTool(prev => prev === 'points' ? 'none' : 'points');
       audioService.playChime([700, 900]);
-      if (!isPinned) setIsIsOpen(false);
+      setIsIsOpen(false);
       return;
     }
     if (!isStudentMode && toolId === 'smart_speaker') {
       setIsSmartSpeakerOpen(true);
       audioService.playChime([520, 680, 850]);
-      if (!isPinned) setIsIsOpen(false);
+      setIsIsOpen(false);
       return;
     }
     if (!isStudentMode && toolId === 'lab_hub') {
       setIsLabCommandHubOpen(true);
       audioService.playChime([620, 880]);
-      if (!isPinned) setIsIsOpen(false);
+      setIsIsOpen(false);
       return;
     }
     if (!isStudentMode && toolId === 'class_switcher') {
       const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
       if (desktopBridge && (desktopBridge.minimizeToFloatingToolbar || desktopBridge.showFloatingToolbar)) {
-        const nextPinned = !isPinned;
-        setIsPinned(nextPinned);
-        if (nextPinned) {
+        const nextDetached = !desktopBubbleDetached;
+        setDesktopBubbleDetached(nextDetached);
+        if (nextDetached) {
           desktopBridge.setBubblePinned?.(true);
           desktopBridge.showFloatingToolbar?.();
           showToast('تم تشغيل وفصل الزر العائم فوق كل البرامج (اضغط مرة أخرى لإخفائه)', 'success');
@@ -1421,7 +1404,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       syncBranchStudents(activeBranchId, true, true);
       setActiveTool(prev => prev === 'class_switcher' ? 'none' : 'class_switcher');
       audioService.playChime([700, 900]);
-      if (!isPinned) setIsIsOpen(false);
+      setIsIsOpen(false);
       return;
     }
 
@@ -1465,9 +1448,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       audioService.playChime([400, 300]);
     }
 
-    if (!isPinned) {
-      setIsIsOpen(false);
-    }
+    setIsIsOpen(false);
   };
 
   // Adaptive Edge-Aware Concentric Radial Position Calculator (Zero-Overlap near corners & edges)
@@ -1578,7 +1559,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
       {
         id: 'class_switcher',
         label: typeof window !== 'undefined' && (window as any).nagahDesktop
-          ? (isPinned ? 'إخفاء الزر العائم 🫧' : 'تشغيل/فصل الزر العائم 🫧')
+          ? (desktopBubbleDetached ? 'إخفاء الزر العائم 🫧' : 'تشغيل/فصل الزر العائم 🫧')
           : 'فصل 👥',
         category: 'الزر العائم',
         shortcut: 'Alt+G',
@@ -1948,10 +1929,13 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
             onTouchStart={handleTouchStartDrag}
             onDoubleClick={(e) => {
               e.stopPropagation();
-              const next = !isPinned;
-              setIsPinned(next);
-              if (next) setIsIsOpen(true);
-              showToast(next ? 'تم تثبيت قائمة الأدوات مفتوحة 📌 (Double-Click)' : 'تم إلغاء التثبيت 🔓', 'info');
+              const homePos = getBottomRightDockPosition();
+              setPosition(homePos);
+              setIsIsOpen(false);
+              try {
+                localStorage.setItem(posStorageKey, JSON.stringify(homePos));
+              } catch {}
+              showToast('تم إرجاع الزر العائم لمكانه الافتراضي', 'info');
             }}
             onClick={(e) => {
               if (hasDraggedRef.current) {
@@ -1972,9 +1956,7 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
             aria-label={
               activeTool !== 'none'
                 ? 'إغلاق وإلغاء الأداة الحالية'
-                : isPinned
-                ? 'القائمة مثبتة'
-                : 'أدوات المعلم العائمة'
+                : 'أدوات المعلم العائمة — اسحب لتحريك الزر، ضغطة للفتح، ضغطتان للرجوع لمكانه الافتراضي'
             }
           >
             <NagahStarMedallion
@@ -1985,16 +1967,6 @@ export const FloatingTeachingToolsOverlay: React.FC<FloatingTeachingToolsOverlay
             />
           </button>
           </LogoUpdateProgressRing>
-
-          {/* Pinned State Badge Indicator */}
-          {isPinned && (
-            <span
-              className="absolute -bottom-0.5 left-0 z-20 w-4 h-4 bg-amber-500 text-white rounded-full flex items-center justify-center shadow-md border border-white pointer-events-none"
-              aria-hidden="true"
-            >
-              <Pin className="w-2.5 h-2.5 fill-current" />
-            </span>
-          )}
 
           {/* Active Tool Indicator Badge */}
           {activeTool !== 'none' && (

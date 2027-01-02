@@ -124,6 +124,7 @@ export interface DatabaseSchema {
   termArchives?: any[];
   examTimetable?: any[];
   revisionOverrides?: any[];
+  customRevisionModels?: any[];
   wallPosts?: any[];
   deletedWallPostIds?: string[];
 }
@@ -4715,24 +4716,9 @@ class DatabaseManager {
               chosenData = { ...initialData, ...this.data };
               chosenTs = preloadedLocalTs;
               promotedFrom = 'local_disk_newer';
-            } else if (!isFirestoreReadBlocked() && !(this as any)._checkedCloudMetaOnColdBoot) {
-              // At most ONE lightweight sync_meta read on cold boot to recover if another instance saved newer data to Firestore
-              (this as any)._checkedCloudMetaOnColdBoot = true;
-              const meta = await getSyncMeta().catch(() => null);
-              const remoteMetaTs = Number(meta?.updatedAt || 0);
-              if (remoteMetaTs > chosenTs + 10000) {
-                const remoteData = await loadFullDbFromFirestore().catch(() => null);
-                if (remoteData && Object.keys(remoteData).length > 0 && !isMinimalSeedDataForD1(remoteData)) {
-                  const remoteTrainees = Array.isArray(remoteData.trainees) ? remoteData.trainees.length : 0;
-                  const d1Trainees = Array.isArray(chosenData.trainees) ? chosenData.trainees.length : 0;
-                  if (remoteTrainees >= Math.max(1, d1Trainees - 2)) {
-                    chosenData = { ...initialData, ...remoteData };
-                    chosenTs = remoteMetaTs;
-                    promotedFrom = 'firestore_newer';
-                  }
-                }
-              }
             }
+            // ZERO-READ POLICY: When Cloudflare D1 already has real data, NEVER read Firebase Firestore on cold boot.
+            // Firestore acts strictly as a write-only hot backup mirror + outage failover when D1 is empty or unreachable.
 
             if (Array.isArray(chosenData.users)) {
               for (const defaultUser of initialData.users) {
@@ -4835,7 +4821,8 @@ class DatabaseManager {
           try {
             const candidates: Array<{ filePath: string; label: string }> = [
               { filePath: DB_FILE, label: 'DB_FILE' },
-              { filePath: BACKUP_FILE, label: 'BACKUP_FILE' }
+              { filePath: BACKUP_FILE, label: 'BACKUP_FILE' },
+              ...this.getLocalNagahBackupCandidates()
             ];
             if (fs.existsSync(BACKUPS_DIR)) {
               const backupFiles = fs
@@ -4889,8 +4876,13 @@ class DatabaseManager {
       return;
     }
 
-    // Lightweight 1-doc sync_meta heartbeat (15 min on long-lived containers, 10 min on serverless) to preserve 50K daily read-unit cap
-    const CACHE_TTL_MS = isServerlessRuntime ? 10 * 60 * 1000 : 15 * 60 * 1000;
+    // Lightweight 1-doc sync_meta heartbeat (60 min on Desktop/LAN with local DB, 15 min on containers, 10 min on serverless) to preserve 50K daily read-unit cap
+    const CACHE_TTL_MS =
+      !isServerlessRuntime && this.hasLocalDbFile && this.hasRealData()
+        ? 60 * 60 * 1000
+        : isServerlessRuntime
+        ? 10 * 60 * 1000
+        : 15 * 60 * 1000;
     if (!force && this.isFirestoreHydrated && this.hasSyncedDeltasSinceBoot && (now - this.lastHydrationTime < CACHE_TTL_MS)) {
       return;
     }
@@ -5806,8 +5798,12 @@ class DatabaseManager {
     if (envBackupDir) {
       addFile(path.join(envBackupDir, 'Nagah_MS_Fixed_Backup.json'), 'NAGAH_BACKUP_DIR');
       addFile(path.join(envBackupDir, 'database.json'), 'NAGAH_BACKUP_DIR');
+      addFile(path.join(envBackupDir, 'database.backup.json'), 'NAGAH_BACKUP_DIR');
       addDailyDir(path.join(envBackupDir, 'Daily'), 'NAGAH_BACKUP_DIR/Daily');
     }
+
+    const appDataDir = (process.env.APPDATA || path.join(home, 'AppData', 'Roaming')).trim();
+    const localAppDataDir = (process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local')).trim();
 
     const roots = [
       ...(process.platform === 'win32'
@@ -5821,10 +5817,15 @@ class DatabaseManager {
             'E:\\NAGAH',
             'E:\\نجاح',
             'F:\\NAGAH',
-            'F:\\نجاح'
+            'F:\\نجاح',
+            path.join(appDataDir, 'Nagah', 'nagah-data'),
+            path.join(appDataDir, 'nagah-desktop', 'nagah-data'),
+            path.join(appDataDir, 'nagah-management-system', 'nagah-data'),
+            path.join(localAppDataDir, 'NagahLab', 'data')
           ]
         : []),
       path.join(home, 'Nagah_Local_Storage'),
+      path.join(home, 'Documents', 'Nagah-Data'),
       path.join(home, 'Documents', 'NAGAH'),
       path.join(home, 'Documents', 'نجاح'),
       path.join(home, 'NAGAH'),
@@ -5833,8 +5834,11 @@ class DatabaseManager {
 
     for (const root of roots) {
       addFile(path.join(root, 'Nagah_MS_Fixed_Backup.json'), `LocalNAGAH(${root})`);
+      addFile(path.join(root, 'database.json'), `LocalNAGAH(${root}/db)`);
+      addFile(path.join(root, 'database.backup.json'), `LocalNAGAH(${root}/db-bak)`);
       addDailyDir(path.join(root, 'Daily'), `LocalNAGAH(${root}/Daily)`);
-      addDailyDir(path.join(root, 'الإدارة', 'النسخ_الاحتياطية'), `LocalNAGAH(${root}/backups)`);
+      addDailyDir(path.join(root, 'backups'), `LocalNAGAH(${root}/backups)`);
+      addDailyDir(path.join(root, 'الإدارة', 'النسخ_الاحتياطية'), `LocalNAGAH(${root}/admin-backups)`);
     }
     return list;
   }
@@ -5860,111 +5864,177 @@ class DatabaseManager {
     return null;
   }
 
+  private scoreDatabaseCandidate(obj: any, filePath?: string): {
+    isMinimal: boolean;
+    richness: number;
+    updatedAtMs: number;
+  } {
+    const isMinimal = isMinimalSeedDataForD1(obj);
+    const trainees = Array.isArray(obj?.trainees) ? obj.trainees.length : 0;
+    const payments = Array.isArray(obj?.payments) ? obj.payments.length : 0;
+    const examResults = Array.isArray(obj?.examResults) ? obj.examResults.length : 0;
+    const exams = Array.isArray(obj?.exams) ? obj.exams.length : 0;
+    const questions = Array.isArray(obj?.questions) ? obj.questions.length : 0;
+    const attendance = Array.isArray(obj?.attendance) ? obj.attendance.length : 0;
+    const groups = Array.isArray(obj?.groups) ? obj.groups.length : 0;
+    const courses = Array.isArray(obj?.courses) ? obj.courses.length : 0;
+    const certificates = Array.isArray(obj?.certificates) ? obj.certificates.length : 0;
+
+    const richness =
+      trainees * 20 +
+      payments * 10 +
+      examResults * 8 +
+      exams * 6 +
+      questions * 2 +
+      attendance * 2 +
+      groups * 4 +
+      courses * 4 +
+      certificates * 5;
+
+    let updatedAtMs = 0;
+    const bump = (v: any) => {
+      if (!v) return;
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        if (v > updatedAtMs) updatedAtMs = v;
+        return;
+      }
+      const t = Date.parse(String(v));
+      if (Number.isFinite(t) && t > updatedAtMs) updatedAtMs = t;
+    };
+    bump(obj?.settings?._lastDbUpdatedAt);
+    bump(obj?.settings?._lastRestoredAt);
+    bump(obj?.updatedAt);
+    bump(obj?.savedAt);
+    bump(obj?.exportedAt);
+    if (filePath) {
+      try {
+        if (fs.existsSync(filePath)) {
+          bump(fs.statSync(filePath).mtimeMs);
+        }
+      } catch {}
+    }
+    return { isMinimal, richness, updatedAtMs };
+  }
+
   private loadData(): DatabaseSchema {
     try {
-      let parsed: any = null;
-      let loadedSourceLabel = '';
+      const candidateSources: Array<{ filePath: string; label: string }> = [
+        { filePath: DB_FILE, label: 'DB_FILE' }
+      ];
 
-      // 1. Primary runtime database.json
-      parsed = this.tryParseDatabaseCandidate(DB_FILE, 'DB_FILE');
-      if (parsed) {
-        loadedSourceLabel = 'DB_FILE';
+      const primaryMirror = this.resolvePrimaryLocalNagahMirrorFile();
+      if (primaryMirror) {
+        candidateSources.push({ filePath: primaryMirror, label: `PrimaryNAGAH(${primaryMirror})` });
       }
 
-      // 1b. Smart Local NAGAH Vault check: if DB_FILE is only a minimal seed (<= 5 trainees & 0 payments)
-      // or older than a richer H:\منصة\NAGAH\Nagah_MS_Fixed_Backup.json, load from the local NAGAH vault!
-      if (!isServerless && !process.env.K_SERVICE && parsed) {
-        const dbTraineesLen = Array.isArray(parsed.trainees) ? parsed.trainees.length : 0;
-        const dbPaymentsLen = Array.isArray(parsed.payments) ? parsed.payments.length : 0;
-        const isMinimalSeed = dbTraineesLen <= 5 && dbPaymentsLen === 0;
-        const mirrorFile = this.resolvePrimaryLocalNagahMirrorFile();
-        if (mirrorFile && fs.existsSync(mirrorFile)) {
-          let shouldInspectMirror = isMinimalSeed;
-          if (!shouldInspectMirror) {
-            try {
-              const dbMtime = fs.existsSync(DB_FILE) ? fs.statSync(DB_FILE).mtimeMs : 0;
-              const mirrorMtime = fs.statSync(mirrorFile).mtimeMs;
-              if (mirrorMtime > dbMtime + 2000) shouldInspectMirror = true;
-            } catch {}
-          }
-          if (shouldInspectMirror) {
-            const mirrorParsed = this.tryParseDatabaseCandidate(mirrorFile, `PrimaryNAGAH(${mirrorFile})`);
-            if (mirrorParsed) {
-              const mirrorTraineesLen = Array.isArray(mirrorParsed.trainees) ? mirrorParsed.trainees.length : 0;
-              const mirrorPaymentsLen = Array.isArray(mirrorParsed.payments) ? mirrorParsed.payments.length : 0;
-              if (
-                (isMinimalSeed && (mirrorTraineesLen > dbTraineesLen || mirrorPaymentsLen > 0)) ||
-                (!isMinimalSeed && mirrorTraineesLen >= dbTraineesLen && mirrorPaymentsLen >= dbPaymentsLen)
-              ) {
-                console.log(
-                  `[DB] Loaded richer/fresher dataset from local NAGAH vault (${mirrorTraineesLen} trainees, ${mirrorPaymentsLen} payments):`,
-                  mirrorFile
-                );
-                parsed = mirrorParsed;
-                loadedSourceLabel = `PrimaryNAGAH(${mirrorFile})`;
-              }
-            }
-          }
-        }
-      }
+      candidateSources.push({ filePath: BACKUP_FILE, label: 'BACKUP_FILE' });
 
-      // 2. Secondary atomic backup file in runtime data dir
-      if (!parsed) {
-        parsed = this.tryParseDatabaseCandidate(BACKUP_FILE, 'BACKUP_FILE');
-        if (parsed) {
-          loadedSourceLabel = 'BACKUP_FILE';
-          console.log('[DB] Restored database from BACKUP_FILE:', BACKUP_FILE);
-        }
-      }
-
-      // 3. Timestamped rotating backups in data/backups (try newest -> oldest until one parses cleanly)
-      if (!parsed && fs.existsSync(BACKUPS_DIR)) {
+      if (fs.existsSync(BACKUPS_DIR)) {
         try {
           const backupFiles = fs
             .readdirSync(BACKUPS_DIR)
             .filter((f) => f.endsWith('.json'))
             .sort()
-            .reverse();
+            .reverse()
+            .slice(0, 10);
           for (const bf of backupFiles) {
-            const candidatePath = path.join(BACKUPS_DIR, bf);
-            parsed = this.tryParseDatabaseCandidate(candidatePath, `BACKUPS_DIR/${bf}`);
-            if (parsed) {
-              loadedSourceLabel = `BACKUPS_DIR/${bf}`;
-              console.log('[DB] Restored database from rotating backup:', candidatePath);
-              break;
-            }
+            candidateSources.push({ filePath: path.join(BACKUPS_DIR, bf), label: `BACKUPS_DIR/${bf}` });
           }
         } catch (e) {
           console.warn('[DB] Error scanning rotating backups:', e);
         }
       }
 
-      // 4. Local NAGAH / Windows Hard-Drive Vault backups (Nagah_MS_Fixed_Backup.json / NAGAH folder)
-      if (!parsed) {
-        for (const cand of this.getLocalNagahBackupCandidates()) {
-          parsed = this.tryParseDatabaseCandidate(cand.filePath, cand.label);
-          if (parsed) {
-            loadedSourceLabel = cand.label;
-            console.log(`[DB] Restored database from local NAGAH vault (${cand.label}):`, cand.filePath);
-            break;
-          }
+      for (const cand of this.getLocalNagahBackupCandidates()) {
+        candidateSources.push(cand);
+      }
+
+      for (const p of BUNDLED_DB_PATHS) {
+        candidateSources.push({ filePath: p, label: `BUNDLED:${p}` });
+      }
+
+      // Inspect candidates WITHOUT letting a minimal 3-trainee DB_FILE shadow richer local backups/vaults
+      const seenPaths = new Set<string>();
+      let bestCandidate: {
+        data: any;
+        label: string;
+        filePath: string;
+        score: { isMinimal: boolean; richness: number; updatedAtMs: number };
+      } | null = null;
+
+      for (const cand of candidateSources) {
+        if (!cand.filePath) continue;
+        const resolved = path.resolve(cand.filePath);
+        const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+        if (seenPaths.has(key)) continue;
+        seenPaths.add(key);
+
+        const parsedCand = this.tryParseDatabaseCandidate(resolved, cand.label);
+        if (!parsedCand) continue;
+        const candScore = this.scoreDatabaseCandidate(parsedCand, resolved);
+
+        if (!bestCandidate) {
+          bestCandidate = { data: parsedCand, label: cand.label, filePath: resolved, score: candScore };
+          continue;
+        }
+
+        // Real data ALWAYS beats minimal 3-trainee seed!
+        if (bestCandidate.score.isMinimal && !candScore.isMinimal) {
+          bestCandidate = { data: parsedCand, label: cand.label, filePath: resolved, score: candScore };
+          continue;
+        }
+        if (!bestCandidate.score.isMinimal && candScore.isMinimal) {
+          continue;
+        }
+
+        // Both real (or both minimal): prefer newer timestamp when richness is within 10%, else prefer richer
+        const maxRich = Math.max(bestCandidate.score.richness, candScore.richness, 1);
+        const diffRatio = Math.abs(bestCandidate.score.richness - candScore.richness) / maxRich;
+        const beatsByFreshness =
+          diffRatio <= 0.1 && candScore.updatedAtMs > bestCandidate.score.updatedAtMs + 2000;
+        const beatsByRichness = candScore.richness > bestCandidate.score.richness;
+
+        if (beatsByFreshness || (beatsByRichness && !(diffRatio <= 0.1 && bestCandidate.score.updatedAtMs > candScore.updatedAtMs + 2000))) {
+          bestCandidate = { data: parsedCand, label: cand.label, filePath: resolved, score: candScore };
         }
       }
 
-      // 5. Bundled database file (for Cloud / serverless deployments)
-      if (!parsed) {
-        for (const p of BUNDLED_DB_PATHS) {
-          parsed = this.tryParseDatabaseCandidate(p, 'BUNDLED_DB_PATH');
-          if (parsed) {
-            loadedSourceLabel = `BUNDLED:${p}`;
-            console.log('[DB] Loaded database from bundled path:', p);
-            break;
-          }
+      let parsed: any = bestCandidate?.data || null;
+      let loadedSourceLabel = bestCandidate?.label || '';
+
+      // If no richer DB was found yet (or DB was minimal), check permanent trainees_vault.json across current/sibling Windows paths
+      if (!parsed || isMinimalSeedDataForD1(parsed)) {
+        const home = os.homedir();
+        const appDataDir = (process.env.APPDATA || path.join(home, 'AppData', 'Roaming')).trim();
+        const vaultPaths = [
+          VAULT_FILE,
+          ...(process.platform === 'win32'
+            ? [
+                path.join(appDataDir, 'Nagah', 'nagah-data', 'trainees_vault.json'),
+                path.join(appDataDir, 'nagah-desktop', 'nagah-data', 'trainees_vault.json'),
+                path.join(home, 'Documents', 'Nagah-Data', 'trainees_vault.json'),
+                'C:\\Nagah_Local_Storage\\trainees_vault.json'
+              ]
+            : [])
+        ];
+        for (const vp of vaultPaths) {
+          try {
+            if (!fs.existsSync(vp)) continue;
+            const rawVault = JSON.parse(fs.readFileSync(vp, 'utf-8'));
+            if (Array.isArray(rawVault) && rawVault.length > 5) {
+              parsed = parsed ? { ...parsed, trainees: rawVault } : { ...JSON.parse(JSON.stringify(initialData)), trainees: rawVault };
+              loadedSourceLabel = `VAULT_RECOVERY(${vp})`;
+              console.log(`[DB] Recovered ${rawVault.length} trainees from protected vault:`, vp);
+              break;
+            }
+          } catch {}
         }
       }
 
       if (parsed) {
-        this.hasLocalDbFile = true;
+        if (loadedSourceLabel && loadedSourceLabel !== 'DB_FILE') {
+          console.log(`[DB] Selected best local dataset from ${loadedSourceLabel}`);
+        }
 
         // Merge users safely without crashing on malformed entries or overwriting custom names/passwordHashes
         const existingUsers: User[] = Array.isArray(parsed.users)
@@ -6078,9 +6148,14 @@ class DatabaseManager {
           pointRules: parsed.pointRules?.length ? parsed.pointRules : defaultPointRules
         };
 
+        const loadedIsMinimalSeed = isMinimalSeedDataForD1(loadedDb);
+        // Critical: never treat a 3-trainee minimal seed file as a real local DB (otherwise ensureHydrated skips full cloud hydration)
+        this.hasLocalDbFile = !loadedIsMinimalSeed;
+
         const integrityReport = reconcileTraineeIntegrity(loadedDb);
         const recoveredFromFallback = loadedSourceLabel !== '' && loadedSourceLabel !== 'DB_FILE';
         if (
+          !loadedIsMinimalSeed &&
           (recoveredFromFallback || (integrityReport.fixedTrainees + integrityReport.fixedExamResults + integrityReport.fixedOther) > 0) &&
           !isServerless &&
           !process.env.K_SERVICE
@@ -6110,7 +6185,8 @@ class DatabaseManager {
       console.warn('[DB] Error loading database, falling back to initialData:', err);
     }
     
-    // Note: Do NOT persist fallback initialData to cloud Firestore to protect real data
+    // Note: Do NOT persist fallback initialData to disk or cloud to protect real data
+    this.hasLocalDbFile = false;
     return JSON.parse(JSON.stringify(initialData));
   }
 
@@ -6220,7 +6296,7 @@ class DatabaseManager {
     return await this.saveDataDirect(this.data, true, false);
   }
 
-  private async saveDataDirect(data: DatabaseSchema, immediate = false, skipCloudSync = false) {
+  private async saveDataDirect(data: DatabaseSchema, immediate = false, skipCloudSync = false, allowMinimalSeedWrite = false) {
     this.lastLocalMutationTime = Date.now();
     // Only advance lastRemoteSyncMetaTime when actually syncing to Cloud Firestore;
     // advancing it on saveLocalOnly() would blind this instance to newer cloud deltas saved by another instance!
@@ -6272,22 +6348,20 @@ class DatabaseManager {
       if (Array.isArray((data as any).deviceCommands)) {
         (data as any).deviceCommands = this.pruneStaleDeviceCommands((data as any).deviceCommands);
       }
+      // SafeGuard: NEVER crystallize the minimal 3-trainee seed onto disk (even when DB_FILE does not exist yet!)
+      // unless explicitly triggered by an intentional admin resetData().
+      if (isMinimalSeedDataForD1(data) && !allowMinimalSeedWrite) {
+        const traineeCount = Array.isArray(data?.trainees) ? data.trainees.length : 0;
+        console.warn(
+          `[DB SafeGuard] Skipped writing minimal seed (${traineeCount} trainees) to disk so real vaults/cloud hydration are preserved.`
+        );
+        return;
+      }
       // Automatically extract heavy embedded Base64 blobs (>4KB) to data/media/ so database.json stays lean & fast
       try {
         optimizeEmbeddedMediaInObject(data, 4096);
       } catch (mediaErr) {
         console.warn('[DB] Media extraction notice:', mediaErr);
-      }
-      // SafeGuard: never allow the minimal 3-trainee fallback seed to overwrite an existing populated database.json on disk
-      if (isMinimalSeedDataForD1(data) && fs.existsSync(DB_FILE)) {
-        const existingDiskDb = this.tryParseDatabaseCandidate(DB_FILE, 'SafeGuard_ExistingDB');
-        if (existingDiskDb && !isMinimalSeedDataForD1(existingDiskDb)) {
-          const existingCount = Array.isArray(existingDiskDb.trainees) ? existingDiskDb.trainees.length : 0;
-          console.warn(
-            `[DB SafeGuard] Blocked minimal seed write (${Array.isArray(data.trainees) ? data.trainees.length : 0} trainees) from overwriting populated DB_FILE (${existingCount} trainees).`
-          );
-          return;
-        }
       }
       // Compact JSON cuts file size & serialization/disk I/O overhead ~22% without losing any field
       const jsonStr = JSON.stringify(data);
@@ -6298,6 +6372,9 @@ class DatabaseManager {
       fs.writeFileSync(tempFile, jsonStr, 'utf-8');
       fs.renameSync(tempFile, DB_FILE);
       localFirstSyncEngine.recordLocalSaveTimestamp();
+      if (!isMinimalSeedDataForD1(data)) {
+        this.hasLocalDbFile = true;
+      }
 
       // Save secondary backup cleanly (throttled every 30s unless immediate or missing to avoid doubling synchronous disk I/O)
       if (!isServerless) {
@@ -6314,11 +6391,12 @@ class DatabaseManager {
           console.warn('[DB] Non-critical BACKUP_FILE write notice:', err);
         }
 
-        // Save permanent trainees vault when immediate save, count changes, or >5 mins since last vault snapshot
+        // Save permanent trainees vault ONLY for non-minimal datasets (or intentional resets)
         try {
           const nowMs = Date.now();
           const tLen = Array.isArray(data.trainees) ? data.trainees.length : 0;
-          if (tLen > 0 && (immediate || tLen !== this.lastVaultTraineesCount || nowMs - this.lastVaultWriteTime > 5 * 60 * 1000 || !fs.existsSync(VAULT_FILE))) {
+          const canUpdateVault = !isMinimalSeedDataForD1(data) || allowMinimalSeedWrite;
+          if (tLen > 0 && canUpdateVault && (immediate || tLen !== this.lastVaultTraineesCount || nowMs - this.lastVaultWriteTime > 5 * 60 * 1000 || !fs.existsSync(VAULT_FILE))) {
             const tempVault = `${VAULT_FILE}.${uniqueSuffix}`;
             fs.writeFileSync(tempVault, JSON.stringify(data.trainees), 'utf-8');
             fs.renameSync(tempVault, VAULT_FILE);
@@ -6918,9 +6996,125 @@ class DatabaseManager {
       }
     }
     // Synchronously write directly to disk to ensure immediate reset persistence
-    this.saveDataDirect(this.data);
+    this.saveDataDirect(this.data, true, false, true);
     this.recalculateTraineeRankings();
     this.recalculateTrainerFinances();
+  }
+
+  public async pullFromConfiguredCloudUrlIfEmpty(authCreds?: {
+    username?: string;
+    password?: string;
+    token?: string;
+  }): Promise<{ pulled: boolean; source?: string; traineesCount?: number }> {
+    if (this.hasRealData()) {
+      return { pulled: false };
+    }
+    if (isCloudflareWorkerRuntime() || isCloudflareD1Available()) {
+      return { pulled: false };
+    }
+    if (process.env.NAGAH_PAUSE_EXTERNAL_CLOUD_SYNC === '1') {
+      return { pulled: false };
+    }
+    const rawCloudUrl = String(
+      process.env.NAGAH_CLOUD_URL || (process.env.NAGAH_LOCAL_DATA_DIR ? 'https://t.nagah.workers.dev' : '')
+    ).trim();
+    if (!rawCloudUrl) {
+      return { pulled: false };
+    }
+
+    let cloudBase = '';
+    try {
+      const parsed = new URL(rawCloudUrl.startsWith('http') ? rawCloudUrl : `https://${rawCloudUrl}`);
+      const host = (parsed.hostname || '').toLowerCase();
+      const isPrivateOrLocal =
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host === '[::1]' ||
+        host.startsWith('169.254.') ||
+        host.startsWith('10.') ||
+        host.startsWith('192.168.') ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || isPrivateOrLocal) {
+        return { pulled: false };
+      }
+      cloudBase = `${parsed.origin}`.replace(/\/+$/, '');
+    } catch {
+      return { pulled: false };
+    }
+
+    try {
+      let bearerToken = authCreds?.token ? String(authCreds.token).trim() : '';
+
+      if (!bearerToken && authCreds?.username && authCreds?.password) {
+        const loginCtrl = new AbortController();
+        const loginTimer = setTimeout(() => loginCtrl.abort(), 4500);
+        try {
+          const loginRes = await fetch(`${cloudBase}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              username: String(authCreds.username).trim(),
+              password: String(authCreds.password)
+            }),
+            signal: loginCtrl.signal
+          });
+          if (loginRes.ok) {
+            const loginJson: any = await loginRes.json().catch(() => null);
+            const role = String(loginJson?.user?.role || '');
+            if (loginJson?.token && ['super_admin', 'admin', 'branch_manager', 'accountant'].includes(role)) {
+              bearerToken = String(loginJson.token);
+            }
+          }
+        } finally {
+          clearTimeout(loginTimer);
+        }
+      }
+
+      if (!bearerToken) {
+        return { pulled: false };
+      }
+
+      const backupCtrl = new AbortController();
+      const backupTimer = setTimeout(() => backupCtrl.abort(), 9000);
+      let cloudSnapshot: any = null;
+      try {
+        const backupRes = await fetch(`${cloudBase}/api/backup`, {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${bearerToken}`
+          },
+          signal: backupCtrl.signal
+        });
+        if (!backupRes.ok) {
+          return { pulled: false };
+        }
+        cloudSnapshot = await backupRes.json().catch(() => null);
+      } finally {
+        clearTimeout(backupTimer);
+      }
+
+      if (!cloudSnapshot || typeof cloudSnapshot !== 'object' || isMinimalSeedDataForD1(cloudSnapshot)) {
+        return { pulled: false };
+      }
+
+      // Populate userPasswordMap immediately before restore saves
+      if (Array.isArray(cloudSnapshot.users)) {
+        for (const u of cloudSnapshot.users) {
+          if (u && u.id && typeof u.passwordHash === 'string' && u.passwordHash) {
+            userPasswordMap[u.id] = u.passwordHash;
+          }
+        }
+      }
+
+      this.restore(cloudSnapshot);
+      const count = Array.isArray(this.data?.trainees) ? this.data.trainees.length : 0;
+      console.log(`[DB] Auto-hydrated desktop local DB from ${cloudBase} (${count} trainees).`);
+      return { pulled: true, source: cloudBase, traineesCount: count };
+    } catch {
+      return { pulled: false };
+    }
   }
 
   public getScopedGroupBundle(groupId: string, sinceMs = 0) {

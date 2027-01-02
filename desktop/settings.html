@@ -150,6 +150,11 @@
     <label for="settingsPin">رمز حماية هذه النافذة (اختياري — اتركه فارغاً للإبقاء على الرمز الحالي)</label>
     <input id="settingsPin" type="password" placeholder="مثال: 2026 — الاختصار المخفي: Ctrl + Shift + Alt + S" />
 
+    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;margin-bottom:12px;">
+      <input id="showFloatingOrb" type="checkbox" checked style="width:16px;height:16px;margin:0;cursor:pointer;" />
+      <span>✨ إظهار الزر العائم وأدوات الشرح فوق سطح المكتب تلقائياً (الاختصار: Ctrl+Alt+N)</span>
+    </label>
+
     <div class="row">
       <button class="primary" id="saveBtn">حفظ وتطبيق</button>
       <button class="secondary" id="clearCacheBtn">مسح الكاش والتحديث</button>
@@ -196,6 +201,7 @@
     const cloudUrlEl = document.getElementById('cloudUrl');
     const portEl = document.getElementById('port');
     const settingsPinEl = document.getElementById('settingsPin');
+    const showFloatingOrbEl = document.getElementById('showFloatingOrb');
     const statusMsg = document.getElementById('statusMsg');
     const studentUrlsEl = document.getElementById('studentUrls');
     const serverBadge = document.getElementById('serverBadge');
@@ -246,6 +252,7 @@
       modeEl.value = cfg.mode || 'hybrid';
       cloudUrlEl.value = cfg.cloudUrl || 'https://t.nagah.workers.dev';
       portEl.value = cfg.port || 3000;
+      if (showFloatingOrbEl) showFloatingOrbEl.checked = cfg.showFloatingOrb !== false;
       settingsPinEl.value = '';
       settingsPinEl.placeholder = hasPinSet
         ? 'تم تعيين رمز حماية (أدخل رمزاً جديداً للتغيير)'
@@ -263,7 +270,13 @@
       }
       firstStudentUrl = (net.studentUrls && net.studentUrls[0]) || `http://192.168.1.10:${net.port}/lab`;
       const list = (net.studentUrls && net.studentUrls.length ? net.studentUrls : [firstStudentUrl]);
-      studentUrlsEl.innerHTML = list.map((u) => `<div class="url-box">${u}</div>`).join('');
+      studentUrlsEl.replaceChildren();
+      list.forEach((u) => {
+        const box = document.createElement('div');
+        box.className = 'url-box';
+        box.textContent = String(u || '');
+        studentUrlsEl.appendChild(box);
+      });
       metaInfo.textContent = `الإصدار: ${net.version} | مجلد البيانات المحلية: ${net.dataDir}`;
       const dataDirPathEl = document.getElementById('dataDirPath');
       if (dataDirPathEl) dataDirPathEl.textContent = cfg.dataDir || net.dataDir || 'المسار الافتراضي';
@@ -275,7 +288,8 @@
       const cloudUrl = cloudUrlEl.value.trim() || 'https://t.nagah.workers.dev';
       const port = Number(portEl.value) || 3000;
       const newPin = normalizeDigits(settingsPinEl.value);
-      const payload = { defaultView, mode, cloudUrl, port };
+      const showFloatingOrb = showFloatingOrbEl ? Boolean(showFloatingOrbEl.checked) : true;
+      const payload = { defaultView, mode, cloudUrl, port, showFloatingOrb };
       if (newPin) payload.settingsPin = newPin;
       await api.saveConfig(payload);
       statusMsg.textContent = 'تم الحفظ وجاري تطبيق الإعدادات...';

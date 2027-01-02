@@ -239,6 +239,7 @@ export const AutoLocalBackupWatcher: React.FC = () => {
                     : 'دمج تلقائي لأحدث التعديلات المحلية إلى قاعدة D1'
                 }).catch(() => {});
                 window.dispatchEvent(new Event('refresh-center-data'));
+                window.dispatchEvent(new Event('nagah_manual_remote_sync'));
                 const refreshed = await api.getBackupData();
                 if (refreshed && typeof refreshed === 'object') {
                   backupData = refreshed;

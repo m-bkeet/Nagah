@@ -93,6 +93,8 @@ import {
   toggleSavedWallPostId
 } from '../utils/wallLocalCache';
 import { connectLabWebSocket } from '../utils/labRealtimeClient';
+import { CaptureWinnersModal } from './wall/CaptureWinnersModal';
+import { SocialAutoPublishModal } from './wall/SocialAutoPublishModal';
 import {
   WallCertificateFrame,
   WallDocumentFlipper,
@@ -520,6 +522,18 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
   }, [posts]);
   const [serverCenterName, setServerCenterName] = useState<string>('النجاح للتدريب والاستشارات');
   const [serverCenterLogo, setServerCenterLogo] = useState<string>('/logo.png');
+  const [showWinnersModal, setShowWinnersModal] = useState(false);
+  const [showSocialModal, setShowSocialModal] = useState(false);
+  const [dismissedCeremonyPromptId, setDismissedCeremonyPromptId] = useState<string>('');
+  const isStaffManager = mode === 'admin' || mode === 'trainer' || currentUser?.role === 'admin' || currentUser?.role === 'trainer';
+  const isWallAdmin = mode === 'admin' || currentUser?.role === 'admin';
+  const recentCeremonyPost = isStaffManager
+    ? posts.find((p) => {
+        if (!p || p.type !== 'ceremony' || p.id === dismissedCeremonyPromptId) return false;
+        const ts = Date.parse(p.createdAt || '');
+        return Number.isFinite(ts) && Date.now() - ts < 12 * 60 * 60 * 1000;
+      })
+    : undefined;
 
   // Joyful Celebration Confetti + Private Anti-Bullying Personal Rank Lookup
   const [confettiBurstKey, setConfettiBurstKey] = useState<number>(0);
@@ -729,6 +743,12 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
       }
     } catch {}
   };
+
+  useEffect(() => {
+    if (showWinnersModal) {
+      loadMentionCandidates();
+    }
+  }, [showWinnersModal]);
 
   useEffect(() => {
     // 1. Instant 0ms local IndexedDB hydration before network finishes
@@ -2523,6 +2543,59 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
         </button>
       </div>
 
+      {/* Staff Actions: Capture & Celebrate Winners + Social Auto-Publish Studio */}
+      {isStaffManager && (
+        <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setShowWinnersModal(true)}
+            className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all"
+          >
+            <Camera className="w-4 h-4 shrink-0" />
+            <span>تصوير الفائزين</span>
+          </button>
+          {isWallAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowSocialModal(true)}
+              className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-gradient-to-l from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all"
+            >
+              <Share2 className="w-4 h-4 shrink-0" />
+              <span>ربط السوشيال</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Smart Banner after a Recent Ceremony (<12h) */}
+      {recentCeremonyPost && (
+        <div className="p-2.5 rounded-xl bg-gradient-to-l from-amber-50 via-orange-50/80 to-yellow-50 dark:from-amber-500/15 dark:to-orange-500/10 border border-amber-300 dark:border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="text-[11px] font-black text-amber-950 dark:text-amber-100 truncate">
+              تم تتويج أبطال جدد! التقط صورة أو فيديو حقيقي لهم وانشره مع منشن بالكود.
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowWinnersModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10.5px] cursor-pointer"
+            >
+              تصوير الآن
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedCeremonyPromptId(recentCeremonyPost.id)}
+              className="p-1 rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-200/50 cursor-pointer"
+              aria-label="إخفاء"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Colored Balanced 3D Segmented Filter Bar */}
       <div className="flex items-center gap-2">
         <div className="flex-1 grid grid-cols-4 gap-1.5">
@@ -3752,6 +3825,36 @@ export const PublicExcellenceWall: React.FC<PublicExcellenceWallProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {showWinnersModal && (
+        <CaptureWinnersModal
+          isOpen={showWinnersModal}
+          onClose={() => setShowWinnersModal(false)}
+          candidates={mentionCandidates
+            .filter((c) => !c.role || c.role === 'student')
+            .map((c: any) => ({
+              id: c.id,
+              name: c.name,
+              code: c.code,
+              groupId: c.groupId,
+              groupName: c.groupName || c.subtitle
+            }))}
+          onToast={(msg, type) => onShowToast?.(msg, type)}
+          onPublished={(newPost) => {
+            if (newPost && newPost.id) {
+              applyPosts([newPost, ...postsRef.current.filter((p) => p.id !== newPost.id)]);
+            }
+          }}
+        />
+      )}
+
+      {showSocialModal && isWallAdmin && (
+        <SocialAutoPublishModal
+          isOpen={showSocialModal}
+          onClose={() => setShowSocialModal(false)}
+          onToast={(msg, type) => onShowToast?.(msg, type)}
+        />
       )}
     </div>
   );

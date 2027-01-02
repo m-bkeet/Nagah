@@ -30,15 +30,12 @@ import {
   Minimize2
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { loadPdfDocumentReliable } from '../utils/pdfjsReliableLoader';
 import { api } from '../services/api';
 import { normalizeBroadcastGradeKey } from '../utils/broadcastScope';
 import { Course, Group, Exam } from '../types';
 import { ICT_CURRICULUM_DATA } from '../data/ictCurriculumQuestions';
 import { getStaffAuthHeaders } from '../utils/labSecurity';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const normalizePdfDataUrl = (dataUrl: string): string => {
   if (!dataUrl) return '';
@@ -310,8 +307,7 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     startPage: number,
     endPage: number
   ): Promise<{ numPages: number; extractedText: string; pageImages: string[] }> => {
-    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) });
-    const pdfDoc = await loadingTask.promise;
+    const pdfDoc = await loadPdfDocumentReliable(buffer);
     const numPages = pdfDoc.numPages || 0;
     const safeStart = Math.max(1, Math.min(numPages || 1, Math.floor(startPage || 1)));
     const safeEnd = Math.max(safeStart, Math.min(numPages || safeStart, Math.floor(endPage || safeStart), safeStart + 24));
@@ -365,7 +361,7 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
       }
     }
 
-    await loadingTask.destroy();
+    await pdfDoc.destroy?.();
     return { numPages, extractedText, pageImages };
   };
 
@@ -376,10 +372,9 @@ export const AIExamUploadModal: React.FC<AIExamUploadModalProps> = ({
     try {
       const buffer = await file.arrayBuffer();
       pdfBufferRef.current = buffer;
-      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) });
-      const pdfDoc = await loadingTask.promise;
+      const pdfDoc = await loadPdfDocumentReliable(buffer);
       const numPages = pdfDoc.numPages || 0;
-      await loadingTask.destroy();
+      await pdfDoc.destroy?.();
       const defaultEnd = Math.max(1, Math.min(numPages || 15, 15));
       setPdfStartPage(1);
       setPdfEndPage(defaultEnd);

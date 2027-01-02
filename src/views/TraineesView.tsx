@@ -1826,71 +1826,88 @@ export const TraineesView: React.FC = () => {
           </div>
         </div>
 
-        {/* Adaptive Action Buttons Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700/50">
-          
-          {/* Left Side: Bulk Selection Actions if any selected */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {selectedTraineeIds.length > 0 ? (
-              <div className="flex items-center gap-1 bg-amber-500/10 border border-amber-500/30 px-2 py-1 rounded-xl animate-in fade-in">
-                <span className="text-[11px] font-bold text-amber-300 ml-1">
-                  محدد: {selectedTraineeIds.length}
-                </span>
-                <button
-                  onClick={handleBulkDelete}
-                  className="p-1 sm:px-2 sm:py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1 transition-all active:scale-95"
-                  title="حذف المحددين"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">حذف</span>
-                </button>
-                <button
-                  onClick={handleBulkUpgrade}
-                  className="p-1 sm:px-2 sm:py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 transition-all active:scale-95"
-                  title="ترقية المحددين"
-                >
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">ترقية</span>
-                </button>
-                <button
-                  onClick={() => setSelectedTraineeIds([])}
-                  className="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white text-xs"
-                  title="إلغاء التحديد"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : null}
-          </div>
+        {/* Adaptive Single-Row Action Buttons Toolbar */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/50">
+          {/* Bulk Selection Actions (only shown when items are selected) */}
+          {selectedTraineeIds.length > 0 && (
+            <div className="flex items-center gap-1 bg-amber-500/10 border border-amber-500/30 px-2 py-1 rounded-xl animate-in fade-in shrink-0">
+              <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 ml-1 whitespace-nowrap">
+                محدد: {selectedTraineeIds.length}
+              </span>
+              <button
+                onClick={handleBulkDelete}
+                className="p-1 sm:px-2 sm:py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-500/30 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 whitespace-nowrap"
+                title="حذف المحددين"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">حذف</span>
+              </button>
+              <button
+                onClick={handleBulkUpgrade}
+                className="p-1 sm:px-2 sm:py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 whitespace-nowrap"
+                title="ترقية المحددين"
+              >
+                <CheckCircle className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">ترقية</span>
+              </button>
+              <button
+                onClick={() => setSelectedTraineeIds([])}
+                className="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white text-xs"
+                title="إلغاء التحديد"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
-          {/* Right Side: Fluid Operations & Primary Add */}
-          <div className="flex items-center gap-2 flex-wrap flex-1 sm:flex-initial justify-end">
-            
-            {/* AI Camera Correction (Flexible) */}
-            <button
-              onClick={() => {
-                setScannerTraineeId(undefined);
-                setIsAiScannerModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-bold text-xs border border-amber-300/80 dark:border-amber-500/30 shadow-sm backdrop-blur-md transition-all active:scale-95 cursor-pointer"
-              title="تصحيح واجبات واختبارات الطلاب بالكاميرا ورصد الدرجات"
-            >
-              <Camera className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              <span className="hidden md:inline">تصحيح بالكاميرا</span>
-            </button>
+          {/* Single-Row Operations Bar (always 1 row on desktop) */}
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar w-full justify-start sm:justify-between">
+            {/* Primary Action Button: Add Trainee (always visible at start) */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={handleOpenAddModal}
+                className="flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-[11px] shadow-md shadow-amber-500/25 border border-amber-300 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                <span>إضافة متدرب</span>
+              </button>
 
-            {/* Broadcast WhatsApp (Flexible) */}
-            <button
-              onClick={() => handleOpenBroadcastModal()}
-              className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-bold text-xs border border-emerald-300/80 dark:border-emerald-500/30 shadow-sm backdrop-blur-md transition-all active:scale-95 cursor-pointer"
-              title="إرسال كروت وأكواد الطلاب وبوابات الخدمات"
-            >
-              <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span className="hidden lg:inline">إرسال كروت وأكواد الطلاب</span>
-            </button>
+              {/* QR Attendance Scanner Quick Button */}
+              <button
+                onClick={() => setIsBarcodeScannerOpen(true)}
+                className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] shadow-sm border border-indigo-400/50 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                title="مسح باركود الكارنيه لتسجيل الحضور أو فتح البطاقة"
+              >
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                <span>مسح QR</span>
+              </button>
 
-            {/* Desktop Dropdowns */}
-            <div className="hidden md:flex items-center gap-2">
+              {/* AI Camera Correction */}
+              <button
+                onClick={() => {
+                  setScannerTraineeId(undefined);
+                  setIsAiScannerModalOpen(true);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-bold text-[11px] border border-amber-300/80 dark:border-amber-500/30 shadow-sm backdrop-blur-md transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                title="تصحيح واجبات واختبارات الطلاب بالكاميرا ورصد الدرجات"
+              >
+                <Camera className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="hidden md:inline">تصحيح بالكاميرا</span>
+              </button>
+
+              {/* Broadcast WhatsApp */}
+              <button
+                onClick={() => handleOpenBroadcastModal()}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] border border-emerald-300/80 dark:border-emerald-500/30 shadow-sm backdrop-blur-md transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                title="إرسال كروت وأكواد الطلاب وبوابات الخدمات"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="hidden lg:inline">كروت وأكواد</span>
+              </button>
+            </div>
+
+            {/* Desktop Dropdowns & Secondary Buttons */}
+            <div className="hidden md:flex items-center gap-1.5 shrink-0">
               {/* Dropdown 1: Unified Import Center */}
               <div className="relative">
                 <button
@@ -1899,13 +1916,13 @@ export const TraineesView: React.FC = () => {
                     setPortalsDropdownOpen(false);
                     setToolsDropdownOpen(false);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100/90 hover:bg-slate-200/90 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 shadow-sm backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/90 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] border border-slate-200 dark:border-slate-700 shadow-sm backdrop-blur-md transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                 >
-                  <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                  <span>مركز الاستيراد 📥</span>
+                  <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
+                  <span>الاستيراد 📥</span>
                 </button>
                 {excelDropdownOpen && (
-                  <div className="absolute left-0 sm:right-0 mt-2 w-56 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 shadow-2xl z-[999] space-y-1 text-right max-h-[80vh] overflow-y-auto backdrop-blur-xl">
+                  <div className="absolute left-0 mt-2 w-56 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 shadow-2xl z-[999] space-y-1 text-right max-h-[80vh] overflow-y-auto backdrop-blur-xl">
                     <button
                       onClick={() => {
                         setImportResults(null);
@@ -1981,13 +1998,13 @@ export const TraineesView: React.FC = () => {
                     setExcelDropdownOpen(false);
                     setToolsDropdownOpen(false);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 font-bold text-xs border border-sky-300/80 dark:border-sky-500/30 shadow-sm backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 font-bold text-[11px] border border-sky-300/80 dark:border-sky-500/30 shadow-sm backdrop-blur-md transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                 >
-                  <LinkIcon className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>بوابات وروابط 📱</span>
+                  <LinkIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>بوابات وروابط</span>
                 </button>
                 {portalsDropdownOpen && (
-                  <div className="absolute left-0 sm:right-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2 shadow-2xl z-[999] space-y-2 text-right max-h-[80vh] overflow-y-auto backdrop-blur-xl">
+                  <div className="absolute left-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2 shadow-2xl z-[999] space-y-2 text-right max-h-[80vh] overflow-y-auto backdrop-blur-xl">
                     {/* Student Portal */}
                     <div className="p-1 space-y-1 bg-slate-50 dark:bg-slate-950/40 rounded-lg border border-slate-200 dark:border-slate-800">
                       <div className="flex items-center justify-between px-2 py-0.5">
@@ -2081,13 +2098,13 @@ export const TraineesView: React.FC = () => {
                     setExcelDropdownOpen(false);
                     setPortalsDropdownOpen(false);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-700 dark:text-purple-300 font-bold text-xs border border-purple-300/80 dark:border-purple-500/30 shadow-sm backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-700 dark:text-purple-300 font-bold text-[11px] border border-purple-300/80 dark:border-purple-500/30 shadow-sm backdrop-blur-md transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                 >
-                  <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                  <span>أدوات متقدمة ⚡</span>
+                  <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                  <span>أدوات متقدمة</span>
                 </button>
                 {toolsDropdownOpen && (
-                  <div className="absolute left-0 sm:right-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 shadow-2xl z-[999] space-y-1 text-right max-h-[80vh] overflow-y-auto backdrop-blur-xl">
+                  <div className="absolute left-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 shadow-2xl z-[999] space-y-1 text-right max-h-[80vh] overflow-y-auto backdrop-blur-xl">
                     <button
                       onClick={() => {
                         setIsPromotionModalOpen(true);
@@ -2148,42 +2165,21 @@ export const TraineesView: React.FC = () => {
               {/* Share Registration Link & QR (Desktop) */}
               <button
                 onClick={() => setIsShareModalOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-bold text-xs shadow-sm border border-amber-300/80 dark:border-amber-500/30 cursor-pointer active:scale-95 transition-all backdrop-blur-md"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-bold text-[11px] shadow-sm border border-amber-300/80 dark:border-amber-500/30 cursor-pointer active:scale-95 transition-all backdrop-blur-md whitespace-nowrap"
               >
-                <Share2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <span>الباركود 🏷️</span>
+                <Share2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>الباركود</span>
               </button>
             </div>
 
             {/* Mobile "More Tools / المزيد ⋯" Button */}
             <button
               onClick={() => setIsMobileToolsDrawerOpen(true)}
-              className="md:hidden flex items-center gap-1 p-2 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all active:scale-95"
+              className="md:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition-all active:scale-95 whitespace-nowrap shrink-0"
               title="المزيد من الأدوات والعمليات"
             >
-              <Sparkles className="w-4 h-4 text-amber-400" />
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>أدوات ⋯</span>
-            </button>
-
-
-
-            {/* QR Attendance Scanner Quick Button (Mobile & Desktop) */}
-            <button
-              onClick={() => setIsBarcodeScannerOpen(true)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-sm border border-indigo-400/50 transition-all active:scale-95 cursor-pointer"
-              title="مسح باركود الكارنيه لتسجيل الحضور أو فتح البطاقة"
-            >
-              <QrCode className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">مسح حضور QR</span>
-            </button>
-
-            {/* Primary Action Button: Add Trainee */}
-            <button
-              onClick={handleOpenAddModal}
-              className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/30 border border-amber-300 transition-all active:scale-95 flex-1 sm:flex-initial cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4 shrink-0 stroke-[2.5]" />
-              <span className="whitespace-nowrap">إضافة متدرب</span>
             </button>
           </div>
         </div>

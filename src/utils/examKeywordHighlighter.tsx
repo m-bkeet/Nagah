@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { extractQuestionSourceMeta, parseDualExplanation } from './bilingualExamTranslator';
+import {
+  extractQuestionSourceMeta,
+  parseDualExplanation,
+  translateTechnicalArabicToEnglish,
+  translateTechnicalEnglishToArabic
+} from './bilingualExamTranslator';
 import { cleanRedundantExplanation, lookupPrebakedBilingual } from '../data/prebakedBilingualExams';
 
 interface KeywordGroup {
@@ -329,7 +334,7 @@ export function lookupEnglishWordArabicMeaning(word: string): string | null {
 const CLIENT_WORD_HOVER_CACHE = new Map<string, string>();
 const IN_FLIGHT_HOVER_WORDS = new Map<string, Promise<string>>();
 
-async function fetchHoverWordTranslation(wordText: string, contextText?: string): Promise<string> {
+export async function fetchHoverWordTranslation(wordText: string, contextText?: string): Promise<string> {
   const key = wordText.trim().toLowerCase();
   if (!key) return '';
   if (CLIENT_WORD_HOVER_CACHE.has(key)) return CLIENT_WORD_HOVER_CACHE.get(key) || '';
@@ -362,6 +367,88 @@ async function fetchHoverWordTranslation(wordText: string, contextText?: string)
   IN_FLIGHT_HOVER_WORDS.set(key, promise);
   return promise;
 }
+
+export function getCachedHoverTranslation(text: string): string {
+  const k = String(text || '').trim().toLowerCase();
+  return k ? (CLIENT_WORD_HOVER_CACHE.get(k) || '') : '';
+}
+
+/**
+ * Clean full-option translation tooltip rendered inside any choice button (MCQ / T-F / Word Bank).
+ * Zero competing word popovers; translates pre-baked options instantly or falls back to local/cached translation on hover.
+ */
+export const OptionTranslationBadge: React.FC<{
+  optionText: string;
+  counterpartText?: string;
+  isUiEn: boolean;
+  contextText?: string;
+  hovered?: boolean;
+  groupHoverClass?: string;
+}> = ({
+  optionText,
+  counterpartText,
+  isUiEn,
+  contextText,
+  hovered = false,
+  groupHoverClass = 'group-hover/opt:opacity-100 group-focus-visible/opt:opacity-100'
+}) => {
+  const raw = String(optionText || '').trim();
+  const explicit = String(counterpartText || '').trim();
+  const localResolved = React.useMemo(() => {
+    if (explicit && explicit.toLowerCase() !== raw.toLowerCase()) return explicit;
+    if (!raw) return '';
+    const hasArabic = /[\u0600-\u06FF]/.test(raw);
+    const hasEnglish = /[A-Za-z]{2,}/.test(raw);
+    if (hasEnglish && !hasArabic) {
+      const phraseAr = translateTechnicalEnglishToArabic(raw);
+      if (phraseAr && phraseAr.toLowerCase() !== raw.toLowerCase() && /[\u0600-\u06FF]/.test(phraseAr)) {
+        return phraseAr;
+      }
+      const singleAr = lookupEnglishWordArabicMeaning(raw);
+      if (singleAr) return singleAr;
+    } else if (hasArabic) {
+      const phraseEn = translateTechnicalArabicToEnglish(raw);
+      if (phraseEn && phraseEn.toLowerCase() !== raw.toLowerCase() && /[A-Za-z]{2,}/.test(phraseEn)) {
+        return phraseEn;
+      }
+    }
+    return getCachedHoverTranslation(raw);
+  }, [explicit, raw, isUiEn]);
+
+  const [lazyText, setLazyText] = React.useState<string>(() => getCachedHoverTranslation(raw));
+
+  React.useEffect(() => {
+    if (!hovered) return;
+    if (localResolved && localResolved.toLowerCase() !== raw.toLowerCase()) return;
+    if (!raw || raw.length < 2) return;
+    let cancelled = false;
+    fetchHoverWordTranslation(raw, contextText).then((tr) => {
+      if (!cancelled && tr && tr.toLowerCase() !== raw.toLowerCase()) {
+        setLazyText(tr);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hovered, localResolved, raw, contextText]);
+
+  const finalTranslation = (localResolved || lazyText || '').trim();
+  if (!finalTranslation || finalTranslation.toLowerCase() === raw.toLowerCase()) {
+    return null;
+  }
+
+  return (
+    <span
+      dir={/[\u0600-\u06FF]/.test(finalTranslation) ? 'rtl' : 'ltr'}
+      role="tooltip"
+      className={`nagah-no-print pointer-events-none transition-all duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-[160] px-3 py-1.5 rounded-xl bg-slate-950 text-amber-200 text-xs font-black shadow-2xl border-2 border-amber-400/75 max-w-[260px] w-max whitespace-normal text-center leading-snug ${
+        hovered ? 'opacity-100 translate-y-0 scale-100' : `opacity-0 translate-y-1 scale-95 ${groupHoverClass}`
+      }`}
+    >
+      {finalTranslation}
+    </span>
+  );
+};
 
 const WordTranslatorToken: React.FC<{
   wordText: string;
@@ -507,7 +594,7 @@ function escapeRegex(str: string): string {
 export function renderHighlightedQuestionText(
   text: string,
   customKeywords?: string[],
-  options?: { printMode?: boolean; enabled?: boolean; stripMetaHeader?: boolean; hoverOnly?: boolean }
+  options?: { printMode?: boolean; enabled?: boolean; stripMetaHeader?: boolean; hoverOnly?: boolean; includeMemoryHints?: boolean }
 ): React.ReactNode {
   const cleanedRaw = options?.stripMetaHeader === false
     ? String(text || '')
@@ -609,15 +696,23 @@ export function renderHighlightedQuestionText(
     if (!part) return null;
     const meta = termMeta.get(part.toLowerCase());
     if (meta) {
-      const meaning = lookupEnglishWordArabicMeaning(part) || meta.hintAr;
+      const pureMeaning =
+        lookupEnglishWordArabicMeaning(part) ||
+        translateTechnicalEnglishToArabic(part);
+      const safeMeaning =
+        pureMeaning && pureMeaning.toLowerCase() !== part.toLowerCase()
+          ? pureMeaning
+          : options?.includeMemoryHints
+          ? meta.hintAr
+          : null;
       return (
         <WordTranslatorToken
           key={`kw-${idx}`}
           wordText={part}
-          meaningAr={meaning}
+          meaningAr={safeMeaning}
           contextText={raw}
           highlightClass={meta.colorClass}
-          hintAr={meaning !== meta.hintAr ? meta.hintAr : undefined}
+          hintAr={options?.includeMemoryHints && safeMeaning !== meta.hintAr ? meta.hintAr : undefined}
           hoverOnly={options?.hoverOnly}
         />
       );
@@ -921,7 +1016,7 @@ export const SmartQuestionTranslationBox: React.FC<{
     ruleExplain.startsWith('ركّز في فهم السؤال') ||
     ruleExplain.startsWith('ترجمة السؤال:');
 
-  const cacheKey = `${qText.toLowerCase().slice(0, 220)}||${showAnswer ? 'ans' : 'hint'}`;
+  const cacheKey = `${qText.toLowerCase().slice(0, 220)}||${showAnswer ? 'ans' : 'hint_v2'}`;
   const [fetched, setFetched] = React.useState<{ translationAr: string; explanationAr: string; keywords: string[] } | null>(
     () => readLocalExplainCache(cacheKey)
   );
@@ -957,7 +1052,7 @@ export const SmartQuestionTranslationBox: React.FC<{
         signal: controller.signal,
         body: JSON.stringify({
           questionText: qText,
-          options: question?.options || [],
+          options: showAnswer ? (question?.options || []) : [],
           correctAnswer: showAnswer ? question?.correctAnswer || '' : '',
           showAnswer
         })
@@ -1007,10 +1102,89 @@ export const SmartQuestionTranslationBox: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey, autoFetch]);
 
+  // Build purely non-spoiling stem translation when showAnswer is false (NEVER reveal answer or explanation!)
+  const fallbackStemAr = (() => {
+    if (qAr && qAr.toLowerCase() !== qText.toLowerCase()) return qAr;
+    const translated = translateTechnicalEnglishToArabic(qText);
+    if (translated && translated.toLowerCase() !== qText.toLowerCase() && /[\u0600-\u06FF]/.test(translated)) {
+      return translated;
+    }
+    const cachedStem = getCachedHoverTranslation(qText);
+    if (cachedStem && /[\u0600-\u06FF]/.test(cachedStem)) return cachedStem;
+    return qAr;
+  })();
+
+  const fallbackStemEn = (() => {
+    if (qEn && qEn.toLowerCase() !== qText.toLowerCase()) return qEn;
+    const translated = translateTechnicalArabicToEnglish(qText);
+    if (translated && translated.toLowerCase() !== qText.toLowerCase() && /[A-Za-z]{2,}/.test(translated)) {
+      return translated;
+    }
+    const cachedStem = getCachedHoverTranslation(qText);
+    if (cachedStem && /[A-Za-z]{2,}/.test(cachedStem)) return cachedStem;
+    return qEn;
+  })();
+
+  const [lazyStemTranslation, setLazyStemTranslation] = React.useState<string>('');
+  const targetCounterpartStem =
+    language === 'ar'
+      ? (fallbackStemEn || '')
+      : language === 'en'
+      ? (fallbackStemAr || '')
+      : (isMostlyEnglish ? (fallbackStemAr || '') : (fallbackStemEn || ''));
+
+  const needsCounterpartFetch =
+    !showAnswer &&
+    qText.length > 0 &&
+    (!targetCounterpartStem ||
+      targetCounterpartStem.trim().toLowerCase() === qText.trim().toLowerCase() ||
+      (language === 'en' && !/[\u0600-\u06FF]/.test(targetCounterpartStem)) ||
+      (language === 'ar' && !/[A-Za-z]{2,}/.test(targetCounterpartStem)));
+
+  React.useEffect(() => {
+    if (!needsCounterpartFetch) return;
+    let cancelled = false;
+    fetchHoverWordTranslation(qText, '').then((tr) => {
+      if (!cancelled && tr) {
+        setLazyStemTranslation(tr);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsCounterpartFetch, qText]);
+
   const combinedKeywords = React.useMemo(
-    () => Array.from(new Set([...(question?.keywords || []), ...(fetched?.keywords || [])])),
-    [question?.keywords, fetched?.keywords]
+    () => (showAnswer ? Array.from(new Set([...(question?.keywords || []), ...(fetched?.keywords || [])])) : []),
+    [showAnswer, question?.keywords, fetched?.keywords]
   );
+
+  // CRITICAL EXAM INTEGRITY:
+  // When showAnswer === false (student has NOT submitted/checked yet), ONLY show the clean question translation!
+  // NEVER show explanationAr / explanationEn / ruleExplain / keywords / accidentally appended answer text!
+  const stripAnswerLeakFromStem = (text: string): string =>
+    String(text || '')
+      .replace(/\s*(?:\||—|–|\n)\s*(?:الشرح|التوضيح|الإجابة|الاجابة|الإجابة\s*الصحيحة|الجواب|المفتاح|Explanation|Answer|Correct\s*Answer|Model\s*Answer)\s*[:：\-].*$/is, '')
+      .trim();
+
+  const pureTranslationBody = stripAnswerLeakFromStem((() => {
+    if (language === 'ar') {
+      return (
+        fallbackStemEn ||
+        lazyStemTranslation ||
+        (qText && !/[\u0600-\u06FF]/.test(qText) ? qText : '')
+      ).trim();
+    }
+    if (language === 'en' || isMostlyEnglish) {
+      return (
+        fallbackStemAr ||
+        cleanRedundantExplanation(fetched?.translationAr || '', qAr, qEn) ||
+        lazyStemTranslation ||
+        (qText && /[\u0600-\u06FF]/.test(qText) ? qText : '')
+      ).trim();
+    }
+    return (fallbackStemEn || fallbackStemAr || lazyStemTranslation || '').trim();
+  })());
 
   const primaryExplanation = isUiEn
     ? (rawExpEn || rawExpAr || cleanRedundantExplanation(fetched?.explanationAr || '', qAr, qEn))
@@ -1020,21 +1194,25 @@ export const SmartQuestionTranslationBox: React.FC<{
     ? (ruleExplain || (isMostlyEnglish && qAr ? qAr : ''))
     : '';
 
-  const displayBody = primaryExplanation || fallbackText;
+  const displayBody = showAnswer ? (primaryExplanation || fallbackText) : pureTranslationBody;
   const displayIsArabic = /[\u0600-\u06FF]/.test(displayBody);
 
   return (
     <div
-      dir={isUiEn && !displayIsArabic ? 'ltr' : 'rtl'}
+      dir={displayBody ? (displayIsArabic ? 'rtl' : 'ltr') : (isUiEn ? 'ltr' : 'rtl')}
       className={`rounded-2xl bg-gradient-to-l from-amber-50/95 via-white to-indigo-50/90 dark:from-amber-950/30 dark:via-slate-900 dark:to-indigo-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2 ${
-        isUiEn && !displayIsArabic ? 'text-left' : 'text-right'
+        (displayBody ? !displayIsArabic : isUiEn) ? 'text-left' : 'text-right'
       } ${compact ? 'p-3' : 'p-3.5 sm:p-4'}`}
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-          <span>💡 {isUiEn ? 'Explanation & Key Concept' : 'الشرح والتوضيح'}</span>
+          {showAnswer ? (
+            <span>💡 {isUiEn ? 'Explanation & Key Concept' : 'الشرح والتوضيح'}</span>
+          ) : (
+            <span>🌐 {language === 'ar' ? 'Question Translation (English)' : 'ترجمة السؤال'}</span>
+          )}
         </span>
-        {fetchError && !displayBody && !loading && (
+        {showAnswer && fetchError && !displayBody && !loading && (
           <button
             type="button"
             disabled={loading}
@@ -1050,20 +1228,22 @@ export const SmartQuestionTranslationBox: React.FC<{
       </div>
 
       {displayBody ? (
-        <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed">
-          {displayIsArabic
+        <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line">
+          {!showAnswer
+            ? displayBody
+            : displayIsArabic
             ? renderHighlightedArabicWithKeywords(displayBody, combinedKeywords)
             : renderHighlightedQuestionText(displayBody, combinedKeywords, { hoverOnly: true })}
         </p>
       ) : (
         <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
           {isUiEn
-            ? 'Read the question carefully and hover over any option or highlighted term for instant translation.'
-            : 'اقرأ السؤال بتأنٍ ومرّر المؤشر أو المس أي خيار أو كلمة ملوّنة لعرض الترجمة الفورية.'}
+            ? 'Hover over any option below to see its Arabic translation.'
+            : 'مرّر المؤشر على أي خيار بالأسفل لعرض ترجمته الفورية.'}
         </p>
       )}
 
-      {combinedKeywords.length > 0 && (
+      {showAnswer && combinedKeywords.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
           <span className="text-[10px] font-black text-slate-500 dark:text-slate-400">
             {isUiEn ? 'Key terms:' : 'مفاتيح الفهم:'}

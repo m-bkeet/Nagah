@@ -1,7 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+import { loadPdfDocumentReliable } from './pdfjsReliableLoader';
 
 export interface ExtractedPdfPage {
   pageNumber: number;
@@ -25,8 +22,7 @@ export async function extractPdfPagesFromBuffer(
     maxPages?: number;
   }
 ): Promise<ExtractedPdfResult> {
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-  const pdfDoc = await loadingTask.promise;
+  const pdfDoc = await loadPdfDocumentReliable(buffer);
   const totalPages = pdfDoc.numPages;
 
   const start = Math.max(1, Math.min(totalPages, options?.startPage || 1));
@@ -91,8 +87,7 @@ export async function renderPdfPageAsDataUrl(
   pageNumber: number = 1,
   scale: number = 1.4
 ): Promise<string> {
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-  const pdfDoc = await loadingTask.promise;
+  const pdfDoc = await loadPdfDocumentReliable(buffer);
   const targetPage = Math.max(1, Math.min(pdfDoc.numPages, pageNumber));
   const page = await pdfDoc.getPage(targetPage);
   const viewport = page.getViewport({ scale });

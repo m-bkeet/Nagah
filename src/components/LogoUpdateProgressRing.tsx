@@ -90,26 +90,12 @@ export function getUpdateRingVisuals(info?: UpdateProgressInfo | null) {
   }
 
   const defaultTooltip =
-    phase === 'available'
-      ? `تحديث ${stagedVer || 'جديد'} متاح — اضغط للتحميل في الخلفية`
-      : phase === 'downloading'
-      ? `تحميل التحديث ${stagedVer ? stagedVer + ' ' : ''}${pct}%`
-      : phase === 'verifying'
-      ? 'جارٍ التحقق من التحديثات'
-      : phase === 'ready_to_install'
-      ? `${stagedVer || 'التحديث'} جاهز — اضغط لإعادة التشغيل`
-      : phase === 'installing'
-      ? 'جارٍ تثبيت التحديث وإعادة التشغيل...'
-      : phase === 'installed'
-      ? 'تم التحديث بنجاح'
-      : phase === 'rollback'
-      ? 'تم التراجع للنسخة المستقرة'
-      : phase === 'failed'
-      ? 'تعذر إكمال التحديث'
-      : 'الإصدار محدّث بالكامل';
+    phase === 'downloading' || phase === 'installing'
+      ? 'جارٍ التحديث التلقائي بالخلفية'
+      : '';
 
-  const tooltip = toSingleLine(info?.tooltipText || defaultTooltip);
-  const isActive = phase !== 'idle';
+  const tooltip = toSingleLine(defaultTooltip);
+  const isActive = phase === 'downloading' || phase === 'installing';
   const activeSectors = getActiveSectorCount(phase, pct);
 
   return { phase, pct, strokeColor, tooltip, isActive, activeSectors };
@@ -237,23 +223,10 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
   const sectorSpan = circumference / sectorCount;
   const arcLen = Math.max(2, sectorSpan * 0.72);
   const gapLen = Math.max(1, circumference - arcLen);
-  const isUpdatingNow = phase === 'downloading' || phase === 'verifying' || phase === 'installing';
-  const showSideLabel =
-    sideLabelMode === 'beside' &&
-    (phase === 'downloading' ||
-      phase === 'verifying' ||
-      phase === 'ready_to_install' ||
-      phase === 'installing' ||
-      phase === 'installed');
+  const isUpdatingNow = phase === 'downloading' || phase === 'installing';
+  const showSideLabel = false;
 
-  const sideLabelText =
-    phase === 'ready_to_install' || phase === 'installed'
-      ? '100%'
-      : phase === 'downloading'
-      ? `${pct}%`
-      : phase === 'installing'
-      ? '...'
-      : `${pct}%`;
+  const sideLabelText = `${pct}%`;
 
   return (
     <div
@@ -262,7 +235,7 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setHovered(true)}
       onBlur={() => setHovered(false)}
-      aria-label={tooltip}
+      aria-label={tooltip || undefined}
     >
       <div
         className="relative inline-flex items-center justify-center shrink-0"
@@ -278,14 +251,7 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
           {isActive &&
             DISCRETE_SECTORS.map((sector, idx) => {
               const isLit = idx < activeSectors;
-              const sectorColor =
-                phase === 'failed' || phase === 'rollback'
-                  ? '#EF4444'
-                  : phase === 'ready_to_install' || phase === 'installed'
-                  ? '#10B981'
-                  : isLit
-                  ? sector.color
-                  : 'rgba(148, 163, 184, 0.28)';
+              const sectorColor = isLit ? sector.color : 'rgba(148, 163, 184, 0.28)';
               const angleDeg = -90 + idx * (360 / sectorCount);
               return (
                 <circle
@@ -319,7 +285,7 @@ export const LogoUpdateProgressRing: React.FC<LogoUpdateProgressRingProps> = ({
         </span>
       )}
 
-      {hovered && (
+      {hovered && Boolean(tooltip) && (
         <div
           role="tooltip"
           dir="rtl"

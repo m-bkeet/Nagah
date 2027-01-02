@@ -6,6 +6,16 @@
  * course, grade level, or specific students.
  */
 
+export type BroadcastDeliveryChannel = 'all' | 'lab' | 'online';
+
+export function normalizeBroadcastDeliveryChannel(raw?: unknown): BroadcastDeliveryChannel {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'lab' || val === 'lab_local' || val === 'lan' || val === 'local') return 'lab';
+  if (val === 'online' || val === 'remote_online' || val === 'home' || val === 'remote') return 'online';
+  if (val === 'all' || val === 'both') return 'all';
+  return 'all';
+}
+
 export interface BroadcastTargetScope {
   groupId?: string;
   groupName?: string;
@@ -20,6 +30,7 @@ export interface BroadcastTargetScope {
   title?: string;
   broadcastToAllLab?: boolean;
   allowUnassignedLab?: boolean;
+  deliveryChannel?: BroadcastDeliveryChannel | 'lab_local' | 'remote_online' | 'both' | string;
 }
 
 export interface StudentBroadcastScope {
@@ -30,6 +41,9 @@ export interface StudentBroadcastScope {
   groupName?: string;
   courseId?: string;
   gradeKey?: string;
+  isLabLan?: boolean;
+  networkScope?: 'lab_lan' | 'home_online';
+  portalSource?: 'lab_kiosk' | 'exam_portal' | 'student_portal' | string;
 }
 
 export function normalizeBroadcastText(raw?: string): string {
@@ -87,17 +101,43 @@ export function hasBroadcastTargetScope(target: BroadcastTargetScope | null | un
 }
 
 /**
- * Strict target matching with explicit classroom all-lab override.
- * - If `broadcastToAllLab` is true, delivers to all connected lab screens immediately.
- * - If a broadcast targets specific students (`targetStudentIds`), ONLY those students match.
- * - If a broadcast targets specific group(s), matches students in that group (or unassigned lab PCs if `allowUnassignedLab` is true).
- * - Returns `true` for an unscoped student when the broadcast itself has NO target restrictions.
+ * Strict target matching with deliveryChannel (lab / online / all) and explicit classroom override.
+ * - `deliveryChannel` is ALWAYS enforced first (even when `broadcastToAllLab` is true):
+ *   - `'lab'` / `'lab_local'` delivers strictly to Center Lab LAN PCs (rejects home/online portal students).
+ *   - `'online'` / `'remote_online'` delivers strictly to Home/Online portal students (rejects Lab LAN PCs).
+ *   - `'all'` / `'both'` delivers to both Lab LAN and Online students.
+ * - If `broadcastToAllLab` is true (after channel check passes), delivers immediately.
+ * - Otherwise enforces specific student, group, course, or grade scope.
  */
 export function doesBroadcastTargetMatchStudent(
   target: BroadcastTargetScope | null | undefined,
   student: StudentBroadcastScope | null | undefined
 ): boolean {
   if (!target) return false;
+
+  // 0. Always enforce deliveryChannel first (lab vs online vs all)
+  if (target.deliveryChannel) {
+    const channel = normalizeBroadcastDeliveryChannel(target.deliveryChannel);
+    const isHomeOnline =
+      student?.networkScope === 'home_online' ||
+      student?.isLabLan === false ||
+      student?.portalSource === 'student_portal' ||
+      student?.portalSource === 'exam_portal';
+    const isLabLan =
+      !isHomeOnline &&
+      (student?.networkScope === 'lab_lan' ||
+        student?.isLabLan === true ||
+        student?.portalSource === 'lab_kiosk');
+
+    if (channel === 'lab') {
+      if (isHomeOnline) return false;
+      if (student && student.isLabLan === false) return false;
+    } else if (channel === 'online') {
+      if (isLabLan) return false;
+      if (student && student.isLabLan === true) return false;
+    }
+  }
+
   if (target.broadcastToAllLab) return true;
 
   const tStudentIds = cleanStringArray(target.targetStudentIds).map((v) => v.toUpperCase());
@@ -190,9 +230,14 @@ export function doesBroadcastTargetMatchStudent(
  */
 export function buildClientStudentScope(
   studentObj: any,
-  fallbackCode?: string
+  fallbackCode?: string,
+  extraMeta?: {
+    isLabLan?: boolean;
+    networkScope?: 'lab_lan' | 'home_online';
+    portalSource?: 'lab_kiosk' | 'exam_portal' | 'student_portal' | string;
+  }
 ): StudentBroadcastScope | null {
-  if (!studentObj && !fallbackCode) return null;
+  if (!studentObj && !fallbackCode && !extraMeta) return null;
   const traineeId = String(studentObj?.id || '').trim() || undefined;
   const studentCode = String(studentObj?.code || studentObj?.studentCode || fallbackCode || '').trim() || undefined;
   const groupId = String(studentObj?.groupDetails?.id || studentObj?.groupId || '').trim() || undefined;
@@ -210,10 +255,20 @@ export function buildClientStudentScope(
       ''
     ) || undefined;
 
-  if (!traineeId && !studentCode && !groupId && !groupName && !courseId && !gradeKey) {
+  if (!traineeId && !studentCode && !groupId && !groupName && !courseId && !gradeKey && !extraMeta) {
     return null;
   }
-  return { traineeId, studentCode, groupId, groupName, courseId, gradeKey };
+  return {
+    traineeId,
+    studentCode,
+    groupId,
+    groupName,
+    courseId,
+    gradeKey,
+    ...(extraMeta?.isLabLan !== undefined ? { isLabLan: extraMeta.isLabLan } : {}),
+    ...(extraMeta?.networkScope ? { networkScope: extraMeta.networkScope } : {}),
+    ...(extraMeta?.portalSource ? { portalSource: extraMeta.portalSource } : {})
+  };
 }
 
 /**

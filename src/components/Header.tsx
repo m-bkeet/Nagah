@@ -20,7 +20,7 @@ import {
   notifyPortalControlUpdated
 } from '../hooks/usePortalControl';
 import { getEffectiveCenterLogo, handleLogoError } from '../utils/centerLogo';
-import { LogoUpdateProgressRing, UpdateProgressInfo } from './LogoUpdateProgressRing';
+import { LogoUpdateProgressRing } from './LogoUpdateProgressRing';
 import {
   Search,
   Bell,
@@ -36,12 +36,10 @@ import {
   Monitor,
   Laptop,
   Share2,
-  Download,
   ChevronDown,
   Check,
   Menu,
   RefreshCw,
-  RotateCcw,
   Sparkles,
   Code,
   Bot,
@@ -93,17 +91,6 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
   const [isLoadingCalendarDay, setIsLoadingCalendarDay] = useState(false);
   const [outboxSummary, setOutboxSummary] = useState<OutboxSummary>(() => offlineSyncQueue.getSummary());
   const [isFlushingOutbox, setIsFlushingOutbox] = useState(false);
-  const [availableUpdate, setAvailableUpdate] = useState<{
-    version: string;
-    releasedAt?: string | null;
-    builtAt?: string | null;
-    commitSha?: string | null;
-    changelog?: string[];
-    releaseNotes?: string;
-    downloadUrl?: string;
-  } | null>(null);
-  const [updateProgress, setUpdateProgress] = useState<UpdateProgressInfo | null>(null);
-  const [dismissedUpdateToastPhase, setDismissedUpdateToastPhase] = useState<string | null>(null);
   const [buildMeta, setBuildMeta] = useState<{
     version: string;
     builtAt?: string | null;
@@ -114,100 +101,27 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     return unsub;
   }, []);
 
-  // Lightweight one-shot startup check for desktop/app updates (zero background polling loops)
+  // Silent background version check & automatic background download (zero popups, banners, or toast nags)
   useEffect(() => {
     let cancelled = false;
-    const compareVer = (a: string, b: string) => {
-      const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-      const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-      for (let i = 0; i < 3; i++) {
-        if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-      }
-      return 0;
-    };
-
-    const applyProgressPayload = (payload: any) => {
-      if (cancelled || !payload || !payload.updatePhase) return;
-      setUpdateProgress(payload as UpdateProgressInfo);
-      if (payload.updatePhase === 'available' || payload.updatePhase === 'ready_to_install') {
-        setDismissedUpdateToastPhase((prev) => (prev === payload.updatePhase ? prev : null));
-      }
-      if (payload.stagedVersion) {
-        setAvailableUpdate((prev) => ({
-          version: String(payload.stagedVersion).replace(/^v/i, ''),
-          releasedAt: payload.releasedAt || prev?.releasedAt || null,
-          builtAt: payload.builtAt || prev?.builtAt || null,
-          changelog: Array.isArray(payload.changelog) ? payload.changelog : prev?.changelog,
-          downloadUrl: payload.downloadUrl || prev?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
-        }));
-      }
-    };
-
-    const onCustomUpdateEvent = (evt: Event) => {
-      applyProgressPayload((evt as CustomEvent).detail);
-    };
-    window.addEventListener('nagah-update-progress', onCustomUpdateEvent);
-
     const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
-    let unsubProgress: (() => void) | undefined;
-    if (desktopBridge && typeof desktopBridge.onUpdateProgress === 'function') {
-      unsubProgress = desktopBridge.onUpdateProgress((payload: any) => {
-        applyProgressPayload(payload);
-      });
-    }
-    if (desktopBridge && typeof desktopBridge.getReleaseStatus === 'function') {
-      desktopBridge
-        .getReleaseStatus()
-        .then((status: any) => {
-          if (status?.updateProgress?.updatePhase) {
-            applyProgressPayload(status.updateProgress);
-          }
-        })
-        .catch(() => {});
-    }
 
     const timer = window.setTimeout(async () => {
       try {
-        // Always read lightweight static /version.json to display exact push date/time
-        let manifest: any = null;
-        try {
-          const resp = await fetch(`/version.json?ts=${Date.now()}`, { cache: 'no-store' });
-          if (resp.ok && !cancelled) {
-            manifest = await resp.json().catch(() => null);
-            const manifestVer = String(manifest?.version || '1.4.1').replace(/^v/i, '').trim();
-            const builtAt = manifest?.builtAt || manifest?.releasedAt || null;
-            setBuildMeta({ version: manifestVer || '1.4.1', builtAt });
-          }
-        } catch {}
+        const resp = await fetch(`/version.json?ts=${Date.now()}`, { cache: 'no-store' });
+        if (resp.ok && !cancelled) {
+          const manifest = await resp.json().catch(() => null);
+          const manifestVer = String(manifest?.version || '1.4.1').replace(/^v/i, '').trim();
+          const builtAt = manifest?.builtAt || manifest?.releasedAt || null;
+          setBuildMeta({ version: manifestVer || '1.4.1', builtAt });
+        }
+      } catch {}
 
+      try {
         if (desktopBridge && typeof desktopBridge.checkForUpdatesSilent === 'function') {
           const res = await desktopBridge.checkForUpdatesSilent();
-          if (!cancelled && res?.updateAvailable && res?.latestVersion) {
-            setAvailableUpdate({
-              version: String(res.latestVersion).replace(/^v/i, ''),
-              releasedAt: res.releasedAt || null,
-              builtAt: res.builtAt || manifest?.builtAt || manifest?.releasedAt || null,
-              commitSha: manifest?.commitSha || null,
-              changelog: Array.isArray(res.changelog) ? res.changelog : undefined,
-              releaseNotes: res.releaseNotes,
-              downloadUrl: res.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
-            });
-          }
-          return;
-        }
-
-        if (manifest && !cancelled) {
-          const latestVer = String(manifest?.version || '').replace(/^v/i, '').trim();
-          const builtAt = manifest?.builtAt || manifest?.releasedAt || null;
-          if (latestVer && compareVer(latestVer, '1.4.1') > 0) {
-            setAvailableUpdate({
-              version: latestVer,
-              releasedAt: manifest?.releasedAt || builtAt,
-              builtAt,
-              commitSha: manifest?.commitSha || null,
-              changelog: Array.isArray(manifest?.changelog) ? manifest.changelog : undefined,
-              downloadUrl: manifest?.downloadUrl || 'https://github.com/m-bkeet/Nagah/releases/latest'
-            });
+          if (!cancelled && res?.updateAvailable && typeof desktopBridge.downloadUpdateBackground === 'function') {
+            await desktopBridge.downloadUpdateBackground().catch(() => {});
           }
         }
       } catch {}
@@ -216,47 +130,8 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      window.removeEventListener('nagah-update-progress', onCustomUpdateEvent);
-      try {
-        unsubProgress?.();
-      } catch {}
     };
   }, []);
-
-  const handleStartBackgroundDownload = async () => {
-    setDismissedUpdateToastPhase('available');
-    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
-    if (desktopBridge && typeof desktopBridge.downloadUpdateBackground === 'function') {
-      try {
-        const res = await desktopBridge.downloadUpdateBackground();
-        if (res?.mode === 'external_download') {
-          showToast('تم فتح صفحة تنزيل الإصدار الرسمي من GitHub Releases', 'info');
-        } else {
-          showToast('بدأ تنزيل التحديث في الخلفية — يمكنك متابعة عملك كالمعتاد', 'info');
-        }
-        return;
-      } catch {}
-    }
-    if (availableUpdate?.downloadUrl) {
-      window.open(availableUpdate.downloadUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      setIsUpdateModalOpen(true);
-    }
-  };
-
-  const handleRestartToInstallUpdate = async () => {
-    const desktopBridge = typeof window !== 'undefined' ? (window as any).nagahDesktop : null;
-    if (desktopBridge && typeof desktopBridge.installDownloadedUpdate === 'function') {
-      try {
-        const res = await desktopBridge.installDownloadedUpdate();
-        if (!res?.ok) {
-          showToast(res?.error || 'تعذر بدء إعادة التشغيل والتثبيت', 'error');
-        }
-        return;
-      } catch {}
-    }
-    setIsUpdateModalOpen(true);
-  };
 
   const handleManualOutboxSync = async () => {
     if (isFlushingOutbox) return;
@@ -1022,29 +897,6 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         >
           <Cloud className="w-3.5 h-3.5" />
         </button>
-
-        {/* Desktop / App Available or Ready Update Button */}
-        {updateProgress?.updatePhase === 'ready_to_install' ? (
-          <button
-            type="button"
-            onClick={handleRestartToInstallUpdate}
-            className="h-8 px-2.5 rounded-lg border border-emerald-400/90 bg-gradient-to-l from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer shrink-0 animate-pulse"
-            title="اكتمل تحميل التحديث — اضغط لإعادة التشغيل والتثبيت الفوري"
-          >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-            <span>إعادة التشغيل للتحديث</span>
-          </button>
-        ) : availableUpdate && updateProgress?.updatePhase !== 'downloading' && updateProgress?.updatePhase !== 'installing' ? (
-          <button
-            type="button"
-            onClick={handleStartBackgroundDownload}
-            className="h-8 px-2.5 rounded-lg border border-amber-400/80 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[11px] font-black flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer shrink-0"
-            title={`تحديث متاح (v${availableUpdate.version}) — اضغط للتحميل في الخلفية`}
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>تحديث v{availableUpdate.version}</span>
-          </button>
-        ) : null}
 
         {/* Outbox Pending/Failed Auto-Sync Badge (shown only when offline items are queued) */}
         {outboxSummary.totalActive > 0 && (
@@ -1918,14 +1770,14 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
           </div>,
           document.body
         )}
-      {/* Desktop Update Center Modal */}
+      {/* Desktop Update Center Modal (manual menu only) */}
       {isUpdateModalOpen && (
         <Suspense fallback={null}>
           <DesktopUpdateCenterModal
             isOpen={isUpdateModalOpen}
             onClose={() => setIsUpdateModalOpen(false)}
             onShowToast={showToast}
-            initialUpdateInfo={availableUpdate}
+            initialUpdateInfo={null}
           />
         </Suspense>
       )}
@@ -1950,89 +1802,6 @@ export const Header: React.FC<HeaderProps> = ({ toggleSidebar, onNavigate }) => 
         <span className="hidden sm:inline underline opacity-90 shrink-0">تحكم</span>
       </button>
     )}
-      {/* Light Non-Blocking Update & Restart Notification Toast */}
-      {typeof document !== 'undefined' &&
-        (() => {
-          const activePhase = updateProgress?.updatePhase || (availableUpdate ? 'available' : 'idle');
-          const ver = String(updateProgress?.stagedVersion || availableUpdate?.version || '').replace(/^v/i, '');
-          const showAvailableToast =
-            Boolean(availableUpdate) &&
-            activePhase === 'available' &&
-            dismissedUpdateToastPhase !== 'available';
-          const showReadyToast =
-            activePhase === 'ready_to_install' &&
-            dismissedUpdateToastPhase !== 'ready_to_install';
-
-          if (!showAvailableToast && !showReadyToast) return null;
-
-          return ReactDOM.createPortal(
-            <div
-              dir="rtl"
-              className="fixed bottom-4 left-4 z-[995] max-w-[330px] pointer-events-auto animate-fadeIn no-print"
-            >
-              {showReadyToast ? (
-                <div className="flex items-center gap-2 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-emerald-400/80 dark:border-emerald-500/60 shadow-xl backdrop-blur-md px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={handleRestartToInstallUpdate}
-                    className="flex items-center gap-2.5 text-right flex-1 min-w-0 cursor-pointer group"
-                  >
-                    <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[11.5px] font-black text-slate-900 dark:text-white truncate">
-                        التحديث {ver ? `v${ver}` : ''} جاهز للتثبيت
-                      </span>
-                      <span className="block text-[10px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
-                        اضغط لإعادة التشغيل والتثبيت الفوري
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDismissedUpdateToastPhase('ready_to_install')}
-                    className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
-                    title="إخفاء الإشعار"
-                    aria-label="إخفاء الإشعار"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-amber-400/80 dark:border-amber-500/50 shadow-xl backdrop-blur-md px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={handleStartBackgroundDownload}
-                    className="flex items-center gap-2.5 text-right flex-1 min-w-0 cursor-pointer group"
-                  >
-                    <span className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
-                      <Download className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[11.5px] font-black text-slate-900 dark:text-white truncate">
-                        يتوفر تحديث جديد {ver ? `v${ver}` : ''}
-                      </span>
-                      <span className="block text-[10px] font-bold text-amber-700 dark:text-amber-300 truncate">
-                        اضغط للتحميل في الخلفية دون إيقاف العمل
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDismissedUpdateToastPhase('available')}
-                    className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
-                    title="لاحقاً"
-                    aria-label="لاحقاً"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>,
-            document.body
-          );
-        })()}
     </div>
   );
 };

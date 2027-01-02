@@ -15,6 +15,11 @@ import { getCloudQuotaStatus, hasFirestoreServiceAccountCredentials } from './fi
 import { getD1RuntimeStatus } from './cloudflareD1';
 
 import { authMiddleware, requireRole, getAllowedCorsOrigin, STAFF_ROLES } from './securityMiddleware';
+import {
+  socialRouter,
+  handleMetaWebhookVerify,
+  handleMetaWebhookReceive
+} from './routes/socialRoutes';
 
 const app = express();
 
@@ -170,6 +175,19 @@ app.use((req, res, next) => {
   })(req, res, next);
 });
 
+// Meta Page Webhook (zero-polling event-driven sync) — must capture exact rawBody BEFORE global express.json()
+app.get(['/api/social/webhooks/meta', '/social/webhooks/meta'], handleMetaWebhookVerify);
+app.post(
+  ['/api/social/webhooks/meta', '/social/webhooks/meta'],
+  express.json({
+    limit: '5mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    }
+  }),
+  handleMetaWebhookReceive
+);
+
 app.use(express.json({ limit: '15mb' }));
 app.use(express.text({ limit: '15mb', type: ['application/json', 'text/plain', '*/*'] }));
 
@@ -308,6 +326,7 @@ app.use(async (req, res, next) => {
   next();
 });
 
+app.use(['/api/social', '/social'], socialRouter);
 app.use(['/api/domain', '/domain'], domainRouter);
 app.use(['/api/usb', '/usb'], usbRouter);
 app.use('/api', versionRouter);

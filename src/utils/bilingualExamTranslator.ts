@@ -741,11 +741,131 @@ const TECHNICAL_PHRASE_MAP_EN_TO_AR: Array<[RegExp, string]> = [
   [/\bRouter\b/gi, 'الراوتر (جهاز التوجيه)'],
   [/\bPassword\b/gi, 'كلمة المرور'],
   [/\bEncryption\b/gi, 'التشفير'],
+  [/\bLocal\s+(?:Area\s+)?Network(?:\s*\(LAN\))?/gi, 'الشبكة المحلية (LAN)'],
+  [/\bGlobal\s+Network\b/gi, 'الشبكة العالمية (الإنترنت)'],
+  [/\bWired\s+Network\b/gi, 'شبكة سلكية'],
+  [/\bWireless\s+Network\b/gi, 'شبكة لاسلكية'],
   [/\bNetwork\b/gi, 'الشبكة'],
   [/\bSoftware\b/gi, 'البرمجيات'],
   [/\bHardware\b/gi, 'المكونات المادية'],
   [/\bVariable\b/gi, 'المتغير'],
   [/\bFunction\b/gi, 'الدالة'],
+  [/\bScreen\s+reader(s)?\b/gi, 'قارئ الشاشة (لضعاف البصر)'],
+  [/\bScreen\s+zoom\b/gi, 'برنامج تكبير الشاشة'],
+  [/\bSpeech\s+synthesizer(s)?\b/gi, 'مركب الكلام (محول النص إلى صوت)'],
+  [/\bHearing\s+aids?\b/gi, 'سماعات الأذن الطبية (مساعدات السمع)'],
+  [/\bAssistive\s+technology\b/gi, 'التكنولوجيا المساعدة (لذوي الهمم)'],
+  [/\bSport(?:ing)?\s+tools?\b/gi, 'الأدوات الرياضية'],
+  [/\bCommunication\s+tools?\b/gi, 'أدوات التواصل'],
+  [/\bVideo\s+conference\b/gi, 'مؤتمر الفيديو'],
+  [/\bKeyboard\s+speed\b/gi, 'سرعة لوحة المفاتيح'],
+  [/\bMake\s+a\s+backup\s+of\s+your\s+files\b/gi, 'عمل نسخة احتياطية من ملفاتك'],
+  [/\bPrint\s+files\b/gi, 'طباعة الملفات'],
+  [/\bCapture\s+your\s+files\b/gi, 'التقاط ملفاتك'],
+  [/\bDelete\s+files\b/gi, 'حذف الملفات'],
+  [/\bStorage\s+space\b/gi, 'مساحة التخزين'],
+  [/\bGraphics\s+storage\b/gi, 'تخزين الرسومات'],
+  [/\bScanner\b/gi, 'الماسح الضوئي (Scanner)'],
+  [/\bPrinters?\b/gi, 'الطابعة (Printer)'],
+  [/\bKeyboard\b/gi, 'لوحة المفاتيح'],
+  [/\bMouse\b/gi, 'الفأرة'],
+  [/\bMonitor\b|\bDisplay\s+Screen\b/gi, 'شاشة العرض'],
+  [/\bSpeakers\b/gi, 'مكبرات الصوت'],
+  [/\bMicrophone\b/gi, 'الميكروفون'],
+  [/\bHeadphones\b/gi, 'سماعات الرأس'],
+  [/\bFlash\s+Memory\b/gi, 'ذاكرة الفلاش (Flash Memory)'],
+  [/\bExternal\s+Hard\s+Drive\b/gi, 'القرص الصلب الخارجي'],
+  [/\bHard\s+Disk\b/gi, 'القرص الصلب'],
+  [/\bEthernet\s+cable\b|\bEthernet\b/gi, 'كابل الإيثرنت (Ethernet)'],
+  [/\bHDMI\s+cable\b|\bHDMI\b/gi, 'كابل HDMI (للصوت والصورة)'],
+  [/\bBluetooth\b/gi, 'البلوتوث'],
+  [/\bWi-Fi\b|\bWiFi\b/gi, 'الواي فاي (Wi-Fi)'],
+  [/\bIntranet\b/gi, 'الإنترانت (شبكة داخلية مغلقة)'],
+  [/\bInternet\b/gi, 'الإنترنت'],
+  [/\bBraille\b/gi, 'طريقة برايل (للمكفوفين)'],
+  [/\bMagnetometer\b/gi, 'مقياس المغناطيسية'],
+  [/\bGround\s+Penetrating\s+Radar\b|\bGPR\b/gi, 'الرادار المخترق للأرض (GPR)'],
+  [/\bGlobal\s+Positioning\s+System\b|\bGPS\b/gi, 'نظام تحديد المواقع العالمي (GPS)'],
+  [/\bEgyptian\s+Knowledge\s+Bank\b|\bEKB\b/gi, 'بنك المعرفة المصري'],
+  [/\bCopyright\b/gi, 'حقوق النشر'],
+  [/\bBackup\b/gi, 'النسخ الاحتياطي'],
+  [/\bSpreadsheet(s)?\b/gi, 'الجداول الحسابية'],
+  [/\bGigabyte(s)?\b/gi, 'جيجابايت'],
+  [/\bMegabyte(s)?\b/gi, 'ميجابايت'],
+  [/\bKilobyte(s)?\b/gi, 'كيلوبايت'],
+  [/\bTerabyte(s)?\b/gi, 'تيرابايت'],
+  [/\bGigahertz\b|\bGHz\b/gi, 'جيجاهرتز (GHz)'],
+  [/\bMbps\b/gi, 'ميجابت في الثانية (Mbps)'],
+  [/\bBytes?\b/gi, 'بايت'],
+  [/\bBits?\b/gi, 'بت'],
+  [/\bStorage\b/gi, 'التخزين'],
+  [/\bFolder(s)?\b/gi, 'مجلد'],
+  [/\bDownload(s)?\b/gi, 'تحميل'],
+  [/\bUpload(s)?\b/gi, 'رفع الملفات'],
+  [/\bSmishing\b/gi, 'التصيد عبر الرسائل النصية'],
+  [/\bSpam\b/gi, 'الرسائل المزعجة (Spam)'],
+  [/\bMulti-Factor\b/gi, 'متعددة العوامل'],
+  [/\bShare\s+them\s+online\s+with\s+others\b/gi, 'مشاركتها عبر الإنترنت مع الآخرين'],
+  [/\bAnalyze\s+them\b/gi, 'تحليلها'],
+  [/\bRemove\s+them\b/gi, 'إزالتها'],
+  [/\bDelete\s+them\b/gi, 'حذفها'],
+  [/\bCheck\s+the\s+cables\b/gi, 'فحص الكابلات والتوصيلات'],
+  [/\bRestart\s+the\s+computer\b/gi, 'إعادة تشغيل الكمبيوتر'],
+  [/\bConnecting\s+headphone(s)?\b/gi, 'توصيل سماعات الرأس'],
+  [/\bAll\s+of\s+the\s+above\b/gi, 'جميع ما سبق'],
+  [/\bAll\s+(?:the\s+)?previous\b/gi, 'جميع ما سبق'],
+  [/\bNone\s+of\s+(?:them|the\s+above)\b/gi, 'لا شيء مما سبق'],
+  [/\bBoth\s+a\s+and\s+b\b/gi, 'كل من (أ) و (ب) معاً'],
+  [/\ba\s+and\s+b\b/gi, 'الإجابتان (أ) و (ب) معاً'],
+  [/\bFile\s+path\b/gi, 'مسار الملف'],
+  [/\bResource\s+name\b/gi, 'اسم المورد'],
+  [/\bProtocol\b/gi, 'البروتوكول (Protocol)'],
+  [/\bDomain\s+name\b/gi, 'اسم النطاق (Domain)'],
+  [/\bNumbers\b/gi, 'أرقام'],
+  [/\bEquations\b/gi, 'معادلات حسابية'],
+  [/\bTexts?\b/gi, 'نصوص'],
+  [/\bPrizes?\b/gi, 'جوائز'],
+  [/\bSatellites?\b/gi, 'الأقمار الصناعية'],
+  [/\bDrone(s)?\b/gi, 'الطائرات بدون طيار (Drone)'],
+  [/\bSurveys\s+and\s+experiments\b/gi, 'الاستطلاعات والتجارب'],
+  [/\bSocial\s+networks?\b/gi, 'شبكات التواصل الاجتماعي'],
+  [/\bEntertainment\s+videos\b/gi, 'مقاطع الفيديو الترفيهية'],
+  [/\bFictional\s+stories\b/gi, 'القصص الخيالية'],
+  [/\bMS\s+PowerPoint\b|\bMicrosoft\s+PowerPoint\b|\bPowerPoint\b/gi, 'برنامج العروض التقديمية (PowerPoint)'],
+  [/\bMS\s+Excel\b|\bMicrosoft\s+Excel\b|\bExcel\b/gi, 'برنامج الجداول الحسابية (Excel)'],
+  [/\bMS\s+Word\b|\bMicrosoft\s+Word\b|\bWord\b/gi, 'برنامج معالجة النصوص (Word)'],
+  [/\bA\s+browser\b|\bBrowser\b/gi, 'متصفح الإنترنت'],
+  [/\bA\s+poster\b|\bPoster\b/gi, 'ملصق إعلاني (Poster)'],
+  [/\bA\s+screen\b|\bScreen\b/gi, 'الشاشة'],
+  [/\bBrainstorming\b/gi, 'العصف الذهني'],
+  [/\bExchange\s+experience(s)?\b/gi, 'تبادل الخبرات'],
+  [/\bCooperation\b/gi, 'التعاون'],
+  [/\bAnti-?virus\b/gi, 'برنامج مكافحة الفيروسات'],
+  [/\bFilters?\b/gi, 'مرشحات / فلاتر الحماية'],
+  [/\bUnreliable\b/gi, 'غير موثوق'],
+  [/\bReliable\b/gi, 'موثوق'],
+  [/\bFake\b/gi, 'مزيف / وهمي'],
+  [/\bUnknown\b/gi, 'مجهول'],
+  [/\bGraphing\b/gi, 'الرسم البياني'],
+  [/\bCollecting\b/gi, 'جمع البيانات'],
+  [/\bAnalyzing\b/gi, 'تحليل البيانات'],
+  [/\bReviewing\b/gi, 'مراجعة البيانات'],
+  [/\bDocuments?\b/gi, 'المستندات'],
+  [/\bPictures?\b|\bImages?\b/gi, 'الصور'],
+  [/\bReports?\b/gi, 'التقارير'],
+  [/\bVideos?\b/gi, 'مقاطع الفيديو'],
+  [/\bGames?\b/gi, 'الألعاب'],
+  [/\bMusic\b/gi, 'الموسيقى'],
+  [/\bRecords?\b/gi, 'السجلات'],
+  [/\bSurveys?\b/gi, 'الاستبيانات'],
+  [/\bInterviews?\b/gi, 'المقابلات الشخصية'],
+  [/\bLinks?\b/gi, 'الروابط'],
+  [/\bInformation\b/gi, 'المعلومات'],
+  [/\bData\b/gi, 'البيانات'],
+  [/\bCPU\b/g, 'وحدة المعالجة المركزية (CPU)'],
+  [/\bISP\b/g, 'مزود خدمة الإنترنت (ISP)'],
+  [/\bURL\b/g, 'عنوان الموقع الإلكتروني (URL)'],
+  [/\bMFA\b/g, 'المصادقة متعددة العوامل (MFA)'],
   [/\bTrue\b/g, 'صح'],
   [/\bFalse\b/g, 'خطأ']
 ];
@@ -955,7 +1075,29 @@ export function translateTechnicalArabicToEnglish(rawText?: string): string {
     [/كابل الإيثرنت/gi, 'Ethernet cable'],
     [/ذاكرة الوصول العشوائي/gi, 'RAM'],
     [/القرص الصلب/gi, 'Hard Disk'],
-    [/نظام التشغيل/gi, 'Operating System']
+    [/نظام التشغيل/gi, 'Operating System'],
+    [/ذاكرة الفلاش/gi, 'Flash Memory'],
+    [/القرص الصلب الخارجي/gi, 'External Hard Drive'],
+    [/الواي فاي/gi, 'Wi-Fi'],
+    [/ميجابت في الثانية/gi, 'Mbps'],
+    [/جيجاهرتز|جيجا هرتز/gi, 'Gigahertz (GHz)'],
+    [/جيجابايت|جيجا بايت/gi, 'Gigabyte (GB)'],
+    [/ميجابايت|ميجا بايت/gi, 'Megabyte (MB)'],
+    [/كيلوبايت|كيلو بايت/gi, 'Kilobyte (KB)'],
+    [/تيرابايت|تيرا بايت/gi, 'Terabyte (TB)'],
+    [/التخزين/gi, 'Storage'],
+    [/المخترقون/gi, 'Hackers'],
+    [/متعددة العوامل/gi, 'Multi-Factor'],
+    [/مجلد فرعي|مجلدات فرعية/gi, 'Sub-folder'],
+    [/مجلد/gi, 'Folder'],
+    [/التصيد عبر الرسائل النصية/gi, 'Smishing'],
+    [/الوسائط المتعددة/gi, 'Multimedia'],
+    [/سلكي/gi, 'Wired'],
+    [/لاسلكي/gi, 'Wireless'],
+    [/إدخال/gi, 'Input'],
+    [/إخراج/gi, 'Output'],
+    [/برامج|برنامج/gi, 'Software'],
+    [/مكونات مادية/gi, 'Hardware']
   ];
   for (const [pat, en] of arToEn) {
     out = out.replace(pat, en);
@@ -989,24 +1131,32 @@ function resolveBilingualFieldsForQuestion(q: any) {
   const isTf = String(q?.questionType || '').toLowerCase() === 'true_false';
   const rawOptions = Array.isArray(q?.options) ? q.options.map((o: any) => String(o || '').trim()) : [];
 
+  const hasArabicText = (arr?: any[]) =>
+    Array.isArray(arr) && arr.length > 0 && arr.some((x) => /[\u0600-\u06FF]/.test(String(x || '')));
+  const hasEnglishText = (arr?: any[]) =>
+    Array.isArray(arr) && arr.length > 0 && arr.some((x) => /[A-Za-z]{2,}/.test(String(x || '')));
+  const rawNeedsArTranslation = rawOptions.some((o: string) => /[A-Za-z]{2,}/.test(o) && !/[\u0600-\u06FF]/.test(o));
+
   const optionsAr: string[] = isTf
     ? ['صح', 'خطأ']
-    : Array.isArray(q?.optionsAr) && q.optionsAr.length > 0
+    : hasArabicText(q?.optionsAr)
       ? q.optionsAr
-      : Array.isArray(legacyPair?.optionsAr) && legacyPair.optionsAr.length > 0
-        ? legacyPair.optionsAr
-        : Array.isArray(prebakedPair?.optionsAr) && prebakedPair.optionsAr.length > 0
-          ? prebakedPair.optionsAr
-          : rawOptions.map((o: string) => translateTechnicalEnglishToArabic(o));
+      : hasArabicText(legacyPair?.optionsAr)
+        ? legacyPair!.optionsAr!
+        : hasArabicText(prebakedPair?.optionsAr)
+          ? prebakedPair!.optionsAr!
+          : rawNeedsArTranslation
+            ? rawOptions.map((o: string) => translateTechnicalEnglishToArabic(o))
+            : (Array.isArray(q?.optionsAr) && q.optionsAr.length > 0 ? q.optionsAr : rawOptions);
 
   const optionsEn: string[] = isTf
     ? ['True', 'False']
-    : Array.isArray(q?.optionsEn) && q.optionsEn.length > 0
+    : hasEnglishText(q?.optionsEn)
       ? q.optionsEn
-      : Array.isArray(legacyPair?.optionsEn) && legacyPair.optionsEn.length > 0
-        ? legacyPair.optionsEn
-        : Array.isArray(prebakedPair?.optionsEn) && prebakedPair.optionsEn.length > 0
-          ? prebakedPair.optionsEn
+      : hasEnglishText(legacyPair?.optionsEn)
+        ? legacyPair!.optionsEn!
+        : hasEnglishText(prebakedPair?.optionsEn)
+          ? prebakedPair!.optionsEn!
           : rawOptions.map((o: string) => translateTechnicalArabicToEnglish(o));
 
   const correctAnswerAr = String(
@@ -1266,8 +1416,14 @@ export function mapAnswersToServerCanonical(
 
     const origQ = qById.get(qId);
     const resolved = resolveBilingualFieldsForQuestion(origQ || { id: qId });
-    const origIsAr = origQ ? /[\u0600-\u06FF]/.test(String(origQ.questionText || '')) : false;
-    const targetIsAr = origIsAr || String(qId).startsWith('q-1787') || String(qId).startsWith('q-pre-');
+    const origTextHasAr = origQ ? /[\u0600-\u06FF]/.test(String(origQ.questionText || '')) : false;
+    const origOptsHasAr = origQ && Array.isArray(origQ.options)
+      ? origQ.options.some((o: any) => /[\u0600-\u06FF]/.test(String(o || '')))
+      : false;
+    const origIsAr = origTextHasAr || origOptsHasAr;
+    const targetIsAr = origQ
+      ? origIsAr
+      : (String(qId).startsWith('q-1787') || String(qId).startsWith('q-pre-'));
 
     if (resolved.optionsEn.length > 0 && resolved.optionsAr.length > 0) {
       const sourceOpts = targetIsAr ? resolved.optionsEn : resolved.optionsAr;

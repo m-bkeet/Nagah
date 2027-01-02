@@ -41,7 +41,7 @@ export interface RevisionSlide {
 export interface RevisionQuestion {
   id: string;
   sourceNo: number;
-  type: 'mcq' | 'true_false';
+  type: 'mcq' | 'true_false' | 'scientific_term' | 'correct_underlined' | 'short_answer';
   unit: number;
   lesson: number;
   text: string;
@@ -49,7 +49,13 @@ export interface RevisionQuestion {
   options: string[];
   optionsAr: string[];
   correctAnswer: string;
+  correctAnswerEn?: string;
+  correctAnswerAr?: string;
+  underlinedWord?: string;
+  underlinedWordAr?: string;
+  keywords?: string[];
   explanationAr: string;
+  explanationEn?: string;
   thinkingSeconds: number;
   keepInLessonPool?: boolean;
 }
@@ -76,6 +82,9 @@ export interface RevisionUnit {
 
 export interface RevisionExamModel {
   id: string;
+  deterministicId?: string;
+  category?: 'guided' | 'revision';
+  categoryLabelAr?: string;
   modelNumber: number;
   title: string;
   titleAr: string;
@@ -1158,6 +1167,8 @@ export function buildInteractiveExamPayloadForModel(
       grade: model.gradeLabel,
       gradeLabel: model.gradeLabel,
       gradeKey: model.gradeKey,
+      ...(model.category ? { modelCategory: model.category } : {}),
+      ...(model.categoryLabelAr ? { categoryLabelAr: model.categoryLabelAr } : {}),
       isFinalRevision: true,
       instructions: `${model.description} — مرّر الماوس على شارة الترجمة بجانب السؤال لرؤية الترجمة العربية فوراً بدون إنترنت.`,
       policy: {
@@ -1173,14 +1184,26 @@ export function buildInteractiveExamPayloadForModel(
     questions: model.questions.map((q) => {
       const optsEn = Array.isArray(q.options) ? q.options : [];
       const optsAr = Array.isArray(q.optionsAr) ? q.optionsAr : [];
-      const ansIdx = optsEn.findIndex((o) => String(o || '').trim().toLowerCase() === String(q.correctAnswer || '').trim().toLowerCase());
+      const canonicalAns = q.correctAnswerEn || q.correctAnswer || '';
+      const ansIdx = optsEn.findIndex(
+        (o) => String(o || '').trim().toLowerCase() === String(canonicalAns).trim().toLowerCase()
+      );
       const correctAnswerAr =
-        q.type === 'true_false'
-          ? (/^true$/i.test(String(q.correctAnswer || '').trim()) ? 'صح' : 'خطأ')
-          : (ansIdx >= 0 && optsAr[ansIdx] ? optsAr[ansIdx] : q.correctAnswer);
+        q.correctAnswerAr ||
+        (q.type === 'true_false'
+          ? (/^true$/i.test(String(canonicalAns).trim()) ? 'صح' : 'خطأ')
+          : (ansIdx >= 0 && optsAr[ansIdx] ? optsAr[ansIdx] : canonicalAns));
+
+      const qType =
+        q.type === 'true_false' ||
+        q.type === 'scientific_term' ||
+        q.type === 'correct_underlined' ||
+        q.type === 'short_answer'
+          ? q.type
+          : 'mcq';
 
       return {
-        questionType: q.type === 'true_false' ? 'true_false' : 'mcq',
+        questionType: qType,
         questionText: q.text,
         questionTextEn: q.text,
         questionTranslationAr: q.textAr,
@@ -1188,9 +1211,12 @@ export function buildInteractiveExamPayloadForModel(
         options: optsEn,
         optionsEn: optsEn,
         optionsAr: optsAr.length > 0 ? optsAr : (q.type === 'true_false' ? ['صح', 'خطأ'] : []),
-        correctAnswer: q.correctAnswer,
-        correctAnswerEn: q.correctAnswer,
+        correctAnswer: canonicalAns,
+        correctAnswerEn: canonicalAns,
         correctAnswerAr,
+        ...(q.underlinedWord ? { underlinedWord: q.underlinedWord } : {}),
+        ...(q.underlinedWordAr ? { underlinedWordAr: q.underlinedWordAr } : {}),
+        ...(Array.isArray(q.keywords) && q.keywords.length > 0 ? { keywords: q.keywords } : {}),
         explanation: q.explanationAr,
         explanationAr: q.explanationAr,
         explanationEn: q.explanationEn || q.explanationAr,

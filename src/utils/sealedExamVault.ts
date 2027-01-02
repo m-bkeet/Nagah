@@ -21,8 +21,18 @@ import {
 export interface SealedAnswerEntry {
   id: string;
   questionType?: string;
+  questionText?: string;
+  questionTextAr?: string;
+  questionTextEn?: string;
   correctAnswer: string;
+  correctAnswerAr?: string;
+  correctAnswerEn?: string;
+  originalOptions?: string[];
+  originalOptionsAr?: string[];
+  originalOptionsEn?: string[];
   keywords?: string[];
+  underlinedWord?: string;
+  underlinedWordAr?: string;
   marks?: number;
   explanation?: string;
   questionTranslationAr?: string;
@@ -35,9 +45,24 @@ export interface OfflineExamBundleRecord {
   savedAt: string;
 }
 
+export interface OfflineExamDraftRecord {
+  draftKey: string;
+  examId: string;
+  studentCode?: string;
+  studentName?: string;
+  answers: Record<string, string>;
+  timeLeftSeconds: number;
+  currentIndex: number;
+  examViewMode?: 'paper' | 'step';
+  examLang?: 'ar' | 'en';
+  startTime: number;
+  savedAt: number;
+}
+
 const BUNDLE_IDB_NAME = 'NagahExamBundleDB';
-const BUNDLE_IDB_VERSION = 1;
+const BUNDLE_IDB_VERSION = 2;
 const BUNDLE_STORE = 'bundles';
+const DRAFT_STORE = 'drafts';
 const LS_BUNDLE_INDEX_KEY = 'nagah_offline_exam_bundles_idx_v1';
 const LS_BUNDLE_PREFIX = 'nagah_offline_exam_bundle_';
 
@@ -97,7 +122,36 @@ export function generateSealedSeed(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function resolveLetterOrIndexToOptionText(rawKey: string, options?: any[]): string {
+  const key = String(rawKey ?? '').trim();
+  if (!key || !Array.isArray(options) || options.length === 0) return key;
+  const compact = key.replace(/[().:\-\s]/g, '').toLowerCase();
+  const letterMap: Record<string, number> = {
+    a: 0, b: 1, c: 2, d: 3, e: 4, f: 5,
+    'أ': 0, 'ا': 0, 'ب': 1, 'ج': 2, 'د': 3, 'ه': 4, 'هـ': 4, 'و': 5
+  };
+  if (compact in letterMap && letterMap[compact] < options.length) {
+    const resolved = String(options[letterMap[compact]] ?? '').trim();
+    if (resolved) return resolved;
+  }
+  if (/^\d+$/.test(compact)) {
+    const num = Number(compact);
+    const literalMatch = options.find((o) => String(o ?? '').trim() === compact);
+    if (!literalMatch) {
+      if (num >= 0 && num < options.length) {
+        const resolved = String(options[num] ?? '').trim();
+        if (resolved) return resolved;
+      } else if (num >= 1 && num <= options.length) {
+        const resolved = String(options[num - 1] ?? '').trim();
+        if (resolved) return resolved;
+      }
+    }
+  }
+  return key;
+}
+
 function extractBestAnswerKey(q: any): string {
+  const opts = Array.isArray(q?.options) ? q.options : [];
   const candidates = [
     q?.correctAnswer,
     q?.modelAnswer,
@@ -107,7 +161,17 @@ function extractBestAnswerKey(q: any): string {
   ];
   for (const c of candidates) {
     const s = String(c ?? '').trim();
-    if (s) return s;
+    if (s) {
+      return resolveLetterOrIndexToOptionText(s, opts);
+    }
+  }
+  const rawIdx = q?.correctAnswerIndex ?? q?.correctIndex ?? q?.answerIndex;
+  if (rawIdx !== undefined && rawIdx !== null && String(rawIdx).trim() !== '' && opts.length > 0) {
+    const n = Number(rawIdx);
+    if (Number.isInteger(n) && n >= 0 && n < opts.length) {
+      const resolved = String(opts[n] ?? '').trim();
+      if (resolved) return resolved;
+    }
   }
   return '';
 }
@@ -120,16 +184,48 @@ export function sealExamAnswerKeys(
   if (!examId || !sealedSeed || !Array.isArray(questions) || questions.length === 0) {
     return '';
   }
-  const entries: SealedAnswerEntry[] = questions.slice(0, 120).map((q: any, idx: number) => ({
-    id: String(q?.id || `q-${idx + 1}`),
-    questionType: q?.questionType || 'mcq',
-    correctAnswer: extractBestAnswerKey(q),
-    ...(Array.isArray(q?.keywords) && q.keywords.length > 0 ? { keywords: q.keywords.map((k: any) => String(k)) } : {}),
-    marks: Number(q?.marks) || 10,
-    ...(q?.explanation ? { explanation: String(q.explanation).slice(0, 900) } : {}),
-    ...(q?.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr).slice(0, 900) } : {})
-  }));
-  const hasAnyKey = entries.some((e) => e.correctAnswer.length > 0 || (e.keywords && e.keywords.length > 0));
+  const entries: SealedAnswerEntry[] = questions.slice(0, 120).map((q: any, idx: number) => {
+    const opts = Array.isArray(q?.options) ? q.options.map((o: any) => String(o ?? '').trim()).filter(Boolean) : [];
+    const optsAr = Array.isArray(q?.optionsAr) ? q.optionsAr.map((o: any) => String(o ?? '').trim()).filter(Boolean) : [];
+    const optsEn = Array.isArray(q?.optionsEn) ? q.optionsEn.map((o: any) => String(o ?? '').trim()).filter(Boolean) : [];
+    const bestKey = extractBestAnswerKey(q);
+    let caAr = String(q?.correctAnswerAr || '').trim();
+    let caEn = String(q?.correctAnswerEn || '').trim();
+    if ((!caAr || !caEn) && opts.length > 0 && bestKey) {
+      const bLow = bestKey.toLowerCase();
+      const hitIdx = opts.findIndex((o) => o.toLowerCase() === bLow);
+      if (hitIdx >= 0) {
+        if (!caAr && optsAr[hitIdx]) caAr = optsAr[hitIdx];
+        if (!caEn && optsEn[hitIdx]) caEn = optsEn[hitIdx];
+      }
+    }
+    return {
+      id: String(q?.id || `q-${idx + 1}`),
+      questionType: q?.questionType || 'mcq',
+      ...(q?.questionText ? { questionText: String(q.questionText).slice(0, 260) } : {}),
+      ...(q?.questionTextAr ? { questionTextAr: String(q.questionTextAr).slice(0, 260) } : {}),
+      ...(q?.questionTextEn ? { questionTextEn: String(q.questionTextEn).slice(0, 260) } : {}),
+      correctAnswer: bestKey,
+      ...(caAr ? { correctAnswerAr: caAr } : {}),
+      ...(caEn ? { correctAnswerEn: caEn } : {}),
+      ...(opts.length > 0 ? { originalOptions: opts } : {}),
+      ...(optsAr.length > 0 ? { originalOptionsAr: optsAr } : {}),
+      ...(optsEn.length > 0 ? { originalOptionsEn: optsEn } : {}),
+      ...(Array.isArray(q?.keywords) && q.keywords.length > 0 ? { keywords: q.keywords.map((k: any) => String(k)) } : {}),
+      ...(q?.underlinedWord ? { underlinedWord: String(q.underlinedWord) } : {}),
+      ...(q?.underlinedWordAr ? { underlinedWordAr: String(q.underlinedWordAr) } : {}),
+      marks: Number(q?.marks) || 10,
+      ...(q?.explanation ? { explanation: String(q.explanation).slice(0, 900) } : {}),
+      ...(q?.questionTranslationAr ? { questionTranslationAr: String(q.questionTranslationAr).slice(0, 900) } : {})
+    };
+  });
+  const hasAnyKey = entries.some(
+    (e) =>
+      e.correctAnswer.length > 0 ||
+      Boolean(e.correctAnswerAr) ||
+      Boolean(e.correctAnswerEn) ||
+      (e.keywords && e.keywords.length > 0)
+  );
   if (!hasAnyKey) return '';
 
   const jsonBytes = new TextEncoder().encode(JSON.stringify(entries));
@@ -172,6 +268,9 @@ function openBundleDb(): Promise<IDBDatabase | null> {
           if (!db.objectStoreNames.contains(BUNDLE_STORE)) {
             db.createObjectStore(BUNDLE_STORE);
           }
+          if (!db.objectStoreNames.contains(DRAFT_STORE)) {
+            db.createObjectStore(DRAFT_STORE);
+          }
         } catch {}
       };
       req.onsuccess = () => resolve(req.result);
@@ -181,6 +280,98 @@ function openBundleDb(): Promise<IDBDatabase | null> {
     }
   });
   return bundleDbPromise;
+}
+
+export async function saveOfflineExamDraft(record: OfflineExamDraftRecord): Promise<void> {
+  if (!isBrowserEnv() || !record?.draftKey) return;
+  try {
+    const serialized = JSON.stringify(record);
+    try { sessionStorage.setItem(record.draftKey, serialized); } catch {}
+    try { localStorage.setItem(record.draftKey, serialized); } catch {}
+    if (record.examId) {
+      const latestKey = `nagah_exam_draft_latest_${record.examId}`;
+      try { localStorage.setItem(latestKey, serialized); } catch {}
+    }
+  } catch {}
+  const db = await openBundleDb();
+  if (db && db.objectStoreNames.contains(DRAFT_STORE)) {
+    try {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(DRAFT_STORE, 'readwrite');
+        const store = tx.objectStore(DRAFT_STORE);
+        store.put(record, record.draftKey);
+        if (record.examId) {
+          store.put(record, `nagah_exam_draft_latest_${record.examId}`);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch {}
+  }
+}
+
+export async function getOfflineExamDraft(
+  draftKey: string,
+  examId?: string
+): Promise<OfflineExamDraftRecord | null> {
+  if (!isBrowserEnv()) return null;
+  const candidateKeys = [
+    draftKey,
+    examId ? `nagah_exam_draft_latest_${examId}` : ''
+  ].filter(Boolean);
+
+  for (const key of candidateKeys) {
+    try {
+      const raw = sessionStorage.getItem(key) || localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as OfflineExamDraftRecord;
+        if (parsed && parsed.answers && typeof parsed.answers === 'object') {
+          return parsed;
+        }
+      }
+    } catch {}
+  }
+
+  const db = await openBundleDb();
+  if (db && db.objectStoreNames.contains(DRAFT_STORE)) {
+    for (const key of candidateKeys) {
+      try {
+        const hit = await new Promise<OfflineExamDraftRecord | null>((resolve) => {
+          const tx = db.transaction(DRAFT_STORE, 'readonly');
+          const store = tx.objectStore(DRAFT_STORE);
+          const req = store.get(key);
+          req.onsuccess = () => resolve((req.result as OfflineExamDraftRecord) || null);
+          req.onerror = () => resolve(null);
+        });
+        if (hit && hit.answers && typeof hit.answers === 'object') return hit;
+      } catch {}
+    }
+  }
+  return null;
+}
+
+export async function clearOfflineExamDraft(draftKey: string, examId?: string): Promise<void> {
+  if (!isBrowserEnv()) return;
+  const candidateKeys = [
+    draftKey,
+    examId ? `nagah_exam_draft_latest_${examId}` : ''
+  ].filter(Boolean);
+  for (const key of candidateKeys) {
+    try { sessionStorage.removeItem(key); } catch {}
+    try { localStorage.removeItem(key); } catch {}
+  }
+  const db = await openBundleDb();
+  if (db && db.objectStoreNames.contains(DRAFT_STORE)) {
+    try {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(DRAFT_STORE, 'readwrite');
+        const store = tx.objectStore(DRAFT_STORE);
+        candidateKeys.forEach((k) => store.delete(k));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch {}
+  }
 }
 
 export async function saveOfflineExamBundle(exam: any, questions: any[]): Promise<void> {
@@ -364,6 +555,8 @@ export function gradeExamLocallyFromSealedBundle(
     cheatWarningsCount?: number;
     rawAnswers?: Record<string, string>;
     answersByIndex?: Record<string, string>;
+    answersByText?: Record<string, string>;
+    selectedOptionIndices?: Record<string, number>;
   }
 ): any | null {
   if (!examData || !Array.isArray(clientQuestions) || clientQuestions.length === 0) return null;
@@ -375,8 +568,13 @@ export function gradeExamLocallyFromSealedBundle(
   }
 
   const sealedById = new Map<string, SealedAnswerEntry>();
+  const sealedByStem = new Map<string, SealedAnswerEntry>();
   sealedEntries.forEach((e) => {
     if (e?.id) sealedById.set(String(e.id), e);
+    [e?.questionText, e?.questionTextEn, e?.questionTextAr, e?.questionTranslationAr].forEach((cand) => {
+      const stem = normBilingualStemKey(cand);
+      if (stem && !sealedByStem.has(stem)) sealedByStem.set(stem, e);
+    });
   });
 
   // Deduplicate questions by normalized stem/id so stale duplicate payloads never double-count score
@@ -389,16 +587,68 @@ export function gradeExamLocallyFromSealedBundle(
     return true;
   });
 
-  // Merge sealed entries and pre-baked bilingual packs with any keys already attached on questions
+  // Merge sealed entries and pre-baked bilingual packs safely (never blindly substitute wrong question by index when shuffled!)
   const resolvedQuestions = dedupedClientQuestions.map((q: any, idx: number) => {
-    const sealed = sealedById.get(String(q?.id || '')) || sealedEntries[idx];
+    const stemHit =
+      sealedByStem.get(normBilingualStemKey(q?.questionText)) ||
+      sealedByStem.get(normBilingualStemKey(q?.questionTextEn)) ||
+      sealedByStem.get(normBilingualStemKey(q?.questionTextAr)) ||
+      sealedByStem.get(normBilingualStemKey(q?.questionTranslationAr));
+    const posCandidate =
+      dedupedClientQuestions.length === sealedEntries.length ? sealedEntries[idx] : undefined;
+    const posSafe =
+      posCandidate &&
+      (!q?.questionText ||
+        !posCandidate?.questionText ||
+        normBilingualStemKey(q?.questionText) === normBilingualStemKey(posCandidate?.questionText) ||
+        /[\u0600-\u06FF]/.test(String(q?.questionText || '')) !== /[\u0600-\u06FF]/.test(String(posCandidate?.questionText || '')))
+        ? posCandidate
+        : undefined;
+    const sealed = sealedById.get(String(q?.id || '')) || stemHit || posSafe;
     const pb = lookupPrebakedBilingual(q);
-    const correctAnswer = sealed?.correctAnswer || extractBestAnswerKey(q) || pb?.correctAnswerEn || pb?.correctAnswerAr || '';
+    const unshuffledOpts =
+      Array.isArray(sealed?.originalOptions) && sealed!.originalOptions!.length > 0
+        ? sealed!.originalOptions!
+        : Array.isArray(q?.options)
+        ? q.options
+        : [];
+    const unshuffledOptsAr =
+      Array.isArray(sealed?.originalOptionsAr) && sealed!.originalOptionsAr!.length > 0
+        ? sealed!.originalOptionsAr!
+        : Array.isArray(q?.optionsAr)
+        ? q.optionsAr
+        : [];
+    const unshuffledOptsEn =
+      Array.isArray(sealed?.originalOptionsEn) && sealed!.originalOptionsEn!.length > 0
+        ? sealed!.originalOptionsEn!
+        : Array.isArray(q?.optionsEn)
+        ? q.optionsEn
+        : [];
+
+    const rawBestKey = sealed?.correctAnswer || extractBestAnswerKey(q) || pb?.correctAnswerEn || pb?.correctAnswerAr || '';
+    const correctAnswer = resolveLetterOrIndexToOptionText(rawBestKey, unshuffledOpts);
+    const correctAnswerAr = resolveLetterOrIndexToOptionText(
+      sealed?.correctAnswerAr || q?.correctAnswerAr || pb?.correctAnswerAr || '',
+      unshuffledOptsAr
+    );
+    const correctAnswerEn = resolveLetterOrIndexToOptionText(
+      sealed?.correctAnswerEn || q?.correctAnswerEn || pb?.correctAnswerEn || '',
+      unshuffledOptsEn
+    );
+    const allCandidateKeys = Array.from(
+      new Set([correctAnswer, correctAnswerAr, correctAnswerEn, rawBestKey].map((s) => String(s || '').trim()).filter(Boolean))
+    );
     const rawExp = sealed?.explanation || q?.explanationAr || pb?.explanationAr || q?.explanation || pb?.explanationEn || '';
     const cleanedExp = cleanRedundantExplanation(rawExp, pb?.questionTextAr || q?.questionTextAr, pb?.questionTextEn || q?.questionTextEn);
     return {
       ...q,
+      options: unshuffledOpts,
+      optionsAr: unshuffledOptsAr,
+      optionsEn: unshuffledOptsEn,
       correctAnswer,
+      correctAnswerAr: correctAnswerAr || undefined,
+      correctAnswerEn: correctAnswerEn || undefined,
+      _allCandidateKeys: allCandidateKeys,
       keywords: sealed?.keywords || q?.keywords,
       explanation: cleanedExp,
       explanationAr: cleanRedundantExplanation(q?.explanationAr || pb?.explanationAr || cleanedExp, pb?.questionTextAr || q?.questionTextAr, pb?.questionTextEn || q?.questionTextEn),
@@ -409,7 +659,10 @@ export function gradeExamLocallyFromSealedBundle(
   });
 
   const hasAuthoritativeKeys = resolvedQuestions.some(
-    (q) => String(q.correctAnswer || '').trim().length > 0 || (Array.isArray(q.keywords) && q.keywords.length > 0)
+    (q) =>
+      String(q.correctAnswer || '').trim().length > 0 ||
+      (Array.isArray(q._allCandidateKeys) && q._allCandidateKeys.length > 0) ||
+      (Array.isArray(q.keywords) && q.keywords.length > 0)
   );
   if (!hasAuthoritativeKeys) {
     // Zero-score protection: never fake a local score when answer keys aren't present
@@ -422,13 +675,39 @@ export function gradeExamLocallyFromSealedBundle(
   if (totalMarks === 0) totalMarks = 100;
 
   const answerReview = resolvedQuestions.map((q: any, idx: number) => {
-    const stuVal = String(
-      studentAnswers?.[q.id] ??
-        meta?.rawAnswers?.[q.id] ??
-        meta?.answersByIndex?.[String(idx)] ??
-        ''
-    ).trim();
-    const evalRes = evaluateAnswerByKeywords(q, stuVal);
+    const canonicalStu = String(studentAnswers?.[q.id] ?? '').trim();
+    const rawStu = String(meta?.rawAnswers?.[q.id] ?? '').trim();
+    const idxStu = String(meta?.answersByIndex?.[String(idx)] ?? '').trim();
+    const normStemForMap = String(q?.questionText || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
+    const textStu = normStemForMap ? String(meta?.answersByText?.[normStemForMap] ?? '').trim() : '';
+    const selOptIdx = meta?.selectedOptionIndices?.[String(q.id)];
+    const optIdxResolvedText =
+      typeof selOptIdx === 'number' && Number.isInteger(selOptIdx) && selOptIdx >= 0 && Array.isArray(q.options) && q.options[selOptIdx]
+        ? String(q.options[selOptIdx]).trim()
+        : '';
+    const candidateAnswers = Array.from(new Set([canonicalStu, rawStu, textStu, optIdxResolvedText, idxStu].filter(Boolean)));
+    const stuVal = rawStu || canonicalStu || textStu || optIdxResolvedText || idxStu;
+
+    const candidateKeys: string[] =
+      Array.isArray(q._allCandidateKeys) && q._allCandidateKeys.length > 0
+        ? q._allCandidateKeys
+        : [String(q.correctAnswer || '').trim()].filter(Boolean);
+
+    let evalRes = evaluateAnswerByKeywords(q, candidateAnswers[0] || '');
+    for (const ansCand of candidateAnswers) {
+      for (const keyCand of candidateKeys) {
+        const trial = evaluateAnswerByKeywords({ ...q, correctAnswer: keyCand }, ansCand);
+        if (
+          (trial.isCorrect && !evalRes.isCorrect) ||
+          Number(trial.marksEarned) > Number(evalRes.marksEarned)
+        ) {
+          evalRes = trial;
+        }
+        if (evalRes.isCorrect && evalRes.marksEarned >= evalRes.marksTotal) break;
+      }
+      if (evalRes.isCorrect && evalRes.marksEarned >= evalRes.marksTotal) break;
+    }
+
     const boundedMarksEarned = Math.min(evalRes.marksTotal, Math.max(0, Number(evalRes.marksEarned) || 0));
     earnedScore += boundedMarksEarned;
     const cleanExp = cleanRedundantExplanation(q.explanation, q.questionTranslationAr || q.questionTextAr, q.questionTextEn);
@@ -443,7 +722,11 @@ export function gradeExamLocallyFromSealedBundle(
       questionType: q.questionType || 'mcq',
       studentAnswer: stuVal || 'لم تتم الإجابة',
       correctAnswer: q.correctAnswer,
+      ...(q.correctAnswerAr ? { correctAnswerAr: q.correctAnswerAr } : {}),
+      ...(q.correctAnswerEn ? { correctAnswerEn: q.correctAnswerEn } : {}),
       keywords: Array.isArray(q.keywords) ? q.keywords : undefined,
+      ...(q.underlinedWord ? { underlinedWord: q.underlinedWord } : {}),
+      ...(q.underlinedWordAr ? { underlinedWordAr: q.underlinedWordAr } : {}),
       explanation: finalExp,
       explanationAr: q.explanationAr || cleanExp,
       explanationEn: q.explanationEn || '',
@@ -493,6 +776,8 @@ export function gradeExamLocallyFromSealedBundle(
     if (!r.isCorrect) {
       if (r.questionType === 'mcq') weakTypes.add('الاختيار من متعدد');
       else if (r.questionType === 'true_false') weakTypes.add('أسئلة الصواب والخطأ');
+      else if (r.questionType === 'scientific_term') weakTypes.add('المصطلح العلمي');
+      else if (r.questionType === 'correct_underlined') weakTypes.add('تصحيح الكلمة التي تحتها خط');
       else if (r.questionType === 'fill_blanks') weakTypes.add('إكمال المفاهيم والمصطلحات');
       else weakTypes.add('الأسئلة المقالية والتفسيرية');
     }

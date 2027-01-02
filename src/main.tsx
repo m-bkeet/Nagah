@@ -97,24 +97,17 @@ if ('serviceWorker' in navigator) {
             if (!document.hidden) triggerSwCheck();
           });
 
-          // Check for worker updates
+          // Check for worker updates silently in background
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing;
             if (newWorker) {
               if (navigator.serviceWorker.controller) {
                 sawSwUpdate = true;
-                emitUpdateProgress('downloading', 25, 'جارٍ تنزيل تحديث جديد 25%');
               }
               newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'installing' && navigator.serviceWorker.controller) {
-                  emitUpdateProgress('downloading', 60, 'جارٍ تنزيل تحديث جديد 60%');
-                } else if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                  console.log('[PWA] New version detected, updating immediately...');
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
                   sawSwUpdate = true;
-                  emitUpdateProgress('installing', 90, 'جارٍ تثبيت التحديث...');
                   newWorker.postMessage({ type: 'SKIP_WAITING' });
-                } else if (newWorker.state === 'activated' && sawSwUpdate) {
-                  emitUpdateProgress('installed', 100, 'تم تحديث المنصة بنجاح');
                 }
               });
             }
@@ -122,13 +115,17 @@ if ('serviceWorker' in navigator) {
         })
         .catch((err) => console.error('[PWA] Registration failed:', err));
 
-      // Reload smoothly ONLY when a real new Service Worker update assumed control
+      // Reload silently ONLY when a new Service Worker assumed control and student is NOT taking an exam
       let refreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (sawSwUpdate && !refreshing) {
+        const busyInExam =
+          window.location.pathname.includes('/exam') ||
+          document.documentElement.dataset.examActive === 'true' ||
+          Boolean(document.querySelector('[data-no-autofit="true"]')) ||
+          Boolean(document.querySelector('[data-exam-active="true"]'));
+        if (sawSwUpdate && !refreshing && !busyInExam) {
           refreshing = true;
-          emitUpdateProgress('installed', 100, 'تم التحديث — جارٍ إعادة التحميل');
-          window.setTimeout(() => window.location.reload(), 650);
+          window.setTimeout(() => window.location.reload(), 300);
         }
       });
     });
@@ -187,7 +184,9 @@ if (typeof window !== 'undefined') {
       const isBusyAnswering = (): boolean => {
         try {
           if (window.location.pathname.includes('/exam')) return true;
+          if (document.documentElement.dataset.examActive === 'true') return true;
           if (document.querySelector('[data-no-autofit="true"]')) return true;
+          if (document.querySelector('[data-exam-active="true"]')) return true;
         } catch {}
         return false;
       };
@@ -195,16 +194,7 @@ if (typeof window !== 'undefined') {
       const applyPendingReload = () => {
         if (!pendingReload) return;
         if (isBusyAnswering()) return;
-        window.dispatchEvent(
-          new CustomEvent('nagah-update-progress', {
-            detail: {
-              updatePhase: 'installed',
-              downloadProgressPct: 100,
-              tooltipText: 'تم تحديث المنصة — جارٍ تحديث الشاشة تلقائياً'
-            }
-          })
-        );
-        window.setTimeout(() => window.location.reload(), 650);
+        window.setTimeout(() => window.location.reload(), 300);
       };
 
       const checkLatestBuild = async () => {
@@ -224,15 +214,6 @@ if (typeof window !== 'undefined') {
           const latestEntry = extractEntryScript(html);
           if (latestEntry && latestEntry !== initialEntry) {
             pendingReload = true;
-            window.dispatchEvent(
-              new CustomEvent('nagah-update-progress', {
-                detail: {
-                  updatePhase: 'installing',
-                  downloadProgressPct: 90,
-                  tooltipText: 'يتوفر تحديث جديد — جارٍ تطبيقه تلقائياً'
-                }
-              })
-            );
             applyPendingReload();
           }
         } catch {

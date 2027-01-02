@@ -6,6 +6,8 @@ import type {
   RevisionExamModel,
   RevisionPack
 } from './grade6IctFinalRevision';
+import { buildConvertedPrep1RevisionModels } from './prep1FourSectionConverter';
+import { PREP1_GUIDED_PRACTICE_MODELS } from './prep1GuidedPracticeModels';
 
 export const PREP1_ICT_SOURCE_PDF_URL = '/assets/aistudio/ict_prep_1__Final_Revision_6143fef8.pdf';
 
@@ -799,25 +801,15 @@ export const PREP1_ICT_QUESTIONS: RevisionQuestion[] = [
   )
 ];
 
-// Build 10 Official Balanced Booklet Models (16 questions each = 160 total, strided across all 126 MCQ/Complete + 34 T/F)
-export const PREP1_ICT_FINAL_MODELS: RevisionExamModel[] = Array.from({ length: 10 }, (_, idx) => {
-  const modelNumber = idx + 1;
-  const mcqs = PREP1_ICT_QUESTIONS.filter((q) => q.type === 'mcq').filter((_, i) => i % 10 === idx);
-  const tfs = PREP1_ICT_QUESTIONS.filter((q) => q.type === 'true_false').filter((_, i) => i % 10 === idx);
-  const modelQuestions = [...mcqs, ...tfs];
-  return {
-    id: `ict-p1-t1-model-${modelNumber}`,
-    modelNumber,
-    title: `ICT Prep 1 Term 1 - Model ${modelNumber}`,
-    titleAr: `نموذج ${modelNumber} — المراجعة النهائية ICT الصف الأول الإعدادي (الترم الأول)`,
-    description: `نموذج اختبار تفاعلي رسمي (${modelQuestions.length} سؤال: ${mcqs.length} اختياري/أكمل + ${tfs.length} صح وخطأ) شامل الـ 9 دروس مع ترجمة فورية بالتمرير بدون إنترنت.`,
-    gradeKey: 'prep1',
-    gradeLabel: 'الصف الأول الإعدادي',
-    subject: 'ICT',
-    durationMinutes: 20,
-    questions: modelQuestions
-  };
-});
+// Build 10 Official Balanced Models in the new 4-section format
+// (20 questions each = 200 total: 5 MCQ + 5 Scientific Term + 5 Correct Underlined + 5 Short Answer)
+export const PREP1_ICT_FINAL_MODELS: RevisionExamModel[] = buildConvertedPrep1RevisionModels(PREP1_ICT_QUESTIONS);
+
+// All 20 Prep 1 models (10 Guided Practice Models + 10 Converted Revision Models = 400 questions)
+export const PREP1_ALL_MODELS: RevisionExamModel[] = [
+  ...PREP1_GUIDED_PRACTICE_MODELS,
+  ...PREP1_ICT_FINAL_MODELS
+];
 
 const PREP1_LESSON_TITLES: Record<number, { unit: number; titleEn: string; titleAr: string }> = {
   1: { unit: 1, titleEn: 'Green Technology', titleAr: 'التكنولوجيا الخضراء' },
@@ -868,5 +860,5 @@ export const PREP1_ICT_REVISION_PACK: RevisionPack = {
   sourcePdfUrl: PREP1_ICT_SOURCE_PDF_URL,
   units: [buildPrep1Unit(1, [1, 2, 3, 4, 5]), buildPrep1Unit(2, [6, 7, 8, 9])],
   allQuestions: PREP1_ICT_QUESTIONS,
-  models: PREP1_ICT_FINAL_MODELS
+  models: PREP1_ALL_MODELS
 };

@@ -581,27 +581,27 @@ export const TrainersView: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 rounded-2xl shadow-xs backdrop-blur-md">
-        <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <GraduationCap className="w-5 h-5 text-blue-500 dark:text-blue-400 shrink-0" />
-            <span className="truncate">إدارة المدربين ومستحقاتهم</span>
-            <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
-              ({trainers.length})
-            </span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
-            حساب العمولات ونسب الدورات، صرف المستحقات، وجدولة المحاضرات
-          </p>
-        </div>
+      <div className="flex flex-col gap-3 bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 rounded-2xl shadow-xs backdrop-blur-md">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <GraduationCap className="w-5 h-5 text-blue-500 dark:text-blue-400 shrink-0" />
+              <span className="truncate">إدارة المدربين ومستحقاتهم</span>
+              <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                ({trainers.length})
+              </span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
+              حساب العمولات ونسب الدورات، صرف المستحقات، وجدولة المحاضرات
+            </p>
+          </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
           {/* Search & Sort Row */}
-          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-lg sm:rounded-xl px-2.5 py-2 text-[11px] sm:text-xs text-amber-800 dark:text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500/20 font-bold"
+              className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 rounded-lg sm:rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-amber-800 dark:text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500/20 font-bold"
               title="ترتيب المدربين"
             >
               <option value="createdAt">الأحدث</option>
@@ -611,86 +611,86 @@ export const TrainersView: React.FC = () => {
             </select>
 
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2" />
               <input
                 type="text"
                 placeholder="بحث..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl pr-8 pl-2.5 py-2 text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full sm:w-44 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl pr-8 pl-2.5 py-1.5 text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>
+        </div>
 
-          {/* Compact Action Buttons */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
-            <button
-              onClick={handleOpenAddModal}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">إضافة مدرب</span>
-            </button>
+        {/* Single-Row Compact Action Buttons */}
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+          <button
+            onClick={handleOpenAddModal}
+            className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>إضافة مدرب</span>
+          </button>
 
-            <button
-              onClick={() => { setActiveTrainer(null); setIsTrainerPortalModalOpen(true); }}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
-            >
-              <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">بوابة المدرب</span>
-            </button>
+          <button
+            onClick={() => { setActiveTrainer(null); setIsTrainerPortalModalOpen(true); }}
+            className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+            <span>بوابة المدرب</span>
+          </button>
 
-            <button
-              onClick={async () => {
-                setIsSubstituteModalOpen(true);
-                try {
-                  const res = await api.getGroups();
-                  setSubstituteGroupsList(Array.isArray(res) ? res : []);
-                } catch {
-                  setSubstituteGroupsList([]);
-                }
-              }}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs shadow-xs transition-all cursor-pointer"
-              title="تكليف مدرب احتياطي لمحاضرة أو يوم كامل أو عدة مجموعات بكامل الصلاحيات ورصد الدرجات"
-            >
-              <UserPlus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">مدرب احتياطي</span>
-            </button>
+          <button
+            onClick={async () => {
+              setIsSubstituteModalOpen(true);
+              try {
+                const res = await api.getGroups();
+                setSubstituteGroupsList(Array.isArray(res) ? res : []);
+              } catch {
+                setSubstituteGroupsList([]);
+              }
+            }}
+            className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title="تكليف مدرب احتياطي لمحاضرة أو يوم كامل أو عدة مجموعات بكامل الصلاحيات ورصد الدرجات"
+          >
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span>مدرب احتياطي</span>
+          </button>
 
-            <button
-              onClick={() => setIsAttestationsModalOpen(true)}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-100 dark:hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-[11px] sm:text-xs border border-amber-200 dark:border-amber-500/40 transition-all cursor-pointer"
-              title="إصدار وعرض الإفادات والشهادات الرسمية للمدربين"
-            >
-              <Award className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="truncate">إفادات المدربين</span>
-            </button>
+          <button
+            onClick={() => setIsAttestationsModalOpen(true)}
+            className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-100 dark:hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 font-bold text-[11px] border border-amber-200 dark:border-amber-500/40 transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title="إصدار وعرض الإفادات والشهادات الرسمية للمدربين"
+          >
+            <Award className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>إفادات المدربين</span>
+          </button>
 
-            <button
-              onClick={() => setIsShareModalOpen(true)}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-[11px] sm:text-xs border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
-            >
-              <Share2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="truncate">رابط التسجيل</span>
-            </button>
+          <button
+            onClick={() => setIsShareModalOpen(true)}
+            className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-[11px] border border-slate-200 dark:border-slate-700 transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Share2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>رابط التسجيل</span>
+          </button>
 
-            <button
-              onClick={() => handleCopyTrainerPortalLink(null)}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] sm:text-xs border border-indigo-200 dark:border-indigo-500/30 transition-all cursor-pointer whitespace-nowrap"
-              title="نسخ رابط بوابة المدرب"
-            >
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">نسخ رابط البوابة</span>
-            </button>
+          <button
+            onClick={() => handleCopyTrainerPortalLink(null)}
+            className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] border border-indigo-200 dark:border-indigo-500/30 transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title="نسخ رابط بوابة المدرب"
+          >
+            <Copy className="w-3.5 h-3.5 shrink-0" />
+            <span>نسخ رابط البوابة</span>
+          </button>
 
-            <button
-              onClick={handleOpenAddCollectorModal}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] sm:text-xs border-b-2 border-emerald-800 active:border-b-0 active:translate-y-px shadow-xs transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">حساب محاسب</span>
-            </button>
-          </div>
+          <button
+            onClick={handleOpenAddCollectorModal}
+            className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] border-b-2 border-emerald-800 active:border-b-0 active:translate-y-px shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>حساب محاسب</span>
+          </button>
         </div>
       </div>
 

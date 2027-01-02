@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import { db } from './db';
-import { loadCollectionFromFirestore, saveCollectionToFirestore } from './firestoreStorage';
+import { isCloudflareD1Available } from './cloudflareD1';
+import { isFirestoreReadBlocked, loadCollectionFromFirestore, saveCollectionToFirestore } from './firestoreStorage';
 import { requireAuth, requireRole, requirePortalOrStaff, LAB_OPERATIONAL_ROLES } from './securityMiddleware';
 import { generateWithModelCascade } from './gemini';
 import { 
@@ -27,6 +28,7 @@ async function ensureLanguageCollectionsHydrated(): Promise<void> {
   }
   if (hasCheckedRemoteLanguageCollections) return;
   hasCheckedRemoteLanguageCollections = true;
+  if (isCloudflareD1Available() || isFirestoreReadBlocked()) return;
 
   try {
     if (Object.keys(data.languageProfiles).length === 0) {

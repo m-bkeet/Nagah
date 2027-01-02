@@ -1,9 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-
-if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-}
+import { loadPdfDocumentReliable } from './pdfjsReliableLoader';
 
 export interface PdfPageRangeExtraction {
   totalPages: number;
@@ -40,8 +35,7 @@ export async function extractPdfPageRange(
   options?: { maxImages?: number }
 ): Promise<PdfPageRangeExtraction> {
   const bytes = await sourceToUint8Array(source);
-  const loadingTask = pdfjsLib.getDocument({ data: bytes });
-  const pdf = await loadingTask.promise;
+  const pdf = await loadPdfDocumentReliable(bytes);
   const totalPages = pdf.numPages || 1;
 
   const pageFrom = Math.max(1, Math.min(totalPages, Math.floor(Number(requestedFrom) || 1)));

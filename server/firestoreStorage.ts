@@ -4469,15 +4469,16 @@ export async function loadLabCloudState(force = false, maxAgeMs = LAB_CLOUD_READ
   inflightLabCloudRead = (async () => {
     try {
       if (useD1) {
-        const d1State = await loadLabStateFromD1(LAB_CLOUD_DOC_ID).catch(() => null);
-        if (d1State) {
+        try {
+          const d1State = await loadLabStateFromD1(LAB_CLOUD_DOC_ID);
           lastLabCloudReadAt = Date.now();
-          cachedLabCloudState = normalizeLabCloudPayload(d1State);
+          cachedLabCloudState = d1State ? normalizeLabCloudPayload(d1State) : createEmptyLabCloudState();
           return cachedLabCloudState;
-        }
-        // D1 returned null (outage or empty): fall back transparently to Firebase Firestore ONLY if read quota is open
-        if (isFirestoreReadBlocked()) {
-          return cachedLabCloudState || createEmptyLabCloudState();
+        } catch (d1Err) {
+          console.warn('[LabCloud] D1 read error, attempting Firestore failover:', d1Err);
+          if (isFirestoreReadBlocked()) {
+            return cachedLabCloudState || createEmptyLabCloudState();
+          }
         }
       }
       let res = await readDeltaDocSafe(LAB_CLOUD_DOC_ID);
@@ -4938,9 +4939,36 @@ function compactLabAgentCommandsForCloud(commands: any[]): any[] {
 export async function loadLabAgentsHubCloud(force = false): Promise<LabAgentsHubCloudSnapshot | null> {
   if (!shouldSyncLabToCloud()) return null;
   const now = Date.now();
-  if (!force && cachedLabAgentsHubCloud && now - lastLabAgentsHubReadAt < 4000) {
+  const useD1 = isCloudflareD1Available();
+  const cacheTtlMs = useD1 ? 10_000 : 60_000;
+  if (!force && cachedLabAgentsHubCloud && now - lastLabAgentsHubReadAt < cacheTtlMs) {
     return cachedLabAgentsHubCloud;
   }
+
+  // Primary Tier 1: Cloudflare D1 (5M free reads/day) -> 0 Firebase Firestore reads!
+  if (useD1) {
+    try {
+      const d1Data = await loadLabStateFromD1(LAB_AGENTS_HUB_CLOUD_DOC);
+      lastLabAgentsHubReadAt = Date.now();
+      if (d1Data && typeof d1Data === 'object') {
+        const snap: LabAgentsHubCloudSnapshot = {
+          hubSigningSecret: undefined,
+          devices: d1Data.devices && typeof d1Data.devices === 'object' ? d1Data.devices : {},
+          commands: Array.isArray(d1Data.commands) ? d1Data.commands : [],
+          policy: d1Data.policy && typeof d1Data.policy === 'object' ? d1Data.policy : null,
+          updatedAt: Number(d1Data.updatedAt || 0)
+        };
+        cachedLabAgentsHubCloud = snap;
+        return snap;
+      }
+      // Row not created yet in D1 (no outage) -> return empty snapshot with ZERO Firestore reads
+      cachedLabAgentsHubCloud = { hubSigningSecret: undefined, devices: {}, commands: [], policy: null, updatedAt: 0 };
+      return cachedLabAgentsHubCloud;
+    } catch (d1Err) {
+      console.warn('[LabAgentsHub] D1 read error, falling back to Firestore:', d1Err);
+    }
+  }
+
   if (isFirestoreReadBlocked()) return cachedLabAgentsHubCloud;
   try {
     const res = await readDeltaDocSafe(LAB_AGENTS_HUB_CLOUD_DOC);
@@ -4980,7 +5008,8 @@ export async function saveLabAgentsHubCloud(
   force = false
 ): Promise<boolean> {
   if (!shouldSyncLabToCloud()) return false;
-  if (isFirestoreWriteBlocked()) return false;
+  const useD1 = isCloudflareD1Available();
+  if (!useD1 && isFirestoreWriteBlocked()) return false;
   const now = Date.now();
 
   const isStructured =
@@ -5002,10 +5031,14 @@ export async function saveLabAgentsHubCloud(
       : []
   );
 
-  // On cold serverless instance or forced write, merge fresh cloud devices & commands before writing
-  // so two Lambdas never erase each other's enrolled devices or queued commands.
+  // Merge existing cloud devices & commands before writing:
+  // When D1 is active, loadLabAgentsHubCloud(true) reads from D1 (0 Firestore reads).
+  // When D1 is unavailable (Desktop/LAN), only read Firestore once on cold cache (never on every forced heartbeat).
   let existingCloud = cachedLabAgentsHubCloud;
-  if ((force || !existingCloud) && !isFirestoreReadBlocked()) {
+  if (useD1 && (force || !existingCloud)) {
+    const fresh = await loadLabAgentsHubCloud(true).catch(() => null);
+    if (fresh) existingCloud = fresh;
+  } else if (!useD1 && !existingCloud && !isFirestoreReadBlocked()) {
     const fresh = await loadLabAgentsHubCloud(true).catch(() => null);
     if (fresh) existingCloud = fresh;
   }
@@ -5121,7 +5154,16 @@ export async function saveLabAgentsHubCloud(
     policy: mergedPolicy,
     updatedAt: now
   };
-  const ok = await writeDeltaDoc(LAB_AGENTS_HUB_CLOUD_DOC, nextSnap, 'devices', false);
+  let ok = false;
+  if (useD1) {
+    ok = await saveLabStateToD1(LAB_AGENTS_HUB_CLOUD_DOC, nextSnap).catch(() => false);
+    // Write-only background mirror to Firebase Firestore so both DBs stay synced with 0 Firestore reads
+    if (!isFirestoreWriteBlocked()) {
+      writeDeltaDoc(LAB_AGENTS_HUB_CLOUD_DOC, nextSnap, 'devices', false).catch(() => {});
+    }
+  } else {
+    ok = await writeDeltaDoc(LAB_AGENTS_HUB_CLOUD_DOC, nextSnap, 'devices', false);
+  }
   if (ok) {
     cachedLabAgentsHubCloud = nextSnap;
     lastLabAgentsHubWriteAt = now;

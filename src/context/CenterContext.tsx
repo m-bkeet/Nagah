@@ -877,8 +877,8 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTrainees(prev => {
           const serverList = traineesRes;
           // Zero-count flash & local-first truth guard:
-          // Never wipe a populated local trainee roster if a transient/empty response arrives!
-          if (serverList.length === 0 && prev.length > 0) {
+          // Never wipe or downgrade a populated local trainee roster if a transient/empty or minimal 3-trainee seed response arrives!
+          if ((serverList.length === 0 && prev.length > 0) || (prev.length > 5 && serverList.length <= 5)) {
             return prev;
           }
 
@@ -1037,10 +1037,18 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       let onlineDevCount = 0;
       if (Array.isArray(devRes)) {
-        onlineDevCount = devRes.filter((d: any) => d.isOnline).length;
+        const activeKeys = new Set<string>();
+        for (const d of devRes) {
+          if (!d || !d.isOnline || d.connectionStatus === 'offline') continue;
+          const roleNorm = String(d.appRole || d.role || '').toLowerCase();
+          if (['nagah_tr', 'tr', 'teacher', 'trainer', 'admin', 'super_admin'].includes(roleNorm)) continue;
+          const key = String(d.currentTraineeCode || d.deviceId || d.id || '').trim().toUpperCase();
+          if (key) activeKeys.add(key);
+        }
+        onlineDevCount = activeKeys.size;
       }
 
-      // Reflect only currently connected online devices
+      // Reflect only currently connected online student lab devices
       setLabAttendanceCount(onlineDevCount);
       setRefreshKey(k => k + 1);
 
@@ -1233,7 +1241,11 @@ export const CenterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .catch(() => {});
     };
     window.addEventListener('nagah_manual_remote_sync', onManualRemoteSync);
-    return () => window.removeEventListener('nagah_manual_remote_sync', onManualRemoteSync);
+    window.addEventListener('refresh-center-data', onManualRemoteSync);
+    return () => {
+      window.removeEventListener('nagah_manual_remote_sync', onManualRemoteSync);
+      window.removeEventListener('refresh-center-data', onManualRemoteSync);
+    };
   }, [refreshAll]);
 
   // Keyboard shortcut Ctrl+K for search

@@ -15,6 +15,7 @@ import {
 import { LogoUpdateProgressRing } from '../components/LogoUpdateProgressRing';
 import { connectLabWebSocket } from '../utils/labRealtimeClient';
 import { PublicExcellenceWall } from '../components/PublicExcellenceWall';
+import { PortalCollapsibleSidebar } from '../components/portal/PortalCollapsibleSidebar';
 import { NextLectureWidget } from '../components/NextLectureWidget';
 import { ElectronicPaymentWidget } from '../components/ElectronicPaymentWidget';
 import { OfficialReceiptModal } from '../components/OfficialReceiptModal';
@@ -78,8 +79,24 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     }
   }, []);
 
-  const [codeOrPhone, setCodeOrPhone] = useState(() => urlPrefillCode);
-  const [parentPasswordInput, setParentPasswordInput] = useState('');
+  const parentPrefillCreds = React.useMemo(() => {
+    if (typeof window === 'undefined') return { code: '', password: '' };
+    try {
+      const raw = sessionStorage.getItem('nagah_portal_prefill_creds');
+      if (!raw) return { code: '', password: '' };
+      sessionStorage.removeItem('nagah_portal_prefill_creds');
+      const parsed = JSON.parse(raw);
+      return {
+        code: String(parsed?.code || '').trim(),
+        password: String(parsed?.password || '')
+      };
+    } catch {
+      return { code: '', password: '' };
+    }
+  }, []);
+
+  const [codeOrPhone, setCodeOrPhone] = useState(() => parentPrefillCreds.code || urlPrefillCode);
+  const [parentPasswordInput, setParentPasswordInput] = useState(() => parentPrefillCreds.password);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [requiresPassword, setRequiresPassword] = useState(true);
   const [forgotSupportInfo, setForgotSupportInfo] = useState<{ text: string; whatsappUrl?: string } | null>(null);
@@ -617,6 +634,11 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
     setEntryExitLogs([]);
     setLocalArchivedReports([]);
     setIsOfflineFallback(false);
+    if (onBack) {
+      onBack();
+    } else if (typeof window !== 'undefined') {
+      window.location.href = '/';
+    }
   };
 
   const selectedChild = children.find(c => c.id === selectedChildId) || children[0];
@@ -1292,26 +1314,13 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
           
           {/* Brand Logo-as-Home & Name */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            {onBack ? (
-              <button
-                type="button"
-                onClick={onBack}
-                className="relative group shrink-0 cursor-pointer focus:outline-none"
-                title="الرجوع للصفحة الرئيسية"
-                aria-label="الرجوع للصفحة الرئيسية"
-              >
-                <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
-                  <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
-                    <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain rounded-full" />
-                  </div>
-                </LogoUpdateProgressRing>
-                <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-white dark:border-slate-900 flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
-                  <Home className="w-2.5 h-2.5" />
-                </span>
-              </button>
-            ) : (
-              <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-9 h-9 rounded-full object-contain shrink-0 bg-white p-0.5 border border-amber-300/80" />
-            )}
+            <div className="relative shrink-0 select-none" aria-label="النجاح للتدريب والاستشارات">
+              <LogoUpdateProgressRing size={40} strokeWidth={2.2}>
+                <div className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300/80 shadow-xs overflow-hidden flex items-center justify-center">
+                  <img src="/logo.png" alt="النجاح للتدريب والاستشارات" className="w-full h-full object-contain rounded-full" />
+                </div>
+              </LogoUpdateProgressRing>
+            </div>
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-tight truncate">بوابة ولي الأمر</h1>
               <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold truncate hidden sm:block">النجاح للتدريب والاستشارات</p>
@@ -1458,8 +1467,12 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
         {children.length === 0 ? (
           <div className="max-w-md mx-auto my-6 sm:my-10 p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 mx-auto flex items-center justify-center shadow-xs">
-                <Users className="w-8 h-8" />
+              <div className="flex justify-center">
+                <LogoUpdateProgressRing size={74} strokeWidth={3}>
+                  <div className="w-16 h-16 rounded-full bg-white dark:bg-slate-800 p-0.5 border border-indigo-300/80 shadow-sm overflow-hidden flex items-center justify-center">
+                    <img src="/logo.png" alt="مركز النجاح" className="w-full h-full object-contain rounded-full" />
+                  </div>
+                </LogoUpdateProgressRing>
               </div>
               <h2 className="text-xl font-black text-slate-900 dark:text-white">دخول ولي الأمر</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1607,6 +1620,37 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               </button>
             </form>
 
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem(
+                      'nagah_portal_prefill_creds',
+                      JSON.stringify({ code: codeOrPhone.trim(), password: parentPasswordInput })
+                    );
+                  } catch {}
+                  window.location.href = '/?view=student_portal';
+                }}
+                className="w-full py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-between transition-colors border border-amber-200/80 dark:border-amber-700/60 cursor-pointer"
+              >
+                <span>أنا طالب (الدخول لبوابة الطالب)</span>
+                <ArrowRight className="w-3.5 h-3.5 rotate-180 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onBack) onBack();
+                  else window.location.href = '/';
+                }}
+                className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                <span>الرجوع للرئيسية</span>
+              </button>
+            </div>
+
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-center space-y-2.5">
               <button
                 type="button"
@@ -1732,77 +1776,70 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
               )}
             </div>
 
-            {/* DESKTOP TAB NAVIGATION — Vivid Interactive Light/Dark 3D Colors */}
-            <nav className={`bg-white/90 dark:bg-slate-900/85 backdrop-blur-md p-1.5 rounded-2xl border ${profileCardAccentBorder} hidden md:flex items-center justify-between gap-1.5 shadow-sm overflow-x-auto`}>
-              {[
-                {
-                  id: 'overview',
-                  label: 'المتابعة',
-                  icon: TrendingUp,
-                  activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
-                  idleCls: 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35 dark:border-b-sky-500/55'
-                },
-                {
-                  id: 'nagah_book',
-                  label: 'النجاح بوك',
-                  icon: Globe,
-                  activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
-                  idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 dark:hover:from-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
-                },
-                {
-                  id: 'recap',
-                  label: 'الواجبات',
-                  icon: BookOpen,
-                  activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
-                  idleCls: 'bg-amber-50/95 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35 dark:border-b-amber-500/55'
-                },
-                {
-                  id: 'exams',
-                  label: `الاختبارات${(selectedChild?.exams || []).length ? ` (${selectedChild.exams.length})` : ''}`,
-                  icon: Award,
-                  activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600',
-                  idleCls: 'bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-500/15 dark:hover:bg-violet-500/25 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35 dark:border-b-violet-500/55'
-                },
-                {
-                  id: 'courses',
-                  label: 'الجدول',
-                  icon: Calendar,
-                  activeCls: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white border-cyan-600',
-                  idleCls: 'bg-cyan-50/90 hover:bg-cyan-100 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-500/35 dark:border-b-cyan-500/55'
-                },
-                {
-                  id: 'finance',
-                  label: 'المصروفات',
-                  icon: DollarSign,
-                  activeCls: 'bg-gradient-to-b from-indigo-500 to-blue-700 text-white border-indigo-600',
-                  idleCls: 'bg-indigo-50/90 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35 dark:border-b-indigo-500/55'
-                },
-                {
-                  id: 'messages',
-                  label: `الرسائل${parentMessages.length ? ` (${parentMessages.length})` : ''}`,
-                  icon: MessageSquare,
-                  activeCls: 'bg-gradient-to-b from-rose-500 to-pink-600 text-white border-rose-600',
-                  idleCls: 'bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-500/35 dark:border-b-rose-500/55'
-                }
-              ].map(t => {
-                const Icon = t.icon;
-                const active = activeTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setActiveTab(t.id as any)}
-                    className={`no-3d portal-tab-3d flex-1 py-2 px-3 rounded-xl text-xs font-black border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${
-                      active ? t.activeCls : t.idleCls
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
             </div>
+
+            {/* DESKTOP COLLAPSIBLE RIGHT SIDEBAR + MAIN CONTENT */}
+            <div className="md:flex md:items-start md:gap-4">
+              <PortalCollapsibleSidebar
+                storageKey="nagah_parent_portal_sidebar_collapsed"
+                title="بوابة ولي الأمر"
+                activeId={activeTab}
+                onSelect={(id) => setActiveTab(id as any)}
+                items={[
+                  {
+                    id: 'overview',
+                    label: 'المتابعة',
+                    icon: TrendingUp,
+                    activeCls: 'bg-gradient-to-b from-sky-500 to-blue-600 text-white border-sky-600',
+                    idleCls: 'bg-sky-50/90 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-500/35 dark:border-b-sky-500/55'
+                  },
+                  {
+                    id: 'nagah_book',
+                    label: 'النجاح بوك',
+                    icon: Globe,
+                    activeCls: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-500/80 shadow-[0_6px_16px_rgba(245,158,11,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.85)]',
+                    idleCls: 'bg-gradient-to-b from-amber-50/95 via-yellow-50/85 to-sky-50/80 hover:from-amber-100 hover:to-sky-100 dark:from-amber-500/15 dark:to-sky-500/15 dark:hover:from-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/35'
+                  },
+                  {
+                    id: 'recap',
+                    label: 'الواجبات',
+                    icon: BookOpen,
+                    activeCls: 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 border-amber-500',
+                    idleCls: 'bg-amber-50/95 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-500/35 dark:border-b-amber-500/55'
+                  },
+                  {
+                    id: 'exams',
+                    label: 'الاختبارات',
+                    icon: Award,
+                    badge: (selectedChild?.exams || []).length,
+                    activeCls: 'bg-gradient-to-b from-violet-500 to-purple-600 text-white border-violet-600',
+                    idleCls: 'bg-violet-50/90 hover:bg-violet-100 dark:bg-violet-500/15 dark:hover:bg-violet-500/25 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-500/35 dark:border-b-violet-500/55'
+                  },
+                  {
+                    id: 'courses',
+                    label: 'الجدول',
+                    icon: Calendar,
+                    activeCls: 'bg-gradient-to-b from-cyan-500 to-teal-600 text-white border-cyan-600',
+                    idleCls: 'bg-cyan-50/90 hover:bg-cyan-100 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-500/35 dark:border-b-cyan-500/55'
+                  },
+                  {
+                    id: 'finance',
+                    label: 'المصروفات',
+                    icon: DollarSign,
+                    activeCls: 'bg-gradient-to-b from-indigo-500 to-blue-700 text-white border-indigo-600',
+                    idleCls: 'bg-indigo-50/90 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35 dark:border-b-indigo-500/55'
+                  },
+                  {
+                    id: 'messages',
+                    label: 'الرسائل',
+                    icon: MessageSquare,
+                    badge: parentMessages.length,
+                    activeCls: 'bg-gradient-to-b from-rose-500 to-pink-600 text-white border-rose-600',
+                    idleCls: 'bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-500/35 dark:border-b-rose-500/55'
+                  }
+                ]}
+              />
+              <div className="min-w-0 flex-1 space-y-4">
 
             {/* TAB: النجاح بوك (Inside Parent Portal) */}
             {activeTab === 'nagah_book' && (
@@ -3226,6 +3263,8 @@ export const PublicParentPortalView: React.FC<PublicParentPortalViewProps> = ({ 
                 </div>
               </div>
             )}
+              </div>
+            </div>
           </div>
         )}
       </main>

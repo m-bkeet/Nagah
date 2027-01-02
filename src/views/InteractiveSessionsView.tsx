@@ -510,8 +510,8 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
   const inlineAutosaveTimerRef = useRef<any>(null);
   const [practiceModeBroadcast, setPracticeModeBroadcast] = useState<boolean>(false);
   const [showLiveAnswersMatrix, setShowLiveAnswersMatrix] = useState<boolean>(true);
-  const [examBroadcastChannel, setExamBroadcastChannel] = useState<'lab_local' | 'remote_online'>('lab_local');
-  const [examMonitorChannel, setExamMonitorChannel] = useState<'lab_local' | 'remote_online'>('lab_local');
+  const [examBroadcastChannel, setExamBroadcastChannel] = useState<'lab_local' | 'remote_online' | 'all'>('lab_local');
+  const [examMonitorChannel, setExamMonitorChannel] = useState<'lab_local' | 'remote_online' | 'all'>('lab_local');
   const [liveMonitorLastSync, setLiveMonitorLastSync] = useState<string>('');
   const [isRefreshingLiveMonitor, setIsRefreshingLiveMonitor] = useState<boolean>(false);
   const [isAdjustingExamTime, setIsAdjustingExamTime] = useState<boolean>(false);
@@ -3288,9 +3288,10 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
       }
     });
 
-    // 4. Students currently connected live on LAN / Lab PCs (only included in Local Lab monitor channel!)
-    if (examMonitorChannel === 'lab_local') {
-      liveConnectedStudents.forEach((c) => {
+    // 4. Students currently connected live on LAN / Lab PCs (only included when monitoring Lab LAN or All!)
+    if (examMonitorChannel === 'lab_local' || examMonitorChannel === 'all') {
+      liveConnectedStudents.forEach((c: any) => {
+        if (examMonitorChannel === 'lab_local' && (c.networkScope === 'home_online' || c.isLabLan === false)) return;
         const codeUpper = String(c.studentCode || '').trim().toUpperCase();
         if (!codeUpper) return;
         const matched = trainees.find(
@@ -3452,9 +3453,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
 
   const handleBroadcastExamToLab = async (
     examToBroadcast: Exam,
-    options?: { makeupPendingOnly?: boolean; deliveryChannel?: 'lab_local' | 'remote_online' }
+    options?: { makeupPendingOnly?: boolean; deliveryChannel?: 'lab_local' | 'remote_online' | 'all' }
   ) => {
-    const channel: 'lab_local' | 'remote_online' = options?.deliveryChannel || examBroadcastChannel;
+    const channel: 'lab_local' | 'remote_online' | 'all' = options?.deliveryChannel || examBroadcastChannel;
     try {
       const targetGroupId = effectiveGroup?.id || examToBroadcast.groupId || '';
       const targetGroupObj = targetGroupId ? groups.find((g) => g.id === targetGroupId) || effectiveGroup : undefined;
@@ -3599,7 +3600,9 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
         setSelectedExamId(examToBroadcast.id);
         audioService.playFanfare();
         showToast(
-          channel === 'remote_online'
+          channel === 'all'
+            ? `📡 تم بث اختبار "${examToBroadcast.title}" للكل (أجهزة المعمل + أونلاين) لـ ${scopeLabel}!`
+            : channel === 'remote_online'
             ? `🌐 تم بث اختبار "${examToBroadcast.title}" عن بُعد عبر الإنترنت لـ ${scopeLabel} وإرسال إشعار للطلاب في المنزل!`
             : isMakeup
             ? `🚀 تم بث الاختبار التعويضي "${examToBroadcast.title}" للمعمل المحلي لـ ${scopeLabel} (${pendingTraineeIds.length} طالب)!`
@@ -6862,7 +6865,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
             trainerName={scopedTrainer?.name || user?.fullName || 'المحاضر'}
             branchId={activeBranchId || 'global'}
             presentCount={presentCount}
-            onlineDevicesCount={onlineLabDevices.length}
+            onlineDevicesCount={onlineLabDevices.filter((d: any) => d?.networkScope !== 'home_online' && d?.isLabLan !== false).length}
             students={currentGroupTrainees.map((t) => ({
               id: t.id,
               code: t.code,
@@ -7706,7 +7709,7 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                     {/* Row 2: Channel Toggle (Local Lab vs Remote Online) + Broadcast + Guest + Report + More + Inline LAN Time Controls */}
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex-nowrap overflow-x-auto no-scrollbar relative">
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {/* Dual Delivery Channel Switcher: Local Lab vs Remote Online */}
+                        {/* 3-Mode Delivery Channel Switcher: Local Lab vs Remote Online vs All */}
                         <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
                           <button
                             type="button"
@@ -7716,12 +7719,12 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             }}
                             className={`px-2 py-1 rounded-lg text-[10.5px] font-black transition-all cursor-pointer whitespace-nowrap ${
                               examBroadcastChannel === 'lab_local'
-                                ? 'bg-indigo-600 text-white shadow-xs'
+                                ? 'bg-emerald-600 text-white shadow-xs'
                                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                             }`}
-                            title="بث ومتابعة داخل أجهزة المعمل المحلي فقط"
+                            title="بث ومتابعة داخل أجهزة المعمل المحلي (LAN) فقط"
                           >
-                            🖥️ المعمل المحلي
+                            المعمل (LAN)
                           </button>
                           <button
                             type="button"
@@ -7734,9 +7737,24 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                 ? 'bg-sky-600 text-white shadow-xs'
                                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                             }`}
-                            title="بث عبر الإنترنت للطلاب في المنزل مع إشعار فوري ومتابعة منفصلة"
+                            title="بث عبر الإنترنت للطلاب في المنزل فقط"
                           >
-                            🌐 عن بُعد
+                            أونلاين (المنزل)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExamBroadcastChannel('all');
+                              setExamMonitorChannel('all');
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-black transition-all cursor-pointer whitespace-nowrap ${
+                              examBroadcastChannel === 'all'
+                                ? 'bg-indigo-600 text-white shadow-xs'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                            title="بث لجميع الطلاب (أجهزة المعمل + المنزل أونلاين معاً)"
+                          >
+                            الكل
                           </button>
                         </div>
 
@@ -7767,11 +7785,19 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                             className={`px-3.5 py-1.5 text-white font-black text-[11px] rounded-xl flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap ${
                               examBroadcastChannel === 'remote_online'
                                 ? 'bg-sky-600 hover:bg-sky-500'
-                                : 'bg-indigo-600 hover:bg-indigo-500'
+                                : examBroadcastChannel === 'all'
+                                  ? 'bg-indigo-600 hover:bg-indigo-500'
+                                  : 'bg-emerald-600 hover:bg-emerald-500'
                             }`}
                           >
                             <Play className="w-3 h-3 fill-current" />
-                            <span>{examBroadcastChannel === 'remote_online' ? 'بث عن بُعد + إشعار' : 'بث للمعمل'}</span>
+                            <span>
+                              {examBroadcastChannel === 'remote_online'
+                                ? 'بث أونلاين + إشعار'
+                                : examBroadcastChannel === 'all'
+                                  ? 'بث للكل (معمل + أونلاين)'
+                                  : 'بث للمعمل (LAN)'}
+                            </span>
                           </button>
                         )}
 
@@ -8094,11 +8120,11 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                   onClick={() => setExamMonitorChannel('lab_local')}
                                   className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
                                     examMonitorChannel === 'lab_local'
-                                      ? 'bg-indigo-600 text-white shadow-xs'
-                                      : 'text-slate-600 dark:text-slate-300 hover:text-indigo-700'
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 hover:text-emerald-700'
                                   }`}
                                 >
-                                  🖥️ متابعة المعمل المحلي ({labActiveCount})
+                                  المعمل (LAN) ({labActiveCount})
                                 </button>
                                 <button
                                   type="button"
@@ -8109,7 +8135,18 @@ export const InteractiveSessionsView: React.FC<InteractiveSessionsViewProps> = (
                                       : 'text-slate-600 dark:text-slate-300 hover:text-sky-700'
                                   }`}
                                 >
-                                  🌐 متابعة عن بُعد ({remoteActiveCount})
+                                  أونلاين ({remoteActiveCount})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExamMonitorChannel('all')}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                                    examMonitorChannel === 'all'
+                                      ? 'bg-indigo-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 hover:text-indigo-700'
+                                  }`}
+                                >
+                                  الكل ({labActiveCount + remoteActiveCount})
                                 </button>
                               </div>
                               {liveMonitorLastSync && (

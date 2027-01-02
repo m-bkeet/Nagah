@@ -35,6 +35,9 @@ import {
 import {
   getOfflineExamBundle,
   saveOfflineExamBundle,
+  saveOfflineExamDraft,
+  getOfflineExamDraft,
+  clearOfflineExamDraft,
   gradeExamLocallyFromSealedBundle,
   generateSealedSeed,
   sealExamAnswerKeys
@@ -44,11 +47,15 @@ import {
   PrintableInteractiveExamPaper,
   buildStandard15MarkPaper,
   detectGradeDisplayInfo,
-  isCompletePaperQuestion
+  isCompletePaperQuestion,
+  isScientificTermQuestion,
+  isCorrectUnderlinedQuestion,
+  renderStatementWithRedUnderline
 } from '../components/exams/PrintableInteractiveExamPaper';
 import {
   renderHighlightedQuestionText,
   SmartQuestionTranslationBox,
+  OptionTranslationBadge,
   ExamPrivacyOverlay
 } from '../utils/examKeywordHighlighter';
 import {
@@ -146,7 +153,11 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
   const handleToggleExamLanguage = useCallback((nextLang: 'en' | 'ar') => {
     setExamLang(nextLang);
-    setStudentAnswers(prev => translateStudentAnswersForLang(prev, nextLang, questions));
+    setStudentAnswers(prev => {
+      const next = translateStudentAnswersForLang(prev, nextLang, questions);
+      studentAnswersRef.current = next;
+      return next;
+    });
   }, [questions]);
 
   const localizedExam = useMemo(
@@ -255,8 +266,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(false);
   const [userExplanationsOpen, setUserExplanationsOpen] = useState<Record<string, boolean>>({});
   const [externalOpenExplanations, setExternalOpenExplanations] = useState<Record<string, boolean>>({});
+  const [hoveredChoiceKey, setHoveredChoiceKey] = useState<string | null>(null);
   const [cheatWarningsCount, setCheatWarningsCount] = useState<number>(0);
-  const [showCheatWarningModal, setShowCheatWarningModal] = useState<boolean>(false);
   const [timeNoticeBanner, setTimeNoticeBanner] = useState<{ text: string; isAdd: boolean } | null>(null);
   const [practiceCheckMap, setPracticeCheckMap] = useState<Record<string, { checking?: boolean; isCorrect: boolean; correctAnswer: string; explanation: string; feedback?: string }>>({});
   const [practiceModeOverride, setPracticeModeOverride] = useState<boolean>(() => {
@@ -268,11 +279,38 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const appliedTimeSyncIdsRef = useRef<Set<number>>(new Set());
   const progressThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timeLeftRef = useRef<number>(1800);
+  const studentAnswersRef = useRef<Record<string, string>>({});
+  const hiddenSinceRef = useRef<number | null>(null);
+  const [timeExpiredNotice, setTimeExpiredNotice] = useState<boolean>(false);
   const questionTimingsRef = useRef<Record<string, number>>({});
   const activeQuestionStartRef = useRef<{ qId: string; enteredAt: number } | null>(null);
+  const [highlightedReviewQNum, setHighlightedReviewQNum] = useState<number | null>(null);
+  const updateStudentAnswer = useCallback((qId: string, val: string) => {
+    setStudentAnswers((prev) => {
+      const next = { ...prev, [qId]: val };
+      studentAnswersRef.current = next;
+      return next;
+    });
+  }, []);
   useEffect(() => {
     timeLeftRef.current = timeLeftSeconds;
   }, [timeLeftSeconds]);
+  useEffect(() => {
+    studentAnswersRef.current = studentAnswers;
+  }, [studentAnswers]);
+
+  // Signal active exam state to global Service Worker / deploy auto-reloader so mobile calls/reconnects NEVER reload the page mid-exam
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (phase === 'testing' || phase === 'submitting') {
+      document.documentElement.dataset.examActive = 'true';
+    } else {
+      delete document.documentElement.dataset.examActive;
+    }
+    return () => {
+      delete document.documentElement.dataset.examActive;
+    };
+  }, [phase]);
 
   const flushCurrentQuestionTiming = useCallback((nextQId?: string) => {
     const now = Date.now();
@@ -369,22 +407,56 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const [submitErrorBanner, setSubmitErrorBanner] = useState<string>('');
   const handleSubmitExamRef = useRef<(forceSubmit?: boolean) => void>(() => {});
 
-  // Anti-cheat lockdown listener — notifies trainer LIVE via zero-quota WebSocket
+  // Mobile-resilient visibility / phone-call / app-switch guard:
+  // NEVER close, lock, block taps, or auto-submit on incoming calls or brief backgrounding!
+  // Instead, immediately persist local IndexedDB + localStorage draft and resume smoothly on return.
   useEffect(() => {
     if (phase !== 'testing' || isPreviewMode) return;
+    const persistDraftSnapshotNow = () => {
+      if (!draftStorageKey) return;
+      saveOfflineExamDraft({
+        draftKey: draftStorageKey,
+        examId,
+        studentCode: String(studentCodeInput || matchedStudent?.code || '').trim(),
+        studentName: String(matchedStudent?.fullName || studentNameInput || '').trim(),
+        answers: studentAnswersRef.current,
+        timeLeftSeconds: Math.max(60, timeLeftRef.current || 60),
+        currentIndex,
+        examViewMode,
+        examLang,
+        startTime: startTime || Date.now(),
+        savedAt: Date.now()
+      }).catch(() => {});
+    };
+
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        setCheatWarningsCount(prev => {
-          const next = prev + 1;
-          setShowCheatWarningModal(true);
-          reportLiveProgress({ cheatWarningsCount: next });
-          return next;
-        });
+        hiddenSinceRef.current = Date.now();
+        persistDraftSnapshotNow();
+        reportLiveProgress({ status: 'in_progress', answersSnapshot: studentAnswersRef.current });
+      } else {
+        const awayMs = hiddenSinceRef.current ? Date.now() - hiddenSinceRef.current : 0;
+        hiddenSinceRef.current = null;
+        if (awayMs >= 5000) {
+          setCheatWarningsCount(prev => {
+            const next = prev + 1;
+            reportLiveProgress({ cheatWarningsCount: next, answersSnapshot: studentAnswersRef.current });
+            return next;
+          });
+          showExamToast('✅ تم حفظ إجاباتك ووقتك تلقائياً أثناء انقطاع الشاشة — يمكنك متابعة الحل فوراً!', 'info');
+        }
       }
     };
+    const handleWindowBlur = () => {
+      persistDraftSnapshotNow();
+    };
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [phase, isPreviewMode, reportLiveProgress]);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [phase, isPreviewMode, reportLiveProgress, draftStorageKey, examId, studentCodeInput, matchedStudent, studentNameInput, currentIndex, examViewMode, examLang, startTime]);
 
   // Result state
   const [submissionResult, setSubmissionResult] = useState<any>(null);
@@ -627,6 +699,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
   // Load Exam Data on mount or when examId changes
   useEffect(() => {
+    // Always reset previous exam's answers/draft guards when switching to a different model/exam
+    setStudentAnswers({});
+    studentAnswersRef.current = {};
+    draftRestoredRef.current = false;
+    serverRestoreCheckedKeyRef.current = '';
+    setSubmissionResult(null);
+    setPracticeCheckMap({});
+    setReviewMistakeFilter('all');
+    setHighlightedReviewQNum(null);
     if (!examId) {
       setPhase('lobby');
       return;
@@ -728,7 +809,19 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
           const safeQuestionsForState = enrichedQuestions.map((q: any) => {
             if (isPreviewMode) return q;
-            const { correctAnswer: _ca, modelAnswer: _ma, expectedAnswer: _ea, answer: _a, ...rest } = q || {};
+            const {
+              correctAnswer: _ca,
+              correctAnswerAr: _caAr,
+              correctAnswerEn: _caEn,
+              modelAnswer: _ma,
+              expectedAnswer: _ea,
+              answer: _a,
+              keywords: _kw,
+              explanation: _ex,
+              explanationAr: _exAr,
+              explanationEn: _exEn,
+              ...rest
+            } = q || {};
             return rest;
           });
 
@@ -841,6 +934,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       role: 'student',
       studentCode: initCode || undefined,
       studentName: initName || undefined,
+      portalSource: isLabEmbeddedMode ? 'lab_kiosk' : 'exam_portal',
       onEvent: (event, data) => {
         if (event === 'lab:exam_time_update' && data) {
           const targetExamId = String(data.examId || '').trim();
@@ -951,7 +1045,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
             try { audioService.playChime(); } catch {}
             setTimeNoticeBanner({
               isAdd: true,
-              text: `💡 أرسل المدرب توضيحاً للسؤال ${data.questionNumber ? `#${data.questionNumber}` : ''}: "${data.hintText || 'اضغط على زر التوضيح لمشاهدة مفتاح الحل'}"`
+              text: `💡 أرسل المدرب توضيحاً للسؤال ${data.questionNumber ? `#${data.questionNumber}` : ''}: "${data.hintText || 'اضغط على زر ترجمة السؤال للمساعدة في الفهم'}"`
             });
             window.setTimeout(() => setTimeNoticeBanner(null), 8000);
           }
@@ -974,113 +1068,145 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     const t = window.setTimeout(() => {
       wsConnRef.current?.send('student:identify', {
         studentCode: code || undefined,
-        studentName: name || undefined
+        studentName: name || undefined,
+        portalSource: isLabEmbeddedMode ? 'lab_kiosk' : 'exam_portal'
       });
     }, 350);
     return () => window.clearTimeout(t);
-  }, [isPreviewMode, examId, matchedStudent?.code, matchedStudent?.fullName, studentCodeInput, studentNameInput]);
+  }, [isPreviewMode, examId, isLabEmbeddedMode, matchedStudent?.code, matchedStudent?.fullName, studentCodeInput, studentNameInput]);
 
-  // Restore saved draft from localStorage OR server checkpoint on reload/power-cut recovery
+  // Restore saved draft from localStorage / IndexedDB OR server checkpoint on reload / phone-call recovery
   const draftRestoredRef = useRef<boolean>(false);
   const serverRestoreCheckedKeyRef = useRef<string>('');
   useEffect(() => {
     if (isPreviewMode || !examId || questions.length === 0) return;
     if (phase !== 'welcome') return;
 
-    let localAnsweredCount = 0;
-    if (!draftRestoredRef.current && draftStorageKey) {
-      try {
-        const raw = sessionStorage.getItem(draftStorageKey) || localStorage.getItem(draftStorageKey);
-        if (raw) {
-          const draft = JSON.parse(raw);
-          if (draft && draft.savedAt && Date.now() - Number(draft.savedAt) <= 12 * 60 * 60 * 1000) {
-            if (draft.answers && typeof draft.answers === 'object' && Object.keys(draft.answers).length > 0) {
-              localAnsweredCount = Object.values(draft.answers).filter(v => String(v || '').trim().length > 0).length;
-              draftRestoredRef.current = true;
-              setStudentAnswers(draft.answers);
-              if (Number.isFinite(Number(draft.timeLeftSeconds)) && Number(draft.timeLeftSeconds) > 5) {
-                setTimeLeftSeconds(Number(draft.timeLeftSeconds));
+    let cancelled = false;
+    const restoreLocalAndRemoteDraft = async () => {
+      let localAnsweredCount = 0;
+      if (!draftRestoredRef.current) {
+        try {
+          const draft = await getOfflineExamDraft(draftStorageKey || `nagah_exam_draft_latest_${examId}`, examId);
+          if (!cancelled && draft && draft.savedAt && Date.now() - Number(draft.savedAt) <= 12 * 60 * 60 * 1000) {
+            const draftStudentCode = String(draft.studentCode || '').trim().toUpperCase();
+            const currentCode = String(studentCodeInput || matchedStudent?.code || '').trim().toUpperCase();
+            const belongsToSameStudent =
+              !currentCode || !draftStudentCode || currentCode === draftStudentCode;
+            if (belongsToSameStudent && draft.answers && typeof draft.answers === 'object') {
+              const nonEmptyCount = Object.values(draft.answers).filter(v => String(v || '').trim().length > 0).length;
+              if (nonEmptyCount > 0) {
+                localAnsweredCount = nonEmptyCount;
+                draftRestoredRef.current = true;
+                if (!currentCode && draft.studentCode) setStudentCodeInput(draft.studentCode);
+                if (!studentNameInput && draft.studentName) setStudentNameInput(draft.studentName);
+                setStudentAnswers(draft.answers);
+                studentAnswersRef.current = draft.answers;
+                // Always guarantee at least 3 minutes grace on restored draft so returning after a phone call NEVER auto-submits!
+                const restoredSec = Number(draft.timeLeftSeconds);
+                const fullSec = Math.max(180, (Number(examData?.durationMinutes) || 30) * 60);
+                setTimeLeftSeconds(Number.isFinite(restoredSec) && restoredSec >= 180 ? restoredSec : Math.min(fullSec, Math.max(180, restoredSec || fullSec)));
+                setTimeExpiredNotice(false);
+                if (Number.isFinite(Number(draft.currentIndex))) {
+                  setCurrentIndex(Math.max(0, Math.min(questions.length - 1, Number(draft.currentIndex))));
+                }
+                if (draft.examViewMode === 'paper' || draft.examViewMode === 'step') {
+                  setExamViewMode(draft.examViewMode);
+                }
+                if (draft.examLang === 'ar' || draft.examLang === 'en') {
+                  setExamLang(draft.examLang);
+                }
+                setStartTime(Number(draft.startTime) || Date.now());
+                setPhase('testing');
+                showExamToast(`تم استرجاع ${nonEmptyCount} إجابة من ذاكرة جهازك تلقائياً بعد الانقطاع ✅`, 'success');
               }
-              if (Number.isFinite(Number(draft.currentIndex))) {
-                setCurrentIndex(Math.max(0, Math.min(questions.length - 1, Number(draft.currentIndex))));
-              }
-              if (draft.examViewMode === 'paper' || draft.examViewMode === 'step') {
-                setExamViewMode(draft.examViewMode);
-              }
-              setStartTime(Number(draft.startTime) || Date.now());
-              setPhase('testing');
-              showExamToast('تم استرجاع إجاباتك ووقتك تلقائياً من آخر نقطة توقفت عندها ✅', 'success');
             }
           }
-        }
-      } catch {}
-    }
+        } catch {}
+      }
 
-    const code = String(studentCodeInput || matchedStudent?.code || '').trim().toUpperCase();
-    const restoreCheckKey = `${examId}::${code}`;
-    if (!code || code.length < 2 || serverRestoreCheckedKeyRef.current === restoreCheckKey) return;
-    serverRestoreCheckedKeyRef.current = restoreCheckKey;
+      const code = String(studentCodeInput || matchedStudent?.code || '').trim().toUpperCase();
+      const restoreCheckKey = `${examId}::${code}`;
+      if (cancelled || !code || code.length < 2 || serverRestoreCheckedKeyRef.current === restoreCheckKey) return;
+      serverRestoreCheckedKeyRef.current = restoreCheckKey;
 
-    fetch(`/api/lab/exam-progress/restore?examId=${encodeURIComponent(examId)}&studentCode=${encodeURIComponent(code)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        const srv = data?.restored;
-        if (!srv || srv.status === 'submitted' || !srv.answersSnapshot) return;
-        const srvAnswers = srv.answersSnapshot as Record<string, string>;
-        const srvAnsweredCount = Object.values(srvAnswers).filter(v => String(v || '').trim().length > 0).length;
-        if (srvAnsweredCount <= localAnsweredCount || srvAnsweredCount === 0) return;
+      fetch(`/api/lab/exam-progress/restore?examId=${encodeURIComponent(examId)}&studentCode=${encodeURIComponent(code)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          const srv = data?.restored;
+          if (!srv || srv.status === 'submitted' || !srv.answersSnapshot) return;
+          const srvAnswers = srv.answersSnapshot as Record<string, string>;
+          const srvAnsweredCount = Object.values(srvAnswers).filter(v => String(v || '').trim().length > 0).length;
+          if (srvAnsweredCount <= localAnsweredCount || srvAnsweredCount === 0) return;
 
-        draftRestoredRef.current = true;
-        setStudentAnswers((prev) => ({ ...srvAnswers, ...prev }));
-        if (Number.isFinite(Number(srv.timeLeftSeconds)) && Number(srv.timeLeftSeconds) > 10) {
-          setTimeLeftSeconds(Number(srv.timeLeftSeconds));
-        }
-        if (Number.isFinite(Number(srv.currentQuestion)) && srv.currentQuestion >= 1) {
-          setCurrentIndex(Math.max(0, Math.min(questions.length - 1, Number(srv.currentQuestion) - 1)));
-        }
-        setStartTime(Number(srv.startedAt) || Date.now());
-        setPhase('testing');
-        showExamToast(`تم استعادة ${srvAnsweredCount} إجابة من الخادم تلقائياً (حتى بعد انقطاع الاتصال/التحديث) ✅`, 'success');
-      })
-      .catch(() => {});
+          draftRestoredRef.current = true;
+          setStudentAnswers((prev) => {
+            const merged = { ...srvAnswers, ...prev };
+            studentAnswersRef.current = merged;
+            return merged;
+          });
+          const srvSec = Number(srv.timeLeftSeconds);
+          if (Number.isFinite(srvSec) && srvSec >= 180) {
+            setTimeLeftSeconds(srvSec);
+          } else {
+            setTimeLeftSeconds(Math.max(180, (Number(examData?.durationMinutes) || 30) * 60));
+          }
+          setTimeExpiredNotice(false);
+          if (Number.isFinite(Number(srv.currentQuestion)) && srv.currentQuestion >= 1) {
+            setCurrentIndex(Math.max(0, Math.min(questions.length - 1, Number(srv.currentQuestion) - 1)));
+          }
+          setStartTime(Number(srv.startedAt) || Date.now());
+          setPhase('testing');
+          showExamToast(`تم استعادة ${srvAnsweredCount} إجابة من الخادم تلقائياً (حتى بعد انقطاع الاتصال/التحديث) ✅`, 'success');
+        })
+        .catch(() => {});
+    };
+
+    void restoreLocalAndRemoteDraft();
+    return () => {
+      cancelled = true;
+    };
   }, [isPreviewMode, examId, draftStorageKey, questions.length, phase, studentCodeInput, matchedStudent?.code]);
 
-  // Auto-save local draft while solving to sessionStorage + localStorage (throttled so 1s timer ticks never stutter!)
+  // Auto-save local draft while solving to IndexedDB + sessionStorage + localStorage on EVERY answer tap!
   const draftSaveTimerRef = useRef<number>(0);
   useEffect(() => {
     if (isPreviewMode || !draftStorageKey || phase !== 'testing') return;
-    try {
-      const payloadStr = JSON.stringify({
-        answers: studentAnswers,
-        timeLeftSeconds: timeLeftRef.current,
-        currentIndex,
-        examViewMode,
-        startTime,
-        savedAt: Date.now()
-      });
-      sessionStorage.setItem(draftStorageKey, payloadStr);
-      localStorage.setItem(draftStorageKey, payloadStr);
-    } catch {}
-  }, [isPreviewMode, draftStorageKey, phase, studentAnswers, currentIndex, examViewMode, startTime]);
+    saveOfflineExamDraft({
+      draftKey: draftStorageKey,
+      examId,
+      studentCode: String(studentCodeInput || matchedStudent?.code || '').trim(),
+      studentName: String(matchedStudent?.fullName || studentNameInput || '').trim(),
+      answers: studentAnswers,
+      timeLeftSeconds: Math.max(60, timeLeftRef.current || 60),
+      currentIndex,
+      examViewMode,
+      examLang,
+      startTime: startTime || Date.now(),
+      savedAt: Date.now()
+    }).catch(() => {});
+  }, [isPreviewMode, draftStorageKey, examId, phase, studentAnswers, currentIndex, examViewMode, examLang, startTime, studentCodeInput, matchedStudent, studentNameInput]);
 
   useEffect(() => {
     if (isPreviewMode || !draftStorageKey || phase !== 'testing') return;
     const now = Date.now();
     if (now - draftSaveTimerRef.current < 5000) return;
     draftSaveTimerRef.current = now;
-    try {
-      const payloadStr = JSON.stringify({
-        answers: studentAnswers,
-        timeLeftSeconds,
-        currentIndex,
-        examViewMode,
-        startTime,
-        savedAt: now
-      });
-      sessionStorage.setItem(draftStorageKey, payloadStr);
-      localStorage.setItem(draftStorageKey, payloadStr);
-    } catch {}
-  }, [isPreviewMode, draftStorageKey, phase, timeLeftSeconds]);
+    saveOfflineExamDraft({
+      draftKey: draftStorageKey,
+      examId,
+      studentCode: String(studentCodeInput || matchedStudent?.code || '').trim(),
+      studentName: String(matchedStudent?.fullName || studentNameInput || '').trim(),
+      answers: studentAnswersRef.current,
+      timeLeftSeconds: Math.max(60, timeLeftSeconds || 60),
+      currentIndex,
+      examViewMode,
+      examLang,
+      startTime: startTime || Date.now(),
+      savedAt: now
+    }).catch(() => {});
+  }, [isPreviewMode, draftStorageKey, examId, phase, timeLeftSeconds]);
 
   // Throttled live progress report to trainer + auto-save checkpoint on server
   useEffect(() => {
@@ -1136,15 +1262,17 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     return () => clearInterval(hb);
   }, [isPreviewMode, examId, phase, reportLiveProgress]);
 
-  // Countdown Timer
+  // Safe Countdown Timer:
+  // - Pauses automatically when tab/phone is hidden (incoming call / screen lock / app switch)
+  // - NEVER triggers side effects inside setState updaters
+  // - NEVER silently force-submits and locks an exam behind the student's back!
   useEffect(() => {
     if (phase !== 'testing') return;
 
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       setTimeLeftSeconds(prev => {
         if (prev <= 1) {
-          clearInterval(interval);
-          handleSubmitExamRef.current(true);
           return 0;
         }
         return prev - 1;
@@ -1153,6 +1281,18 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
     return () => clearInterval(interval);
   }, [phase]);
+
+  // Show a non-destructive time-up banner instead of silently force-closing/submitting the exam
+  useEffect(() => {
+    if (phase !== 'testing' || timeLeftSeconds > 0) return;
+    if (!startTime || Date.now() - startTime < 15000) {
+      // Guard against stale/zero initial timer state — restore full exam duration cleanly
+      const safeDur = Math.max(300, (Number(examData?.durationMinutes) || 30) * 60);
+      setTimeLeftSeconds(safeDur);
+      return;
+    }
+    setTimeExpiredNotice(true);
+  }, [phase, timeLeftSeconds, startTime, examData?.durationMinutes]);
 
   // Start Exam (Strictly verify single-attempt lock with server before allowing entry!)
   const handleStartExam = async () => {
@@ -1225,7 +1365,17 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       if (shouldShuffleOptions) {
         nextQuestions = nextQuestions.map((q, i) => {
           if (q.questionType === 'mcq' && Array.isArray(q.options) && q.options.length > 1) {
-            return { ...q, options: seededShuffle(q.options, `${studentSeed}::q${q.id || i}`) };
+            const origIndices = q.options.map((_: any, idx: number) => idx);
+            const perm = seededShuffle(origIndices, `${studentSeed}::q${q.id || i}`);
+            const reorder = (arr: any) =>
+              Array.isArray(arr) && arr.length === q.options.length ? perm.map((pIdx: number) => arr[pIdx]) : arr;
+            return {
+              ...q,
+              options: reorder(q.options),
+              ...(Array.isArray(q.optionsAr) ? { optionsAr: reorder(q.optionsAr) } : {}),
+              ...(Array.isArray(q.optionsEn) ? { optionsEn: reorder(q.optionsEn) } : {}),
+              _origOptionIndices: perm
+            };
           }
           return q;
         });
@@ -1236,6 +1386,17 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       setShuffleActiveBadge(false);
     }
 
+    // Guarantee exam + hidden sealed keys are saved locally on the device the moment the student starts!
+    if (examData && questions.length > 0) {
+      saveOfflineExamBundle(examData, questions)
+        .then(() => setExamCachedOffline(true))
+        .catch(() => {});
+    }
+
+    // Always ensure a valid positive countdown clock when starting (fixes stale 0s instant auto-submit!)
+    const fullDurationSec = Math.max(180, (Number(examData?.durationMinutes) || 30) * 60);
+    setTimeLeftSeconds(prev => (Number.isFinite(prev) && prev >= 180 ? prev : fullDurationSec));
+    setTimeExpiredNotice(false);
     setStartTime(Date.now());
     setCurrentIndex(0);
     setPracticeCheckMap({});
@@ -1314,14 +1475,15 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     }
   };
 
-  // Submit Exam
+  // Submit Exam (always reads freshest studentAnswersRef.current so zero taps are ever dropped!)
   const handleSubmitExam = async (forceSubmit = false) => {
     if (phase === 'submitting') return;
 
+    const latestAnswers = studentAnswersRef.current || studentAnswers;
     const visiblePool = examViewMode === 'paper' && paperNavList.length > 0 ? paperNavList : questions;
-    const visibleAnswered = visiblePool.filter(q => String(studentAnswers[q.id] || '').trim().length > 0).length;
+    const visibleAnswered = visiblePool.filter(q => String(latestAnswers[q.id] || '').trim().length > 0).length;
     const unansweredCount = Math.max(0, visiblePool.length - visibleAnswered);
-    if (!forceSubmit && unansweredCount > 0 && timeLeftSeconds > 10) {
+    if (!forceSubmit && unansweredCount > 0) {
       setConfirmUnansweredOpen(true);
       return;
     }
@@ -1330,22 +1492,44 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
 
     setPhase('submitting');
     flushCurrentQuestionTiming();
-    const timeSpent = Math.max(1, Math.round((Date.now() - startTime) / 1000));
-    const canonicalAnswers = mapAnswersToServerCanonical(studentAnswers, questions);
+    const timeSpent = Math.max(1, Math.round((Date.now() - (startTime || Date.now())) / 1000));
+    const canonicalAnswers = mapAnswersToServerCanonical(latestAnswers, questions);
     const normKeyText = (v: any) => String(v || '').toLowerCase().replace(/[\s\-_.,:;()'"`?؟]+/g, '');
     const answersByIndex: Record<string, string> = {};
     const answersByText: Record<string, string> = {};
     const selectedOptionIndices: Record<string, number> = {};
     questions.forEach((q, idx) => {
-      const val = String(canonicalAnswers[q.id] || studentAnswers[q.id] || '').trim();
-      if (!val) return;
-      answersByIndex[String(idx)] = val;
+      const val = String(canonicalAnswers[q.id] || latestAnswers[q.id] || '').trim();
+      const rawVal = String(latestAnswers[q.id] || '').trim();
+      if (!val && !rawVal) return;
+      const effectiveVal = val || rawVal;
+      answersByIndex[String(idx)] = effectiveVal;
       const tk = normKeyText(q?.questionText);
-      if (tk) answersByText[tk] = val;
+      if (tk) answersByText[tk] = effectiveVal;
       if (Array.isArray(q?.options) && q.options.length > 0) {
-        const valLow = val.toLowerCase();
-        const oIdx = q.options.findIndex((o: any) => String(o || '').trim().toLowerCase() === valLow);
-        if (oIdx >= 0) selectedOptionIndices[String(q.id)] = oIdx;
+        const valLow = effectiveVal.toLowerCase();
+        const rawLow = rawVal.toLowerCase();
+        let oIdx = q.options.findIndex((o: any) => {
+          const ol = String(o || '').trim().toLowerCase();
+          return ol === valLow || (rawLow && ol === rawLow);
+        });
+        if (oIdx < 0 && Array.isArray(q?.optionsAr)) {
+          oIdx = q.optionsAr.findIndex((o: any) => {
+            const ol = String(o || '').trim().toLowerCase();
+            return ol === valLow || (rawLow && ol === rawLow);
+          });
+        }
+        if (oIdx < 0 && Array.isArray(q?.optionsEn)) {
+          oIdx = q.optionsEn.findIndex((o: any) => {
+            const ol = String(o || '').trim().toLowerCase();
+            return ol === valLow || (rawLow && ol === rawLow);
+          });
+        }
+        if (oIdx >= 0) {
+          // Map back through permutation if options were shuffled so server NEVER compares a shuffled index to unshuffled options!
+          const origPerm = Array.isArray((q as any)._origOptionIndices) ? (q as any)._origOptionIndices : null;
+          selectedOptionIndices[String(q.id)] = origPerm && Number.isInteger(origPerm[oIdx]) ? origPerm[oIdx] : oIdx;
+        }
       }
     });
 
@@ -1531,7 +1715,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       traineeCode: studentCodeInput.trim() || matchedStudent?.code || '',
       traineeName: matchedStudent?.fullName || studentNameInput.trim() || 'طالب',
       answers: canonicalAnswers,
-      rawAnswers: studentAnswers,
+      rawAnswers: latestAnswers,
       answersByIndex,
       answersByText,
       selectedOptionIndices,
@@ -1543,14 +1727,17 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
     };
 
     // 1. Check for sealed local bundle (instant <50ms evaluation without waiting for remote server/Firestore)
-    let sealedLocalResult = gradeExamLocallyFromSealedBundle(examData, questions, canonicalAnswers, {
+    const sealedMeta = {
       traineeCode: submitPayload.traineeCode,
       traineeName: submitPayload.traineeName,
       timeSpentSeconds: timeSpent,
       cheatWarningsCount,
-      rawAnswers: studentAnswers,
-      answersByIndex
-    });
+      rawAnswers: latestAnswers,
+      answersByIndex,
+      answersByText,
+      selectedOptionIndices
+    };
+    let sealedLocalResult = gradeExamLocallyFromSealedBundle(examData, questions, canonicalAnswers, sealedMeta);
     if (!sealedLocalResult) {
       const fallbackBundle = await getOfflineExamBundle(examId).catch(() => null);
       if (fallbackBundle?.exam?.sealedAnswerBundle) {
@@ -1558,27 +1745,26 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           { ...examData, sealedAnswerBundle: fallbackBundle.exam.sealedAnswerBundle, sealedSeed: fallbackBundle.exam.sealedSeed },
           questions,
           canonicalAnswers,
-          {
-            traineeCode: submitPayload.traineeCode,
-            traineeName: submitPayload.traineeName,
-            timeSpentSeconds: timeSpent,
-            cheatWarningsCount,
-            rawAnswers: studentAnswers,
-            answersByIndex
-          }
+          sealedMeta
         );
       }
     }
 
-    if (sealedLocalResult && sealedLocalResult.success) {
+    // CRITICAL ANTI-FALSE-ZERO GUARD: Never immediately flash 0/100 from local sealed grading when the student actually answered!
+    // In that case, verify with the authoritative server first, and only fall back locally if completely offline.
+    const sealedLooksSuspiciousZero =
+      Boolean(sealedLocalResult?.success) &&
+      Number(sealedLocalResult?.score) === 0 &&
+      visibleAnswered > 0;
+
+    if (sealedLocalResult && sealedLocalResult.success && !sealedLooksSuspiciousZero) {
       persistSubmittedExamLocally(sealedLocalResult);
       if (draftStorageKey) {
-        try { sessionStorage.removeItem(draftStorageKey); } catch {}
-        try { localStorage.removeItem(draftStorageKey); } catch {}
+        clearOfflineExamDraft(draftStorageKey, examId).catch(() => {});
       }
       reportLiveProgress({
         status: 'submitted',
-        answeredCount: visiblePool.length,
+        answeredCount: visibleAnswered,
         currentQuestion: visiblePool.length,
         score: sealedLocalResult.score,
         totalMarks: sealedLocalResult.totalMarks,
@@ -1605,7 +1791,12 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               Number(srvRes.score) === 0 &&
               srvRev.length > 0 &&
               srvRev.every((rv: any) => !String(rv?.correctAnswer || '').trim() && !Array.isArray(rv?.keywords));
-            if (!emptySrvKeys) {
+            // CRITICAL ANTI-ZERO-SCORE GUARD: Never overwrite a valid non-zero local sealed grade with a suspicious 0/100 server response!
+            const suspiciousZeroOverwrite =
+              Number(sealedLocalResult.score) > 0 &&
+              Number(srvRes.score) === 0 &&
+              visibleAnswered > 0;
+            if (!emptySrvKeys && !suspiciousZeroOverwrite) {
               persistSubmittedExamLocally(srvRes);
               setSubmissionResult((prev: any) => (prev ? { ...prev, ...srvRes } : prev));
             }
@@ -2349,6 +2540,8 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
   const paperOrderedQuestions = [
     ...paperSectionsForNav.choose,
     ...paperSectionsForNav.trueFalse,
+    ...paperSectionsForNav.scientificTerm,
+    ...paperSectionsForNav.correctUnderlined,
     ...paperSectionsForNav.complete,
     ...paperSectionsForNav.answer
   ];
@@ -2361,6 +2554,10 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
       ? currentQIsEn ? 'True & False' : 'صح أم خطأ'
       : currentQ?.questionType === 'mcq'
       ? currentQIsEn ? 'Choose the correct answer' : 'اختر الإجابة الصحيحة'
+      : isScientificTermQuestion(currentQ || {})
+      ? currentQIsEn ? 'Write the scientific term' : 'اكتب المصطلح العلمي'
+      : isCorrectUnderlinedQuestion(currentQ || {})
+      ? currentQIsEn ? 'Correct the underlined word' : 'صوّب الكلمة التي تحتها خط'
       : isCompletePaperQuestion(currentQ || {})
       ? currentQIsEn ? 'Complete the sentence' : 'أكمل الفراغ'
       : currentQIsEn ? 'Answer the question' : 'أجب عن السؤال';
@@ -2534,33 +2731,38 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
           </div>
         </header>
 
-        {/* Anti-Cheat Warning Modal */}
-        {showCheatWarningModal && (
-          <div className="fixed inset-0 z-[200] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-slate-900 border-2 border-rose-500 rounded-3xl max-w-md w-full p-6 text-center space-y-4 shadow-2xl animate-in zoom-in-95">
-              <div className="w-16 h-16 rounded-2xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
-                <AlertCircle className="w-8 h-8" />
+        {/* Non-destructive Time-Up Prompt (NEVER force-submits an empty exam behind the student's back!) */}
+        {timeExpiredNotice && (
+          <div className="max-w-4xl mx-auto px-3 pt-3" dir="rtl">
+            <div className="p-3.5 rounded-2xl border-2 border-amber-500 bg-amber-50 dark:bg-amber-950/60 text-amber-950 dark:text-amber-100 flex flex-wrap items-center justify-between gap-3 shadow-md">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-black">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>انتهى الوقت الأصلي للاختبار — إجاباتك محفوظة محلياً بأمان، اضغط «تسليم الاختبار» لحفظ درجتك وإظهار الإجابات الصحيحة.</span>
               </div>
-              <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                ⚠️ تنبيه مكافح الغش (Anti-Cheat Lockdown)
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                تم رصد مغادرتك لنافذة الاختبار أو محاولة فتح نافذة أخرى! تم تسجيل هذا التنبيه (المحاولة رقم {cheatWarningsCount}) وإبلاغ المدرب. تقدمك وإجاباتك محفوظة، يرجى الالتزام بالبقاء داخل شاشة الاختبار.
-              </p>
               <button
                 type="button"
-                onClick={() => setShowCheatWarningModal(false)}
-                className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-2xl shadow-lg cursor-pointer"
+                onClick={() => handleSubmitExam(true)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm cursor-pointer shrink-0"
               >
-                فهمت، العودة للاختبار الفوري
+                تسليم الاختبار الآن ✅
               </button>
             </div>
           </div>
         )}
 
-        {/* Zoom Scale Wrapper — avoid nested overflow-auto inside outer modal scroller */}
-        <div className="w-full overflow-x-clip">
-        <div className="w-full" style={{ zoom: examZoomScale }}>
+        {/* Offline Vault Active Badge */}
+        {examCachedOffline && !isPreviewMode && (
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-5 pt-2 flex items-center justify-end" dir="rtl">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>محفوظ محلياً على جهازك • الإجابات مؤمّنة حتى عند انقطاع الإنترنت أو المكالمات</span>
+            </span>
+          </div>
+        )}
+
+        {/* Zoom Scale Wrapper — omit CSS zoom at 100% to prevent mobile Safari/Chrome touch hit-testing offsets */}
+        <div className="w-full overflow-x-clip" data-exam-active="true">
+        <div className="w-full" style={examZoomScale !== 1 ? { zoom: examZoomScale } : undefined}>
         {/* Question Area */}
         {examViewMode === 'paper' ? (
           <main className="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-5 pb-28 space-y-3">
@@ -2677,7 +2879,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   studentName={matchedStudent?.fullName || studentNameInput}
                   onStudentNameChange={setStudentNameInput}
                   studentAnswers={studentAnswers}
-                  onAnswerChange={(qId, val) => setStudentAnswers(prev => ({ ...prev, [qId]: val }))}
+                  onAnswerChange={updateStudentAnswer}
                   onSubmitPaper={() => handleSubmitExam(false)}
                   isSubmitted={false}
                   isPreviewMode={isPreviewMode}
@@ -2904,6 +3106,9 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               {/* Question Card */}
               {(() => {
                 const { cleanQuestionText, sourceLabel } = extractQuestionSourceMeta(currentQ);
+                const isStepPracticeChecked = Boolean(
+                  isPracticeMode && practiceCheckMap[currentQ.id] && !practiceCheckMap[currentQ.id].checking
+                );
                 return (
                   <div className={`${cardClasses} border rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-3 sm:space-y-4 shadow-xl`}>
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -2936,10 +3141,18 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                       dir={currentQIsEn ? 'ltr' : 'rtl'}
                       className={`text-sm sm:text-lg font-bold leading-relaxed pt-1 sm:pt-2 ${currentQIsEn ? 'text-left' : 'text-right'}`}
                     >
-                      {renderHighlightedQuestionText(cleanQuestionText, currentQ.keywords)}
+                      {isCorrectUnderlinedQuestion(currentQ)
+                        ? renderStatementWithRedUnderline(
+                            cleanQuestionText,
+                            currentQIsEn
+                              ? (currentQ as any).underlinedWord
+                              : ((currentQ as any).underlinedWordAr || (currentQ as any).underlinedWord),
+                            currentQ.keywords
+                          )
+                        : renderHighlightedQuestionText(cleanQuestionText, currentQ.keywords)}
                     </h3>
 
-                {/* Unified Explanation Toggle (Zero Duplicate Translation/AI Wait) */}
+                {/* Unified Non-Spoiling Translation Toggle (Explanations appear ONLY after answer check/submission) */}
                 <div className="pt-1">
                   <button
                     type="button"
@@ -2948,13 +3161,21 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
                     <span>
-                      {currentQIsEn
-                        ? userExplanationsOpen[currentQ.id]
-                          ? 'Hide Explanation 💡'
-                          : 'Explanation & Key Concept 💡'
-                        : userExplanationsOpen[currentQ.id]
+                      {isStepPracticeChecked
+                        ? currentQIsEn
+                          ? userExplanationsOpen[currentQ.id]
+                            ? 'Hide Explanation 💡'
+                            : 'Show Explanation 💡'
+                          : userExplanationsOpen[currentQ.id]
                           ? 'إخفاء الشرح والتوضيح 💡'
-                          : 'الشرح والتوضيح 💡'}
+                          : 'الشرح والتوضيح 💡'
+                        : currentQIsEn
+                        ? userExplanationsOpen[currentQ.id]
+                          ? 'Hide Translation 🌐'
+                          : 'Translate Question 🌐'
+                        : userExplanationsOpen[currentQ.id]
+                        ? 'إخفاء ترجمة السؤال 🌐'
+                        : 'ترجمة السؤال 🌐'}
                     </span>
                   </button>
 
@@ -2962,7 +3183,7 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                     <div className="mt-2.5 animate-in fade-in">
                       <SmartQuestionTranslationBox
                         question={currentQ}
-                        showAnswer={false}
+                        showAnswer={isStepPracticeChecked}
                         autoFetch={false}
                         language={examLang}
                       />
@@ -2977,13 +3198,20 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                       const isSelected = studentAnswers[currentQ.id] === opt;
                       const isTrueChoice = ['true', 'صح', 'صواب'].includes(opt.toLowerCase());
                       const tfCounterpart = currentQIsEn ? (isTrueChoice ? 'صح' : 'خطأ') : (isTrueChoice ? 'True' : 'False');
+                      const choiceHoverKey = `tf-${currentQ.id}-${optIdx}`;
                       return (
                         <button
                           type="button"
                           key={optIdx}
+                          onPointerEnter={(e) => {
+                            if (e.pointerType === 'mouse') setHoveredChoiceKey(choiceHoverKey);
+                          }}
+                          onPointerLeave={(e) => {
+                            if (e.pointerType === 'mouse') setHoveredChoiceKey(prev => (prev === choiceHoverKey ? null : prev));
+                          }}
                           onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }))}
                           title={tfCounterpart}
-                          className={`group/opt relative p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] ${
+                          className={`group/opt relative p-4 rounded-2xl border-2 font-black text-sm sm:text-base transition-all flex items-center justify-center gap-2.5 cursor-pointer touch-manipulation select-none active:scale-[0.98] ${
                             isSelected
                               ? isTrueChoice
                                 ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg shadow-emerald-500/25'
@@ -2994,13 +3222,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                           }`}
                         >
                           <span className="text-lg">{isTrueChoice ? '✓' : '✗'}</span>
-                          <span>{renderHighlightedQuestionText(opt, currentQ.keywords, { hoverOnly: true })}</span>
-                          <span
-                            dir={currentQIsEn ? 'rtl' : 'ltr'}
-                            className="pointer-events-none opacity-0 group-hover/opt:opacity-100 group-focus-visible/opt:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 px-2.5 py-1 rounded-lg bg-slate-900 text-amber-200 text-[11px] font-extrabold whitespace-nowrap shadow-xl border border-amber-400/50"
-                          >
-                            {tfCounterpart}
-                          </span>
+                          <span>{opt}</span>
+                          <OptionTranslationBadge
+                            optionText={opt}
+                            counterpartText={tfCounterpart}
+                            isUiEn={currentQIsEn}
+                            hovered={hoveredChoiceKey === choiceHoverKey}
+                            groupHoverClass="group-hover/opt:opacity-100 group-focus-visible/opt:opacity-100"
+                          />
                         </button>
                       );
                     })}
@@ -3011,22 +3240,33 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                 {currentQ.questionType !== 'true_false' && !isCompletePaperQuestion(currentQ) && Array.isArray(currentQ.options) && currentQ.options.length > 0 && (
                   <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="space-y-2 sm:space-y-2.5 pt-2 sm:pt-4">
                     {currentQ.options.map((opt: string, optIdx: number) => {
-                      const isSelected = studentAnswers[currentQ.id] === opt;
+                      const curAnsLow = String(studentAnswers[currentQ.id] || '').trim().toLowerCase();
+                      const optArLow = String((currentQ as any).optionsAr?.[optIdx] || '').trim().toLowerCase();
+                      const optEnLow = String((currentQ as any).optionsEn?.[optIdx] || '').trim().toLowerCase();
+                      const isSelected = Boolean(
+                        curAnsLow &&
+                        (curAnsLow === String(opt || '').trim().toLowerCase() ||
+                          (optArLow && curAnsLow === optArLow) ||
+                          (optEnLow && curAnsLow === optEnLow))
+                      );
                       const counterpartOpt = String(
                         currentQIsEn ? ((currentQ as any).optionsAr?.[optIdx] || '') : ((currentQ as any).optionsEn?.[optIdx] || '')
                       ).trim();
-                      const showHoverTrans = Boolean(
-                        counterpartOpt && counterpartOpt.toLowerCase() !== String(opt || '').trim().toLowerCase()
-                      );
+                      const choiceHoverKey = `mcq-${currentQ.id}-${optIdx}`;
                       return (
                         <button
                           type="button"
                           key={optIdx}
+                          onPointerEnter={(e) => {
+                            if (e.pointerType === 'mouse') setHoveredChoiceKey(choiceHoverKey);
+                          }}
+                          onPointerLeave={(e) => {
+                            if (e.pointerType === 'mouse') setHoveredChoiceKey(prev => (prev === choiceHoverKey ? null : prev));
+                          }}
                           onClick={() => {
                             setStudentAnswers(prev => ({ ...prev, [currentQ.id]: opt }));
                           }}
-                          title={showHoverTrans ? `${currentQIsEn ? 'الترجمة' : 'English'}: ${counterpartOpt}` : undefined}
-                          className={`group/opt relative w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border font-medium text-xs sm:text-sm transition-all flex items-center justify-between cursor-pointer active:scale-[0.99] ${
+                          className={`group/opt relative w-full p-3 sm:p-4 rounded-xl sm:rounded-2xl border font-medium text-xs sm:text-sm transition-all flex items-center justify-between cursor-pointer touch-manipulation select-none active:scale-[0.99] ${
                             currentQIsEn ? 'text-left' : 'text-right'
                           } ${
                             isSelected
@@ -3046,17 +3286,17 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                             }`}>
                               {String.fromCharCode(65 + optIdx)}
                             </span>
-                            <span className="leading-snug">{renderHighlightedQuestionText(opt, currentQ.keywords, { hoverOnly: true })}</span>
+                            <span className="leading-snug">{opt}</span>
                           </div>
                           {isSelected && <Check className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />}
-                          {showHoverTrans && (
-                            <span
-                              dir={currentQIsEn ? 'rtl' : 'ltr'}
-                              className="pointer-events-none opacity-0 group-hover/opt:opacity-100 group-focus-visible/opt:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 px-3 py-1 rounded-lg bg-slate-900 text-amber-200 text-[11px] font-extrabold whitespace-nowrap shadow-xl border border-amber-400/50"
-                            >
-                              {counterpartOpt}
-                            </span>
-                          )}
+                          <OptionTranslationBadge
+                            optionText={opt}
+                            counterpartText={counterpartOpt}
+                            isUiEn={currentQIsEn}
+                            contextText={cleanQuestionText}
+                            hovered={hoveredChoiceKey === choiceHoverKey}
+                            groupHoverClass="group-hover/opt:opacity-100 group-focus-visible/opt:opacity-100"
+                          />
                         </button>
                       );
                     })}
@@ -3100,12 +3340,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                                 localizedExam.wordBankTranslations?.[word.toLowerCase()] ||
                                 ''
                               ).trim();
-                              const showWbTrans = Boolean(wbCounterpart && wbCounterpart.toLowerCase() !== word.trim().toLowerCase());
+                              const wbHoverKey = `wb-${currentQ.id}-${wIdx}`;
                               return (
                                 <button
                                   type="button"
                                   key={wIdx}
                                   draggable
+                                  onMouseEnter={() => setHoveredChoiceKey(wbHoverKey)}
+                                  onMouseLeave={() => setHoveredChoiceKey(prev => (prev === wbHoverKey ? null : prev))}
                                   onDragStart={e => {
                                     setDraggingStepWord(word);
                                     try {
@@ -3115,7 +3357,6 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                                   }}
                                   onDragEnd={() => setDraggingStepWord(null)}
                                   onClick={() => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: word }))}
-                                  title={showWbTrans ? wbCounterpart : undefined}
                                   className={`group/wb relative px-3.5 py-1.5 rounded-full border-2 text-xs sm:text-sm font-extrabold transition-all select-none cursor-grab active:cursor-grabbing ${
                                     isWordSelected
                                       ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
@@ -3125,14 +3366,14 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                                   }`}
                                 >
                                   {word}
-                                  {showWbTrans && (
-                                    <span
-                                      dir={currentQIsEn ? 'rtl' : 'ltr'}
-                                      className="pointer-events-none opacity-0 group-hover/wb:opacity-100 group-focus-visible/wb:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 px-2.5 py-1 rounded-lg bg-slate-900 text-amber-200 text-[11px] font-extrabold whitespace-nowrap shadow-xl border border-amber-400/50"
-                                    >
-                                      {wbCounterpart}
-                                    </span>
-                                  )}
+                                  <OptionTranslationBadge
+                                    optionText={word}
+                                    counterpartText={wbCounterpart}
+                                    isUiEn={currentQIsEn}
+                                    contextText={cleanQuestionText}
+                                    hovered={hoveredChoiceKey === wbHoverKey}
+                                    groupHoverClass="group-hover/wb:opacity-100 group-focus-visible/wb:opacity-100"
+                                  />
                                 </button>
                               );
                             })}
@@ -3184,8 +3425,38 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   );
                 })()}
 
-                {/* TYPE 4: Answer / Essay (Short Answer) */}
-                {currentQ.questionType !== 'true_false' && !isCompletePaperQuestion(currentQ) && (!currentQ.options || currentQ.options.length === 0) && (
+                {/* TYPE 4: Scientific Term / Correct Underlined (Single-Line Input) */}
+                {(isScientificTermQuestion(currentQ) || isCorrectUnderlinedQuestion(currentQ)) && (
+                  <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="pt-2 sm:pt-4">
+                    <input
+                      type="text"
+                      dir={currentQIsEn ? 'ltr' : 'rtl'}
+                      placeholder={
+                        isScientificTermQuestion(currentQ)
+                          ? currentQIsEn
+                            ? 'Write the scientific term here...'
+                            : 'اكتب المصطلح العلمي هنا...'
+                          : currentQIsEn
+                          ? 'Write the correct word here...'
+                          : 'اكتب الكلمة الصحيحة هنا...'
+                      }
+                      value={studentAnswers[currentQ.id] || ''}
+                      onChange={e => setStudentAnswers(prev => ({ ...prev, [currentQ.id]: e.target.value }))}
+                      className={`w-full p-3.5 rounded-xl sm:rounded-2xl border-2 text-sm font-bold ${inputClasses} ${
+                        isCorrectUnderlinedQuestion(currentQ)
+                          ? 'border-rose-300 dark:border-rose-700 focus:ring-rose-500'
+                          : 'border-teal-300 dark:border-teal-700 focus:ring-teal-500'
+                      } focus:outline-none focus:ring-2`}
+                    />
+                  </div>
+                )}
+
+                {/* TYPE 5: Answer / Essay (Short Answer) */}
+                {currentQ.questionType !== 'true_false' &&
+                  !isCompletePaperQuestion(currentQ) &&
+                  !isScientificTermQuestion(currentQ) &&
+                  !isCorrectUnderlinedQuestion(currentQ) &&
+                  (!currentQ.options || currentQ.options.length === 0) && (
                   <div dir={currentQIsEn ? 'ltr' : 'rtl'} className="pt-2 sm:pt-4">
                     <textarea
                       rows={4}
@@ -3560,6 +3831,118 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
               </p>
             </div>
           </div>
+
+          {/* Top Scannable Error Review & Mistake Jump Report Card */}
+          {Array.isArray(submissionResult.answerReview) && submissionResult.answerReview.length > 0 && (() => {
+            const allRev = submissionResult.answerReview as any[];
+            const correctItems = allRev.filter((rv: any) => {
+              const mEarned = Number(rv.marksEarned ?? rv.earnedMarks ?? 0);
+              const mTotal = Number(rv.marksTotal ?? rv.marks ?? 1);
+              return Boolean(rv.isCorrect || (mTotal > 0 && mEarned >= mTotal));
+            });
+            const wrongItems = allRev.filter((rv: any) => {
+              const mEarned = Number(rv.marksEarned ?? rv.earnedMarks ?? 0);
+              const mTotal = Number(rv.marksTotal ?? rv.marks ?? 1);
+              return !Boolean(rv.isCorrect || (mTotal > 0 && mEarned >= mTotal));
+            });
+            const unansweredItems = wrongItems.filter((rv: any) => {
+              const sa = String(rv.studentAnswer || '').trim();
+              return !sa || sa === 'لم تتم الإجابة';
+            });
+
+            const jumpToReviewQuestion = (qNum: number) => {
+              setHighlightedReviewQNum(qNum);
+              window.setTimeout(() => {
+                const el = document.getElementById(`review-q-${qNum}`);
+                if (el) {
+                  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+              }, 60);
+              window.setTimeout(() => {
+                setHighlightedReviewQNum((prev) => (prev === qNum ? null : prev));
+              }, 3500);
+            };
+
+            if (wrongItems.length === 0) {
+              return (
+                <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border-2 border-emerald-400/80 text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <div className="text-sm font-black">
+                        {examLang === 'en' ? 'Perfect Score! Zero Mistakes 🎉' : 'إجاباتك كلها صحيحة 100% بدون أي خطأ! 🎉'}
+                      </div>
+                      <div className="text-xs font-bold opacity-85">
+                        {examLang === 'en'
+                          ? `All ${correctItems.length} of ${allRev.length} questions answered correctly.`
+                          : `أجبت بشكل صحيح على جميع الأسئلة (${correctItems.length} من ${allRev.length}).`}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div className={`p-4 rounded-2xl border-2 space-y-3 ${isDarkMode ? 'bg-rose-950/25 border-rose-500/60' : 'bg-rose-50/90 border-rose-300'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <h3 className={`text-sm font-black ${isDarkMode ? 'text-rose-200' : 'text-rose-950'}`}>
+                      {examLang === 'en' ? 'Quick Mistake Report' : 'تقرير الأخطاء والمراجعة السريعة'}
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black">
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200">
+                      {examLang === 'en' ? `Correct: ${correctItems.length}` : `صحيح: ${correctItems.length}`}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white">
+                      {examLang === 'en' ? `Wrong: ${wrongItems.length}` : `خطأ: ${wrongItems.length}`}
+                    </span>
+                    {unansweredItems.length > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200">
+                        {examLang === 'en' ? `Skipped: ${unansweredItems.length}` : `بدون إجابة: ${unansweredItems.length}`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className={`text-xs font-bold ${isDarkMode ? 'text-rose-200/90' : 'text-rose-900'}`}>
+                    {examLang === 'en'
+                      ? 'Click any wrong question number to jump directly to your answer & the correct model answer:'
+                      : 'أرقام الأسئلة التي بها أخطاء (اضغط على أي رقم للانتقال مباشرةً لمعرفة إجابتك والإجابة الصحيحة):'}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {wrongItems.map((rv: any, idx: number) => {
+                      const qNum = Number(rv.questionNumber) || (allRev.indexOf(rv) + 1) || (idx + 1);
+                      return (
+                        <button
+                          key={`jump-wrong-${qNum}-${idx}`}
+                          type="button"
+                          onClick={() => jumpToReviewQuestion(qNum)}
+                          className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-rose-600 hover:text-white text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700 text-xs font-black transition-all cursor-pointer shadow-2xs"
+                        >
+                          {examLang === 'en' ? `Q${qNum}` : `س${qNum}`}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReviewMistakeFilter('wrong');
+                        const firstNum = Number(wrongItems[0]?.questionNumber) || 1;
+                        jumpToReviewQuestion(firstNum);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all cursor-pointer mr-auto shadow-xs"
+                    >
+                      {examLang === 'en' ? `Inspect All ${wrongItems.length} Mistakes ↓` : `مراجعة الـ ${wrongItems.length} أخطاء فقط ↓`}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Automatic Trophy & Achievement Badges (No self-issued student certificates) */}
           {(() => {
@@ -3959,11 +4342,16 @@ export const PublicInteractiveExamView: React.FC<PublicInteractiveExamViewProps>
                   );
                   const unifiedExp = examLang === 'en' ? (expEn || expAr) : (expAr || expEn);
 
+                  const reviewQNum = Number(rev.questionNumber) || (rIdx + 1);
+                  const isHighlightedJump = highlightedReviewQNum === reviewQNum;
                   return (
                     <div
                       key={rIdx}
+                      id={`review-q-${reviewQNum}`}
                       dir={examLang === 'en' ? 'ltr' : 'rtl'}
-                      className={`p-4 rounded-2xl border-2 text-xs space-y-2.5 transition-all shadow-xs ${
+                      className={`p-4 rounded-2xl border-2 text-xs space-y-2.5 transition-all shadow-xs scroll-mt-24 ${
+                        isHighlightedJump ? 'ring-4 ring-amber-400 scale-[1.01]' : ''
+                      } ${
                         isCorrect
                           ? isDarkMode
                             ? 'bg-emerald-950/25 border-emerald-600/70 text-emerald-100'
